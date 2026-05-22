@@ -10,7 +10,8 @@ import 'screens/profile/profile_screen.dart';
 
 // Derived read-only view of auth state. Overrideable in tests.
 // Will read from authProvider once real auth is implemented.
-final isAuthenticatedProvider = Provider<bool>((_) => false);
+// TODO: set back to false when testing auth flow
+final isAuthenticatedProvider = Provider<bool>((_) => true);
 
 class _RouterNotifier extends ChangeNotifier {
   _RouterNotifier(Ref ref) {
