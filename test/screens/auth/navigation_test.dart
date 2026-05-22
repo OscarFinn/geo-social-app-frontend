@@ -1,0 +1,76 @@
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:geo_social/main.dart';
+import 'package:geo_social/router.dart';
+
+void main() {
+  group('Navigation', () {
+    group('given an unauthenticated user', () {
+      testWidgets(
+        'when the app launches, then the login screen is shown',
+        (tester) async {
+          await tester.pumpWidget(
+            const ProviderScope(child: GeoSocialApp()),
+          );
+          await tester.pumpAndSettle();
+          expect(find.byKey(const Key('login-screen')), findsOneWidget);
+        },
+      );
+    });
+
+    group('given an authenticated user', () {
+      testWidgets(
+        'when the app launches, then the home tab is shown',
+        (tester) async {
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [
+                isAuthenticatedProvider.overrideWithValue(true),
+              ],
+              child: const GeoSocialApp(),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(find.byKey(const Key('map-screen')), findsOneWidget);
+        },
+      );
+
+      testWidgets(
+        'when the Create tab is tapped, then the create screen is shown',
+        (tester) async {
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [
+                isAuthenticatedProvider.overrideWithValue(true),
+              ],
+              child: const GeoSocialApp(),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const Key('tab-create')));
+          await tester.pumpAndSettle();
+          expect(find.byKey(const Key('create-post-screen')), findsOneWidget);
+        },
+      );
+
+      testWidgets(
+        'when the Profile tab is tapped, then the profile screen is shown',
+        (tester) async {
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [
+                isAuthenticatedProvider.overrideWithValue(true),
+              ],
+              child: const GeoSocialApp(),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const Key('tab-profile')));
+          await tester.pumpAndSettle();
+          expect(find.byKey(const Key('profile-screen')), findsOneWidget);
+        },
+      );
+    });
+  });
+}
