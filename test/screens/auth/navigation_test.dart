@@ -17,6 +17,34 @@ void main() {
           expect(find.byKey(const Key('login-screen')), findsOneWidget);
         },
       );
+
+      testWidgets(
+        'when the register link is tapped, then the register screen is shown',
+        (tester) async {
+          await tester.pumpWidget(
+            const ProviderScope(child: GeoSocialApp()),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const Key('register-link')));
+          await tester.pumpAndSettle();
+          expect(find.byKey(const Key('register-screen')), findsOneWidget);
+        },
+      );
+
+      testWidgets(
+        'when on the register screen and the login link is tapped, then the login screen is shown',
+        (tester) async {
+          await tester.pumpWidget(
+            const ProviderScope(child: GeoSocialApp()),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const Key('register-link')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const Key('login-link')));
+          await tester.pumpAndSettle();
+          expect(find.byKey(const Key('login-screen')), findsOneWidget);
+        },
+      );
     });
 
     group('given an authenticated user', () {
