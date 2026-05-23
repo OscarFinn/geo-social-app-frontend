@@ -12,8 +12,10 @@ dependencies:
     sdk: flutter
 
   # Map
-  flutter_map: ^8.3.0
-  latlong2: ^0.9.1
+  maplibre_gl: ^0.26.1
+
+  # Environment
+  flutter_dotenv: ^6.0.1
 
   # H3 geospatial
   h3_dart: ^0.7.0
@@ -55,3 +57,5 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - .env

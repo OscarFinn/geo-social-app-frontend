@@ -45,3 +45,6 @@ app.*.map.json
 /android/app/release
 
 CLAUDE.md
+
+# Local environment variables
+.env

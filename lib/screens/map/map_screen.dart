@@ -1,29 +1,26 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart';
-
-const _centralLondon = LatLng(51.5074, -0.1278);
-const _initialZoom = 15.0;
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:maplibre_gl/maplibre_gl.dart';
 
 class MapScreen extends StatelessWidget {
   const MapScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final apiKey = dotenv.env['MAPTILER_API_KEY']!;
+    final styleUrl =
+        'https://api.maptiler.com/maps/streets-v2/style.json?key=$apiKey';
+
     return Scaffold(
       key: const Key('map-screen'),
-      body: FlutterMap(
-        options: const MapOptions(
-          initialCenter: _centralLondon,
-          initialZoom: _initialZoom,
+      body: MapLibreMap(
+        styleString: styleUrl,
+        initialCameraPosition: const CameraPosition(
+          target: LatLng(51.5074, -0.1278),
+          zoom: 14,
+          tilt: 45,
         ),
-        children: [
-          TileLayer(
-            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-            userAgentPackageName: 'com.geosocial.geo_social',
-          ),
-        ],
-
+        trackCameraPosition: true,
       ),
     );
   }
