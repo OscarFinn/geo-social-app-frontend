@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:geo_social/models/post.dart';
+import 'package:geo_social/models/post_stats.dart';
 import 'package:geo_social/utils/time_utils.dart';
 
 class PostCard extends StatefulWidget {
-  const PostCard({super.key, required this.post});
+  const PostCard({super.key, required this.post, required this.stats});
 
   final Post post;
+  final PostStats stats;
 
   @override
   State<PostCard> createState() => _PostCardState();
@@ -17,7 +19,7 @@ class _PostCardState extends State<PostCard> {
   @override
   void initState() {
     super.initState();
-    _vote = widget.post.userVote;
+    _vote = widget.stats.userVote;
   }
 
   void _handleVote(String direction) {
@@ -39,10 +41,10 @@ class _PostCardState extends State<PostCard> {
         ),
         _Timestamp(createdAt: widget.post.createdAt),
         _VoteRow(
-          upvotes: widget.post.upvotes,
-          downvotes: widget.post.downvotes,
+          upvotes: widget.stats.upvotes,
+          downvotes: widget.stats.downvotes,
           vote: _vote,
-          commentCount: widget.post.commentCount,
+          commentCount: widget.stats.commentCount,
           onVote: _handleVote,
         ),
       ],

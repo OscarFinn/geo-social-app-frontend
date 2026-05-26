@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:geo_social/models/post.dart';
+import 'package:geo_social/models/post_stats.dart';
 import 'package:geo_social/widgets/posts/card_stack.dart';
 
 final _placeholderPosts = List.generate(
@@ -13,14 +14,20 @@ final _placeholderPosts = List.generate(
     body: 'Placeholder post $i — lorem ipsum dolor sit amet consectetur.',
     lat: 51.5074,
     lng: -0.1278,
-    upvotes: i * 3,
-    downvotes: i,
-    userVote: null,
     createdAt: DateTime.now().subtract(Duration(hours: i * 3)),
     mediaUrls: const [],
-    commentCount: i * 2,
   ),
 );
+
+final _placeholderStats = {
+  for (var i = 0; i < 5; i++)
+    '$i': PostStats(
+      postId: '$i',
+      upvotes: i * 3,
+      downvotes: i,
+      commentCount: i * 2,
+    ),
+};
 
 class MapScreen extends StatefulWidget {
   const MapScreen({super.key});
@@ -79,6 +86,7 @@ class _MapScreenState extends State<MapScreen> {
               height: MediaQuery.of(context).size.height * 0.7,
               child: CardStack(
                 posts: _placeholderPosts,
+                stats: _placeholderStats,
                 controller: _controller,
                 onDismiss: () => setState(() => _stackVisible = false),
               ),
