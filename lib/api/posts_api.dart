@@ -1,0 +1,161 @@
+import '../models/discovery_cluster.dart';
+import '../models/map_post.dart';
+import '../models/post.dart';
+import '../models/post_stats.dart';
+import 'client.dart';
+
+Future<List<MapPost>> getMapPosts({
+  required List<String> cells,
+  required int resolution,
+  required double lat,
+  required double lng,
+  String sort = 'score',
+  String? from,
+  String? to,
+  List<int>? months,
+}) async {
+  final response = await dio.get('/posts/map', queryParameters: {
+    'cells': cells.join(','),
+    'resolution': resolution,
+    'lat': lat,
+    'lng': lng,
+    'sort': sort,
+    'from': from,
+    'to': to,
+    'months': months?.join(','),
+  });
+  return (response.data as List)
+      .map((e) => MapPost.fromJson(e as Map<String, dynamic>))
+      .toList();
+}
+
+Future<List<DiscoveryCluster>> getDiscovery({
+  required double lat,
+  required double lng,
+  String? from,
+  String? to,
+  List<int>? months,
+}) async {
+  final response = await dio.get('/posts/discovery', queryParameters: {
+    'lat': lat,
+    'lng': lng,
+    'from': from,
+    'to': to,
+    'months': months?.join(','),
+  });
+  return (response.data as List)
+      .map((e) => DiscoveryCluster.fromJson(e as Map<String, dynamic>))
+      .toList();
+}
+
+Future<(List<Post>, Map<String, PostStats>)> getFeed({
+  required String cell,
+  required int resolution,
+  required double lat,
+  required double lng,
+  String sort = 'score',
+  int limit = 50,
+  int offset = 0,
+  String? from,
+  String? to,
+  List<int>? months,
+}) async {
+  final response = await dio.get('/posts/feed', queryParameters: {
+    'cell': cell,
+    'resolution': resolution,
+    'lat': lat,
+    'lng': lng,
+    'sort': sort,
+    'limit': limit,
+    'offset': offset,
+    'from': from,
+    'to': to,
+    'months': months?.join(','),
+  });
+  return _parsePostList(response.data as List);
+}
+
+Future<(Post, PostStats)> getPost({
+  required String id,
+  required double lat,
+  required double lng,
+}) async {
+  final response = await dio.get('/posts/$id', queryParameters: {
+    'lat': lat,
+    'lng': lng,
+  });
+  final json = response.data as Map<String, dynamic>;
+  return (Post.fromJson(json), PostStats.fromPostJson(json));
+}
+
+Future<String> createPost({
+  required String body,
+  required double lat,
+  required double lng,
+  List<String> mediaUrls = const [],
+}) async {
+  final response = await dio.post('/posts', data: {
+    'body': body,
+    'lat': lat,
+    'lng': lng,
+    'media_urls': mediaUrls,
+  });
+  return response.data['id'] as String;
+}
+
+Future<void> deletePost(String id) =>
+    dio.delete('/posts/$id');
+
+Future<void> restorePost(String id) =>
+    dio.post('/posts/$id/restore');
+
+Future<void> permanentDeletePost(String id) =>
+    dio.delete('/posts/$id/permanent');
+
+Future<void> vote({required String id, required String direction}) =>
+    dio.post('/posts/$id/vote', data: {'direction': direction});
+
+Future<void> removeVote(String id) =>
+    dio.delete('/posts/$id/vote');
+
+Future<List<PostStats>> getStats(List<String> ids) async {
+  final response = await dio.get('/posts/stats', queryParameters: {
+    'ids': ids.join(','),
+  });
+  return (response.data as List)
+      .map((e) => PostStats.fromJson(e as Map<String, dynamic>))
+      .toList();
+}
+
+Future<({bool feedChanged, List<String> statsChanged})> getFeedChanged({
+  required String cell,
+  required int resolution,
+  required double lat,
+  required double lng,
+  required DateTime since,
+}) async {
+  final response = await dio.get('/posts/feed/changed', queryParameters: {
+    'cell': cell,
+    'resolution': resolution,
+    'lat': lat,
+    'lng': lng,
+    'since': since.toUtc().toIso8601String(),
+  });
+  final data = response.data as Map<String, dynamic>;
+  return (
+    feedChanged: data['feed_changed'] as bool,
+    statsChanged: (data['stats_changed'] as List).cast<String>(),
+  );
+}
+
+(List<Post>, Map<String, PostStats>) _parsePostList(List<dynamic> data) {
+  final posts = <Post>[];
+  final stats = <String, PostStats>{};
+  for (final item in data) {
+    final json = item as Map<String, dynamic>;
+    final post = Post.fromJson(json);
+    posts.add(post);
+    stats[post.id] = PostStats.fromPostJson(json);
+  }
+  return (posts, stats);
+}
