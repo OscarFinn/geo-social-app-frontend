@@ -5,6 +5,7 @@ class PostStats {
     required this.downvotes,
     required this.commentCount,
     this.userVote,
+    this.optimisticVote = 0,
   });
 
   final String postId;
@@ -12,14 +13,18 @@ class PostStats {
   final int downvotes;
   final int commentCount;
   final String? userVote;
+  final int optimisticVote;
+
+  int get score => upvotes - downvotes + optimisticVote;
 
   static const _unset = Object();
 
-  PostStats copyWith({Object? userVote = _unset}) => PostStats(
+  PostStats copyWith({Object? userVote = _unset, int? optimisticVote}) => PostStats(
         postId: postId,
         upvotes: upvotes,
         downvotes: downvotes,
         commentCount: commentCount,
+        optimisticVote: optimisticVote ?? this.optimisticVote,
         userVote: identical(userVote, _unset) ? this.userVote : userVote as String?,
       );
 
