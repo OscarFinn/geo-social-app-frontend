@@ -1,10 +1,15 @@
 import 'package:flutter/widgets.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/main.dart';
 import 'package:geo_social/router.dart';
 
 void main() {
+  setUpAll(() async {
+    await dotenv.load(fileName: '.env');
+  });
+
   group('Navigation', () {
     // TODO: unskip when auth bypass is removed from router.dart
     group('given an unauthenticated user', skip: true, () {
