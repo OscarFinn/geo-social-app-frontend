@@ -127,7 +127,11 @@ Future<List<PostStats>> getStats(List<String> ids) async {
       .toList();
 }
 
-Future<({bool feedChanged, List<String> statsChanged})> getFeedChanged({
+Future<({
+  int addedCount,
+  List<String> statsChanged,
+  DateTime nextSince,
+})> getFeedChanged({
   required String cell,
   required int resolution,
   required double lat,
@@ -143,8 +147,9 @@ Future<({bool feedChanged, List<String> statsChanged})> getFeedChanged({
   });
   final data = response.data as Map<String, dynamic>;
   return (
-    feedChanged: data['feed_changed'] as bool,
+    addedCount: data['added_count'] as int,
     statsChanged: (data['stats_changed'] as List).cast<String>(),
+    nextSince: DateTime.parse(data['next_since'] as String),
   );
 }
 
