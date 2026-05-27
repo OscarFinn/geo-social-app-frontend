@@ -1,11 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geo_social/providers/auth_provider.dart';
 import 'package:geo_social/screens/auth/register_screen.dart';
 
+class _FakeAuthNotifier extends AuthNotifier {
+  @override
+  AuthState? build() => null;
+  @override
+  Future<void> register(String username, String email, String password) async {}
+}
+
 Widget buildRegisterScreen() {
-  return const ProviderScope(
-    child: MaterialApp(home: RegisterScreen()),
+  return ProviderScope(
+    overrides: [authProvider.overrideWith(_FakeAuthNotifier.new)],
+    child: const MaterialApp(home: RegisterScreen()),
   );
 }
 

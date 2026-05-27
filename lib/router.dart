@@ -2,16 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'providers/auth_provider.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/auth/register_screen.dart';
 import 'screens/map/map_screen.dart';
 import 'screens/post/create_post_screen.dart';
 import 'screens/profile/profile_screen.dart';
 
-// Derived read-only view of auth state. Overrideable in tests.
-// Will read from authProvider once real auth is implemented.
-// TODO: set back to false when testing auth flow
-final isAuthenticatedProvider = Provider<bool>((_) => true);
+// Derived read-only bool so the router and tests don't depend on AuthState directly.
+final isAuthenticatedProvider = Provider<bool>((ref) => ref.watch(authProvider) != null);
 
 class _RouterNotifier extends ChangeNotifier {
   _RouterNotifier(Ref ref) {
