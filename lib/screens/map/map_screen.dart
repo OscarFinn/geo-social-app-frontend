@@ -1,50 +1,312 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
-import 'package:geo_social/models/post.dart';
-import 'package:geo_social/models/post_stats.dart';
-import 'package:geo_social/widgets/posts/card_stack.dart';
 
-final _placeholderPosts = List.generate(
-  5,
-  (i) => Post(
-    id: '$i',
-    userId: 'u$i',
-    username: 'user$i',
-    body: 'Placeholder post $i — lorem ipsum dolor sit amet consectetur.',
-    lat: 51.5074,
-    lng: -0.1278,
-    createdAt: DateTime.now().subtract(Duration(hours: i * 3)),
-    mediaUrls: const [],
-  ),
-);
+import '../../models/discovery_cluster.dart';
+import '../../models/map_post.dart';
+import '../../models/post.dart';
+import '../../models/post_stats.dart';
+import '../../providers/discovery_provider.dart';
+import '../../providers/feed_provider.dart';
+import '../../providers/location_provider.dart';
+import '../../providers/map_posts_provider.dart';
+import '../../providers/post_stats_provider.dart';
+import '../../utils/h3_utils.dart';
+import '../../widgets/posts/card_stack.dart';
 
-final _placeholderStats = {
-  for (var i = 0; i < 5; i++)
-    '$i': PostStats(
-      postId: '$i',
-      upvotes: i * 3,
-      downvotes: i,
-      commentCount: i * 2,
-    ),
-};
+const _stackHeightFraction = 0.65;
+const _discoveryResolution = 11;
 
-class MapScreen extends StatefulWidget {
+class MapScreen extends ConsumerStatefulWidget {
   const MapScreen({super.key});
 
   @override
-  State<MapScreen> createState() => _MapScreenState();
+  ConsumerState<MapScreen> createState() => _MapScreenState();
 }
 
-class _MapScreenState extends State<MapScreen> {
-  final _controller = CardStackController();
+class _MapScreenState extends ConsumerState<MapScreen> {
+  MapLibreMapController? _controller;
+  bool _styleLoaded = false;
+
+  MapPostsKey? _mapKey;
+  DiscoveryKey? _discoveryKey;
+  int _currentResolution = 10;
+
   bool _stackVisible = false;
+  FeedKey? _feedKey;
+  int _activeCardIndex = 0;
+  final _stackController = CardStackController();
+
+  bool _hasCentredOnUser = false;
+
+  // ── Map lifecycle ──────────────────────────────────────────────────────────
+
+  void _onMapCreated(MapLibreMapController controller) {
+    _controller = controller;
+  }
+
+  Future<void> _onStyleLoaded() async {
+    final c = _controller;
+    if (c == null) return;
+
+    final empty = <String, dynamic>{
+      'type': 'FeatureCollection',
+      'features': <Map<String, dynamic>>[],
+    };
+
+    await c.addGeoJsonSource('posts-source', empty);
+    await c.addCircleLayer(
+      'posts-source',
+      'posts-layer',
+      const CircleLayerProperties(circleRadius: 16, circleColor: '#111111'),
+    );
+
+    await c.addGeoJsonSource('discovery-source', empty);
+    await c.addCircleLayer(
+      'discovery-source',
+      'discovery-layer',
+      const CircleLayerProperties(
+        circleRadius: 12,
+        circleColor: '#888888',
+        circleOpacity: 0.5,
+      ),
+    );
+
+    await c.addGeoJsonSource('feed-source', empty);
+    await c.addCircleLayer(
+      'feed-source',
+      'feed-layer',
+      const CircleLayerProperties(circleRadius: 10, circleColor: '#111111'),
+    );
+
+    if (mounted) setState(() => _styleLoaded = true);
+  }
+
+  // ── Camera ─────────────────────────────────────────────────────────────────
+
+  Future<void> _onCameraIdle() async {
+    final c = _controller;
+    if (c == null || !_styleLoaded) return;
+
+    final bounds = await c.getVisibleRegion();
+    final zoom = c.cameraPosition?.zoom ?? 10.0;
+    final resolution = resolutionForZoom(zoom);
+    final cells = viewportCells(bounds, resolution);
+
+    final position = ref.read(locationProvider).value;
+    if (position == null) return;
+
+    setState(() {
+      _currentResolution = resolution;
+      _mapKey = (
+        cells: cells,
+        resolution: resolution,
+        lat: position.latitude,
+        lng: position.longitude,
+      );
+      _discoveryKey = (lat: position.latitude, lng: position.longitude);
+    });
+  }
+
+  void _recentre() {
+    final position = ref.read(locationProvider).value;
+    if (position == null) return;
+    _controller?.animateCamera(
+      CameraUpdate.newLatLngZoom(LatLng(position.latitude, position.longitude), 14),
+    );
+  }
+
+  // ── Taps ───────────────────────────────────────────────────────────────────
+
+  void _onMapClick(Point<double> point, LatLng coords) {
+    final mapKey = _mapKey;
+    if (mapKey == null) return;
+
+    final tappedCell = cellForPoint(coords.latitude, coords.longitude, _currentResolution);
+    final cellMatch = ref
+        .read(mapPostsProvider(mapKey))
+        .value
+        ?.where((p) => p.cellId == tappedCell)
+        .firstOrNull;
+    if (cellMatch != null) {
+      _openFeed(cellMatch);
+      return;
+    }
+
+    final discoveryKey = _discoveryKey;
+    if (discoveryKey == null) return;
+    final tappedDiscovery = cellForPoint(coords.latitude, coords.longitude, _discoveryResolution);
+    final discoveryMatch = ref
+        .read(discoveryProvider(discoveryKey))
+        .value
+        ?.where((c) => c.h3R11 == tappedDiscovery)
+        .firstOrNull;
+    if (discoveryMatch != null) _showOutOfRangeSheet(discoveryMatch);
+  }
+
+  // ── Feed ───────────────────────────────────────────────────────────────────
+
+  void _openFeed(MapPost mapPost) {
+    final position = ref.read(locationProvider).value;
+    if (position == null) return;
+
+    setState(() {
+      _stackVisible = true;
+      _activeCardIndex = 0;
+      _feedKey = (
+        cell: mapPost.cellId,
+        resolution: mapPost.resolution,
+        lat: position.latitude,
+        lng: position.longitude,
+        sort: 'score',
+      );
+    });
+
+    _updateCellMarkers([]);
+
+    final stackHeight = MediaQuery.of(context).size.height * _stackHeightFraction;
+    _controller?.updateContentInsets(EdgeInsets.only(bottom: stackHeight));
+    _controller?.animateCamera(CameraUpdate.newLatLng(cellCenter(mapPost.cellId)));
+  }
+
+  void _closeStack() {
+    setState(() {
+      _stackVisible = false;
+      _activeCardIndex = 0;
+    });
+    _controller?.updateContentInsets(EdgeInsets.zero);
+    _updateFeedMarkers([]);
+
+    final mapKey = _mapKey;
+    if (mapKey != null) {
+      final posts = ref.read(mapPostsProvider(mapKey)).value;
+      if (posts != null) _updateCellMarkers(posts);
+    }
+  }
+
+  void _onCardChanged(int index) {
+    final feedKey = _feedKey;
+    if (feedKey == null) return;
+    final posts = ref.read(feedProvider(feedKey)).value?.posts;
+    if (posts == null || index >= posts.length) return;
+
+    setState(() => _activeCardIndex = index);
+    final post = posts[index];
+    _controller?.animateCamera(CameraUpdate.newLatLng(LatLng(post.lat, post.lng)));
+    _updateFeedMarkers(posts);
+  }
+
+  // ── GeoJSON updates ────────────────────────────────────────────────────────
+
+  Future<void> _updateCellMarkers(List<MapPost> posts) async {
+    if (!_styleLoaded) return;
+    await _controller?.setGeoJsonSource('posts-source', {
+      'type': 'FeatureCollection',
+      'features': [
+        for (final p in posts)
+          _point(cellCenter(p.cellId), {'cellId': p.cellId, 'postCount': p.postCount}),
+      ],
+    });
+  }
+
+  Future<void> _updateDiscoveryMarkers(List<DiscoveryCluster> clusters) async {
+    if (!_styleLoaded) return;
+    await _controller?.setGeoJsonSource('discovery-source', {
+      'type': 'FeatureCollection',
+      'features': [
+        for (final c in clusters)
+          _point(cellCenter(c.h3R11), {'postCount': c.postCount}),
+      ],
+    });
+  }
+
+  Future<void> _updateFeedMarkers(List<Post> posts) async {
+    if (!_styleLoaded) return;
+    await _controller?.setGeoJsonSource('feed-source', {
+      'type': 'FeatureCollection',
+      'features': [
+        for (int i = 0; i < posts.length; i++)
+          _point(
+            LatLng(posts[i].lat, posts[i].lng),
+            {'postId': posts[i].id, 'active': i == _activeCardIndex},
+          ),
+      ],
+    });
+  }
+
+  Map<String, dynamic> _point(LatLng position, Map<String, dynamic> properties) => {
+        'type': 'Feature',
+        'geometry': {
+          'type': 'Point',
+          'coordinates': [position.longitude, position.latitude],
+        },
+        'properties': properties,
+      };
+
+  // ── Sheets ─────────────────────────────────────────────────────────────────
+
+  void _showOutOfRangeSheet(DiscoveryCluster cluster) {
+    showModalBottomSheet(
+      context: context,
+      builder: (_) => Padding(
+        padding: const EdgeInsets.fromLTRB(24, 24, 24, 48),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('${cluster.postCount} posts here',
+                style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 8),
+            const Text('Get within 500m to read them.'),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ── Build ──────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
     final apiKey = dotenv.env['MAPTILER_API_KEY']!;
-    final styleUrl =
-        'https://api.maptiler.com/maps/streets-v2/style.json?key=$apiKey';
+    final styleUrl = 'https://api.maptiler.com/maps/streets-v2/style.json?key=$apiKey';
+
+    ref.listen(locationProvider, (_, next) {
+      next.whenData((pos) {
+        if (!_hasCentredOnUser && _controller != null) {
+          _hasCentredOnUser = true;
+          _controller!.animateCamera(
+            CameraUpdate.newLatLngZoom(LatLng(pos.latitude, pos.longitude), 14),
+          );
+        }
+      });
+    });
+
+    final mapKey = _mapKey;
+    if (mapKey != null) {
+      ref.listen(mapPostsProvider(mapKey), (_, next) {
+        if (!_stackVisible) next.whenData(_updateCellMarkers);
+      });
+    }
+
+    final discoveryKey = _discoveryKey;
+    if (discoveryKey != null) {
+      ref.listen(discoveryProvider(discoveryKey), (_, next) {
+        next.whenData(_updateDiscoveryMarkers);
+      });
+    }
+
+    final feedKey = _feedKey;
+    if (feedKey != null && _stackVisible) {
+      ref.listen(feedProvider(feedKey), (_, next) {
+        next.whenData((state) => _updateFeedMarkers(state.posts));
+      });
+    }
+
+    final stackHeight = MediaQuery.of(context).size.height * _stackHeightFraction;
 
     return Scaffold(
       key: const Key('map-screen'),
@@ -54,45 +316,68 @@ class _MapScreenState extends State<MapScreen> {
             styleString: styleUrl,
             initialCameraPosition: const CameraPosition(
               target: LatLng(51.5074, -0.1278),
-              zoom: 14,
+              zoom: 12,
             ),
+            myLocationEnabled: true,
+            myLocationTrackingMode: MyLocationTrackingMode.none,
             trackCameraPosition: true,
+            onMapCreated: _onMapCreated,
+            onStyleLoadedCallback: _onStyleLoaded,
+            onCameraIdle: _onCameraIdle,
+            onMapClick: _onMapClick,
           ),
-          // Placeholder post marker — will be replaced by real hex/cluster markers
-          Center(
-            child: GestureDetector(
-              onTap: () => setState(() => _stackVisible = true),
-              child: Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: Colors.black,
-                  border: Border.all(color: Colors.white, width: 2),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: const Center(
-                  child: Text('5',
-                      style: TextStyle(
-                          color: Colors.white, fontWeight: FontWeight.bold)),
-                ),
+          if (!_stackVisible)
+            Positioned(
+              right: 16,
+              bottom: 32,
+              child: FloatingActionButton.small(
+                onPressed: _recentre,
+                child: const Icon(Icons.my_location),
               ),
             ),
-          ),
-          if (_stackVisible)
+          if (_stackVisible && feedKey != null)
             Positioned(
               left: 0,
               right: 0,
               bottom: 0,
-              height: MediaQuery.of(context).size.height * 0.7,
-              child: CardStack(
-                posts: _placeholderPosts,
-                stats: _placeholderStats,
-                controller: _controller,
-                onDismiss: () => setState(() => _stackVisible = false),
-              ),
+              height: stackHeight,
+              child: _buildStack(feedKey),
             ),
         ],
       ),
+    );
+  }
+
+  Widget _buildStack(FeedKey feedKey) {
+    final feedState = ref.watch(feedProvider(feedKey));
+    return feedState.when(
+      loading: () => const ColoredBox(
+        color: Colors.white,
+        child: Center(child: CircularProgressIndicator()),
+      ),
+      error: (_, _) => const ColoredBox(
+        color: Colors.white,
+        child: Center(child: Text('Could not load posts')),
+      ),
+      data: (state) {
+        if (state.posts.isEmpty) {
+          return const ColoredBox(
+            color: Colors.white,
+            child: Center(child: Text('No posts in this area')),
+          );
+        }
+        return CardStack(
+          posts: state.posts,
+          stats: {
+            for (final p in state.posts)
+              p.id: ref.watch(postStatsProvider(p.id)) ??
+                  PostStats(postId: p.id, upvotes: 0, downvotes: 0, commentCount: 0),
+          },
+          controller: _stackController,
+          onDismiss: _closeStack,
+          onCardChanged: _onCardChanged,
+        );
+      },
     );
   }
 }

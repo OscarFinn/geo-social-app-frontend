@@ -18,12 +18,14 @@ class CardStack extends StatefulWidget {
     required this.stats,
     required this.controller,
     required this.onDismiss,
+    this.onCardChanged,
   });
 
   final List<Post> posts;
   final Map<String, PostStats> stats;
   final CardStackController controller;
   final VoidCallback onDismiss;
+  final void Function(int index)? onCardChanged;
 
   @override
   State<CardStack> createState() => _CardStackState();
@@ -47,12 +49,14 @@ class _CardStackState extends State<CardStack> {
   void _next() {
     if (_index < widget.posts.length - 1) {
       setState(() => _index++);
+      widget.onCardChanged?.call(_index);
     }
   }
 
   void _previous() {
     if (_index > 0) {
       setState(() => _index--);
+      widget.onCardChanged?.call(_index);
     }
   }
 
