@@ -18,7 +18,6 @@ import '../../utils/h3_utils.dart';
 import '../../widgets/posts/card_stack.dart';
 
 const _stackHeightFraction = 0.65;
-const _discoveryResolution = 11;
 
 class MapScreen extends ConsumerStatefulWidget {
   const MapScreen({super.key});
@@ -33,7 +32,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   MapPostsKey? _mapKey;
   DiscoveryKey? _discoveryKey;
-  int _currentResolution = 10;
 
   bool _stackVisible = false;
   FeedKey? _feedKey;
@@ -41,48 +39,93 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   final _stackController = CardStackController();
 
   bool _hasCentredOnUser = false;
+  double _currentZoom = 0;
 
   // ── Map lifecycle ──────────────────────────────────────────────────────────
 
   void _onMapCreated(MapLibreMapController controller) {
     _controller = controller;
+    controller.onFeatureTapped.add(_onFeatureTapped);
+  }
+
+  void _onFeatureTapped(
+    Point<double> point,
+    LatLng coords,
+    String id,
+    String layerId,
+    dynamic annotation,
+  ) {
+    final mapKey = _mapKey;
+    if (layerId == 'posts-layer' && mapKey != null) {
+      final match = ref
+          .read(mapPostsProvider(mapKey))
+          .value
+          ?.where((p) => p.cellId == id)
+          .firstOrNull;
+      if (match != null) _openFeed(match);
+    } else if (layerId == 'discovery-layer') {
+      final discoveryKey = _discoveryKey;
+      if (discoveryKey == null) return;
+      final match = ref
+          .read(discoveryProvider(discoveryKey))
+          .value
+          ?.where((c) => c.cellId == id)
+          .firstOrNull;
+      if (match != null) _showOutOfRangeSheet(match);
+    }
   }
 
   Future<void> _onStyleLoaded() async {
     final c = _controller;
     if (c == null) return;
 
-    final empty = <String, dynamic>{
-      'type': 'FeatureCollection',
-      'features': <Map<String, dynamic>>[],
-    };
+    try {
+      final empty = <String, dynamic>{
+        'type': 'FeatureCollection',
+        'features': <Map<String, dynamic>>[],
+      };
 
-    await c.addGeoJsonSource('posts-source', empty);
-    await c.addCircleLayer(
-      'posts-source',
-      'posts-layer',
-      const CircleLayerProperties(circleRadius: 16, circleColor: '#111111'),
-    );
+      await c.addGeoJsonSource('posts-source', empty);
+      await c.addCircleLayer(
+        'posts-source',
+        'posts-layer',
+        const CircleLayerProperties(circleRadius: 20, circleColor: '#111111'),
+      );
+      await c.addSymbolLayer(
+        'posts-source',
+        'posts-count-layer',
+        const SymbolLayerProperties(
+          textField: [Expressions.get, 'postCount'],
+          textSize: 12,
+          textColor: '#ffffff',
+          textIgnorePlacement: true,
+          textAllowOverlap: true,
+        ),
+        enableInteraction: false,
+      );
 
-    await c.addGeoJsonSource('discovery-source', empty);
-    await c.addCircleLayer(
-      'discovery-source',
-      'discovery-layer',
-      const CircleLayerProperties(
-        circleRadius: 12,
-        circleColor: '#888888',
-        circleOpacity: 0.5,
-      ),
-    );
+      await c.addGeoJsonSource('discovery-source', empty);
+      await c.addCircleLayer(
+        'discovery-source',
+        'discovery-layer',
+        const CircleLayerProperties(
+          circleRadius: 12,
+          circleColor: '#888888',
+          circleOpacity: 0.5,
+        ),
+      );
 
-    await c.addGeoJsonSource('feed-source', empty);
-    await c.addCircleLayer(
-      'feed-source',
-      'feed-layer',
-      const CircleLayerProperties(circleRadius: 10, circleColor: '#111111'),
-    );
+      await c.addGeoJsonSource('feed-source', empty);
+      await c.addCircleLayer(
+        'feed-source',
+        'feed-layer',
+        const CircleLayerProperties(circleRadius: 10, circleColor: '#111111'),
+      );
 
-    if (mounted) setState(() => _styleLoaded = true);
+      if (mounted) setState(() => _styleLoaded = true);
+    } catch (e, st) {
+      debugPrint('[STYLE] ERROR: $e\n$st');
+    }
   }
 
   // ── Camera ─────────────────────────────────────────────────────────────────
@@ -95,12 +138,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final zoom = c.cameraPosition?.zoom ?? 10.0;
     final resolution = resolutionForZoom(zoom);
     final cells = viewportCells(bounds, resolution);
+    setState(() => _currentZoom = zoom);
 
     final position = ref.read(locationProvider).value;
     if (position == null) return;
 
     setState(() {
-      _currentResolution = resolution;
       _mapKey = (
         cells: cells,
         resolution: resolution,
@@ -115,37 +158,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final position = ref.read(locationProvider).value;
     if (position == null) return;
     _controller?.animateCamera(
-      CameraUpdate.newLatLngZoom(LatLng(position.latitude, position.longitude), 14),
+      CameraUpdate.newLatLng(LatLng(position.latitude, position.longitude)),
     );
   }
 
   // ── Taps ───────────────────────────────────────────────────────────────────
-
-  void _onMapClick(Point<double> point, LatLng coords) {
-    final mapKey = _mapKey;
-    if (mapKey == null) return;
-
-    final tappedCell = cellForPoint(coords.latitude, coords.longitude, _currentResolution);
-    final cellMatch = ref
-        .read(mapPostsProvider(mapKey))
-        .value
-        ?.where((p) => p.cellId == tappedCell)
-        .firstOrNull;
-    if (cellMatch != null) {
-      _openFeed(cellMatch);
-      return;
-    }
-
-    final discoveryKey = _discoveryKey;
-    if (discoveryKey == null) return;
-    final tappedDiscovery = cellForPoint(coords.latitude, coords.longitude, _discoveryResolution);
-    final discoveryMatch = ref
-        .read(discoveryProvider(discoveryKey))
-        .value
-        ?.where((c) => c.h3R11 == tappedDiscovery)
-        .firstOrNull;
-    if (discoveryMatch != null) _showOutOfRangeSheet(discoveryMatch);
-  }
 
   // ── Feed ───────────────────────────────────────────────────────────────────
 
@@ -218,7 +235,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       'type': 'FeatureCollection',
       'features': [
         for (final c in clusters)
-          _point(cellCenter(c.h3R11), {'postCount': c.postCount}),
+          _point(cellCenter(c.cellId), {'postCount': c.postCount}),
       ],
     });
   }
@@ -239,6 +256,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   Map<String, dynamic> _point(LatLng position, Map<String, dynamic> properties) => {
         'type': 'Feature',
+        'id': properties['cellId'] ?? properties['postId'],
         'geometry': {
           'type': 'Point',
           'coordinates': [position.longitude, position.latitude],
@@ -324,7 +342,29 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             onMapCreated: _onMapCreated,
             onStyleLoadedCallback: _onStyleLoaded,
             onCameraIdle: _onCameraIdle,
-            onMapClick: _onMapClick,
+          ),
+          // TODO: remove before release
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: SafeArea(
+              child: Center(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Colors.black54,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    child: Text(
+                      'z${_currentZoom.toStringAsFixed(1)}  r${resolutionForZoom(_currentZoom)}',
+                      style: const TextStyle(color: Colors.white, fontSize: 12),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ),
           if (!_stackVisible)
             Positioned(

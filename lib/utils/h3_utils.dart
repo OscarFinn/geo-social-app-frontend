@@ -1,13 +1,15 @@
-import 'package:h3_dart/h3_dart.dart';
+import 'package:h3_flutter/h3_flutter.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
-final _h3 = H3Factory().process();
+final _h3 = H3Factory().load();
 
 int resolutionForZoom(double zoom) {
-  if (zoom < 11) return 9;
-  if (zoom < 13) return 10;
-  if (zoom < 15) return 11;
-  return 12;
+  if (zoom < 16) return 9;
+  if (zoom < 17) return 10;
+  if (zoom < 18) return 11;
+  if (zoom < 19) return 12;
+  if (zoom < 20) return 13;
+  return 14;
 }
 
 List<String> viewportCells(
