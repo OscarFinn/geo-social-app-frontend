@@ -1,12 +1,12 @@
 class DiscoveryCluster {
-  const DiscoveryCluster({required this.h3R11, required this.postCount});
+  const DiscoveryCluster({required this.cellId, required this.postCount});
 
-  final String h3R11;
+  final String cellId;
   final int postCount;
 
   factory DiscoveryCluster.fromJson(Map<String, dynamic> json) =>
       DiscoveryCluster(
-        h3R11: json['h3_r11'] as String,
+        cellId: json['cell_id'] as String,
         postCount: json['post_count'] as int,
       );
 }
