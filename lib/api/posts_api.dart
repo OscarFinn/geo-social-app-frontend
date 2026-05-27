@@ -20,9 +20,9 @@ Future<List<MapPost>> getMapPosts({
     'lat': lat,
     'lng': lng,
     'sort': sort,
-    'from': from,
-    'to': to,
-    'months': months?.join(','),
+    if (from != null) 'from': from,
+    if (to != null) 'to': to,
+    if (months != null) 'months': months.join(','),
   });
   return (response.data as List)
       .map((e) => MapPost.fromJson(e as Map<String, dynamic>))
@@ -39,9 +39,9 @@ Future<List<DiscoveryCluster>> getDiscovery({
   final response = await dio.get('/posts/discovery', queryParameters: {
     'lat': lat,
     'lng': lng,
-    'from': from,
-    'to': to,
-    'months': months?.join(','),
+    if (from != null) 'from': from,
+    if (to != null) 'to': to,
+    if (months != null) 'months': months.join(','),
   });
   return (response.data as List)
       .map((e) => DiscoveryCluster.fromJson(e as Map<String, dynamic>))
@@ -68,9 +68,9 @@ Future<(List<Post>, Map<String, PostStats>)> getFeed({
     'sort': sort,
     'limit': limit,
     'offset': offset,
-    'from': from,
-    'to': to,
-    'months': months?.join(','),
+    if (from != null) 'from': from,
+    if (to != null) 'to': to,
+    if (months != null) 'months': months.join(','),
   });
   return _parsePostList(response.data as List);
 }
