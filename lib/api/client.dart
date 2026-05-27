@@ -1,8 +1,9 @@
 import 'package:dio/dio.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 final dio = Dio(BaseOptions(
-  baseUrl: 'http://localhost:3000',
+  baseUrl: dotenv.env['API_BASE_URL']!,
   connectTimeout: const Duration(seconds: 10),
   receiveTimeout: const Duration(seconds: 10),
 ))..interceptors.add(InterceptorsWrapper(
