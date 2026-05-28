@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/providers/auth_provider.dart';
 import 'package:geo_social/screens/post/create_post_screen.dart';
+import 'package:geo_social/utils/geo_utils.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 // Mounts the post form directly at a known position, bypassing the map step.
@@ -19,7 +20,7 @@ Widget buildPostForm(LatLng position) {
       home: PostFormStep(
         position: position,
         onBack: () {},
-        onSubmit: (_, __) async {},
+        onSubmit: (_, _) async {},
       ),
     ),
   );
@@ -27,6 +28,46 @@ Widget buildPostForm(LatLng position) {
 
 void main() {
   setUpAll(() => dotenv.loadFromString(envString: 'MAPTILER_API_KEY=test\nAPI_BASE_URL=http://localhost:3000'));
+
+  // ── Pure function tests ────────────────────────────────────────────────────
+
+  test('geoPixelRadius returns sensible value at zoom 18 and UK latitude', () {
+    final r = geoPixelRadius(25, 18, 51.5);
+    expect(r, greaterThan(50));
+    expect(r, lessThan(100));
+  });
+
+  group('clampToCircle', () {
+    test('offset within radius is returned unchanged', () {
+      const center = Offset(100, 100);
+      const offset = Offset(105, 105);
+      expect(clampToCircle(offset, center, 20), equals(offset));
+    });
+
+    test('offset exactly on boundary is returned unchanged', () {
+      const center = Offset(0, 0);
+      const offset = Offset(20, 0);
+      expect(clampToCircle(offset, center, 20), equals(offset));
+    });
+
+    test('offset outside radius is clamped to boundary distance', () {
+      const center = Offset(0, 0);
+      const offset = Offset(100, 0);
+      final result = clampToCircle(offset, center, 50);
+      expect((result - center).distance, closeTo(50, 0.001));
+    });
+
+    test('clamped offset preserves direction toward original point', () {
+      const center = Offset(0, 0);
+      const offset = Offset(30, 40); // 50px from center, direction (0.6, 0.8)
+      final result = clampToCircle(offset, center, 25);
+      expect((result - center).distance, closeTo(25, 0.001));
+      expect(result.dx, closeTo(15, 0.001)); // 25 × 0.6
+      expect(result.dy, closeTo(20, 0.001)); // 25 × 0.8
+    });
+  });
+
+  // ── Widget tests ───────────────────────────────────────────────────────────
 
   const position = LatLng(51.5074, -0.1278);
 
@@ -59,7 +100,7 @@ void main() {
         home: PostFormStep(
           position: position,
           onBack: () => backCalled = true,
-          onSubmit: (_, __) async {},
+          onSubmit: (_, _) async {},
         ),
       ),
     ));

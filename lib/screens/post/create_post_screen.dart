@@ -1,16 +1,19 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../../api/posts_api.dart';
 import '../../providers/location_provider.dart';
 import '../../providers/map_posts_provider.dart';
+import '../../utils/geo_utils.dart';
 
 const _maxLength = 500;
-const _maxPinDistanceMetres = 25.0;
+const _maxPinDistanceMetres = 40.0;
+const _pickerZoom = 18.0;
 
 // ── Step 1: location picker ────────────────────────────────────────────────
 
@@ -26,29 +29,46 @@ class _LocationPickerStep extends ConsumerStatefulWidget {
 class _LocationPickerStepState extends ConsumerState<_LocationPickerStep> {
   MapLibreMapController? _controller;
   bool _styleLoaded = false;
+  bool _confirming = false;
 
-  void _confirm() {
-    final target = _controller?.cameraPosition?.target;
-    if (target == null) return;
+  // Locked when the screen opens — never updated again.
+  LatLng? _gpsLatLng;
+  double _pixelRadius = 67.0; // fallback before GPS is known
 
-    // Validate the pin hasn't been moved more than 25m from the GPS fix.
-    final gpsPosition = ref.read(locationProvider).value;
-    if (gpsPosition != null) {
-      final distance = Geolocator.distanceBetween(
-        gpsPosition.latitude,
-        gpsPosition.longitude,
-        target.latitude,
-        target.longitude,
-      );
-      if (distance > _maxPinDistanceMetres) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Pin must be within 25m of your location')),
-        );
-        return;
-      }
+  // Only the ValueListenableBuilder for the pin icon rebuilds on drag.
+  final _pinOffset = ValueNotifier<Offset>(Offset.zero);
+  bool _pinInitialised = false;
+
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_pinInitialised) return;
+    _pinInitialised = true;
+
+    final size = MediaQuery.of(context).size;
+    _pinOffset.value = Offset(size.width / 2, size.height / 2);
+
+    final gps = ref.read(locationProvider).value;
+    if (gps != null) {
+      _gpsLatLng = LatLng(gps.latitude, gps.longitude);
+      _pixelRadius = geoPixelRadius(_maxPinDistanceMetres, _pickerZoom, gps.latitude);
     }
+  }
 
-    widget.onConfirm(target);
+  @override
+  void dispose() {
+    _pinOffset.dispose();
+    super.dispose();
+  }
+
+  Future<void> _confirm() async {
+    final controller = _controller;
+    if (controller == null || _confirming) return;
+    setState(() => _confirming = true);
+    final pos = _pinOffset.value;
+    final latLng = await controller.toLatLng(Point(pos.dx, pos.dy));
+    if (mounted) widget.onConfirm(latLng);
   }
 
   @override
@@ -56,46 +76,83 @@ class _LocationPickerStepState extends ConsumerState<_LocationPickerStep> {
     final apiKey = dotenv.env['MAPTILER_API_KEY']!;
     final styleUrl = 'https://api.maptiler.com/maps/streets-v2/style.json?key=$apiKey';
 
-    final position = ref.watch(locationProvider).value;
-    final initial = position != null
-        ? LatLng(position.latitude, position.longitude)
-        : const LatLng(51.5074, -0.1278);
+    final size = MediaQuery.of(context).size;
+    final screenCenter = Offset(size.width / 2, size.height / 2);
+
+    final initialTarget = _gpsLatLng ?? const LatLng(51.5074, -0.1278);
 
     return Scaffold(
-      body: Stack(
-        children: [
-          MapLibreMap(
-            styleString: styleUrl,
-            initialCameraPosition: CameraPosition(target: initial, zoom: 18),
-            myLocationEnabled: true,
-            myLocationTrackingMode: MyLocationTrackingMode.none,
-            trackCameraPosition: true,
-            onMapCreated: (c) => _controller = c,
-            onStyleLoadedCallback: () => setState(() => _styleLoaded = true),
-          ),
-          // Pin is a static overlay — the map moves under it, so wherever
-          // it sits is always the camera centre.
-          const Center(
-            child: Icon(Icons.location_pin, size: 48, color: Colors.black),
-          ),
-          Positioned(
-            left: 16,
-            right: 16,
-            bottom: 24 + MediaQuery.of(context).padding.bottom,
-            child: ElevatedButton(
-              onPressed: _styleLoaded ? _confirm : null,
-              child: const Text('Confirm location'),
+      body: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onPanUpdate: (details) {
+          final newPos = _pinOffset.value + details.delta;
+          _pinOffset.value = clampToCircle(newPos, screenCenter, _pixelRadius);
+        },
+        child: Stack(
+          children: [
+            MapLibreMap(
+              styleString: styleUrl,
+              initialCameraPosition: CameraPosition(target: initialTarget, zoom: _pickerZoom),
+              myLocationEnabled: true,
+              myLocationTrackingMode: MyLocationTrackingMode.none,
+              trackCameraPosition: false,
+              scrollGesturesEnabled: false,
+              zoomGesturesEnabled: false,
+              rotateGesturesEnabled: false,
+              tiltGesturesEnabled: false,
+              doubleClickZoomEnabled: false,
+              onMapCreated: (c) => _controller = c,
+              onStyleLoadedCallback: () => setState(() => _styleLoaded = true),
             ),
-          ),
-          Positioned(
-            top: MediaQuery.of(context).padding.top + 8,
-            left: 8,
-            child: IconButton.filledTonal(
-              icon: const Icon(Icons.close),
-              onPressed: () => context.pop(),
+            // 25 m boundary circle — static, never rebuilds.
+            Center(
+              child: SizedBox(
+                width: _pixelRadius * 2,
+                height: _pixelRadius * 2,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.black, width: 1.5),
+                    color: Colors.black.withValues(alpha: 0.08),
+                  ),
+                ),
+              ),
             ),
-          ),
-        ],
+            // Only this widget rebuilds when the pin moves.
+            ValueListenableBuilder<Offset>(
+              valueListenable: _pinOffset,
+              builder: (_, offset, _) => Positioned(
+                left: offset.dx - 6,
+                top: offset.dy - 6,
+                child: Container(
+                  width: 12,
+                  height: 12,
+                  decoration: const BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.black,
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              top: MediaQuery.of(context).padding.top + 8,
+              left: 8,
+              child: IconButton.filledTonal(
+                icon: const Icon(Icons.close),
+                onPressed: () => context.pop(),
+              ),
+            ),
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: 24 + MediaQuery.of(context).padding.bottom,
+              child: ElevatedButton(
+                onPressed: _styleLoaded && !_confirming ? _confirm : null,
+                child: const Text('Confirm location'),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -172,7 +229,7 @@ class _PostFormStepState extends State<PostFormStep> {
                   tiltGesturesEnabled: false,
                   doubleClickZoomEnabled: false,
                   myLocationEnabled: false,
-                  onMapClick: (_, __) => widget.onBack(),
+                  onMapClick: (_, _) => widget.onBack(),
                 ),
                 const Center(
                   child: Icon(Icons.location_pin, size: 48, color: Colors.black),
