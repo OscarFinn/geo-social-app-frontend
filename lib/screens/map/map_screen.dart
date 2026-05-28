@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../../models/discovery_cluster.dart';
@@ -366,15 +367,46 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               ),
             ),
           ),
-          if (!_stackVisible)
+          if (!_stackVisible) ...[
+            // Recentre sits above the bottom FAB row, right-aligned
             Positioned(
               right: 16,
-              bottom: 32,
+              bottom: 100 + MediaQuery.of(context).padding.bottom,
               child: FloatingActionButton.small(
+                heroTag: 'recentre',
                 onPressed: _recentre,
                 child: const Icon(Icons.my_location),
               ),
             ),
+            // Filter · Create · Profile
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 24 + MediaQuery.of(context).padding.bottom,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  FloatingActionButton.small(
+                    heroTag: 'filter',
+                    onPressed: () {},
+                    child: const Icon(Icons.tune),
+                  ),
+                  const SizedBox(width: 16),
+                  FloatingActionButton(
+                    heroTag: 'create',
+                    onPressed: () => context.push('/create'),
+                    child: const Icon(Icons.add),
+                  ),
+                  const SizedBox(width: 16),
+                  FloatingActionButton.small(
+                    heroTag: 'profile',
+                    onPressed: () => context.push('/profile'),
+                    child: const Icon(Icons.person),
+                  ),
+                ],
+              ),
+            ),
+          ],
           if (_stackVisible && feedKey != null)
             Positioned(
               left: 0,
