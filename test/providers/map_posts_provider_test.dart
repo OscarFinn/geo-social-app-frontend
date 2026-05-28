@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geo_social/models/filter_state.dart';
 import 'package:geo_social/models/map_post.dart';
 import 'package:geo_social/providers/map_posts_provider.dart';
 
@@ -14,6 +15,7 @@ class FakeMapPostsApi implements MapPostsApi {
     required int resolution,
     required double lat,
     required double lng,
+    required FilterState filter,
   }) async =>
       result;
 }
@@ -31,6 +33,7 @@ const _key = (
   resolution: 12,
   lat: 51.5,
   lng: -0.1,
+  filter: FilterState(),
 );
 
 void main() {
@@ -57,7 +60,7 @@ void main() {
 
     group('given an empty viewport', () {
       test('when built with no cells, then state is an empty list', () async {
-        const emptyKey = (cells: <String>[], resolution: 12, lat: 51.5, lng: -0.1);
+        const emptyKey = (cells: <String>[], resolution: 12, lat: 51.5, lng: -0.1, filter: FilterState());
 
         final container = ProviderContainer(overrides: [
           mapPostsApiProvider.overrideWithValue(FakeMapPostsApi(result: [])),

@@ -12,11 +12,13 @@ import '../../models/post.dart';
 import '../../models/post_stats.dart';
 import '../../providers/discovery_provider.dart';
 import '../../providers/feed_provider.dart';
+import '../../providers/filter_provider.dart';
 import '../../providers/location_provider.dart';
 import '../../providers/map_posts_provider.dart';
 import '../../providers/post_stats_provider.dart';
 import '../../utils/h3_utils.dart';
 import '../../widgets/posts/card_stack.dart';
+import '../filter/filter_sheet.dart';
 
 const _stackHeightFraction = 0.65;
 
@@ -144,14 +146,21 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final position = ref.read(locationProvider).value;
     if (position == null) return;
 
+    final filter = ref.read(filterProvider);
+
     setState(() {
       _mapKey = (
         cells: cells,
         resolution: resolution,
         lat: position.latitude,
         lng: position.longitude,
+        filter: filter,
       );
-      _discoveryKey = (lat: position.latitude, lng: position.longitude);
+      _discoveryKey = (
+        lat: position.latitude,
+        lng: position.longitude,
+        filter: filter,
+      );
     });
   }
 
@@ -179,7 +188,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         resolution: mapPost.resolution,
         lat: position.latitude,
         lng: position.longitude,
-        sort: 'score',
+        filter: ref.read(filterProvider),
       );
     });
 
@@ -304,6 +313,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       });
     });
 
+
     final mapKey = _mapKey;
     if (mapKey != null) {
       ref.listen(mapPostsProvider(mapKey), (_, next) {
@@ -393,7 +403,14 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                 children: [
                   FloatingActionButton.small(
                     heroTag: 'filter',
-                    onPressed: () {},
+                    onPressed: () async {
+                      await showModalBottomSheet(
+                        context: context,
+                        isScrollControlled: true,
+                        builder: (_) => const FilterSheet(),
+                      );
+                      _onCameraIdle();
+                    },
                     child: const Icon(Icons.tune),
                   ),
                   const SizedBox(width: 16),

@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/posts_api.dart' as posts_api;
+import '../models/filter_state.dart';
 import '../models/post.dart';
 import '../models/post_stats.dart';
 import 'post_stats_provider.dart';
@@ -10,7 +11,7 @@ typedef FeedKey = ({
   int resolution,
   double lat,
   double lng,
-  String sort,
+  FilterState filter,
 });
 
 class FeedState {
@@ -30,7 +31,7 @@ abstract class FeedApi {
     required int resolution,
     required double lat,
     required double lng,
-    required String sort,
+    required FilterState filter,
     int limit = 50,
     int offset = 0,
   });
@@ -54,7 +55,7 @@ class _RealFeedApi implements FeedApi {
     required int resolution,
     required double lat,
     required double lng,
-    required String sort,
+    required FilterState filter,
     int limit = 50,
     int offset = 0,
   }) =>
@@ -63,7 +64,9 @@ class _RealFeedApi implements FeedApi {
         resolution: resolution,
         lat: lat,
         lng: lng,
-        sort: sort,
+        sort: filter.sort,
+        from: filter.from,
+        months: filter.months,
         limit: limit,
         offset: offset,
       );
@@ -104,7 +107,7 @@ class FeedNotifier extends AsyncNotifier<FeedState> {
           resolution: _key.resolution,
           lat: _key.lat,
           lng: _key.lng,
-          sort: _key.sort,
+          filter: _key.filter,
         );
     _seedStats(stats);
     _nextSince = DateTime.now().toUtc();
@@ -144,7 +147,7 @@ class FeedNotifier extends AsyncNotifier<FeedState> {
           resolution: _key.resolution,
           lat: _key.lat,
           lng: _key.lng,
-          sort: _key.sort,
+          filter: _key.filter,
         );
     _seedStats(stats);
     _nextSince = DateTime.now().toUtc();

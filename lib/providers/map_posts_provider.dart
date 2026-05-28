@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/posts_api.dart' as posts_api;
+import '../models/filter_state.dart';
 import '../models/map_post.dart';
 
 typedef MapPostsKey = ({
@@ -8,6 +9,7 @@ typedef MapPostsKey = ({
   int resolution,
   double lat,
   double lng,
+  FilterState filter,
 });
 
 abstract class MapPostsApi {
@@ -16,6 +18,7 @@ abstract class MapPostsApi {
     required int resolution,
     required double lat,
     required double lng,
+    required FilterState filter,
   });
 }
 
@@ -26,12 +29,16 @@ class _RealMapPostsApi implements MapPostsApi {
     required int resolution,
     required double lat,
     required double lng,
+    required FilterState filter,
   }) =>
       posts_api.getMapPosts(
         cells: cells,
         resolution: resolution,
         lat: lat,
         lng: lng,
+        sort: filter.sort,
+        from: filter.from,
+        months: filter.months,
       );
 }
 
@@ -48,6 +55,7 @@ class MapPostsNotifier extends AsyncNotifier<List<MapPost>> {
         resolution: _key.resolution,
         lat: _key.lat,
         lng: _key.lng,
+        filter: _key.filter,
       );
 }
 

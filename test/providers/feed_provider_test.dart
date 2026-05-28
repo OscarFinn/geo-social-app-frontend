@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geo_social/models/filter_state.dart';
 import 'package:geo_social/models/post.dart';
 import 'package:geo_social/models/post_stats.dart';
 import 'package:geo_social/providers/feed_provider.dart';
@@ -31,7 +32,7 @@ class FakeFeedApi implements FeedApi {
     required int resolution,
     required double lat,
     required double lng,
-    required String sort,
+    required FilterState filter,
     int limit = 50,
     int offset = 0,
   }) async {
@@ -82,7 +83,7 @@ const _key = (
   resolution: 12,
   lat: 51.5,
   lng: -0.1,
-  sort: 'new',
+  filter: FilterState(sort: 'new'),
 );
 
 
