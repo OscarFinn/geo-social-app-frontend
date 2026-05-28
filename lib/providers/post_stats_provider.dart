@@ -14,9 +14,9 @@ class PostStatsNotifier extends Notifier<PostStats?> {
     state = stats;
   }
 
-  Future<void> vote(String direction) async {
+  Future<void> vote(String direction) {
     final current = state;
-    if (current == null) return;
+    if (current == null) return Future.value();
 
     final removing = current.userVote == direction;
     final delta = removing
@@ -24,13 +24,16 @@ class PostStatsNotifier extends Notifier<PostStats?> {
         : current.userVote == null
             ? (direction == 'up' ? 1 : -1)
             : (direction == 'up' ? 2 : -2);
-    final optimistic = current.copyWith(
+
+    state = current.copyWith(
       userVote: removing ? null : direction,
       optimisticVote: current.optimisticVote + delta,
     );
 
-    state = optimistic;
+    return _callApi(direction, removing, current);
+  }
 
+  Future<void> _callApi(String direction, bool removing, PostStats previous) async {
     try {
       if (removing) {
         await posts_api.removeVote(_postId);
@@ -38,7 +41,7 @@ class PostStatsNotifier extends Notifier<PostStats?> {
         await posts_api.vote(id: _postId, direction: direction);
       }
     } catch (_) {
-      state = current;
+      state = previous;
     }
   }
 }
