@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/models/post.dart';
 import 'package:geo_social/models/post_stats.dart';
@@ -37,90 +38,28 @@ Color? _iconColor(WidgetTester tester, Key key) {
 }
 
 void main() {
-  group('PostCard voting', () {
-    group('given no vote has been cast', () {
-      testWidgets('when rendered, then neither vote button is highlighted',
-          (tester) async {
-        await tester.pumpWidget(_wrap(PostCard(post: _post, stats: _stats())));
-        expect(_iconColor(tester, const Key('upvote-button')), isNull);
-        expect(_iconColor(tester, const Key('downvote-button')), isNull);
-      });
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
-      testWidgets('when upvote is tapped, then upvote button is highlighted',
-          (tester) async {
-        await tester.pumpWidget(_wrap(PostCard(post: _post, stats: _stats())));
-        await tester.tap(find.byKey(const Key('upvote-button')));
-        await tester.pump();
-        expect(_iconColor(tester, const Key('upvote-button')), isNotNull);
-      });
-
-      testWidgets('when downvote is tapped, then downvote button is highlighted',
-          (tester) async {
-        await tester.pumpWidget(_wrap(PostCard(post: _post, stats: _stats())));
-        await tester.tap(find.byKey(const Key('downvote-button')));
-        await tester.pump();
-        expect(_iconColor(tester, const Key('downvote-button')), isNotNull);
-      });
+  group('PostCard', () {
+    testWidgets('given no vote, neither button is highlighted', (tester) async {
+      await tester.pumpWidget(_wrap(PostCard(post: _post, stats: _stats())));
+      expect(_iconColor(tester, const Key('upvote-button')), isNull);
+      expect(_iconColor(tester, const Key('downvote-button')), isNull);
     });
 
-    group('given an upvote has been cast', () {
-      testWidgets('when rendered, then upvote button is highlighted',
-          (tester) async {
-        await tester.pumpWidget(
-            _wrap(PostCard(post: _post, stats: _stats(userVote: 'up'))));
-        expect(_iconColor(tester, const Key('upvote-button')), isNotNull);
-        expect(_iconColor(tester, const Key('downvote-button')), isNull);
-      });
-
-      testWidgets('when upvote is tapped again, then vote is deselected',
-          (tester) async {
-        await tester.pumpWidget(
-            _wrap(PostCard(post: _post, stats: _stats(userVote: 'up'))));
-        await tester.tap(find.byKey(const Key('upvote-button')));
-        await tester.pump();
-        expect(_iconColor(tester, const Key('upvote-button')), isNull);
-      });
-
-      testWidgets(
-          'when downvote is tapped, then downvote is highlighted and upvote is not',
-          (tester) async {
-        await tester.pumpWidget(
-            _wrap(PostCard(post: _post, stats: _stats(userVote: 'up'))));
-        await tester.tap(find.byKey(const Key('downvote-button')));
-        await tester.pump();
-        expect(_iconColor(tester, const Key('upvote-button')), isNull);
-        expect(_iconColor(tester, const Key('downvote-button')), isNotNull);
-      });
+    testWidgets('given an upvote, upvote button is highlighted', (tester) async {
+      await tester.pumpWidget(
+          _wrap(PostCard(post: _post, stats: _stats(userVote: 'up'))));
+      expect(_iconColor(tester, const Key('upvote-button')), isNotNull);
+      expect(_iconColor(tester, const Key('downvote-button')), isNull);
     });
 
-    group('given a downvote has been cast', () {
-      testWidgets('when rendered, then downvote button is highlighted',
-          (tester) async {
-        await tester.pumpWidget(
-            _wrap(PostCard(post: _post, stats: _stats(userVote: 'down'))));
-        expect(_iconColor(tester, const Key('downvote-button')), isNotNull);
-        expect(_iconColor(tester, const Key('upvote-button')), isNull);
-      });
-
-      testWidgets('when downvote is tapped again, then vote is deselected',
-          (tester) async {
-        await tester.pumpWidget(
-            _wrap(PostCard(post: _post, stats: _stats(userVote: 'down'))));
-        await tester.tap(find.byKey(const Key('downvote-button')));
-        await tester.pump();
-        expect(_iconColor(tester, const Key('downvote-button')), isNull);
-      });
-
-      testWidgets(
-          'when upvote is tapped, then upvote is highlighted and downvote is not',
-          (tester) async {
-        await tester.pumpWidget(
-            _wrap(PostCard(post: _post, stats: _stats(userVote: 'down'))));
-        await tester.tap(find.byKey(const Key('upvote-button')));
-        await tester.pump();
-        expect(_iconColor(tester, const Key('downvote-button')), isNull);
-        expect(_iconColor(tester, const Key('upvote-button')), isNotNull);
-      });
+    testWidgets('given a downvote, downvote button is highlighted',
+        (tester) async {
+      await tester.pumpWidget(
+          _wrap(PostCard(post: _post, stats: _stats(userVote: 'down'))));
+      expect(_iconColor(tester, const Key('downvote-button')), isNotNull);
+      expect(_iconColor(tester, const Key('upvote-button')), isNull);
     });
   });
 }

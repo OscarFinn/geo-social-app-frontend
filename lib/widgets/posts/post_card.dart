@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:geo_social/api/posts_api.dart' as posts_api;
 import 'package:geo_social/models/post.dart';
 import 'package:geo_social/models/post_stats.dart';
 import 'package:geo_social/utils/time_utils.dart';
@@ -15,18 +16,49 @@ class PostCard extends StatefulWidget {
 
 class _PostCardState extends State<PostCard> {
   late String? _vote;
+  late int _score;
 
   @override
   void initState() {
     super.initState();
     _vote = widget.stats.userVote;
+    _score = widget.stats.upvotes - widget.stats.downvotes;
   }
 
   void _handleVote(String direction) {
+    final removing = _vote == direction;
+    final delta = removing
+        ? (direction == 'up' ? -1 : 1)
+        : _vote == null
+            ? (direction == 'up' ? 1 : -1)
+            : (direction == 'up' ? 2 : -2);
+
+    final previousVote = _vote;
+    final previousScore = _score;
+
     setState(() {
-      _vote = _vote == direction ? null : direction;
+      _vote = removing ? null : direction;
+      _score += delta;
     });
-    // TODO: API call
+
+    _callApi(direction, removing, previousVote, previousScore);
+  }
+
+  Future<void> _callApi(String direction, bool removing, String? previousVote, int previousScore) async {
+    try {
+      if (removing) {
+        await posts_api.removeVote(widget.post.id);
+      } else {
+        await posts_api.vote(id: widget.post.id, direction: direction);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _vote = previousVote;
+          _score = previousScore;
+        });
+      }
+    }
   }
 
   @override
@@ -41,8 +73,7 @@ class _PostCardState extends State<PostCard> {
         ),
         _Timestamp(createdAt: widget.post.createdAt),
         _VoteRow(
-          upvotes: widget.stats.upvotes,
-          downvotes: widget.stats.downvotes,
+          score: _score,
           vote: _vote,
           commentCount: widget.stats.commentCount,
           onVote: _handleVote,
@@ -103,15 +134,13 @@ class _TimestampState extends State<_Timestamp> {
 
 class _VoteRow extends StatelessWidget {
   const _VoteRow({
-    required this.upvotes,
-    required this.downvotes,
+    required this.score,
     required this.vote,
     required this.commentCount,
     required this.onVote,
   });
 
-  final int upvotes;
-  final int downvotes;
+  final int score;
   final String? vote;
   final int commentCount;
   final void Function(String direction) onVote;
@@ -132,7 +161,7 @@ class _VoteRow extends StatelessWidget {
             ),
             onPressed: () => onVote('up'),
           ),
-          Text('${upvotes - downvotes}'),
+          Text('$score'),
           IconButton(
             key: const Key('downvote-button'),
             icon: Icon(
