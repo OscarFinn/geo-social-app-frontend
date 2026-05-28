@@ -82,6 +82,7 @@ class _LocationPickerStepState extends ConsumerState<_LocationPickerStep> {
     final initialTarget = _gpsLatLng ?? const LatLng(51.5074, -0.1278);
 
     return Scaffold(
+      key: const Key('create-post-screen'),
       body: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onPanUpdate: (details) {

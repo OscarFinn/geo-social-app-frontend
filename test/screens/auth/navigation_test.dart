@@ -55,7 +55,7 @@ void main() {
 
     group('given an authenticated user', () {
       testWidgets(
-        'when the app launches, then the home tab is shown',
+        'when the app launches, then the map screen is shown',
         (tester) async {
           await tester.pumpWidget(
             ProviderScope(
@@ -71,7 +71,7 @@ void main() {
       );
 
       testWidgets(
-        'when the Create tab is tapped, then the create screen is shown',
+        'when the create FAB is tapped, then the create screen is shown',
         (tester) async {
           await tester.pumpWidget(
             ProviderScope(
@@ -82,14 +82,14 @@ void main() {
             ),
           );
           await tester.pumpAndSettle();
-          await tester.tap(find.byKey(const Key('tab-create')));
+          await tester.tap(find.byKey(const Key('fab-create')));
           await tester.pumpAndSettle();
           expect(find.byKey(const Key('create-post-screen')), findsOneWidget);
         },
       );
 
       testWidgets(
-        'when the Profile tab is tapped, then the profile screen is shown',
+        'when the profile FAB is tapped, then the profile screen is shown',
         (tester) async {
           await tester.pumpWidget(
             ProviderScope(
@@ -100,7 +100,7 @@ void main() {
             ),
           );
           await tester.pumpAndSettle();
-          await tester.tap(find.byKey(const Key('tab-profile')));
+          await tester.tap(find.byKey(const Key('fab-profile')));
           await tester.pumpAndSettle();
           expect(find.byKey(const Key('profile-screen')), findsOneWidget);
         },

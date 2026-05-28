@@ -393,12 +393,14 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                   ),
                   const SizedBox(width: 16),
                   FloatingActionButton(
+                    key: const Key('fab-create'),
                     heroTag: 'create',
                     onPressed: () => context.push('/create'),
                     child: const Icon(Icons.add),
                   ),
                   const SizedBox(width: 16),
                   FloatingActionButton.small(
+                    key: const Key('fab-profile'),
                     heroTag: 'profile',
                     onPressed: () => context.push('/profile'),
                     child: const Icon(Icons.person),
