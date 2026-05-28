@@ -6,6 +6,7 @@ final dio = Dio(BaseOptions(
   baseUrl: dotenv.env['API_BASE_URL']!,
   connectTimeout: const Duration(seconds: 10),
   receiveTimeout: const Duration(seconds: 10),
+  contentType: Headers.jsonContentType,
 ))..interceptors.add(InterceptorsWrapper(
     onRequest: (options, handler) async {
       final token = await const FlutterSecureStorage().read(key: 'jwt');
