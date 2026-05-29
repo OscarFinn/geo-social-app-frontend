@@ -15,10 +15,10 @@ import '../../providers/filter_provider.dart';
 import '../../providers/location_provider.dart';
 import '../../providers/map_posts_provider.dart';
 import '../../utils/h3_utils.dart';
-import '../../widgets/posts/card_stack.dart';
+import '../../widgets/posts/post_panel.dart';
 import '../filter/filter_sheet.dart';
 
-const _stackHeightFraction = 0.65;
+const _stackHeightFraction = 0.75;
 
 class MapScreen extends ConsumerStatefulWidget {
   const MapScreen({super.key});
@@ -36,8 +36,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   bool _stackVisible = false;
   FeedKey? _feedKey;
-  int _activeCardIndex = 0;
-  final _stackController = CardStackController();
 
   bool _hasCentredOnUser = false;
   double _currentZoom = 0;
@@ -180,7 +178,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
     setState(() {
       _stackVisible = true;
-      _activeCardIndex = 0;
       _feedKey = (
         cell: mapPost.cellId,
         resolution: mapPost.resolution,
@@ -198,10 +195,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   }
 
   void _closeStack() {
-    setState(() {
-      _stackVisible = false;
-      _activeCardIndex = 0;
-    });
+    setState(() => _stackVisible = false);
     _controller?.updateContentInsets(EdgeInsets.zero);
     _updateFeedMarkers([]);
 
@@ -212,15 +206,21 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     }
   }
 
-  void _onCardChanged(int index) {
+  void _onCentreOnPost(Post post) {
+    _controller?.animateCamera(CameraUpdate.newLatLng(LatLng(post.lat, post.lng)));
+    final posts = _feedKey != null
+        ? ref.read(feedProvider(_feedKey!)).value?.posts ?? []
+        : <Post>[];
+    _updateFeedMarkers(posts, activePostId: post.id);
+  }
+
+  void _onCentreOnCell() {
     final feedKey = _feedKey;
     if (feedKey == null) return;
-    final posts = ref.read(feedProvider(feedKey)).value?.posts;
-    if (posts == null || index >= posts.length) return;
-
-    setState(() => _activeCardIndex = index);
-    final post = posts[index];
-    _controller?.animateCamera(CameraUpdate.newLatLng(LatLng(post.lat, post.lng)));
+    _controller?.animateCamera(
+      CameraUpdate.newLatLng(cellCenter(feedKey.cell)),
+    );
+    final posts = ref.read(feedProvider(feedKey)).value?.posts ?? [];
     _updateFeedMarkers(posts);
   }
 
@@ -248,15 +248,15 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     });
   }
 
-  Future<void> _updateFeedMarkers(List<Post> posts) async {
+  Future<void> _updateFeedMarkers(List<Post> posts, {String? activePostId}) async {
     if (!_styleLoaded) return;
     await _controller?.setGeoJsonSource('feed-source', {
       'type': 'FeatureCollection',
       'features': [
-        for (int i = 0; i < posts.length; i++)
+        for (final p in posts)
           _point(
-            LatLng(posts[i].lat, posts[i].lng),
-            {'postId': posts[i].id, 'active': i == _activeCardIndex},
+            LatLng(p.lat, p.lng),
+            {'postId': p.id, 'active': p.id == activePostId},
           ),
       ],
     });
@@ -435,14 +435,14 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               right: 0,
               bottom: 0,
               height: stackHeight,
-              child: _buildStack(feedKey),
+              child: _buildPanel(feedKey),
             ),
         ],
       ),
     );
   }
 
-  Widget _buildStack(FeedKey feedKey) {
+  Widget _buildPanel(FeedKey feedKey) {
     final feedState = ref.watch(feedProvider(feedKey));
     return feedState.when(
       loading: () => const ColoredBox(
@@ -460,11 +460,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             child: Center(child: Text('No posts in this area')),
           );
         }
-        return CardStack(
+        return PostPanel(
           posts: state.posts,
-          controller: _stackController,
           onDismiss: _closeStack,
-          onCardChanged: _onCardChanged,
+          onCentreOnCell: _onCentreOnCell,
+          onCentreOnPost: _onCentreOnPost,
         );
       },
     );

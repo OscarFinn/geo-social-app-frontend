@@ -1,0 +1,31 @@
+import 'package:flutter/material.dart';
+
+import '../../models/post.dart';
+import 'post_list_item.dart';
+
+class PostList extends StatelessWidget {
+  const PostList({
+    super.key,
+    required this.posts,
+    required this.scrollController,
+    required this.onTap,
+  });
+
+  final List<Post> posts;
+  final ScrollController scrollController;
+  final void Function(int index) onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView.separated(
+      controller: scrollController,
+      padding: EdgeInsets.zero,
+      itemCount: posts.length,
+      separatorBuilder: (_, _) => const Divider(height: 1),
+      itemBuilder: (context, index) => PostListItem(
+        post: posts[index],
+        onTap: () => onTap(index),
+      ),
+    );
+  }
+}
