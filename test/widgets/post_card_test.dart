@@ -1,10 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geo_social/models/comment.dart';
 import 'package:geo_social/models/post.dart';
 import 'package:geo_social/models/post_stats.dart';
+import 'package:geo_social/providers/comments_provider.dart';
 import 'package:geo_social/providers/post_stats_provider.dart';
 import 'package:geo_social/widgets/posts/post_card.dart';
+
+class _FakeCommentsApi implements CommentsApi {
+  @override
+  Future<List<Comment>> getComments(String postId) async => [];
+  @override
+  Future<String> addComment(String postId, String body) async => '';
+  @override
+  Future<void> deleteComment(String commentId) async {}
+}
 
 final _post = Post(
   id: '1',
@@ -26,7 +37,9 @@ PostStats _stats({String? userVote}) => PostStats(
     );
 
 Future<void> _pump(WidgetTester tester, PostStats stats) async {
-  final container = ProviderContainer();
+  final container = ProviderContainer(overrides: [
+    commentsApiProvider.overrideWithValue(_FakeCommentsApi()),
+  ]);
   container.read(postStatsProvider('1').notifier).seed(stats);
   addTearDown(container.dispose);
   await tester.pumpWidget(UncontrolledProviderScope(
