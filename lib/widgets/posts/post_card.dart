@@ -1,82 +1,37 @@
 import 'package:flutter/material.dart';
-import 'package:geo_social/api/posts_api.dart' as posts_api;
-import 'package:geo_social/models/post.dart';
-import 'package:geo_social/models/post_stats.dart';
-import 'package:geo_social/utils/time_utils.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-class PostCard extends StatefulWidget {
-  const PostCard({super.key, required this.post, required this.stats});
+import '../../models/post.dart';
+import '../../providers/post_stats_provider.dart';
+import '../../utils/time_utils.dart';
+
+class PostCard extends ConsumerWidget {
+  const PostCard({super.key, required this.post});
 
   final Post post;
-  final PostStats stats;
 
   @override
-  State<PostCard> createState() => _PostCardState();
-}
+  Widget build(BuildContext context, WidgetRef ref) {
+    final stats = ref.watch(postStatsProvider(post.id));
+    final score = stats?.score ?? 0;
+    final vote = stats?.userVote;
+    final commentCount = stats?.commentCount ?? 0;
 
-class _PostCardState extends State<PostCard> {
-  late String? _vote;
-  late int _score;
-
-  @override
-  void initState() {
-    super.initState();
-    _vote = widget.stats.userVote;
-    _score = widget.stats.upvotes - widget.stats.downvotes;
-  }
-
-  void _handleVote(String direction) {
-    final removing = _vote == direction;
-    final delta = removing
-        ? (direction == 'up' ? -1 : 1)
-        : _vote == null
-            ? (direction == 'up' ? 1 : -1)
-            : (direction == 'up' ? 2 : -2);
-
-    final previousVote = _vote;
-    final previousScore = _score;
-
-    setState(() {
-      _vote = removing ? null : direction;
-      _score += delta;
-    });
-
-    _callApi(direction, removing, previousVote, previousScore);
-  }
-
-  Future<void> _callApi(String direction, bool removing, String? previousVote, int previousScore) async {
-    try {
-      if (removing) {
-        await posts_api.removeVote(widget.post.id);
-      } else {
-        await posts_api.vote(id: widget.post.id, direction: direction);
-      }
-    } catch (_) {
-      if (mounted) {
-        setState(() {
-          _vote = previousVote;
-          _score = previousScore;
-        });
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _Header(username: widget.post.username),
+        _Header(username: post.username),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: Text(widget.post.body),
+          child: Text(post.body),
         ),
-        _Timestamp(createdAt: widget.post.createdAt),
+        _Timestamp(createdAt: post.createdAt),
         _VoteRow(
-          score: _score,
-          vote: _vote,
-          commentCount: widget.stats.commentCount,
-          onVote: _handleVote,
+          score: score,
+          vote: vote,
+          commentCount: commentCount,
+          onVote: (direction) =>
+              ref.read(postStatsProvider(post.id).notifier).vote(direction),
         ),
       ],
     );

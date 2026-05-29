@@ -9,13 +9,11 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 import '../../models/discovery_cluster.dart';
 import '../../models/map_post.dart';
 import '../../models/post.dart';
-import '../../models/post_stats.dart';
 import '../../providers/discovery_provider.dart';
 import '../../providers/feed_provider.dart';
 import '../../providers/filter_provider.dart';
 import '../../providers/location_provider.dart';
 import '../../providers/map_posts_provider.dart';
-import '../../providers/post_stats_provider.dart';
 import '../../utils/h3_utils.dart';
 import '../../widgets/posts/card_stack.dart';
 import '../filter/filter_sheet.dart';
@@ -464,11 +462,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         }
         return CardStack(
           posts: state.posts,
-          stats: {
-            for (final p in state.posts)
-              p.id: ref.watch(postStatsProvider(p.id)) ??
-                  PostStats(postId: p.id, upvotes: 0, downvotes: 0, commentCount: 0),
-          },
           controller: _stackController,
           onDismiss: _closeStack,
           onCardChanged: _onCardChanged,

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:geo_social/models/post.dart';
-import 'package:geo_social/models/post_stats.dart';
 import 'package:geo_social/widgets/posts/post_card.dart';
 
 class CardStackController {
@@ -15,14 +14,12 @@ class CardStack extends StatefulWidget {
   const CardStack({
     super.key,
     required this.posts,
-    required this.stats,
     required this.controller,
     required this.onDismiss,
     this.onCardChanged,
   });
 
   final List<Post> posts;
-  final Map<String, PostStats> stats;
   final CardStackController controller;
   final VoidCallback onDismiss;
   final void Function(int index)? onCardChanged;
@@ -76,20 +73,15 @@ class _CardStackState extends State<CardStack> {
           if (details.primaryVelocity! > 0) _previous();
         }
       },
-      child: _CardStackLayout(
-        posts: widget.posts,
-        stats: widget.stats,
-        index: _index,
-      ),
+      child: _CardStackLayout(posts: widget.posts, index: _index),
     );
   }
 }
 
 class _CardStackLayout extends StatelessWidget {
-  const _CardStackLayout({required this.posts, required this.stats, required this.index});
+  const _CardStackLayout({required this.posts, required this.index});
 
   final List<Post> posts;
-  final Map<String, PostStats> stats;
   final int index;
 
   @override
@@ -104,7 +96,7 @@ class _CardStackLayout extends StatelessWidget {
           _fanCard(offset: const Offset(3, 3)),
         Card(
           margin: EdgeInsets.zero,
-          child: PostCard(post: posts[index], stats: stats[posts[index].id]!),
+          child: PostCard(post: posts[index]),
         ),
       ],
     );
