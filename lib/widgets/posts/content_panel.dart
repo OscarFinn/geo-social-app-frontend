@@ -6,25 +6,27 @@ import 'post_list.dart';
 
 enum _PanelMode { list, card }
 
-class PostPanel extends StatefulWidget {
-  const PostPanel({
+class ContentPanel extends StatefulWidget {
+  const ContentPanel({
     super.key,
     required this.posts,
     required this.onDismiss,
-    required this.onCentreOnCell,
+    required this.onReturnToDefault,
     required this.onCentreOnPost,
+    this.sectionHeader,
   });
 
   final List<Post> posts;
   final VoidCallback onDismiss;
-  final VoidCallback onCentreOnCell;
+  final VoidCallback onReturnToDefault;
   final void Function(Post post) onCentreOnPost;
+  final Widget? sectionHeader;
 
   @override
-  State<PostPanel> createState() => _PostPanelState();
+  State<ContentPanel> createState() => _ContentPanelState();
 }
 
-class _PostPanelState extends State<PostPanel> {
+class _ContentPanelState extends State<ContentPanel> {
   _PanelMode _mode = _PanelMode.list;
   int _cardIndex = 0;
   final _scrollController = ScrollController();
@@ -48,7 +50,7 @@ class _PostPanelState extends State<PostPanel> {
 
   void _backToList() {
     setState(() => _mode = _PanelMode.list);
-    widget.onCentreOnCell();
+    widget.onReturnToDefault();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
         _scrollController.jumpTo(
@@ -69,55 +71,59 @@ class _PostPanelState extends State<PostPanel> {
     return ColoredBox(
       color: Theme.of(context).colorScheme.surface,
       child: Column(
-      children: [
-        _Header(
-          mode: _mode,
-          postCount: widget.posts.length,
-          cardIndex: _cardIndex,
-          onBackToList: _backToList,
-          onDismiss: widget.onDismiss,
-        ),
-        Expanded(
-          child: _mode == _PanelMode.list
-              ? GestureDetector(
-                  onVerticalDragEnd: (details) {
-                    if (details.primaryVelocity != null &&
-                        details.primaryVelocity! > 0) {
-                      widget.onDismiss();
-                    }
-                  },
-                  child: PostList(
+        children: [
+          _PanelHeader(
+            mode: _mode,
+            cardIndex: _cardIndex,
+            total: widget.posts.length,
+            onBackToList: _backToList,
+            onDismiss: widget.onDismiss,
+          ),
+          if (widget.sectionHeader != null) ...[
+            widget.sectionHeader!,
+            const Divider(height: 1),
+          ],
+          Expanded(
+            child: _mode == _PanelMode.list
+                ? GestureDetector(
+                    onVerticalDragEnd: (details) {
+                      if (details.primaryVelocity != null &&
+                          details.primaryVelocity! > 0) {
+                        widget.onDismiss();
+                      }
+                    },
+                    child: PostList(
+                      posts: widget.posts,
+                      scrollController: _scrollController,
+                      onTap: _openCard,
+                    ),
+                  )
+                : CardStack(
                     posts: widget.posts,
-                    scrollController: _scrollController,
-                    onTap: _openCard,
+                    controller: _stackController,
+                    initialIndex: _cardIndex,
+                    onDismiss: _backToList,
+                    onCardChanged: _onCardChanged,
                   ),
-                )
-              : CardStack(
-                  posts: widget.posts,
-                  controller: _stackController,
-                  initialIndex: _cardIndex,
-                  onDismiss: _backToList,
-                  onCardChanged: _onCardChanged,
-                ),
-        ),
-      ],
+          ),
+        ],
       ),
     );
   }
 }
 
-class _Header extends StatelessWidget {
-  const _Header({
+class _PanelHeader extends StatelessWidget {
+  const _PanelHeader({
     required this.mode,
-    required this.postCount,
     required this.cardIndex,
+    required this.total,
     required this.onBackToList,
     required this.onDismiss,
   });
 
   final _PanelMode mode;
-  final int postCount;
   final int cardIndex;
+  final int total;
   final VoidCallback onBackToList;
   final VoidCallback onDismiss;
 
@@ -131,14 +137,10 @@ class _Header extends StatelessWidget {
             onPressed: onBackToList,
           )
         else
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Text('$postCount posts',
-                style: const TextStyle(fontWeight: FontWeight.bold)),
-          ),
+          const SizedBox(width: 48),
         const Spacer(),
         if (mode == _PanelMode.card)
-          Text('${cardIndex + 1} / $postCount'),
+          Text('${cardIndex + 1} / $total'),
         const Spacer(),
         IconButton(
           icon: const Icon(Icons.close),

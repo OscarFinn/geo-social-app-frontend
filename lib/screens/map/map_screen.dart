@@ -14,11 +14,14 @@ import '../../providers/feed_provider.dart';
 import '../../providers/filter_provider.dart';
 import '../../providers/location_provider.dart';
 import '../../providers/map_posts_provider.dart';
+import '../../providers/me_posts_provider.dart';
 import '../../utils/h3_utils.dart';
-import '../../widgets/posts/post_panel.dart';
+import '../../widgets/posts/content_panel.dart';
 import '../filter/filter_sheet.dart';
 
-const _stackHeightFraction = 0.75;
+const _panelHeightFraction = 0.75;
+
+enum _ActivePanel { cell, profile }
 
 class MapScreen extends ConsumerStatefulWidget {
   const MapScreen({super.key});
@@ -34,7 +37,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   MapPostsKey? _mapKey;
   DiscoveryKey? _discoveryKey;
 
-  bool _stackVisible = false;
+  _ActivePanel? _activePanel;
   FeedKey? _feedKey;
 
   bool _hasCentredOnUser = false;
@@ -172,12 +175,17 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   // ── Feed ───────────────────────────────────────────────────────────────────
 
+  void _clearMapMarkers() {
+    _updateCellMarkers([]);
+    _updateDiscoveryMarkers([]);
+  }
+
   void _openFeed(MapPost mapPost) {
     final position = ref.read(locationProvider).value;
     if (position == null) return;
 
     setState(() {
-      _stackVisible = true;
+      _activePanel = _ActivePanel.cell;
       _feedKey = (
         cell: mapPost.cellId,
         resolution: mapPost.resolution,
@@ -187,30 +195,52 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       );
     });
 
-    _updateCellMarkers([]);
+    _clearMapMarkers();
 
-    final stackHeight = MediaQuery.of(context).size.height * _stackHeightFraction;
+    final feedKey = _feedKey;
+    if (feedKey != null) {
+      final cached = ref.read(feedProvider(feedKey)).value;
+      if (cached != null) _updateFeedMarkers(cached.posts);
+    }
+
+    final stackHeight = MediaQuery.of(context).size.height * _panelHeightFraction;
     _controller?.updateContentInsets(EdgeInsets.only(bottom: stackHeight));
     _controller?.animateCamera(CameraUpdate.newLatLng(cellCenter(mapPost.cellId)));
   }
 
-  void _closeStack() {
-    setState(() => _stackVisible = false);
+  void _closePanel() {
+    setState(() => _activePanel = null);
     _controller?.updateContentInsets(EdgeInsets.zero);
     _updateFeedMarkers([]);
+  }
 
-    final mapKey = _mapKey;
-    if (mapKey != null) {
-      final posts = ref.read(mapPostsProvider(mapKey)).value;
-      if (posts != null) _updateCellMarkers(posts);
+  void _openProfile() {
+    setState(() => _activePanel = _ActivePanel.profile);
+    final panelHeight = MediaQuery.of(context).size.height * _panelHeightFraction;
+    _controller?.updateContentInsets(EdgeInsets.only(bottom: panelHeight));
+    _clearMapMarkers();
+    final posts = ref.read(mePostsProvider).value;
+    if (posts != null) _updateFeedMarkers(posts);
+  }
+
+  void _recentreOnUser() {
+    final position = ref.read(locationProvider).value;
+    if (position != null) {
+      _controller?.animateCamera(
+        CameraUpdate.newLatLng(LatLng(position.latitude, position.longitude)),
+      );
     }
+    final posts = ref.read(mePostsProvider).value ?? [];
+    _updateFeedMarkers(posts);
   }
 
   void _onCentreOnPost(Post post) {
     _controller?.animateCamera(CameraUpdate.newLatLng(LatLng(post.lat, post.lng)));
-    final posts = _feedKey != null
-        ? ref.read(feedProvider(_feedKey!)).value?.posts ?? []
-        : <Post>[];
+    final posts = _activePanel == _ActivePanel.profile
+        ? ref.read(mePostsProvider).value ?? []
+        : _feedKey != null
+            ? ref.read(feedProvider(_feedKey!)).value?.posts ?? []
+            : <Post>[];
     _updateFeedMarkers(posts, activePostId: post.id);
   }
 
@@ -315,25 +345,31 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final mapKey = _mapKey;
     if (mapKey != null) {
       ref.listen(mapPostsProvider(mapKey), (_, next) {
-        if (!_stackVisible) next.whenData(_updateCellMarkers);
+        if (_activePanel == null) next.whenData(_updateCellMarkers);
       });
     }
 
     final discoveryKey = _discoveryKey;
     if (discoveryKey != null) {
       ref.listen(discoveryProvider(discoveryKey), (_, next) {
-        next.whenData(_updateDiscoveryMarkers);
+        if (_activePanel == null) next.whenData(_updateDiscoveryMarkers);
+      });
+    }
+
+    if (_activePanel == _ActivePanel.profile) {
+      ref.listen(mePostsProvider, (_, next) {
+        next.whenData(_updateFeedMarkers);
       });
     }
 
     final feedKey = _feedKey;
-    if (feedKey != null && _stackVisible) {
+    if (feedKey != null && _activePanel == _ActivePanel.cell) {
       ref.listen(feedProvider(feedKey), (_, next) {
         next.whenData((state) => _updateFeedMarkers(state.posts));
       });
     }
 
-    final stackHeight = MediaQuery.of(context).size.height * _stackHeightFraction;
+    final stackHeight = MediaQuery.of(context).size.height * _panelHeightFraction;
 
     return Scaffold(
       key: const Key('map-screen'),
@@ -348,11 +384,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             myLocationEnabled: true,
             myLocationTrackingMode: MyLocationTrackingMode.none,
             trackCameraPosition: true,
-            scrollGesturesEnabled: !_stackVisible,
-            zoomGesturesEnabled: !_stackVisible,
-            rotateGesturesEnabled: !_stackVisible,
-            tiltGesturesEnabled: !_stackVisible,
-            doubleClickZoomEnabled: !_stackVisible,
+            scrollGesturesEnabled: _activePanel == null,
+            zoomGesturesEnabled: _activePanel == null,
+            rotateGesturesEnabled: _activePanel == null,
+            tiltGesturesEnabled: _activePanel == null,
+            doubleClickZoomEnabled: _activePanel == null,
             onMapCreated: _onMapCreated,
             onStyleLoadedCallback: _onStyleLoaded,
             onCameraIdle: _onCameraIdle,
@@ -380,7 +416,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               ),
             ),
           ),
-          if (!_stackVisible) ...[
+          if (_activePanel == null) ...[
             // Recentre sits above the bottom FAB row, right-aligned
             Positioned(
               right: 16,
@@ -422,20 +458,27 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                   FloatingActionButton.small(
                     key: const Key('fab-profile'),
                     heroTag: 'profile',
-                    onPressed: () => context.push('/profile'),
+                    onPressed: _openProfile,
                     child: const Icon(Icons.person),
                   ),
                 ],
               ),
             ),
           ],
-          if (_stackVisible && feedKey != null)
+          if (_activePanel != null)
             Positioned(
+              key: _activePanel == _ActivePanel.profile
+                  ? const Key('profile-panel')
+                  : null,
               left: 0,
               right: 0,
               bottom: 0,
               height: stackHeight,
-              child: _buildPanel(feedKey),
+              child: switch (_activePanel!) {
+                _ActivePanel.cell =>
+                  feedKey != null ? _buildPanel(feedKey) : const SizedBox(),
+                _ActivePanel.profile => _buildProfilePanel(),
+              },
             ),
         ],
       ),
@@ -460,13 +503,64 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             child: Center(child: Text('No posts in this area')),
           );
         }
-        return PostPanel(
+        return ContentPanel(
           posts: state.posts,
-          onDismiss: _closeStack,
-          onCentreOnCell: _onCentreOnCell,
+          onDismiss: _closePanel,
+          onReturnToDefault: _onCentreOnCell,
           onCentreOnPost: _onCentreOnPost,
         );
       },
+    );
+  }
+
+  Widget _buildProfilePanel() {
+    final meState = ref.watch(mePostsProvider);
+    return meState.when(
+      loading: () => const ColoredBox(
+        color: Colors.white,
+        child: Center(child: CircularProgressIndicator()),
+      ),
+      error: (_, _) => const ColoredBox(
+        color: Colors.white,
+        child: Center(child: Text('Could not load posts')),
+      ),
+      data: (posts) {
+        if (posts.isEmpty) {
+          return const ColoredBox(
+            color: Colors.white,
+            child: Center(child: Text('No posts yet')),
+          );
+        }
+        return ContentPanel(
+          posts: posts,
+          onDismiss: _closePanel,
+          onReturnToDefault: _recentreOnUser,
+          onCentreOnPost: _onCentreOnPost,
+          sectionHeader: const _ProfileHeader(),
+        );
+      },
+    );
+  }
+}
+
+class _ProfileHeader extends StatelessWidget {
+  const _ProfileHeader();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Row(
+        children: [
+          const CircleAvatar(
+            radius: 24,
+            child: Icon(Icons.person, size: 24),
+          ),
+          const SizedBox(width: 12),
+          const Text('me',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        ],
+      ),
     );
   }
 }

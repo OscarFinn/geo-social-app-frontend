@@ -3,7 +3,14 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/main.dart';
+import 'package:geo_social/models/post.dart';
+import 'package:geo_social/providers/me_posts_provider.dart';
 import 'package:geo_social/router.dart';
+
+class _FakeMePostsNotifier extends MePostsNotifier {
+  @override
+  Future<List<Post>> build() async => const [];
+}
 
 void main() {
   setUpAll(() async {
@@ -89,20 +96,21 @@ void main() {
       );
 
       testWidgets(
-        'when the profile FAB is tapped, then the profile screen is shown',
+        'when the profile FAB is tapped, then the profile panel is shown',
         (tester) async {
           await tester.pumpWidget(
             ProviderScope(
               overrides: [
                 isAuthenticatedProvider.overrideWithValue(true),
+                mePostsProvider.overrideWith(_FakeMePostsNotifier.new),
               ],
               child: const GeoSocialApp(),
             ),
           );
           await tester.pumpAndSettle();
           await tester.tap(find.byKey(const Key('fab-profile')));
-          await tester.pumpAndSettle();
-          expect(find.byKey(const Key('profile-screen')), findsOneWidget);
+          await tester.pump();
+          expect(find.byKey(const Key('profile-panel')), findsOneWidget);
         },
       );
     });

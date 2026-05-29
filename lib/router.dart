@@ -7,7 +7,6 @@ import 'screens/auth/login_screen.dart';
 import 'screens/auth/register_screen.dart';
 import 'screens/map/map_screen.dart';
 import 'screens/post/create_post_screen.dart';
-import 'screens/profile/profile_screen.dart';
 
 // Derived read-only bool so the router and tests don't depend on AuthState directly.
 final isAuthenticatedProvider = Provider<bool>((ref) => ref.watch(authProvider) != null);
@@ -50,10 +49,6 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/create',
         builder: (context, state) => const CreatePostScreen(),
-      ),
-      GoRoute(
-        path: '/profile',
-        builder: (context, state) => const ProfileScreen(),
       ),
     ],
   );
