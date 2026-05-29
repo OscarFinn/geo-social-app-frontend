@@ -17,10 +17,12 @@ class CardStack extends StatefulWidget {
     required this.controller,
     required this.onDismiss,
     this.onCardChanged,
+    this.initialIndex = 0,
   });
 
   final List<Post> posts;
   final CardStackController controller;
+  final int initialIndex;
   final VoidCallback onDismiss;
   final void Function(int index)? onCardChanged;
 
@@ -29,11 +31,12 @@ class CardStack extends StatefulWidget {
 }
 
 class _CardStackState extends State<CardStack> {
-  int _index = 0;
+  late int _index;
 
   @override
   void initState() {
     super.initState();
+    _index = widget.initialIndex;
     widget.controller._state = this;
   }
 
