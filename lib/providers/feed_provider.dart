@@ -15,13 +15,31 @@ typedef FeedKey = ({
 });
 
 class FeedState {
-  const FeedState({required this.posts, this.addedCount = 0});
-  final List<Post> posts;
-  final int addedCount;
+  const FeedState({
+    this.posts = const [],
+    this.isInitialLoading = false,
+    this.newPostsAvailable = 0,
+    this.error,
+  });
 
-  FeedState copyWith({List<Post>? posts, int? addedCount}) => FeedState(
+  final List<Post> posts;
+  final bool isInitialLoading;
+  final int newPostsAvailable;
+
+  // Set only when the initial load failed. copyWith preserves it; success
+  // paths build a fresh FeedState so it clears.
+  final Object? error;
+
+  FeedState copyWith({
+    List<Post>? posts,
+    bool? isInitialLoading,
+    int? newPostsAvailable,
+  }) =>
+      FeedState(
         posts: posts ?? this.posts,
-        addedCount: addedCount ?? this.addedCount,
+        isInitialLoading: isInitialLoading ?? this.isInitialLoading,
+        newPostsAvailable: newPostsAvailable ?? this.newPostsAvailable,
+        error: error,
       );
 }
 
@@ -95,29 +113,74 @@ class _RealFeedApi implements FeedApi {
 
 final feedApiProvider = Provider<FeedApi>((ref) => _RealFeedApi());
 
-class FeedNotifier extends AsyncNotifier<FeedState> {
+class FeedNotifier extends Notifier<FeedState> {
   FeedNotifier(this._key);
   final FeedKey _key;
   DateTime _nextSince = DateTime.now().toUtc();
 
+  // True once this provider is disposed — guards state writes from in-flight
+  // async work that resolves after the panel closes.
+  bool _disposed = false;
+
+  // The in-flight initial load. Exposed via [whenLoaded] so callers/tests can
+  // await first data (the sync Notifier has no AsyncNotifier `.future`).
+  Future<void>? _loadFuture;
+
+  // A freshly-created post to keep pinned at index 0. When the background load
+  // returns, this post is filtered out of the server results and prepended, so
+  // it shows instantly and never duplicates or re-renders.
+  Post? _seededPost;
+
   @override
-  Future<FeedState> build() async {
-    final (posts, stats) = await ref.read(feedApiProvider).getFeed(
-          cell: _key.cell,
-          resolution: _key.resolution,
-          lat: _key.lat,
-          lng: _key.lng,
-          filter: _key.filter,
+  FeedState build() {
+    ref.onDispose(() => _disposed = true);
+    _loadFuture = _load();
+    return const FeedState(isInitialLoading: true);
+  }
+
+  // Completes when the initial load settles (success or error).
+  Future<void> get whenLoaded => _loadFuture ?? Future.value();
+
+  Future<void> _load() async {
+    try {
+      final (posts, stats) = await ref.read(feedApiProvider).getFeed(
+            cell: _key.cell,
+            resolution: _key.resolution,
+            lat: _key.lat,
+            lng: _key.lng,
+            filter: _key.filter,
+          );
+      _seedStats(stats);
+      _nextSince = DateTime.now().toUtc();
+
+      final seeded = _seededPost;
+      final merged = seeded == null
+          ? posts
+          : [seeded, ...posts.where((p) => p.id != seeded.id)];
+      _set(FeedState(posts: merged));
+    } catch (e) {
+      _set(FeedState(posts: state.posts, error: e));
+    }
+  }
+
+  // Optimistically insert a just-created post at the front. Seeds zero stats so
+  // the action bar renders immediately, and pins the post for the load merge.
+  void prepend(Post post) {
+    _seededPost = post;
+    ref.read(postStatsProvider(post.id).notifier).seed(
+          PostStats(
+            postId: post.id,
+            upvotes: 0,
+            downvotes: 0,
+            commentCount: 0,
+          ),
         );
-    _seedStats(stats);
-    _nextSince = DateTime.now().toUtc();
-    return FeedState(posts: posts);
+    _set(state.copyWith(
+      posts: [post, ...state.posts.where((p) => p.id != post.id)],
+    ));
   }
 
   Future<void> poll() async {
-    final current = state.value;
-    if (current == null) return;
-
     final result = await ref.read(feedApiProvider).getFeedChanged(
           cell: _key.cell,
           resolution: _key.resolution,
@@ -136,9 +199,9 @@ class FeedNotifier extends AsyncNotifier<FeedState> {
       }
     }
 
-    state = AsyncValue.data(
-      current.copyWith(addedCount: current.addedCount + result.addedCount),
-    );
+    _set(state.copyWith(
+      newPostsAvailable: state.newPostsAvailable + result.addedCount,
+    ));
   }
 
   Future<void> refresh() async {
@@ -151,17 +214,18 @@ class FeedNotifier extends AsyncNotifier<FeedState> {
         );
     _seedStats(stats);
     _nextSince = DateTime.now().toUtc();
-    state = AsyncValue.data(FeedState(posts: posts));
+    _seededPost = null;
+    _set(FeedState(posts: posts));
   }
 
   void removePost(String postId) {
-    final current = state.value;
-    if (current == null) return;
-    state = AsyncValue.data(
-      current.copyWith(
-        posts: current.posts.where((p) => p.id != postId).toList(),
-      ),
-    );
+    _set(state.copyWith(
+      posts: state.posts.where((p) => p.id != postId).toList(),
+    ));
+  }
+
+  void _set(FeedState next) {
+    if (!_disposed) state = next;
   }
 
   void _seedStats(Map<String, PostStats> stats) {
@@ -172,6 +236,6 @@ class FeedNotifier extends AsyncNotifier<FeedState> {
 }
 
 final feedProvider =
-    AsyncNotifierProvider.family<FeedNotifier, FeedState, FeedKey>(
+    NotifierProvider.family<FeedNotifier, FeedState, FeedKey>(
   (key) => FeedNotifier(key),
 );

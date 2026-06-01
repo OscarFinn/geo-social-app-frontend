@@ -199,8 +199,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
     final feedKey = _feedKey;
     if (feedKey != null) {
-      final cached = ref.read(feedProvider(feedKey)).value;
-      if (cached != null) _updateFeedMarkers(cached.posts);
+      _updateFeedMarkers(ref.read(feedProvider(feedKey)).posts);
     }
 
     final stackHeight = MediaQuery.of(context).size.height * _panelHeightFraction;
@@ -239,7 +238,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final posts = _activePanel == _ActivePanel.profile
         ? ref.read(mePostsProvider).value ?? []
         : _feedKey != null
-            ? ref.read(feedProvider(_feedKey!)).value?.posts ?? []
+            ? ref.read(feedProvider(_feedKey!)).posts
             : <Post>[];
     _updateFeedMarkers(posts, activePostId: post.id);
   }
@@ -250,7 +249,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _controller?.animateCamera(
       CameraUpdate.newLatLng(cellCenter(feedKey.cell)),
     );
-    final posts = ref.read(feedProvider(feedKey)).value?.posts ?? [];
+    final posts = ref.read(feedProvider(feedKey)).posts;
     _updateFeedMarkers(posts);
   }
 
@@ -365,7 +364,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final feedKey = _feedKey;
     if (feedKey != null && _activePanel == _ActivePanel.cell) {
       ref.listen(feedProvider(feedKey), (_, next) {
-        next.whenData((state) => _updateFeedMarkers(state.posts));
+        _updateFeedMarkers(next.posts);
       });
     }
 
@@ -487,35 +486,44 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   Widget _buildPanel(FeedKey feedKey) {
     final feedState = ref.watch(feedProvider(feedKey));
-    return feedState.when(
-      loading: () => const ColoredBox(
-        color: Colors.white,
-        child: Center(child: CircularProgressIndicator()),
-      ),
-      error: (_, _) => const ColoredBox(
-        color: Colors.white,
-        child: Center(child: Text('Could not load posts')),
-      ),
-      data: (state) => ContentPanel(
-        posts: state.posts,
-        onDismiss: _closePanel,
-        onReturnToDefault: _onCentreOnCell,
-        onCentreOnPost: _onCentreOnPost,
-        onPostDeleted: (postId) {
-          final feedKey = _feedKey;
-          if (feedKey == null) return;
-          ref.read(feedProvider(feedKey).notifier).removePost(postId);
-          final newTop = ref.read(feedProvider(feedKey)).value?.posts.firstOrNull;
-          final mapKey = _mapKey;
-          if (mapKey != null) {
-            ref.read(mapPostsProvider(mapKey).notifier).updateAfterDeletion(
-              cellId: feedKey.cell,
-              deletedPostId: postId,
-              newTopPost: newTop,
-            );
-          }
-        },
-      ),
+
+    // Posts present → always render the panel, even mid-load: this is what lets
+    // an optimistically-prepended post show while the rest of the feed loads.
+    // Only fall back to spinner/error when there's nothing to show yet.
+    if (feedState.posts.isEmpty) {
+      if (feedState.error != null) {
+        return const ColoredBox(
+          color: Colors.white,
+          child: Center(child: Text('Could not load posts')),
+        );
+      }
+      if (feedState.isInitialLoading) {
+        return const ColoredBox(
+          color: Colors.white,
+          child: Center(child: CircularProgressIndicator()),
+        );
+      }
+    }
+
+    return ContentPanel(
+      posts: feedState.posts,
+      onDismiss: _closePanel,
+      onReturnToDefault: _onCentreOnCell,
+      onCentreOnPost: _onCentreOnPost,
+      onPostDeleted: (postId) {
+        final feedKey = _feedKey;
+        if (feedKey == null) return;
+        ref.read(feedProvider(feedKey).notifier).removePost(postId);
+        final newTop = ref.read(feedProvider(feedKey)).posts.firstOrNull;
+        final mapKey = _mapKey;
+        if (mapKey != null) {
+          ref.read(mapPostsProvider(mapKey).notifier).updateAfterDeletion(
+            cellId: feedKey.cell,
+            deletedPostId: postId,
+            newTopPost: newTop,
+          );
+        }
+      },
     );
   }
 

@@ -14,6 +14,7 @@ class FakeFeedApi implements FeedApi {
     ({int addedCount, List<String> statsChanged, DateTime nextSince})?
         changedResult,
     List<PostStats>? statsResult,
+    this.feedError,
   })  : _feedResult = feedResult,
         _refreshResult = refreshResult,
         _changedResult = changedResult,
@@ -24,6 +25,10 @@ class FakeFeedApi implements FeedApi {
   final ({int addedCount, List<String> statsChanged, DateTime nextSince})?
       _changedResult;
   final List<PostStats> _statsResult;
+
+  // When set, getFeed throws this instead of returning — for the error path.
+  final Object? feedError;
+
   int _feedCallCount = 0;
 
   @override
@@ -36,6 +41,7 @@ class FakeFeedApi implements FeedApi {
     int limit = 50,
     int offset = 0,
   }) async {
+    if (feedError != null) throw feedError!;
     _feedCallCount++;
     final refresh = _refreshResult;
     if (_feedCallCount > 1 && refresh != null) return refresh;
@@ -86,6 +92,9 @@ const _key = (
   filter: FilterState(sort: 'new'),
 );
 
+ProviderContainer _containerWith(FakeFeedApi api) => ProviderContainer(
+      overrides: [feedApiProvider.overrideWithValue(api)],
+    );
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -94,81 +103,169 @@ void main() {
 
   group('feedProvider', () {
     group('given a successful initial load', () {
-      test('when built, then posts are in state', () async {
+      test('when loaded, then posts are in state and loading flag clears',
+          () async {
         final posts = [_post('1'), _post('2')];
         final stats = {'1': _stats('1'), '2': _stats('2')};
-
-        final container = ProviderContainer(overrides: [
-          feedApiProvider.overrideWithValue(FakeFeedApi(
-            feedResult: (posts, stats),
-          )),
-        ]);
+        final container = _containerWith(FakeFeedApi(feedResult: (posts, stats)));
         addTearDown(container.dispose);
 
-        await container.read(feedProvider(_key).future);
+        // Before the load resolves, the panel can already render an empty,
+        // explicitly-loading state (no AsyncLoading "no data" window).
+        expect(container.read(feedProvider(_key)).isInitialLoading, true);
 
-        final state = container.read(feedProvider(_key)).value!;
+        await container.read(feedProvider(_key).notifier).whenLoaded;
+
+        final state = container.read(feedProvider(_key));
         expect(state.posts.map((p) => p.id), ['1', '2']);
-        expect(state.addedCount, 0);
+        expect(state.isInitialLoading, false);
+        expect(state.newPostsAvailable, 0);
+        expect(state.error, isNull);
       });
 
-      test('when built, then postStatsProvider is seeded for each post', () async {
+      test('when loaded, then postStatsProvider is seeded for each post',
+          () async {
         final posts = [_post('1'), _post('2')];
         final stats = {'1': _stats('1'), '2': _stats('2')};
-
-        final container = ProviderContainer(overrides: [
-          feedApiProvider.overrideWithValue(FakeFeedApi(
-            feedResult: (posts, stats),
-          )),
-        ]);
+        final container = _containerWith(FakeFeedApi(feedResult: (posts, stats)));
         addTearDown(container.dispose);
 
-        await container.read(feedProvider(_key).future);
+        await container.read(feedProvider(_key).notifier).whenLoaded;
 
         expect(container.read(postStatsProvider('1'))?.upvotes, 2);
         expect(container.read(postStatsProvider('2'))?.upvotes, 2);
       });
     });
 
-    group('given a poll with new posts available', () {
-      test('when polled, then addedCount reflects the number of new posts', () async {
-        final posts = [_post('1')];
-        final stats = {'1': _stats('1')};
-
-        final container = ProviderContainer(overrides: [
-          feedApiProvider.overrideWithValue(FakeFeedApi(
-            feedResult: (posts, stats),
-            changedResult: (addedCount: 3, statsChanged: [], nextSince: DateTime(2026, 5, 26, 13)),
-          )),
-        ]);
+    group('given the initial load fails', () {
+      test('when it throws, then error is set and loading clears', () async {
+        final container = _containerWith(
+          FakeFeedApi(feedResult: (const [], const {}), feedError: 'boom'),
+        );
         addTearDown(container.dispose);
 
-        await container.read(feedProvider(_key).future);
-        await container.read(feedProvider(_key).notifier).poll();
+        await container.read(feedProvider(_key).notifier).whenLoaded;
 
-        final state = container.read(feedProvider(_key)).value!;
-        expect(state.addedCount, 3);
+        final state = container.read(feedProvider(_key));
+        expect(state.error, isNotNull);
+        expect(state.isInitialLoading, false);
+        expect(state.posts, isEmpty);
+      });
+    });
+
+    group('given a freshly created post is prepended', () {
+      test('when prepended, then it shows immediately before the load resolves',
+          () async {
+        final posts = [_post('1'), _post('2')];
+        final stats = {'1': _stats('1'), '2': _stats('2')};
+        final container = _containerWith(FakeFeedApi(feedResult: (posts, stats)));
+        addTearDown(container.dispose);
+
+        final notifier = container.read(feedProvider(_key).notifier);
+        notifier.prepend(_post('new'));
+
+        // Synchronously visible, load still in flight.
+        final mid = container.read(feedProvider(_key));
+        expect(mid.posts.first.id, 'new');
+        expect(mid.isInitialLoading, true);
+
+        await notifier.whenLoaded;
+      });
+
+      test('when the load returns the same post, then it is not duplicated',
+          () async {
+        // Server returns the new post too (common on sort=new).
+        final posts = [_post('new'), _post('1')];
+        final stats = {'new': _stats('new'), '1': _stats('1')};
+        final container = _containerWith(FakeFeedApi(feedResult: (posts, stats)));
+        addTearDown(container.dispose);
+
+        final notifier = container.read(feedProvider(_key).notifier);
+        notifier.prepend(_post('new'));
+        await notifier.whenLoaded;
+
+        final state = container.read(feedProvider(_key));
+        expect(state.posts.map((p) => p.id), ['new', '1']);
+        expect(state.posts.where((p) => p.id == 'new').length, 1);
+      });
+
+      test('when merged, then index 0 is the same instance (no re-render)',
+          () async {
+        final posts = [_post('new'), _post('1')];
+        final stats = {'new': _stats('new'), '1': _stats('1')};
+        final container = _containerWith(FakeFeedApi(feedResult: (posts, stats)));
+        addTearDown(container.dispose);
+
+        final seeded = _post('new');
+        final notifier = container.read(feedProvider(_key).notifier);
+        notifier.prepend(seeded);
+        await notifier.whenLoaded;
+
+        final state = container.read(feedProvider(_key));
+        expect(identical(state.posts.first, seeded), true);
+      });
+    });
+
+    group('given a post is removed', () {
+      test('when removed, then it is gone from state', () async {
+        final posts = [_post('1'), _post('2')];
+        final stats = {'1': _stats('1'), '2': _stats('2')};
+        final container = _containerWith(FakeFeedApi(feedResult: (posts, stats)));
+        addTearDown(container.dispose);
+
+        final notifier = container.read(feedProvider(_key).notifier);
+        await notifier.whenLoaded;
+
+        notifier.removePost('1');
+
+        final state = container.read(feedProvider(_key));
+        expect(state.posts.map((p) => p.id), ['2']);
+      });
+    });
+
+    group('given a poll with new posts available', () {
+      test('when polled, then newPostsAvailable reflects the count', () async {
+        final posts = [_post('1')];
+        final stats = {'1': _stats('1')};
+        final container = _containerWith(FakeFeedApi(
+          feedResult: (posts, stats),
+          changedResult:
+              (addedCount: 3, statsChanged: [], nextSince: DateTime(2026, 5, 26, 13)),
+        ));
+        addTearDown(container.dispose);
+
+        final notifier = container.read(feedProvider(_key).notifier);
+        await notifier.whenLoaded;
+        await notifier.poll();
+
+        final state = container.read(feedProvider(_key));
+        expect(state.newPostsAvailable, 3);
         expect(state.posts.length, 1); // posts unchanged until refresh
       });
     });
 
     group('given a poll with stats changes', () {
-      test('when polled, then postStatsProvider is updated for changed posts', () async {
+      test('when polled, then postStatsProvider is updated for changed posts',
+          () async {
         final posts = [_post('1')];
         final stats = {'1': _stats('1')};
-        final updatedStats = [PostStats(postId: '1', upvotes: 10, downvotes: 0, commentCount: 5)];
-
-        final container = ProviderContainer(overrides: [
-          feedApiProvider.overrideWithValue(FakeFeedApi(
-            feedResult: (posts, stats),
-            changedResult: (addedCount: 0, statsChanged: ['1'], nextSince: DateTime(2026, 5, 26, 13)),
-            statsResult: updatedStats,
-          )),
-        ]);
+        final updatedStats = [
+          PostStats(postId: '1', upvotes: 10, downvotes: 0, commentCount: 5)
+        ];
+        final container = _containerWith(FakeFeedApi(
+          feedResult: (posts, stats),
+          changedResult: (
+            addedCount: 0,
+            statsChanged: ['1'],
+            nextSince: DateTime(2026, 5, 26, 13)
+          ),
+          statsResult: updatedStats,
+        ));
         addTearDown(container.dispose);
 
-        await container.read(feedProvider(_key).future);
-        await container.read(feedProvider(_key).notifier).poll();
+        final notifier = container.read(feedProvider(_key).notifier);
+        await notifier.whenLoaded;
+        await notifier.poll();
 
         expect(container.read(postStatsProvider('1'))?.upvotes, 10);
       });
@@ -178,49 +275,48 @@ void main() {
       test('when polled, then state is unchanged', () async {
         final posts = [_post('1')];
         final stats = {'1': _stats('1')};
-
-        final container = ProviderContainer(overrides: [
-          feedApiProvider.overrideWithValue(FakeFeedApi(
-            feedResult: (posts, stats),
-            changedResult: (addedCount: 0, statsChanged: [], nextSince: DateTime(2026, 5, 26, 13)),
-          )),
-        ]);
+        final container = _containerWith(FakeFeedApi(
+          feedResult: (posts, stats),
+          changedResult:
+              (addedCount: 0, statsChanged: [], nextSince: DateTime(2026, 5, 26, 13)),
+        ));
         addTearDown(container.dispose);
 
-        await container.read(feedProvider(_key).future);
-        await container.read(feedProvider(_key).notifier).poll();
+        final notifier = container.read(feedProvider(_key).notifier);
+        await notifier.whenLoaded;
+        await notifier.poll();
 
-        final state = container.read(feedProvider(_key)).value!;
+        final state = container.read(feedProvider(_key));
         expect(state.posts.length, 1);
-        expect(state.addedCount, 0);
+        expect(state.newPostsAvailable, 0);
       });
     });
 
     group('given new posts are available and the user refreshes', () {
-      test('when refreshed, then addedCount resets to 0', () async {
+      test('when refreshed, then newPostsAvailable resets and posts replace',
+          () async {
         final posts = [_post('1')];
         final stats = {'1': _stats('1')};
         final newPosts = [_post('2'), _post('1')];
         final newStats = {'1': _stats('1'), '2': _stats('2')};
-
-        final container = ProviderContainer(overrides: [
-          feedApiProvider.overrideWithValue(FakeFeedApi(
-            feedResult: (posts, stats),
-            changedResult: (addedCount: 1, statsChanged: [], nextSince: DateTime(2026, 5, 26, 13)),
-            refreshResult: (newPosts, newStats),
-          )),
-        ]);
+        final container = _containerWith(FakeFeedApi(
+          feedResult: (posts, stats),
+          changedResult:
+              (addedCount: 1, statsChanged: [], nextSince: DateTime(2026, 5, 26, 13)),
+          refreshResult: (newPosts, newStats),
+        ));
         addTearDown(container.dispose);
 
-        await container.read(feedProvider(_key).future);
-        await container.read(feedProvider(_key).notifier).poll();
+        final notifier = container.read(feedProvider(_key).notifier);
+        await notifier.whenLoaded;
+        await notifier.poll();
 
-        expect(container.read(feedProvider(_key)).value!.addedCount, 1);
+        expect(container.read(feedProvider(_key)).newPostsAvailable, 1);
 
-        await container.read(feedProvider(_key).notifier).refresh();
+        await notifier.refresh();
 
-        final state = container.read(feedProvider(_key)).value!;
-        expect(state.addedCount, 0);
+        final state = container.read(feedProvider(_key));
+        expect(state.newPostsAvailable, 0);
         expect(state.posts.map((p) => p.id), ['2', '1']);
       });
     });
