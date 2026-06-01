@@ -15,6 +15,7 @@ class ContentPanel extends StatefulWidget {
     required this.onCentreOnPost,
     this.onPostDeleted,
     this.sectionHeader,
+    this.startInCardView = false,
   });
 
   final List<Post> posts;
@@ -24,12 +25,17 @@ class ContentPanel extends StatefulWidget {
   final void Function(String postId)? onPostDeleted;
   final Widget? sectionHeader;
 
+  // Open straight into the card view (used after creating a post, which lands
+  // on the new post at index 0) instead of the default list view.
+  final bool startInCardView;
+
   @override
   State<ContentPanel> createState() => _ContentPanelState();
 }
 
 class _ContentPanelState extends State<ContentPanel> {
-  _PanelMode _mode = _PanelMode.list;
+  late _PanelMode _mode =
+      widget.startInCardView ? _PanelMode.card : _PanelMode.list;
   int _cardIndex = 0;
   final _scrollController = ScrollController();
   final _stackController = CardStackController();

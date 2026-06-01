@@ -7,8 +7,9 @@ import 'package:go_router/go_router.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../../api/posts_api.dart';
+import '../../models/post.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/location_provider.dart';
-import '../../providers/map_posts_provider.dart';
 import '../../utils/geo_utils.dart';
 
 const _maxLength = 500;
@@ -309,9 +310,25 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
   Future<void> _submit(String body, LatLng position) async {
     setState(() => _submitting = true);
     try {
-      await createPost(body: body, lat: position.latitude, lng: position.longitude);
-      ref.invalidate(mapPostsProvider);
-      if (mounted) context.pop();
+      final id = await createPost(
+        body: body,
+        lat: position.latitude,
+        lng: position.longitude,
+      );
+      // Build the created post optimistically and hand it back to the map so it
+      // can open straight onto it. username is a placeholder — the next feed
+      // load replaces it with the server's value.
+      final post = Post(
+        id: id,
+        userId: ref.read(authProvider)?.userId ?? '',
+        username: 'me',
+        body: body,
+        lat: position.latitude,
+        lng: position.longitude,
+        createdAt: DateTime.now().toUtc(),
+        mediaUrls: const [],
+      );
+      if (mounted) context.pop(post);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

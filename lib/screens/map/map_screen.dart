@@ -40,6 +40,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   _ActivePanel? _activePanel;
   FeedKey? _feedKey;
 
+  // When the cell panel is opened by creating a post, it opens straight into
+  // the card view on the new post; normal cell taps open the list.
+  bool _openCellInCardMode = false;
+
   bool _hasCentredOnUser = false;
   double _currentZoom = 0;
 
@@ -186,6 +190,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
     setState(() {
       _activePanel = _ActivePanel.cell;
+      _openCellInCardMode = false;
       _feedKey = (
         cell: mapPost.cellId,
         resolution: mapPost.resolution,
@@ -205,6 +210,49 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final stackHeight = MediaQuery.of(context).size.height * _panelHeightFraction;
     _controller?.updateContentInsets(EdgeInsets.only(bottom: stackHeight));
     _controller?.animateCamera(CameraUpdate.newLatLng(cellCenter(mapPost.cellId)));
+  }
+
+  Future<void> _onCreatePost() async {
+    // The map can't move while the create screen is pushed on top, so the
+    // current zoom (hence resolution) is stable across the await.
+    final resolution = resolutionForZoom(_currentZoom);
+    final created = await context.push<Post>('/create');
+    if (created == null || !mounted) return;
+    _openCreatedPost(created, resolution);
+  }
+
+  void _openCreatedPost(Post post, int resolution) {
+    final position = ref.read(locationProvider).value;
+    if (position == null) return;
+
+    final feedKey = (
+      cell: cellForPoint(post.lat, post.lng, resolution),
+      resolution: resolution,
+      lat: position.latitude,
+      lng: position.longitude,
+      filter: ref.read(filterProvider),
+    );
+
+    // Seed the optimistic post before the panel watches the feed, so it renders
+    // immediately. Refresh the aggregate markers for when the user returns.
+    ref.read(feedProvider(feedKey).notifier).prepend(post);
+    ref.invalidate(mapPostsProvider);
+
+    setState(() {
+      _activePanel = _ActivePanel.cell;
+      _openCellInCardMode = true;
+      _feedKey = feedKey;
+    });
+
+    _clearMapMarkers();
+    _updateFeedMarkers(
+      ref.read(feedProvider(feedKey)).posts,
+      activePostId: post.id,
+    );
+
+    final stackHeight = MediaQuery.of(context).size.height * _panelHeightFraction;
+    _controller?.updateContentInsets(EdgeInsets.only(bottom: stackHeight));
+    _controller?.animateCamera(CameraUpdate.newLatLng(LatLng(post.lat, post.lng)));
   }
 
   void _closePanel() {
@@ -450,7 +498,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                   FloatingActionButton(
                     key: const Key('fab-create'),
                     heroTag: 'create',
-                    onPressed: () => context.push('/create'),
+                    onPressed: _onCreatePost,
                     child: const Icon(Icons.add),
                   ),
                   const SizedBox(width: 16),
@@ -507,6 +555,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
     return ContentPanel(
       posts: feedState.posts,
+      startInCardView: _openCellInCardMode,
       onDismiss: _closePanel,
       onReturnToDefault: _onCentreOnCell,
       onCentreOnPost: _onCentreOnPost,
