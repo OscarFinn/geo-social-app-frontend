@@ -19,11 +19,11 @@ class PostStats {
 
   static const _unset = Object();
 
-  PostStats copyWith({Object? userVote = _unset, int? optimisticVote}) => PostStats(
+  PostStats copyWith({Object? userVote = _unset, int? optimisticVote, int? commentCount}) => PostStats(
         postId: postId,
         upvotes: upvotes,
         downvotes: downvotes,
-        commentCount: commentCount,
+        commentCount: commentCount ?? this.commentCount,
         optimisticVote: optimisticVote ?? this.optimisticVote,
         userVote: identical(userVote, _unset) ? this.userVote : userVote as String?,
       );

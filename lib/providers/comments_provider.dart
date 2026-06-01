@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/comments_api.dart' as comments_api;
 import '../models/comment.dart';
+import 'post_stats_provider.dart';
 
 abstract class CommentsApi {
   Future<List<Comment>> getComments(String postId);
@@ -48,6 +49,7 @@ class CommentsNotifier extends AsyncNotifier<List<Comment>> {
     );
 
     state = AsyncValue.data([optimistic, ...current]);
+    _adjustCommentCount(1);
 
     try {
       final id = await ref.read(commentsApiProvider).addComment(_postId, body);
@@ -67,18 +69,29 @@ class CommentsNotifier extends AsyncNotifier<List<Comment>> {
       state = AsyncValue.data(
         (state.value ?? []).where((c) => c.id != _tempId).toList(),
       );
+      _adjustCommentCount(-1);
     }
   }
 
   Future<void> deleteComment(String commentId) async {
     final current = state.value ?? [];
     state = AsyncValue.data(current.where((c) => c.id != commentId).toList());
+    _adjustCommentCount(-1);
 
     try {
       await ref.read(commentsApiProvider).deleteComment(commentId);
     } catch (_) {
       state = AsyncValue.data(current);
+      _adjustCommentCount(1);
     }
+  }
+
+  void _adjustCommentCount(int delta) {
+    final stats = ref.read(postStatsProvider(_postId));
+    if (stats == null) return;
+    ref.read(postStatsProvider(_postId).notifier).seed(
+      stats.copyWith(commentCount: stats.commentCount + delta),
+    );
   }
 }
 
