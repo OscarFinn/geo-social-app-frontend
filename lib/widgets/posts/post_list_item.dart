@@ -1,15 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../api/posts_api.dart' as posts_api;
 import '../../models/post.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/post_stats_provider.dart';
 import '../../utils/time_utils.dart';
 
 class PostListItem extends ConsumerWidget {
-  const PostListItem({super.key, required this.post, required this.onTap});
+  const PostListItem({
+    super.key,
+    required this.post,
+    required this.onTap,
+    this.onDeleted,
+  });
 
   final Post post;
   final VoidCallback onTap;
+  final void Function(String postId)? onDeleted;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -17,6 +25,8 @@ class PostListItem extends ConsumerWidget {
     final score = stats?.score ?? 0;
     final vote = stats?.userVote;
     final commentCount = stats?.commentCount ?? 0;
+    final currentUserId = ref.watch(authProvider)?.userId;
+    final isOwnPost = post.userId == currentUserId;
     final activeColor = Theme.of(context).colorScheme.primary;
     final mutedStyle = TextStyle(fontSize: 12, color: Colors.grey[600]);
 
@@ -63,6 +73,27 @@ class PostListItem extends ConsumerWidget {
                 Icon(Icons.comment_outlined, size: 14, color: Colors.grey[600]),
                 const SizedBox(width: 4),
                 Text('$commentCount', style: mutedStyle),
+                if (isOwnPost) ...[
+                  const SizedBox(width: 8),
+                  IconButton(
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
+                    iconSize: 16,
+                    icon: Icon(Icons.delete_outline, color: Colors.grey[600]),
+                    onPressed: () async {
+                      try {
+                        await posts_api.deletePost(post.id);
+                        onDeleted?.call(post.id);
+                      } catch (_) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Failed to delete post')),
+                          );
+                        }
+                      }
+                    },
+                  ),
+                ],
               ],
             ),
           ],

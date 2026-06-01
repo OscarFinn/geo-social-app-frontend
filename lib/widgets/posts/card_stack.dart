@@ -17,6 +17,7 @@ class CardStack extends StatefulWidget {
     required this.controller,
     required this.onDismiss,
     this.onCardChanged,
+    this.onPostDeleted,
     this.initialIndex = 0,
   });
 
@@ -25,6 +26,7 @@ class CardStack extends StatefulWidget {
   final int initialIndex;
   final VoidCallback onDismiss;
   final void Function(int index)? onCardChanged;
+  final void Function(String postId)? onPostDeleted;
 
   @override
   State<CardStack> createState() => _CardStackState();
@@ -38,6 +40,14 @@ class _CardStackState extends State<CardStack> {
     super.initState();
     _index = widget.initialIndex;
     widget.controller._state = this;
+  }
+
+  @override
+  void didUpdateWidget(CardStack old) {
+    super.didUpdateWidget(old);
+    if (_index >= widget.posts.length && widget.posts.isNotEmpty) {
+      _index = widget.posts.length - 1;
+    }
   }
 
   @override
@@ -76,16 +86,25 @@ class _CardStackState extends State<CardStack> {
           if (details.primaryVelocity! > 0) _previous();
         }
       },
-      child: _CardStackLayout(posts: widget.posts, index: _index),
+      child: _CardStackLayout(
+        posts: widget.posts,
+        index: _index,
+        onPostDeleted: widget.onPostDeleted,
+      ),
     );
   }
 }
 
 class _CardStackLayout extends StatelessWidget {
-  const _CardStackLayout({required this.posts, required this.index});
+  const _CardStackLayout({
+    required this.posts,
+    required this.index,
+    this.onPostDeleted,
+  });
 
   final List<Post> posts;
   final int index;
+  final void Function(String postId)? onPostDeleted;
 
   @override
   Widget build(BuildContext context) {
@@ -99,7 +118,7 @@ class _CardStackLayout extends StatelessWidget {
           _fanCard(offset: const Offset(3, 3)),
         Card(
           margin: EdgeInsets.zero,
-          child: PostCard(post: posts[index]),
+          child: PostCard(post: posts[index], onDeleted: onPostDeleted),
         ),
       ],
     );

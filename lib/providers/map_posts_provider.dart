@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../api/posts_api.dart' as posts_api;
 import '../models/filter_state.dart';
 import '../models/map_post.dart';
+import '../models/post.dart';
 
 typedef MapPostsKey = ({
   List<String> cells,
@@ -48,6 +49,37 @@ final mapPostsApiProvider =
 class MapPostsNotifier extends AsyncNotifier<List<MapPost>> {
   MapPostsNotifier(this._key);
   final MapPostsKey _key;
+
+  void updateAfterDeletion({
+    required String cellId,
+    required String deletedPostId,
+    Post? newTopPost,
+  }) {
+    final current = state.value;
+    if (current == null) return;
+    state = AsyncValue.data([
+      for (final mapPost in current)
+        if (mapPost.cellId == cellId)
+          if (mapPost.postCount - 1 <= 0)
+            null
+          else
+            MapPost(
+              cellId: mapPost.cellId,
+              resolution: mapPost.resolution,
+              postCount: mapPost.postCount - 1,
+              topPostId: mapPost.topPostId == deletedPostId
+                  ? (newTopPost?.id ?? mapPost.topPostId)
+                  : mapPost.topPostId,
+              topPostImage: mapPost.topPostId == deletedPostId
+                  ? (newTopPost?.mediaUrls.isNotEmpty == true
+                      ? newTopPost!.mediaUrls.first
+                      : null)
+                  : mapPost.topPostImage,
+            )
+        else
+          mapPost,
+    ].nonNulls.toList());
+  }
 
   @override
   Future<List<MapPost>> build() => ref.read(mapPostsApiProvider).getMapPosts(

@@ -13,6 +13,7 @@ class ContentPanel extends StatefulWidget {
     required this.onDismiss,
     required this.onReturnToDefault,
     required this.onCentreOnPost,
+    this.onPostDeleted,
     this.sectionHeader,
   });
 
@@ -20,6 +21,7 @@ class ContentPanel extends StatefulWidget {
   final VoidCallback onDismiss;
   final VoidCallback onReturnToDefault;
   final void Function(Post post) onCentreOnPost;
+  final void Function(String postId)? onPostDeleted;
   final Widget? sectionHeader;
 
   @override
@@ -33,6 +35,18 @@ class _ContentPanelState extends State<ContentPanel> {
   final _stackController = CardStackController();
 
   static const _estimatedItemHeight = 72.0;
+
+  @override
+  void didUpdateWidget(ContentPanel old) {
+    super.didUpdateWidget(old);
+    if (widget.posts.length < old.posts.length) {
+      if (widget.posts.isEmpty) {
+        _mode = _PanelMode.list;
+      } else {
+        _cardIndex = _cardIndex.clamp(0, widget.posts.length - 1);
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -85,25 +99,29 @@ class _ContentPanelState extends State<ContentPanel> {
           ],
           Expanded(
             child: _mode == _PanelMode.list
-                ? GestureDetector(
-                    onVerticalDragEnd: (details) {
-                      if (details.primaryVelocity != null &&
-                          details.primaryVelocity! > 0) {
-                        widget.onDismiss();
-                      }
-                    },
-                    child: PostList(
-                      posts: widget.posts,
-                      scrollController: _scrollController,
-                      onTap: _openCard,
-                    ),
-                  )
+                ? widget.posts.isEmpty
+                    ? const Center(child: Text('No posts here'))
+                    : GestureDetector(
+                        onVerticalDragEnd: (details) {
+                          if (details.primaryVelocity != null &&
+                              details.primaryVelocity! > 0) {
+                            widget.onDismiss();
+                          }
+                        },
+                        child: PostList(
+                          posts: widget.posts,
+                          scrollController: _scrollController,
+                          onTap: _openCard,
+                          onPostDeleted: widget.onPostDeleted,
+                        ),
+                      )
                 : CardStack(
                     posts: widget.posts,
                     controller: _stackController,
                     initialIndex: _cardIndex,
                     onDismiss: _backToList,
                     onCardChanged: _onCardChanged,
+                    onPostDeleted: widget.onPostDeleted,
                   ),
           ),
         ],

@@ -13,6 +13,14 @@ class MePostsNotifier extends AsyncNotifier<List<Post>> {
     }
     return posts;
   }
+
+  void removePost(String postId) {
+    final current = state.value;
+    if (current == null) return;
+    state = AsyncValue.data(
+      current.where((p) => p.id != postId).toList(),
+    );
+  }
 }
 
 final mePostsProvider =

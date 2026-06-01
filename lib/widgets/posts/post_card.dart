@@ -1,24 +1,33 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../api/posts_api.dart' as posts_api;
 import '../../models/comment.dart';
 import '../../models/post.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/comments_provider.dart';
 import '../../providers/post_stats_provider.dart';
 import '../../utils/time_utils.dart';
 
 class PostCard extends ConsumerWidget {
-  const PostCard({super.key, required this.post});
+  const PostCard({
+    super.key,
+    required this.post,
+    this.onDeleted,
+  });
 
   final Post post;
+  final void Function(String postId)? onDeleted;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final stats = ref.watch(postStatsProvider(post.id));
     final commentsState = ref.watch(commentsProvider(post.id));
+    final currentUserId = ref.watch(authProvider)?.userId;
     final score = stats?.score ?? 0;
     final vote = stats?.userVote;
     final commentCount = stats?.commentCount ?? 0;
+    final isOwnPost = post.userId == currentUserId;
 
     return Column(
       children: [
@@ -38,6 +47,24 @@ class PostCard extends ConsumerWidget {
                 commentCount: commentCount,
                 onVote: (direction) =>
                     ref.read(postStatsProvider(post.id).notifier).vote(direction),
+                canDelete: isOwnPost,
+                onDelete: isOwnPost ? () async {
+                  try {
+                    await posts_api.deletePost(post.id);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Post deleted')),
+                      );
+                    }
+                    onDeleted?.call(post.id);
+                  } catch (_) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Failed to delete post')),
+                      );
+                    }
+                  }
+                } : null,
               ),
               const Divider(),
               ...commentsState.when(
@@ -61,7 +88,14 @@ class PostCard extends ConsumerWidget {
                         ),
                       ]
                     : [
-                        for (final c in comments) _CommentItem(comment: c),
+                        for (final c in comments)
+                          _CommentItem(
+                            comment: c,
+                            canDelete: isOwnPost || c.userId == currentUserId,
+                            onDelete: () => ref
+                                .read(commentsProvider(post.id).notifier)
+                                .deleteComment(c.id),
+                          ),
                       ],
               ),
             ],
@@ -135,12 +169,16 @@ class _VoteRow extends StatelessWidget {
     required this.vote,
     required this.commentCount,
     required this.onVote,
+    required this.canDelete,
+    this.onDelete,
   });
 
   final int score;
   final String? vote;
   final int commentCount;
   final void Function(String direction) onVote;
+  final bool canDelete;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -173,6 +211,11 @@ class _VoteRow extends StatelessWidget {
           Text('$commentCount',
               style: TextStyle(fontSize: 12, color: Colors.grey[600])),
           const SizedBox(width: 8),
+          if (canDelete)
+            IconButton(
+              icon: Icon(Icons.delete_outline, color: Colors.grey[600]),
+              onPressed: onDelete,
+            ),
         ],
       ),
     );
@@ -180,9 +223,15 @@ class _VoteRow extends StatelessWidget {
 }
 
 class _CommentItem extends StatelessWidget {
-  const _CommentItem({required this.comment});
+  const _CommentItem({
+    required this.comment,
+    required this.canDelete,
+    required this.onDelete,
+  });
 
   final Comment comment;
+  final bool canDelete;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -198,6 +247,8 @@ class _CommentItem extends StatelessWidget {
               const SizedBox(width: 8),
               Text(formatRelative(comment.createdAt),
                   style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+              const Spacer(),
+              if (canDelete) _buildDeleteButton(),
             ],
           ),
           const SizedBox(height: 2),
@@ -206,6 +257,14 @@ class _CommentItem extends StatelessWidget {
       ),
     );
   }
+
+  Widget _buildDeleteButton() => IconButton(
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints(),
+        iconSize: 16,
+        icon: Icon(Icons.delete_outline, color: Colors.grey[600]),
+        onPressed: onDelete,
+      );
 }
 
 class _CommentInput extends StatefulWidget {

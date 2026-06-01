@@ -154,6 +154,16 @@ class FeedNotifier extends AsyncNotifier<FeedState> {
     state = AsyncValue.data(FeedState(posts: posts));
   }
 
+  void removePost(String postId) {
+    final current = state.value;
+    if (current == null) return;
+    state = AsyncValue.data(
+      current.copyWith(
+        posts: current.posts.where((p) => p.id != postId).toList(),
+      ),
+    );
+  }
+
   void _seedStats(Map<String, PostStats> stats) {
     for (final entry in stats.entries) {
       ref.read(postStatsProvider(entry.key).notifier).seed(entry.value);

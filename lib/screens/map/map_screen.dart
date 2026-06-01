@@ -496,20 +496,26 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         color: Colors.white,
         child: Center(child: Text('Could not load posts')),
       ),
-      data: (state) {
-        if (state.posts.isEmpty) {
-          return const ColoredBox(
-            color: Colors.white,
-            child: Center(child: Text('No posts in this area')),
-          );
-        }
-        return ContentPanel(
-          posts: state.posts,
-          onDismiss: _closePanel,
-          onReturnToDefault: _onCentreOnCell,
-          onCentreOnPost: _onCentreOnPost,
-        );
-      },
+      data: (state) => ContentPanel(
+        posts: state.posts,
+        onDismiss: _closePanel,
+        onReturnToDefault: _onCentreOnCell,
+        onCentreOnPost: _onCentreOnPost,
+        onPostDeleted: (postId) {
+          final feedKey = _feedKey;
+          if (feedKey == null) return;
+          ref.read(feedProvider(feedKey).notifier).removePost(postId);
+          final newTop = ref.read(feedProvider(feedKey)).value?.posts.firstOrNull;
+          final mapKey = _mapKey;
+          if (mapKey != null) {
+            ref.read(mapPostsProvider(mapKey).notifier).updateAfterDeletion(
+              cellId: feedKey.cell,
+              deletedPostId: postId,
+              newTopPost: newTop,
+            );
+          }
+        },
+      ),
     );
   }
 
@@ -524,21 +530,17 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         color: Colors.white,
         child: Center(child: Text('Could not load posts')),
       ),
-      data: (posts) {
-        if (posts.isEmpty) {
-          return const ColoredBox(
-            color: Colors.white,
-            child: Center(child: Text('No posts yet')),
-          );
-        }
-        return ContentPanel(
-          posts: posts,
-          onDismiss: _closePanel,
-          onReturnToDefault: _recentreOnUser,
-          onCentreOnPost: _onCentreOnPost,
-          sectionHeader: const _ProfileHeader(),
-        );
-      },
+      data: (posts) => ContentPanel(
+        posts: posts,
+        onDismiss: _closePanel,
+        onReturnToDefault: _recentreOnUser,
+        onCentreOnPost: _onCentreOnPost,
+        sectionHeader: const _ProfileHeader(),
+        onPostDeleted: (postId) {
+          ref.read(mePostsProvider.notifier).removePost(postId);
+          _updateFeedMarkers(ref.read(mePostsProvider).value ?? []);
+        },
+      ),
     );
   }
 }
