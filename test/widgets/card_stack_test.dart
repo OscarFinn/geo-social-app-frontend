@@ -4,17 +4,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/models/post.dart';
 import 'package:geo_social/widgets/posts/card_stack.dart';
 
+import '../support/fixtures.dart';
+
 List<Post> _posts(int count) => List.generate(
       count,
-      (i) => Post(
+      (i) => buildPost(
         id: '$i',
         userId: 'u$i',
         username: 'user$i',
         body: 'post body $i',
         lat: 51.5074,
         lng: -0.1278,
-        createdAt: DateTime(2026, 5, 23, 12, 0),
-        mediaUrls: const [],
       ),
     );
 

@@ -31,12 +31,14 @@ class PostListItem extends StatelessWidget {
                 const CircleAvatar(radius: 12, child: Icon(Icons.person, size: 12)),
                 const SizedBox(width: 8),
                 Text(
-                  post.username,
+                  post.displayName ?? post.username,
                   style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  formatRelative(post.createdAt),
+                  post.publishedAt != null && post.publishedAt != post.pinnedAt
+                      ? '${formatRelative(post.pinnedAt)} · published ${formatRelative(post.publishedAt!)}'
+                      : formatRelative(post.pinnedAt),
                   style: TextStyle(fontSize: 12, color: Colors.grey[600]),
                 ),
               ],

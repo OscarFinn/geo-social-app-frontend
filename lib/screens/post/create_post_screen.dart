@@ -8,6 +8,8 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../../api/posts_api.dart';
 import '../../models/post.dart';
+import '../../models/post_type.dart';
+import '../../models/visibility.dart' as post_visibility;
 import '../../providers/auth_provider.dart';
 import '../../providers/location_provider.dart';
 import '../../utils/geo_utils.dart';
@@ -325,8 +327,10 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
         body: body,
         lat: position.latitude,
         lng: position.longitude,
-        createdAt: DateTime.now().toUtc(),
-        mediaUrls: const [],
+        postType: PostType.textOnly,
+        visibility: post_visibility.Visibility.public,
+        pinnedAt: DateTime.now().toUtc(),
+        isFriend: false,
       );
       if (mounted) context.pop(post);
     } catch (e) {

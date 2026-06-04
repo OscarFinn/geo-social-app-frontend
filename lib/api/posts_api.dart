@@ -2,6 +2,8 @@ import '../models/discovery_cluster.dart';
 import '../models/map_post.dart';
 import '../models/post.dart';
 import '../models/post_stats.dart';
+import '../models/post_type.dart';
+import '../models/visibility.dart';
 import 'client.dart';
 
 Future<List<MapPost>> getMapPosts({
@@ -13,6 +15,7 @@ Future<List<MapPost>> getMapPosts({
   String? from,
   String? to,
   List<int>? months,
+  bool friendsOnly = false,
 }) async {
   final response = await dio.get('/posts/map', queryParameters: {
     'cells': cells.join(','),
@@ -23,6 +26,7 @@ Future<List<MapPost>> getMapPosts({
     if (from != null) 'from': from,
     if (to != null) 'to': to,
     if (months != null) 'months': months.join(','),
+    if (friendsOnly) 'friends_only': true,
   });
   return (response.data as List)
       .map((e) => MapPost.fromJson(e as Map<String, dynamic>))
@@ -48,17 +52,18 @@ Future<List<DiscoveryCluster>> getDiscovery({
       .toList();
 }
 
-Future<(List<Post>, Map<String, PostStats>)> getFeed({
+Future<(List<Post>, Map<String, PostStats>, String?)> getFeed({
   required String cell,
   required int resolution,
   required double lat,
   required double lng,
   String sort = 'score',
   int limit = 50,
-  int offset = 0,
+  String? cursor,
   String? from,
   String? to,
   List<int>? months,
+  bool friendsOnly = false,
 }) async {
   final response = await dio.get('/posts/feed', queryParameters: {
     'cell': cell,
@@ -67,12 +72,15 @@ Future<(List<Post>, Map<String, PostStats>)> getFeed({
     'lng': lng,
     'sort': sort,
     'limit': limit,
-    'offset': offset,
+    if (cursor != null) 'cursor': cursor,
     if (from != null) 'from': from,
     if (to != null) 'to': to,
     if (months != null) 'months': months.join(','),
+    if (friendsOnly) 'friends_only': true,
   });
-  return _parsePostList(response.data as List);
+  final data = response.data as Map<String, dynamic>;
+  final (posts, stats) = _parsePostList(data['posts'] as List);
+  return (posts, stats, data['next_cursor'] as String?);
 }
 
 Future<(Post, PostStats)> getPost({
@@ -92,13 +100,19 @@ Future<String> createPost({
   required String body,
   required double lat,
   required double lng,
-  List<String> mediaUrls = const [],
+  PostType postType = PostType.textOnly,
+  Visibility visibility = Visibility.public,
+  String? imageUrl,
+  bool publish = true,
 }) async {
   final response = await dio.post('/posts', data: {
     'body': body,
     'lat': lat,
     'lng': lng,
-    'media_urls': mediaUrls,
+    'post_type': postType.toJson(),
+    'visibility': visibility.toJson(),
+    if (imageUrl != null) 'image_url': imageUrl,
+    'publish': publish,
   });
   return response.data['id'] as String;
 }

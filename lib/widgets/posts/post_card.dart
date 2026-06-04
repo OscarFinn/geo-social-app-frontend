@@ -30,12 +30,12 @@ class PostCard extends ConsumerWidget {
           child: ListView(
             padding: EdgeInsets.zero,
             children: [
-              _Header(username: post.username),
+              _Header(displayName: post.displayName ?? post.username),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 child: Text(post.body),
               ),
-              _Timestamp(createdAt: post.createdAt),
+              _Timestamp(pinnedAt: post.pinnedAt, publishedAt: post.publishedAt),
               PostActionBar(post: post, onDeleted: onDeleted),
               const Divider(),
               ...commentsState.when(
@@ -86,9 +86,9 @@ class PostCard extends ConsumerWidget {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.username});
+  const _Header({required this.displayName});
 
-  final String username;
+  final String displayName;
 
   @override
   Widget build(BuildContext context) {
@@ -98,7 +98,7 @@ class _Header extends StatelessWidget {
         children: [
           const CircleAvatar(radius: 16, child: Icon(Icons.person, size: 16)),
           const SizedBox(width: 8),
-          Text(username, style: const TextStyle(fontWeight: FontWeight.bold)),
+          Text(displayName, style: const TextStyle(fontWeight: FontWeight.bold)),
         ],
       ),
     );
@@ -106,9 +106,10 @@ class _Header extends StatelessWidget {
 }
 
 class _Timestamp extends StatefulWidget {
-  const _Timestamp({required this.createdAt});
+  const _Timestamp({required this.pinnedAt, this.publishedAt});
 
-  final DateTime createdAt;
+  final DateTime pinnedAt;
+  final DateTime? publishedAt;
 
   @override
   State<_Timestamp> createState() => _TimestampState();
@@ -117,11 +118,18 @@ class _Timestamp extends StatefulWidget {
 class _TimestampState extends State<_Timestamp> {
   bool _showAbsolute = false;
 
+  bool get _hasTwoStamps =>
+      widget.publishedAt != null && widget.publishedAt != widget.pinnedAt;
+
   @override
   Widget build(BuildContext context) {
-    final label = _showAbsolute
-        ? formatAbsolute(widget.createdAt)
-        : formatRelative(widget.createdAt);
+    final pinned = _showAbsolute
+        ? formatAbsolute(widget.pinnedAt)
+        : formatRelative(widget.pinnedAt);
+
+    final label = _hasTwoStamps
+        ? '$pinned · published ${_showAbsolute ? formatAbsolute(widget.publishedAt!) : formatRelative(widget.publishedAt!)}'
+        : pinned;
 
     return GestureDetector(
       onTap: () => setState(() => _showAbsolute = !_showAbsolute),

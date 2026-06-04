@@ -19,12 +19,14 @@ class FeedState {
     this.posts = const [],
     this.isInitialLoading = false,
     this.newPostsAvailable = 0,
+    this.nextCursor,
     this.error,
   });
 
   final List<Post> posts;
   final bool isInitialLoading;
   final int newPostsAvailable;
+  final String? nextCursor;
 
   // Set only when the initial load failed. copyWith preserves it; success
   // paths build a fresh FeedState so it clears.
@@ -34,24 +36,26 @@ class FeedState {
     List<Post>? posts,
     bool? isInitialLoading,
     int? newPostsAvailable,
+    String? nextCursor,
   }) =>
       FeedState(
         posts: posts ?? this.posts,
         isInitialLoading: isInitialLoading ?? this.isInitialLoading,
         newPostsAvailable: newPostsAvailable ?? this.newPostsAvailable,
+        nextCursor: nextCursor ?? this.nextCursor,
         error: error,
       );
 }
 
 abstract class FeedApi {
-  Future<(List<Post>, Map<String, PostStats>)> getFeed({
+  Future<(List<Post>, Map<String, PostStats>, String?)> getFeed({
     required String cell,
     required int resolution,
     required double lat,
     required double lng,
     required FilterState filter,
     int limit = 50,
-    int offset = 0,
+    String? cursor,
   });
 
   Future<({int addedCount, List<String> statsChanged, DateTime nextSince})>
@@ -68,14 +72,14 @@ abstract class FeedApi {
 
 class _RealFeedApi implements FeedApi {
   @override
-  Future<(List<Post>, Map<String, PostStats>)> getFeed({
+  Future<(List<Post>, Map<String, PostStats>, String?)> getFeed({
     required String cell,
     required int resolution,
     required double lat,
     required double lng,
     required FilterState filter,
     int limit = 50,
-    int offset = 0,
+    String? cursor,
   }) =>
       posts_api.getFeed(
         cell: cell,
@@ -86,7 +90,7 @@ class _RealFeedApi implements FeedApi {
         from: filter.from,
         months: filter.months,
         limit: limit,
-        offset: offset,
+        cursor: cursor,
       );
 
   @override
@@ -143,7 +147,7 @@ class FeedNotifier extends Notifier<FeedState> {
 
   Future<void> _load() async {
     try {
-      final (posts, stats) = await ref.read(feedApiProvider).getFeed(
+      final (posts, stats, nextCursor) = await ref.read(feedApiProvider).getFeed(
             cell: _key.cell,
             resolution: _key.resolution,
             lat: _key.lat,
@@ -157,7 +161,7 @@ class FeedNotifier extends Notifier<FeedState> {
       final merged = seeded == null
           ? posts
           : [seeded, ...posts.where((p) => p.id != seeded.id)];
-      _set(FeedState(posts: merged));
+      _set(FeedState(posts: merged, nextCursor: nextCursor));
     } catch (e) {
       _set(FeedState(posts: state.posts, error: e));
     }
@@ -205,7 +209,7 @@ class FeedNotifier extends Notifier<FeedState> {
   }
 
   Future<void> refresh() async {
-    final (posts, stats) = await ref.read(feedApiProvider).getFeed(
+    final (posts, stats, nextCursor) = await ref.read(feedApiProvider).getFeed(
           cell: _key.cell,
           resolution: _key.resolution,
           lat: _key.lat,
@@ -215,7 +219,7 @@ class FeedNotifier extends Notifier<FeedState> {
     _seedStats(stats);
     _nextSince = DateTime.now().toUtc();
     _seededPost = null;
-    _set(FeedState(posts: posts));
+    _set(FeedState(posts: posts, nextCursor: nextCursor));
   }
 
   void removePost(String postId) {

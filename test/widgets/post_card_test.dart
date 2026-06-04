@@ -2,11 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/models/comment.dart';
-import 'package:geo_social/models/post.dart';
 import 'package:geo_social/models/post_stats.dart';
 import 'package:geo_social/providers/comments_provider.dart';
 import 'package:geo_social/providers/post_stats_provider.dart';
 import 'package:geo_social/widgets/posts/post_card.dart';
+
+import '../support/fixtures.dart';
 
 class _FakeCommentsApi implements CommentsApi {
   @override
@@ -17,15 +18,13 @@ class _FakeCommentsApi implements CommentsApi {
   Future<void> deleteComment(String commentId) async {}
 }
 
-final _post = Post(
+final _post = buildPost(
   id: '1',
   userId: 'u1',
   username: 'alice',
   body: 'hello world',
   lat: 51.5074,
   lng: -0.1278,
-  createdAt: DateTime(2026, 5, 23, 12, 0),
-  mediaUrls: const [],
 );
 
 PostStats _stats({String? userVote}) => PostStats(

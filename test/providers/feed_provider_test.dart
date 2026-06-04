@@ -7,10 +7,12 @@ import 'package:geo_social/models/post_stats.dart';
 import 'package:geo_social/providers/feed_provider.dart';
 import 'package:geo_social/providers/post_stats_provider.dart';
 
+import '../support/fixtures.dart';
+
 class FakeFeedApi implements FeedApi {
   FakeFeedApi({
-    required (List<Post>, Map<String, PostStats>) feedResult,
-    (List<Post>, Map<String, PostStats>)? refreshResult,
+    required (List<Post>, Map<String, PostStats>, String?) feedResult,
+    (List<Post>, Map<String, PostStats>, String?)? refreshResult,
     ({int addedCount, List<String> statsChanged, DateTime nextSince})?
         changedResult,
     List<PostStats>? statsResult,
@@ -20,8 +22,8 @@ class FakeFeedApi implements FeedApi {
         _changedResult = changedResult,
         _statsResult = statsResult ?? [];
 
-  final (List<Post>, Map<String, PostStats>) _feedResult;
-  final (List<Post>, Map<String, PostStats>)? _refreshResult;
+  final (List<Post>, Map<String, PostStats>, String?) _feedResult;
+  final (List<Post>, Map<String, PostStats>, String?)? _refreshResult;
   final ({int addedCount, List<String> statsChanged, DateTime nextSince})?
       _changedResult;
   final List<PostStats> _statsResult;
@@ -32,14 +34,14 @@ class FakeFeedApi implements FeedApi {
   int _feedCallCount = 0;
 
   @override
-  Future<(List<Post>, Map<String, PostStats>)> getFeed({
+  Future<(List<Post>, Map<String, PostStats>, String?)> getFeed({
     required String cell,
     required int resolution,
     required double lat,
     required double lng,
     required FilterState filter,
     int limit = 50,
-    int offset = 0,
+    String? cursor,
   }) async {
     if (feedError != null) throw feedError!;
     _feedCallCount++;
@@ -64,17 +66,7 @@ class FakeFeedApi implements FeedApi {
   Future<List<PostStats>> getStats(List<String> ids) async => _statsResult;
 }
 
-// Minimal fake posts for use across tests
-Post _post(String id) => Post(
-      id: id,
-      userId: 'u1',
-      username: 'alice',
-      body: 'body $id',
-      lat: 51.5,
-      lng: -0.1,
-      createdAt: DateTime(2026, 5, 26, 12),
-      mediaUrls: const [],
-    );
+Post _post(String id) => buildPost(id: id, body: 'body $id');
 
 PostStats _stats(String id) => PostStats(
       postId: id,
@@ -107,7 +99,8 @@ void main() {
           () async {
         final posts = [_post('1'), _post('2')];
         final stats = {'1': _stats('1'), '2': _stats('2')};
-        final container = _containerWith(FakeFeedApi(feedResult: (posts, stats)));
+        final container =
+            _containerWith(FakeFeedApi(feedResult: (posts, stats, null)));
         addTearDown(container.dispose);
 
         // Before the load resolves, the panel can already render an empty,
@@ -127,7 +120,8 @@ void main() {
           () async {
         final posts = [_post('1'), _post('2')];
         final stats = {'1': _stats('1'), '2': _stats('2')};
-        final container = _containerWith(FakeFeedApi(feedResult: (posts, stats)));
+        final container =
+            _containerWith(FakeFeedApi(feedResult: (posts, stats, null)));
         addTearDown(container.dispose);
 
         await container.read(feedProvider(_key).notifier).whenLoaded;
@@ -140,7 +134,8 @@ void main() {
     group('given the initial load fails', () {
       test('when it throws, then error is set and loading clears', () async {
         final container = _containerWith(
-          FakeFeedApi(feedResult: (const [], const {}), feedError: 'boom'),
+          FakeFeedApi(
+              feedResult: (const [], const {}, null), feedError: 'boom'),
         );
         addTearDown(container.dispose);
 
@@ -158,7 +153,8 @@ void main() {
           () async {
         final posts = [_post('1'), _post('2')];
         final stats = {'1': _stats('1'), '2': _stats('2')};
-        final container = _containerWith(FakeFeedApi(feedResult: (posts, stats)));
+        final container =
+            _containerWith(FakeFeedApi(feedResult: (posts, stats, null)));
         addTearDown(container.dispose);
 
         final notifier = container.read(feedProvider(_key).notifier);
@@ -177,7 +173,8 @@ void main() {
         // Server returns the new post too (common on sort=new).
         final posts = [_post('new'), _post('1')];
         final stats = {'new': _stats('new'), '1': _stats('1')};
-        final container = _containerWith(FakeFeedApi(feedResult: (posts, stats)));
+        final container =
+            _containerWith(FakeFeedApi(feedResult: (posts, stats, null)));
         addTearDown(container.dispose);
 
         final notifier = container.read(feedProvider(_key).notifier);
@@ -193,7 +190,8 @@ void main() {
           () async {
         final posts = [_post('new'), _post('1')];
         final stats = {'new': _stats('new'), '1': _stats('1')};
-        final container = _containerWith(FakeFeedApi(feedResult: (posts, stats)));
+        final container =
+            _containerWith(FakeFeedApi(feedResult: (posts, stats, null)));
         addTearDown(container.dispose);
 
         final seeded = _post('new');
@@ -210,7 +208,8 @@ void main() {
       test('when removed, then it is gone from state', () async {
         final posts = [_post('1'), _post('2')];
         final stats = {'1': _stats('1'), '2': _stats('2')};
-        final container = _containerWith(FakeFeedApi(feedResult: (posts, stats)));
+        final container =
+            _containerWith(FakeFeedApi(feedResult: (posts, stats, null)));
         addTearDown(container.dispose);
 
         final notifier = container.read(feedProvider(_key).notifier);
@@ -228,9 +227,12 @@ void main() {
         final posts = [_post('1')];
         final stats = {'1': _stats('1')};
         final container = _containerWith(FakeFeedApi(
-          feedResult: (posts, stats),
-          changedResult:
-              (addedCount: 3, statsChanged: [], nextSince: DateTime(2026, 5, 26, 13)),
+          feedResult: (posts, stats, null),
+          changedResult: (
+            addedCount: 3,
+            statsChanged: [],
+            nextSince: DateTime(2026, 5, 26, 13)
+          ),
         ));
         addTearDown(container.dispose);
 
@@ -253,7 +255,7 @@ void main() {
           PostStats(postId: '1', upvotes: 10, downvotes: 0, commentCount: 5)
         ];
         final container = _containerWith(FakeFeedApi(
-          feedResult: (posts, stats),
+          feedResult: (posts, stats, null),
           changedResult: (
             addedCount: 0,
             statsChanged: ['1'],
@@ -276,9 +278,12 @@ void main() {
         final posts = [_post('1')];
         final stats = {'1': _stats('1')};
         final container = _containerWith(FakeFeedApi(
-          feedResult: (posts, stats),
-          changedResult:
-              (addedCount: 0, statsChanged: [], nextSince: DateTime(2026, 5, 26, 13)),
+          feedResult: (posts, stats, null),
+          changedResult: (
+            addedCount: 0,
+            statsChanged: [],
+            nextSince: DateTime(2026, 5, 26, 13)
+          ),
         ));
         addTearDown(container.dispose);
 
@@ -300,10 +305,13 @@ void main() {
         final newPosts = [_post('2'), _post('1')];
         final newStats = {'1': _stats('1'), '2': _stats('2')};
         final container = _containerWith(FakeFeedApi(
-          feedResult: (posts, stats),
-          changedResult:
-              (addedCount: 1, statsChanged: [], nextSince: DateTime(2026, 5, 26, 13)),
-          refreshResult: (newPosts, newStats),
+          feedResult: (posts, stats, null),
+          changedResult: (
+            addedCount: 1,
+            statsChanged: [],
+            nextSince: DateTime(2026, 5, 26, 13)
+          ),
+          refreshResult: (newPosts, newStats, null),
         ));
         addTearDown(container.dispose);
 

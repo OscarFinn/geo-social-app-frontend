@@ -71,9 +71,7 @@ class MapPostsNotifier extends AsyncNotifier<List<MapPost>> {
                   ? (newTopPost?.id ?? mapPost.topPostId)
                   : mapPost.topPostId,
               topPostImage: mapPost.topPostId == deletedPostId
-                  ? (newTopPost?.mediaUrls.isNotEmpty == true
-                      ? newTopPost!.mediaUrls.first
-                      : null)
+                  ? newTopPost?.imageUrl
                   : mapPost.topPostImage,
             )
         else
