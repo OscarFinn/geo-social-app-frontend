@@ -35,7 +35,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   bool _styleLoaded = false;
 
   MapPostsKey? _mapKey;
-  DiscoveryKey? _discoveryKey;
 
   _ActivePanel? _activePanel;
   FeedKey? _feedKey;
@@ -70,10 +69,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           .firstOrNull;
       if (match != null) _openFeed(match);
     } else if (layerId == 'discovery-layer') {
-      final discoveryKey = _discoveryKey;
-      if (discoveryKey == null) return;
       final match = ref
-          .read(discoveryProvider(discoveryKey))
+          .read(discoveryProvider)
           .value
           ?.where((c) => c.cellId == id)
           .firstOrNull;
@@ -155,11 +152,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       _mapKey = (
         cells: cells,
         resolution: resolution,
-        lat: position.latitude,
-        lng: position.longitude,
-        filter: filter,
-      );
-      _discoveryKey = (
         lat: position.latitude,
         lng: position.longitude,
         filter: filter,
@@ -396,12 +388,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       });
     }
 
-    final discoveryKey = _discoveryKey;
-    if (discoveryKey != null) {
-      ref.listen(discoveryProvider(discoveryKey), (_, next) {
-        if (_activePanel == null) next.whenData(_updateDiscoveryMarkers);
-      });
-    }
+    ref.listen(discoveryProvider, (_, next) {
+      if (_activePanel == null) next.whenData(_updateDiscoveryMarkers);
+    });
 
     if (_activePanel == _ActivePanel.profile) {
       ref.listen(mePostsProvider, (_, next) {
