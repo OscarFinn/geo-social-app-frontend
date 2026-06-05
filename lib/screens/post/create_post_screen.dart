@@ -82,6 +82,7 @@ class _LocationPickerStepState extends ConsumerState<_LocationPickerStep> {
     final size = MediaQuery.of(context).size;
     final screenCenter = Offset(size.width / 2, size.height / 2);
 
+    // TODO: replace with a loader — show map only once locationProvider has a first fix
     final initialTarget = _gpsLatLng ?? const LatLng(51.5074, -0.1278);
 
     return Scaffold(

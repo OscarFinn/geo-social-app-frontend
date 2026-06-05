@@ -12,9 +12,9 @@ import 'location_provider.dart';
 /// Minimum GPS movement before a delta fetch is triggered.
 const kMovementThresholdMetres = 50.0;
 
-/// If the user jumps further than this the old and new 500 m readable discs
-/// don't overlap, so a full refetch is cheaper and more correct than a delta.
-const kNonOverlapDistanceMetres = 1000.0;
+/// If the user jumps further than this the old and new readable discs don't
+/// overlap, so a full refetch is cheaper and more correct than a delta.
+const kNonOverlapDistanceMetres = kReadableRadiusMetres * 2;
 
 /// Server-enforced readable radius around the user's position.
 const kReadableRadiusMetres = 500.0;

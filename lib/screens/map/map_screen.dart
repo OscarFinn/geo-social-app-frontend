@@ -15,6 +15,7 @@ import '../../providers/filter_provider.dart';
 import '../../providers/location_provider.dart';
 import '../../providers/map_posts_provider.dart';
 import '../../providers/me_posts_provider.dart';
+import '../../providers/points_provider.dart';
 import '../../utils/h3_utils.dart';
 import '../../widgets/posts/content_panel.dart';
 import '../filter/filter_sheet.dart';
@@ -355,7 +356,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             Text('${cluster.postCount} posts here',
                 style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 8),
-            const Text('Get within 500m to read them.'),
+            Text('Get within ${kReadableRadiusMetres.toStringAsFixed(0)}m to read them.'),
           ],
         ),
       ),
@@ -413,6 +414,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         children: [
           MapLibreMap(
             styleString: styleUrl,
+            // TODO: replace with a loader — show map only once locationProvider has a first fix
             initialCameraPosition: const CameraPosition(
               target: LatLng(51.5074, -0.1278),
               zoom: 12,
