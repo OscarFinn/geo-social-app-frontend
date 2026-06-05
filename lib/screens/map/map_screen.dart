@@ -320,7 +320,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       'type': 'FeatureCollection',
       'features': [
         for (final c in clusters)
-          _point(cellCenter(c.cellId), {'postCount': c.postCount}),
+          _point(cellCenter(c.cellId), {'cellId': c.cellId, 'postCount': c.postCount}),
       ],
     });
   }
