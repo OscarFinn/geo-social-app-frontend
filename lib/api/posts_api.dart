@@ -1,6 +1,7 @@
 import '../models/discovery_cluster.dart';
 import '../models/map_post.dart';
 import '../models/post.dart';
+import '../models/post_point.dart';
 import '../models/post_stats.dart';
 import '../models/post_type.dart';
 import '../models/visibility.dart';
@@ -164,6 +165,65 @@ Future<({
     addedCount: data['added_count'] as int,
     statsChanged: (data['stats_changed'] as List).cast<String>(),
     nextSince: DateTime.parse(data['next_since'] as String),
+  );
+}
+
+Future<({List<PostPoint> points, DateTime snapshotAt})> getPoints({
+  required double lat,
+  required double lng,
+  String? from,
+  String? to,
+  List<int>? months,
+  bool friendsOnly = false,
+}) async {
+  final response = await dio.get('/posts/points', queryParameters: {
+    'lat': lat,
+    'lng': lng,
+    if (from != null) 'from': from,
+    if (to != null) 'to': to,
+    if (months != null) 'months': months.join(','),
+    if (friendsOnly) 'friends_only': true,
+  });
+  final data = response.data as Map<String, dynamic>;
+  return (
+    points: (data['points'] as List)
+        .map((e) => PostPoint.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    snapshotAt: DateTime.parse(data['snapshot_at'] as String),
+  );
+}
+
+Future<({List<PostPoint> upserts, List<String> removedIds, DateTime snapshotAt})>
+    getPointsChanged({
+  required double lat,
+  required double lng,
+  required double prevLat,
+  required double prevLng,
+  required DateTime since,
+  String? from,
+  String? to,
+  List<int>? months,
+  bool friendsOnly = false,
+}) async {
+  final response =
+      await dio.get('/posts/points/changed', queryParameters: {
+    'lat': lat,
+    'lng': lng,
+    'prev_lat': prevLat,
+    'prev_lng': prevLng,
+    'since': since.toUtc().toIso8601String(),
+    if (from != null) 'from': from,
+    if (to != null) 'to': to,
+    if (months != null) 'months': months.join(','),
+    if (friendsOnly) 'friends_only': true,
+  });
+  final data = response.data as Map<String, dynamic>;
+  return (
+    upserts: (data['upserts'] as List)
+        .map((e) => PostPoint.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    removedIds: (data['removed_ids'] as List).cast<String>(),
+    snapshotAt: DateTime.parse(data['snapshot_at'] as String),
   );
 }
 

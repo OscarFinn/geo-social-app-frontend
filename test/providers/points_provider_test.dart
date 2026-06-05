@@ -1,0 +1,371 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:geo_social/models/filter_state.dart';
+import 'package:geo_social/models/post_point.dart';
+import 'package:geo_social/models/post_type.dart';
+import 'package:geo_social/models/visibility.dart';
+import 'package:geo_social/providers/filter_provider.dart';
+import 'package:geo_social/providers/location_provider.dart';
+import 'package:geo_social/providers/points_provider.dart';
+
+// ── Fake API ──────────────────────────────────────────────────────────────────
+
+class FakePointsApi implements PointsApi {
+  int getPointsCallCount = 0;
+  int getPointsChangedCallCount = 0;
+
+  // Configure what full-fetch returns; reassign between calls to change response.
+  ({List<PostPoint> points, DateTime snapshotAt}) fullResult = (
+    points: [],
+    snapshotAt: DateTime.utc(2026, 1, 1),
+  );
+
+  ({List<PostPoint> upserts, List<String> removedIds, DateTime snapshotAt}) deltaResult = (
+    upserts: [],
+    removedIds: [],
+    snapshotAt: DateTime.utc(2026, 1, 2),
+  );
+
+  // Last args received — lets tests assert what was forwarded.
+  FilterState? lastGetPointsFilter;
+  double? lastChangedPrevLat;
+  double? lastChangedPrevLng;
+  DateTime? lastChangedSince;
+
+  @override
+  Future<({List<PostPoint> points, DateTime snapshotAt})> getPoints({
+    required double lat,
+    required double lng,
+    required FilterState filter,
+  }) async {
+    getPointsCallCount++;
+    lastGetPointsFilter = filter;
+    return fullResult;
+  }
+
+  @override
+  Future<({List<PostPoint> upserts, List<String> removedIds, DateTime snapshotAt})>
+      getPointsChanged({
+    required double lat,
+    required double lng,
+    required double prevLat,
+    required double prevLng,
+    required DateTime since,
+    required FilterState filter,
+  }) async {
+    getPointsChangedCallCount++;
+    lastChangedPrevLat = prevLat;
+    lastChangedPrevLng = prevLng;
+    lastChangedSince = since;
+    return deltaResult;
+  }
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+// Builds a Position at the given lat/lng with neutral sensor values.
+Position _pos(double lat, double lng) => Position(
+      latitude: lat,
+      longitude: lng,
+      timestamp: DateTime.now(),
+      accuracy: 5,
+      altitude: 0,
+      altitudeAccuracy: 0,
+      heading: 0,
+      headingAccuracy: 0,
+      speed: 0,
+      speedAccuracy: 0,
+    );
+
+PostPoint _point({
+  required String id,
+  double lat = 51.5,
+  double lng = -0.1,
+  String cell = 'cell1',
+  int score = 0,
+}) =>
+    PostPoint(
+      id: id,
+      lat: lat,
+      lng: lng,
+      cell: cell,
+      score: score,
+      publishedAt: DateTime.utc(2026, 1, 1),
+      visibility: Visibility.public,
+      isFriend: false,
+      isOwn: false,
+      postType: PostType.textOnly,
+    );
+
+// Base position: London.
+const _baseLat = 51.5;
+const _baseLng = -0.1;
+
+// 1° latitude ≈ 111 320 m at any longitude.
+const _metresPerDegLat = 111320.0;
+
+// Past the movement threshold — kMovementThresholdMetres + a 50 m buffer.
+const _nearLat = _baseLat + (kMovementThresholdMetres + 50) / _metresPerDegLat;
+const _nearLng = _baseLng;
+
+// Past the non-overlap distance — kNonOverlapDistanceMetres + a 500 m buffer.
+const _farLat = _baseLat + (kNonOverlapDistanceMetres + 500) / _metresPerDegLat;
+const _farLng = _baseLng;
+
+// ── Container factory ─────────────────────────────────────────────────────────
+
+({ProviderContainer container, FakePointsApi api, StreamController<Position> gps})
+    _setup() {
+  final api = FakePointsApi();
+  final gps = StreamController<Position>.broadcast();
+
+  final container = ProviderContainer(overrides: [
+    pointsApiProvider.overrideWithValue(api),
+    locationProvider.overrideWith((ref) => gps.stream),
+  ]);
+
+  addTearDown(gps.close);
+
+  // Keep the provider actively subscribed for the whole test, mirroring how the
+  // UI watches it. Without an active listener its internal
+  // ref.listen(locationProvider) doesn't receive later stream events.
+  container.listen(pointsProvider, (_, _) {}, fireImmediately: true);
+
+  return (container: container, api: api, gps: gps);
+}
+
+// ── Tests ─────────────────────────────────────────────────────────────────────
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+
+  group('pointsProvider', () {
+    group('first GPS fix', () {
+      test('triggers a full fetch and exposes the returned points', () async {
+        final (:container, :api, :gps) = _setup();
+        addTearDown(container.dispose);
+
+        final p1 = _point(id: 'p1');
+        final p2 = _point(id: 'p2');
+        api.fullResult = (
+          points: [p1, p2],
+          snapshotAt: DateTime.utc(2026, 1, 1),
+        );
+
+        container.read(pointsProvider); // initialise
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+
+        expect(api.getPointsCallCount, 1);
+        final state = container.read(pointsProvider);
+        expect(state.points.map((p) => p.id), containsAll(['p1', 'p2']));
+        expect(state.snapshotAt, DateTime.utc(2026, 1, 1));
+        expect(state.lastFetchPosition, isNotNull);
+      });
+    });
+
+    group('subsequent GPS tick within movement threshold', () {
+      test('makes no network call', () async {
+        final (:container, :api, :gps) = _setup();
+        addTearDown(container.dispose);
+
+        container.read(pointsProvider);
+        // First fix → full fetch.
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+        final callsAfterFirst = api.getPointsCallCount;
+
+        // Second fix < 50 m away — just a local filter, no network.
+        gps.add(_pos(_baseLat + 0.0001, _baseLng)); // ~11 m
+        await pumpEventQueue();
+
+        expect(api.getPointsCallCount, callsAfterFirst);
+        expect(api.getPointsChangedCallCount, 0);
+      });
+    });
+
+    group('GPS moves past the movement threshold', () {
+      test('triggers a delta call with prev = last fetch position and since = last snapshot',
+          () async {
+        final (:container, :api, :gps) = _setup();
+        addTearDown(container.dispose);
+
+        final snapshot = DateTime.utc(2026, 6, 1);
+        api.fullResult = (points: [], snapshotAt: snapshot);
+
+        container.read(pointsProvider);
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+
+        // Move ~100 m north — past 50 m threshold.
+        gps.add(_pos(_nearLat, _nearLng));
+        await pumpEventQueue();
+
+        expect(api.getPointsChangedCallCount, 1);
+        expect(api.lastChangedPrevLat, closeTo(_baseLat, 0.0001));
+        expect(api.lastChangedPrevLng, closeTo(_baseLng, 0.0001));
+        expect(api.lastChangedSince, snapshot);
+      });
+
+      test('delta upsert: a new id is added and an existing id is replaced in place', () async {
+        final (:container, :api, :gps) = _setup();
+        addTearDown(container.dispose);
+
+        final existing = _point(id: 'p1', score: 1);
+        api.fullResult = (points: [existing], snapshotAt: DateTime.utc(2026, 1, 1));
+
+        container.read(pointsProvider);
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+
+        final updated = _point(id: 'p1', score: 5); // same id, new score
+        final newPoint = _point(id: 'p2');
+        api.deltaResult = (
+          upserts: [updated, newPoint],
+          removedIds: [],
+          snapshotAt: DateTime.utc(2026, 1, 2),
+        );
+
+        gps.add(_pos(_nearLat, _nearLng));
+        await pumpEventQueue();
+
+        final ids = container.read(pointsProvider).points.map((p) => p.id);
+        expect(ids, containsAll(['p1', 'p2']));
+        final p1 = container.read(pointsProvider).points.firstWhere((p) => p.id == 'p1');
+        expect(p1.score, 5);
+      });
+
+      test('delta removed_ids are dropped from the held set', () async {
+        final (:container, :api, :gps) = _setup();
+        addTearDown(container.dispose);
+
+        api.fullResult = (
+          points: [_point(id: 'p1'), _point(id: 'p2')],
+          snapshotAt: DateTime.utc(2026, 1, 1),
+        );
+
+        container.read(pointsProvider);
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+
+        api.deltaResult = (
+          upserts: [],
+          removedIds: ['p1'],
+          snapshotAt: DateTime.utc(2026, 1, 2),
+        );
+
+        gps.add(_pos(_nearLat, _nearLng));
+        await pumpEventQueue();
+
+        final ids = container.read(pointsProvider).points.map((p) => p.id);
+        expect(ids, isNot(contains('p1')));
+        expect(ids, contains('p2'));
+      });
+
+      test('snapshot and fetch position advance after a delta', () async {
+        final (:container, :api, :gps) = _setup();
+        addTearDown(container.dispose);
+
+        api.fullResult = (points: [], snapshotAt: DateTime.utc(2026, 1, 1));
+        final newSnapshot = DateTime.utc(2026, 1, 2);
+        api.deltaResult = (upserts: [], removedIds: [], snapshotAt: newSnapshot);
+
+        container.read(pointsProvider);
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+
+        gps.add(_pos(_nearLat, _nearLng));
+        await pumpEventQueue();
+
+        final state = container.read(pointsProvider);
+        expect(state.snapshotAt, newSnapshot);
+        expect(state.lastFetchPosition!.latitude, closeTo(_nearLat, 0.0001));
+      });
+    });
+
+    group('local distance filter', () {
+      test('excludes a held point now >500 m from current GPS with no fetch', () async {
+        final (:container, :api, :gps) = _setup();
+        addTearDown(container.dispose);
+
+        // pFar is within the initial disc but placed kReadableRadiusMetres + 50 m
+        // south of base, so it falls outside the disc once the user moves north.
+        final pFar = _point(
+          id: 'far',
+          lat: _baseLat - (kReadableRadiusMetres + 50) / _metresPerDegLat,
+          lng: _baseLng,
+        );
+        final pNear = _point(id: 'near', lat: _baseLat, lng: _baseLng);
+        api.fullResult = (
+          points: [pFar, pNear],
+          snapshotAt: DateTime.utc(2026, 1, 1),
+        );
+
+        container.read(pointsProvider);
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+
+        final callsAfterFirst = api.getPointsCallCount;
+
+        // Tiny move (no delta), but pFar is now >500 m from new position.
+        gps.add(_pos(_baseLat + 0.0001, _baseLng)); // ~11 m
+        await pumpEventQueue();
+
+        expect(api.getPointsCallCount, callsAfterFirst);
+        expect(api.getPointsChangedCallCount, 0);
+        final ids = container.read(pointsProvider).points.map((p) => p.id);
+        expect(ids, isNot(contains('far')));
+        expect(ids, contains('near'));
+      });
+    });
+
+    group('filter change', () {
+      test('triggers a full refetch, not a delta', () async {
+        final (:container, :api, :gps) = _setup();
+        addTearDown(container.dispose);
+
+        api.fullResult = (points: [], snapshotAt: DateTime.utc(2026, 1, 1));
+
+        container.read(pointsProvider);
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+
+        final callsBefore = api.getPointsCallCount;
+
+        container.read(filterProvider.notifier).setSort('new');
+        await pumpEventQueue();
+
+        expect(api.getPointsCallCount, callsBefore + 1);
+        expect(api.getPointsChangedCallCount, 0);
+        expect(api.lastGetPointsFilter?.sort, 'new');
+      });
+    });
+
+    group('jump past non-overlap distance', () {
+      test('does a full refetch, not a delta', () async {
+        final (:container, :api, :gps) = _setup();
+        addTearDown(container.dispose);
+
+        api.fullResult = (points: [], snapshotAt: DateTime.utc(2026, 1, 1));
+
+        container.read(pointsProvider);
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+
+        final callsBefore = api.getPointsCallCount;
+
+        // ~1500 m jump — old and new 500 m discs don't overlap.
+        gps.add(_pos(_farLat, _farLng));
+        await pumpEventQueue();
+
+        expect(api.getPointsCallCount, callsBefore + 1);
+        expect(api.getPointsChangedCallCount, 0);
+      });
+    });
+  });
+}
