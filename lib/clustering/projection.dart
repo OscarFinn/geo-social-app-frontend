@@ -1,0 +1,29 @@
+import 'dart:math';
+
+/// Equirectangular projection of lat/lng onto a flat local plane in metres,
+/// centred on a fixed origin (the current GPS position).
+///
+/// Distance math can't run on raw lat/lng — a degree of longitude shrinks
+/// toward the poles — so the clustering engine projects every point into
+/// metres about the disc centre first, then treats the world as flat. Accurate
+/// to centimetres across the 500 m readable disc, which is all we cluster over.
+class LocalProjection {
+  LocalProjection(this.centerLat, this.centerLng)
+      : _cosLat = cos(centerLat * pi / 180);
+
+  final double centerLat;
+  final double centerLng;
+  final double _cosLat;
+
+  /// Equatorial Earth radius (metres) — matches the circumference constant in
+  /// `geo_utils.dart` (2πr = 40075016.686).
+  static const double _earthRadius = 6378137.0;
+  static const double _degToRad = pi / 180;
+
+  /// Projects [lat]/[lng] to metres east (x) / north (y) of the centre.
+  Point<double> project(double lat, double lng) {
+    final x = (lng - centerLng) * _degToRad * _earthRadius * _cosLat;
+    final y = (lat - centerLat) * _degToRad * _earthRadius;
+    return Point<double>(x, y);
+  }
+}
