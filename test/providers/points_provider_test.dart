@@ -17,8 +17,8 @@ import 'package:geo_social/providers/points_provider.dart';
 class FakePointsApi implements PointsApi {
   int getPointsCallCount = 0;
   int getPointsChangedCallCount = 0;
+  int getPointsStatsCallCount = 0;
 
-  // Configure what full-fetch returns; reassign between calls to change response.
   ({List<PostPoint> points, DateTime snapshotAt}) fullResult = (
     points: [],
     snapshotAt: DateTime.utc(2026, 1, 1),
@@ -30,11 +30,17 @@ class FakePointsApi implements PointsApi {
     snapshotAt: DateTime.utc(2026, 1, 2),
   );
 
+  ({List<({String id, int score})> stats, DateTime snapshotAt}) statsResult = (
+    stats: [],
+    snapshotAt: DateTime.utc(2026, 1, 3),
+  );
+
   // Last args received — lets tests assert what was forwarded.
   FilterState? lastGetPointsFilter;
   double? lastChangedPrevLat;
   double? lastChangedPrevLng;
   DateTime? lastChangedSince;
+  DateTime? lastStatsSince;
 
   @override
   Future<({List<PostPoint> points, DateTime snapshotAt})> getPoints({
@@ -62,6 +68,18 @@ class FakePointsApi implements PointsApi {
     lastChangedPrevLng = prevLng;
     lastChangedSince = since;
     return deltaResult;
+  }
+
+  @override
+  Future<({List<({String id, int score})> stats, DateTime snapshotAt})> getPointsStats({
+    required double lat,
+    required double lng,
+    required DateTime since,
+    required FilterState filter,
+  }) async {
+    getPointsStatsCallCount++;
+    lastStatsSince = since;
+    return statsResult;
   }
 }
 
@@ -365,6 +383,104 @@ void main() {
 
         expect(api.getPointsCallCount, callsBefore + 1);
         expect(api.getPointsChangedCallCount, 0);
+      });
+    });
+
+    group('refreshScores', () {
+      test('updates scores for points whose id is in the stats result', () async {
+        final (:container, :api, :gps) = _setup();
+        addTearDown(container.dispose);
+
+        final p1 = _point(id: 'p1', score: 1);
+        final p2 = _point(id: 'p2', score: 2);
+        api.fullResult = (points: [p1, p2], snapshotAt: DateTime.utc(2026, 1, 1));
+
+        container.read(pointsProvider);
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+
+        api.statsResult = (
+          stats: [(id: 'p1', score: 99)],
+          snapshotAt: DateTime.utc(2026, 1, 3),
+        );
+
+        await container.read(pointsProvider.notifier).refreshScores();
+
+        final updated = container.read(pointsProvider).points.firstWhere((p) => p.id == 'p1');
+        expect(updated.score, 99);
+      });
+
+      test('leaves unmatched points unchanged', () async {
+        final (:container, :api, :gps) = _setup();
+        addTearDown(container.dispose);
+
+        final p2 = _point(id: 'p2', score: 7);
+        api.fullResult = (points: [_point(id: 'p1'), p2], snapshotAt: DateTime.utc(2026, 1, 1));
+
+        container.read(pointsProvider);
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+
+        api.statsResult = (
+          stats: [(id: 'p1', score: 50)],
+          snapshotAt: DateTime.utc(2026, 1, 3),
+        );
+
+        await container.read(pointsProvider.notifier).refreshScores();
+
+        final p2After = container.read(pointsProvider).points.firstWhere((p) => p.id == 'p2');
+        expect(p2After.score, 7);
+      });
+
+      test('advances statsSnapshotAt to the response snapshot', () async {
+        final (:container, :api, :gps) = _setup();
+        addTearDown(container.dispose);
+
+        api.fullResult = (points: [_point(id: 'p1')], snapshotAt: DateTime.utc(2026, 1, 1));
+
+        container.read(pointsProvider);
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+
+        final statsSnapshot = DateTime.utc(2026, 2, 1);
+        api.statsResult = (stats: [], snapshotAt: statsSnapshot);
+
+        await container.read(pointsProvider.notifier).refreshScores();
+
+        expect(container.read(pointsProvider).statsSnapshotAt, statsSnapshot);
+      });
+
+      test('passes statsSnapshotAt as since on subsequent calls', () async {
+        final (:container, :api, :gps) = _setup();
+        addTearDown(container.dispose);
+
+        api.fullResult = (points: [_point(id: 'p1')], snapshotAt: DateTime.utc(2026, 1, 1));
+
+        container.read(pointsProvider);
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+
+        final firstStatsSnapshot = DateTime.utc(2026, 2, 1);
+        api.statsResult = (stats: [], snapshotAt: firstStatsSnapshot);
+        await container.read(pointsProvider.notifier).refreshScores();
+
+        api.statsResult = (stats: [], snapshotAt: DateTime.utc(2026, 2, 2));
+        await container.read(pointsProvider.notifier).refreshScores();
+
+        expect(api.lastStatsSince, firstStatsSnapshot);
+      });
+
+      test('is a no-op when there is no fetch position yet', () async {
+        final (:container, :api, :gps) = _setup();
+        addTearDown(container.dispose);
+
+        container.read(pointsProvider);
+        // No GPS fix — no fetch position.
+        await pumpEventQueue();
+
+        await container.read(pointsProvider.notifier).refreshScores();
+
+        expect(api.getPointsStatsCallCount, 0);
       });
     });
   });

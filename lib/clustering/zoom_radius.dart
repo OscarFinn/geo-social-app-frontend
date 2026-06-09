@@ -17,3 +17,31 @@ double metresPerPixel(double zoom, double latDeg) =>
 /// radius the kd-tree queries with for the greedy pass.
 double absorptionRadiusMetres(double pixels, double zoom, double latDeg) =>
     pixels * metresPerPixel(zoom, latDeg);
+
+// ── Zoom bins ─────────────────────────────────────────────────────────────────
+//
+// Bin boundaries mirror resolutionForZoom in h3_utils.dart (16/17/18/19/20).
+// Each bin uses the midpoint zoom to compute a single fixed absorption radius
+// in metres, keeping merge-tightness error symmetric across the bin.
+// Midpoints are placeholders — tune after seeing the app running.
+
+const _kBinCount = 6;
+const _binMidZooms = [13.0, 16.5, 17.5, 18.5, 19.5, 20.5];
+
+/// Maps a raw map zoom level to a bin index (0–5).
+/// The map screen passes this to [clustersProvider] as its family key.
+int zoomBin(double zoom) {
+  if (zoom < 16) return 0;
+  if (zoom < 17) return 1;
+  if (zoom < 18) return 2;
+  if (zoom < 19) return 3;
+  if (zoom < 20) return 4;
+  return 5;
+}
+
+/// Absorption radius in metres for [bin] at [latDeg], using the bin's midpoint
+/// zoom so the radius is constant within the bin.
+double absorptionRadiusForBin(int bin, double latDeg) {
+  assert(bin >= 0 && bin < _kBinCount);
+  return absorptionRadiusMetres(kClusterPx, _binMidZooms[bin], latDeg);
+}

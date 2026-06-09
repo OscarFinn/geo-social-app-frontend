@@ -25,24 +25,33 @@ class PointsState {
   const PointsState({
     this.points = const [],
     this.snapshotAt,
+    this.statsSnapshotAt,
     this.lastFetchPosition,
     this.isLoading = false,
   });
 
   final List<PostPoint> points;
   final DateTime? snapshotAt;
+
+  /// Snapshot used as `since` for the next `/posts/points/stats` poll.
+  /// Initialised to [snapshotAt] after the first full fetch; advances
+  /// independently of [snapshotAt] after each [PointsNotifier.refreshScores].
+  final DateTime? statsSnapshotAt;
+
   final Position? lastFetchPosition;
   final bool isLoading;
 
   PointsState copyWith({
     List<PostPoint>? points,
     DateTime? snapshotAt,
+    DateTime? statsSnapshotAt,
     Position? lastFetchPosition,
     bool? isLoading,
   }) =>
       PointsState(
         points: points ?? this.points,
         snapshotAt: snapshotAt ?? this.snapshotAt,
+        statsSnapshotAt: statsSnapshotAt ?? this.statsSnapshotAt,
         lastFetchPosition: lastFetchPosition ?? this.lastFetchPosition,
         isLoading: isLoading ?? this.isLoading,
       );
@@ -63,6 +72,13 @@ abstract class PointsApi {
     required double lng,
     required double prevLat,
     required double prevLng,
+    required DateTime since,
+    required FilterState filter,
+  });
+
+  Future<({List<({String id, int score})> stats, DateTime snapshotAt})> getPointsStats({
+    required double lat,
+    required double lng,
     required DateTime since,
     required FilterState filter,
   });
@@ -101,6 +117,21 @@ class _RealPointsApi implements PointsApi {
             from: filter.from,
             months: filter.months,
           );
+
+  @override
+  Future<({List<({String id, int score})> stats, DateTime snapshotAt})> getPointsStats({
+    required double lat,
+    required double lng,
+    required DateTime since,
+    required FilterState filter,
+  }) =>
+      posts_api.getPointsStats(
+        lat: lat,
+        lng: lng,
+        since: since,
+        from: filter.from,
+        months: filter.months,
+      );
 }
 
 final pointsApiProvider = Provider<PointsApi>((ref) => _RealPointsApi());
@@ -165,6 +196,7 @@ class PointsNotifier extends Notifier<PointsState> {
       _set(PointsState(
         points: result.points,
         snapshotAt: result.snapshotAt,
+        statsSnapshotAt: result.snapshotAt,
         lastFetchPosition: position,
       ));
     } catch (_) {
@@ -220,6 +252,45 @@ class PointsNotifier extends Notifier<PointsState> {
                 kReadableRadiusMetres,
           )
           .toList();
+
+  Future<void> refreshScores() async {
+    final position = state.lastFetchPosition;
+    final since = state.statsSnapshotAt ?? state.snapshotAt;
+    if (position == null || since == null) return;
+
+    final filter = ref.read(filterProvider);
+    try {
+      final result = await ref.read(pointsApiProvider).getPointsStats(
+            lat: position.latitude,
+            lng: position.longitude,
+            since: since,
+            filter: filter,
+          );
+
+      final scoreMap = {for (final s in result.stats) s.id: s.score};
+      final updated = state.points.map((p) {
+        final score = scoreMap[p.id];
+        if (score == null) return p;
+        return PostPoint(
+          id: p.id,
+          lat: p.lat,
+          lng: p.lng,
+          cell: p.cell,
+          score: score,
+          publishedAt: p.publishedAt,
+          visibility: p.visibility,
+          isFriend: p.isFriend,
+          isOwn: p.isOwn,
+          postType: p.postType,
+          imageUrl: p.imageUrl,
+        );
+      }).toList();
+
+      _set(state.copyWith(points: updated, statsSnapshotAt: result.snapshotAt));
+    } catch (_) {
+      // Leave scores in place on network error.
+    }
+  }
 
   void _set(PointsState next) {
     if (!_disposed) state = next;
