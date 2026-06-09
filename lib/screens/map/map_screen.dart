@@ -9,7 +9,7 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 import '../../models/discovery_cluster.dart';
 import '../../models/map_post.dart';
 import '../../models/post.dart';
-import '../../providers/discovery_provider.dart';
+import '../../providers/deduped_discovery_provider.dart';
 import '../../providers/feed_provider.dart';
 import '../../providers/filter_provider.dart';
 import '../../providers/location_provider.dart';

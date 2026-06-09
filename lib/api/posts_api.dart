@@ -34,7 +34,7 @@ Future<List<MapPost>> getMapPosts({
       .toList();
 }
 
-Future<List<DiscoveryCluster>> getDiscovery({
+Future<({List<DiscoveryCluster> clusters, DateTime snapshotAt})> getDiscovery({
   required double lat,
   required double lng,
   String? from,
@@ -48,9 +48,44 @@ Future<List<DiscoveryCluster>> getDiscovery({
     if (to != null) 'to': to,
     if (months != null) 'months': months.join(','),
   });
-  return (response.data as List)
-      .map((e) => DiscoveryCluster.fromJson(e as Map<String, dynamic>))
-      .toList();
+  final data = response.data as Map<String, dynamic>;
+  return (
+    clusters: (data['clusters'] as List)
+        .map((e) => DiscoveryCluster.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    snapshotAt: DateTime.parse(data['snapshot_at'] as String),
+  );
+}
+
+Future<({List<DiscoveryCluster> changed, List<String> removedCellIds, DateTime snapshotAt})>
+    getDiscoveryChanged({
+  required double lat,
+  required double lng,
+  required double prevLat,
+  required double prevLng,
+  required DateTime since,
+  String? from,
+  String? to,
+  List<int>? months,
+}) async {
+  final response = await dio.get('/posts/discovery/changed', queryParameters: {
+    'lat': lat,
+    'lng': lng,
+    'prev_lat': prevLat,
+    'prev_lng': prevLng,
+    'since': since.toUtc().toIso8601String(),
+    if (from != null) 'from': from,
+    if (to != null) 'to': to,
+    if (months != null) 'months': months.join(','),
+  });
+  final data = response.data as Map<String, dynamic>;
+  return (
+    changed: (data['changed'] as List)
+        .map((e) => DiscoveryCluster.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    removedCellIds: (data['removed_cell_ids'] as List).cast<String>(),
+    snapshotAt: DateTime.parse(data['snapshot_at'] as String),
+  );
 }
 
 Future<(List<Post>, Map<String, PostStats>, String?)> getFeed({
@@ -189,6 +224,34 @@ Future<({List<PostPoint> points, DateTime snapshotAt})> getPoints({
     points: (data['points'] as List)
         .map((e) => PostPoint.fromJson(e as Map<String, dynamic>))
         .toList(),
+    snapshotAt: DateTime.parse(data['snapshot_at'] as String),
+  );
+}
+
+Future<({List<({String id, int score})> stats, DateTime snapshotAt})> getPointsStats({
+  required double lat,
+  required double lng,
+  required DateTime since,
+  String? from,
+  String? to,
+  List<int>? months,
+  bool friendsOnly = false,
+}) async {
+  final response = await dio.get('/posts/points/stats', queryParameters: {
+    'lat': lat,
+    'lng': lng,
+    'since': since.toUtc().toIso8601String(),
+    if (from != null) 'from': from,
+    if (to != null) 'to': to,
+    if (months != null) 'months': months.join(','),
+    if (friendsOnly) 'friends_only': true,
+  });
+  final data = response.data as Map<String, dynamic>;
+  return (
+    stats: (data['stats'] as List).map((e) {
+      final m = e as Map<String, dynamic>;
+      return (id: m['id'] as String, score: m['score'] as int);
+    }).toList(),
     snapshotAt: DateTime.parse(data['snapshot_at'] as String),
   );
 }
