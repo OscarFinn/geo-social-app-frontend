@@ -11,6 +11,18 @@ double geoPixelRadius(double metres, double zoom, double latDeg) {
   return metres / metersPerPixel;
 }
 
+/// Formats a discovery cell post count as a 10x logarithmic range label.
+/// e.g. 1→"1-10", 11→"11-100", 101→"101-1000", 1001→"1001-10000", …
+String discoveryCountRange(int count) {
+  var lower = 1;
+  var upper = 10;
+  while (upper < count) {
+    lower = upper + 1;
+    upper *= 10;
+  }
+  return '$lower-$upper';
+}
+
 // Clamps [offset] to within [radius] pixels of [center].
 // Returns [offset] unchanged if already inside; otherwise returns the nearest
 // point on the circle boundary in the same direction.

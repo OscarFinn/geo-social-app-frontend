@@ -67,6 +67,18 @@ void main() {
     });
   });
 
+  group('discoveryCountRange', () {
+    test('count 1 → 1-10', () => expect(discoveryCountRange(1), '1-10'));
+    test('count 10 → 1-10', () => expect(discoveryCountRange(10), '1-10'));
+    test('count 11 → 11-100', () => expect(discoveryCountRange(11), '11-100'));
+    test('count 100 → 11-100', () => expect(discoveryCountRange(100), '11-100'));
+    test('count 101 → 101-1000', () => expect(discoveryCountRange(101), '101-1000'));
+    test('count 1000 → 101-1000', () => expect(discoveryCountRange(1000), '101-1000'));
+    test('count 1001 → 1001-10000', () => expect(discoveryCountRange(1001), '1001-10000'));
+    test('count 10000 → 1001-10000', () => expect(discoveryCountRange(10000), '1001-10000'));
+    test('count 10001 → 10001-100000', () => expect(discoveryCountRange(10001), '10001-100000'));
+  });
+
   // ── Widget tests ───────────────────────────────────────────────────────────
 
   const position = LatLng(51.5074, -0.1278);

@@ -26,7 +26,7 @@ double absorptionRadiusMetres(double pixels, double zoom, double latDeg) =>
 // Midpoints are placeholders — tune after seeing the app running.
 
 const _kBinCount = 6;
-const _binMidZooms = [13.0, 16.5, 17.5, 18.5, 19.5, 20.5];
+const _binMidZooms = [15.0, 16.5, 17.5, 18.5, 19.5, 20.5];
 
 /// Maps a raw map zoom level to a bin index (0–5).
 /// The map screen passes this to [clustersProvider] as its family key.
@@ -44,4 +44,26 @@ int zoomBin(double zoom) {
 double absorptionRadiusForBin(int bin, double latDeg) {
   assert(bin >= 0 && bin < _kBinCount);
   return absorptionRadiusMetres(kClusterPx, _binMidZooms[bin], latDeg);
+}
+
+// ── Cluster marker sizing ─────────────────────────────────────────────────────
+
+/// Minimum drawn radius in pixels for a standalone cluster marker (count == 1).
+const double kClusterMinRadiusPx = 10.0;
+
+/// Maps a cluster's [spread] in metres to a drawn radius in pixels, scaled
+/// into [[kClusterMinRadiusPx], [absorptionRadius] / 2 converted to pixels].
+///
+/// [absorptionRadius] is in metres. [spread] == 0 always returns
+/// [kClusterMinRadiusPx] (standalone markers).
+/// The returned value is clamped so that two surviving seeds (always > R apart)
+/// never have overlapping drawn circles.
+double clusterMarkerRadius({
+  required double spread,
+  required double absorptionRadius,
+  double minPx = kClusterMinRadiusPx,
+  double maxPx = kClusterPx / 2,
+}) {
+  if (spread == 0) return minPx;
+  return minPx + (maxPx - minPx) * (spread / absorptionRadius).clamp(0.0, 1.0);
 }

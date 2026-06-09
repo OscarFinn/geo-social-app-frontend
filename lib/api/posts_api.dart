@@ -1,5 +1,4 @@
 import '../models/discovery_cluster.dart';
-import '../models/map_post.dart';
 import '../models/post.dart';
 import '../models/post_point.dart';
 import '../models/post_stats.dart';
@@ -7,32 +6,6 @@ import '../models/post_type.dart';
 import '../models/visibility.dart';
 import 'client.dart';
 
-Future<List<MapPost>> getMapPosts({
-  required List<String> cells,
-  required int resolution,
-  required double lat,
-  required double lng,
-  String sort = 'score',
-  String? from,
-  String? to,
-  List<int>? months,
-  bool friendsOnly = false,
-}) async {
-  final response = await dio.get('/posts/map', queryParameters: {
-    'cells': cells.join(','),
-    'resolution': resolution,
-    'lat': lat,
-    'lng': lng,
-    'sort': sort,
-    if (from != null) 'from': from,
-    if (to != null) 'to': to,
-    if (months != null) 'months': months.join(','),
-    if (friendsOnly) 'friends_only': true,
-  });
-  return (response.data as List)
-      .map((e) => MapPost.fromJson(e as Map<String, dynamic>))
-      .toList();
-}
 
 Future<({List<DiscoveryCluster> clusters, DateTime snapshotAt})> getDiscovery({
   required double lat,

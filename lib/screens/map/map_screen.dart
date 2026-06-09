@@ -6,16 +6,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
+import '../../clustering/marker_cluster.dart';
+import '../../clustering/zoom_radius.dart';
 import '../../models/discovery_cluster.dart';
-import '../../models/map_post.dart';
 import '../../models/post.dart';
+import '../../providers/clusters_provider.dart';
 import '../../providers/deduped_discovery_provider.dart';
 import '../../providers/feed_provider.dart';
 import '../../providers/filter_provider.dart';
 import '../../providers/location_provider.dart';
-import '../../providers/map_posts_provider.dart';
 import '../../providers/me_posts_provider.dart';
 import '../../providers/points_provider.dart';
+import '../../utils/geo_utils.dart';
 import '../../utils/h3_utils.dart';
 import '../../widgets/posts/content_panel.dart';
 import '../filter/filter_sheet.dart';
@@ -35,17 +37,14 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   MapLibreMapController? _controller;
   bool _styleLoaded = false;
 
-  MapPostsKey? _mapKey;
+  int _currentZoomBin = 0;
+  double _currentZoom = 0;
 
   _ActivePanel? _activePanel;
   FeedKey? _feedKey;
 
-  // When the cell panel is opened by creating a post, it opens straight into
-  // the card view on the new post; normal cell taps open the list.
   bool _openCellInCardMode = false;
-
   bool _hasCentredOnUser = false;
-  double _currentZoom = 0;
 
   // ── Map lifecycle ──────────────────────────────────────────────────────────
 
@@ -61,15 +60,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     String layerId,
     dynamic annotation,
   ) {
-    final mapKey = _mapKey;
-    if (layerId == 'posts-layer' && mapKey != null) {
-      final match = ref
-          .read(mapPostsProvider(mapKey))
-          .value
-          ?.where((p) => p.cellId == id)
-          .firstOrNull;
-      if (match != null) _openFeed(match);
-    } else if (layerId == 'discovery-layer') {
+    if (layerId == 'discovery-layer') {
       final match = ref
           .read(discoveryProvider)
           .value
@@ -77,6 +68,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           .firstOrNull;
       if (match != null) _showOutOfRangeSheet(match);
     }
+    // markers-layer: drill-in deferred — no-op for now.
   }
 
   Future<void> _onStyleLoaded() async {
@@ -89,17 +81,46 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         'features': <Map<String, dynamic>>[],
       };
 
-      await c.addGeoJsonSource('posts-source', empty);
+      // Discovery source added first so it renders beneath cluster markers.
+      await c.addGeoJsonSource('discovery-source', empty);
       await c.addCircleLayer(
-        'posts-source',
-        'posts-layer',
-        const CircleLayerProperties(circleRadius: 20, circleColor: '#111111'),
+        'discovery-source',
+        'discovery-layer',
+        const CircleLayerProperties(
+          circleRadius: 16,
+          circleColor: '#888888',
+        ),
       );
       await c.addSymbolLayer(
-        'posts-source',
-        'posts-count-layer',
+        'discovery-source',
+        'discovery-count-layer',
         const SymbolLayerProperties(
-          textField: [Expressions.get, 'postCount'],
+          textField: [Expressions.get, 'range'],
+          textSize: 10,
+          textColor: '#ffffff',
+          textHaloColor: '#555555',
+          textHaloWidth: 1,
+          textIgnorePlacement: true,
+          textAllowOverlap: true,
+        ),
+        enableInteraction: false,
+      );
+
+      // Cluster markers on top of discovery.
+      await c.addGeoJsonSource('markers-source', empty);
+      await c.addCircleLayer(
+        'markers-source',
+        'markers-layer',
+        const CircleLayerProperties(
+          circleRadius: [Expressions.get, 'radius'],
+          circleColor: '#111111',
+        ),
+      );
+      await c.addSymbolLayer(
+        'markers-source',
+        'markers-count-layer',
+        const SymbolLayerProperties(
+          textField: [Expressions.get, 'count'],
           textSize: 12,
           textColor: '#ffffff',
           textIgnorePlacement: true,
@@ -108,17 +129,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         enableInteraction: false,
       );
 
-      await c.addGeoJsonSource('discovery-source', empty);
-      await c.addCircleLayer(
-        'discovery-source',
-        'discovery-layer',
-        const CircleLayerProperties(
-          circleRadius: 12,
-          circleColor: '#888888',
-          circleOpacity: 0.5,
-        ),
-      );
-
+      // Feed markers on top of everything.
       await c.addGeoJsonSource('feed-source', empty);
       await c.addCircleLayer(
         'feed-source',
@@ -138,26 +149,19 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final c = _controller;
     if (c == null || !_styleLoaded) return;
 
-    final bounds = await c.getVisibleRegion();
     final zoom = c.cameraPosition?.zoom ?? 10.0;
-    final resolution = resolutionForZoom(zoom);
-    final cells = viewportCells(bounds, resolution);
-    setState(() => _currentZoom = zoom);
+    final newBin = zoomBin(zoom);
 
-    final position = ref.read(locationProvider).value;
-    if (position == null) return;
+    // Always track zoom for the debug overlay and create-post resolution.
+    if (zoom != _currentZoom) setState(() => _currentZoom = zoom);
 
-    final filter = ref.read(filterProvider);
-
-    setState(() {
-      _mapKey = (
-        cells: cells,
-        resolution: resolution,
-        lat: position.latitude,
-        lng: position.longitude,
-        filter: filter,
-      );
-    });
+    // Only recompute clusters on a bin cross — pan within a bin is free.
+    if (newBin != _currentZoomBin) {
+      setState(() => _currentZoomBin = newBin);
+      if (_activePanel == null) {
+        _updateMarkers(ref.read(clustersProvider(newBin)));
+      }
+    }
   }
 
   void _recentre() {
@@ -168,46 +172,85 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     );
   }
 
-  // ── Taps ───────────────────────────────────────────────────────────────────
-
-  // ── Feed ───────────────────────────────────────────────────────────────────
+  // ── Map updates ────────────────────────────────────────────────────────────
 
   void _clearMapMarkers() {
-    _updateCellMarkers([]);
+    _updateMarkers([]);
     _updateDiscoveryMarkers([]);
   }
 
-  void _openFeed(MapPost mapPost) {
-    final position = ref.read(locationProvider).value;
-    if (position == null) return;
+  Future<void> _updateMarkers(List<MarkerCluster> clusters) async {
+    if (!_styleLoaded) return;
+    final position = ref.read(pointsProvider).lastFetchPosition;
+    final lat = position?.latitude ?? 51.5;
+    final absorptionR = absorptionRadiusForBin(_currentZoomBin, lat);
 
-    setState(() {
-      _activePanel = _ActivePanel.cell;
-      _openCellInCardMode = false;
-      _feedKey = (
-        cell: mapPost.cellId,
-        resolution: mapPost.resolution,
-        lat: position.latitude,
-        lng: position.longitude,
-        filter: ref.read(filterProvider),
-      );
+    await _controller?.setGeoJsonSource('markers-source', {
+      'type': 'FeatureCollection',
+      'features': [
+        for (final c in clusters)
+          _feature(
+            LatLng(c.seed.lat, c.seed.lng),
+            c.seed.id,
+            {
+              'count': c.count > 1 ? c.count.toString() : '',
+              'radius': clusterMarkerRadius(
+                spread: c.spread,
+                absorptionRadius: absorptionR,
+              ),
+            },
+          ),
+      ],
     });
-
-    _clearMapMarkers();
-
-    final feedKey = _feedKey;
-    if (feedKey != null) {
-      _updateFeedMarkers(ref.read(feedProvider(feedKey)).posts);
-    }
-
-    final stackHeight = MediaQuery.of(context).size.height * _panelHeightFraction;
-    _controller?.updateContentInsets(EdgeInsets.only(bottom: stackHeight));
-    _controller?.animateCamera(CameraUpdate.newLatLng(cellCenter(mapPost.cellId)));
   }
 
+  Future<void> _updateDiscoveryMarkers(List<DiscoveryCluster> clusters) async {
+    if (!_styleLoaded) return;
+    await _controller?.setGeoJsonSource('discovery-source', {
+      'type': 'FeatureCollection',
+      'features': [
+        for (final c in clusters)
+          _feature(cellCenter(c.cellId), c.cellId, {
+            'postCount': c.postCount,
+            'range': discoveryCountRange(c.postCount),
+          }),
+      ],
+    });
+  }
+
+  Future<void> _updateFeedMarkers(List<Post> posts, {String? activePostId}) async {
+    if (!_styleLoaded) return;
+    await _controller?.setGeoJsonSource('feed-source', {
+      'type': 'FeatureCollection',
+      'features': [
+        for (final p in posts)
+          _feature(
+            LatLng(p.lat, p.lng),
+            p.id,
+            {'postId': p.id, 'active': p.id == activePostId},
+          ),
+      ],
+    });
+  }
+
+  Map<String, dynamic> _feature(
+    LatLng position,
+    String id,
+    Map<String, dynamic> properties,
+  ) =>
+      {
+        'type': 'Feature',
+        'id': id,
+        'geometry': {
+          'type': 'Point',
+          'coordinates': [position.longitude, position.latitude],
+        },
+        'properties': properties,
+      };
+
+  // ── Feed panel ─────────────────────────────────────────────────────────────
+
   Future<void> _onCreatePost() async {
-    // The map can't move while the create screen is pushed on top, so the
-    // current zoom (hence resolution) is stable across the await.
     final resolution = resolutionForZoom(_currentZoom);
     final created = await context.push<Post>('/create');
     if (created == null || !mounted) return;
@@ -226,10 +269,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       filter: ref.read(filterProvider),
     );
 
-    // Seed the optimistic post before the panel watches the feed, so it renders
-    // immediately. Refresh the aggregate markers for when the user returns.
     ref.read(feedProvider(feedKey).notifier).prepend(post);
-    ref.invalidate(mapPostsProvider);
 
     setState(() {
       _activePanel = _ActivePanel.cell;
@@ -252,6 +292,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     setState(() => _activePanel = null);
     _controller?.updateContentInsets(EdgeInsets.zero);
     _updateFeedMarkers([]);
+    // Restore cluster and discovery markers that were cleared when the panel opened.
+    _updateMarkers(ref.read(clustersProvider(_currentZoomBin)));
+    final discovery = ref.read(discoveryProvider).value;
+    if (discovery != null) _updateDiscoveryMarkers(discovery);
   }
 
   void _openProfile() {
@@ -294,54 +338,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _updateFeedMarkers(posts);
   }
 
-  // ── GeoJSON updates ────────────────────────────────────────────────────────
-
-  Future<void> _updateCellMarkers(List<MapPost> posts) async {
-    if (!_styleLoaded) return;
-    await _controller?.setGeoJsonSource('posts-source', {
-      'type': 'FeatureCollection',
-      'features': [
-        for (final p in posts)
-          _point(cellCenter(p.cellId), {'cellId': p.cellId, 'postCount': p.postCount}),
-      ],
-    });
-  }
-
-  Future<void> _updateDiscoveryMarkers(List<DiscoveryCluster> clusters) async {
-    if (!_styleLoaded) return;
-    await _controller?.setGeoJsonSource('discovery-source', {
-      'type': 'FeatureCollection',
-      'features': [
-        for (final c in clusters)
-          _point(cellCenter(c.cellId), {'cellId': c.cellId, 'postCount': c.postCount}),
-      ],
-    });
-  }
-
-  Future<void> _updateFeedMarkers(List<Post> posts, {String? activePostId}) async {
-    if (!_styleLoaded) return;
-    await _controller?.setGeoJsonSource('feed-source', {
-      'type': 'FeatureCollection',
-      'features': [
-        for (final p in posts)
-          _point(
-            LatLng(p.lat, p.lng),
-            {'postId': p.id, 'active': p.id == activePostId},
-          ),
-      ],
-    });
-  }
-
-  Map<String, dynamic> _point(LatLng position, Map<String, dynamic> properties) => {
-        'type': 'Feature',
-        'id': properties['cellId'] ?? properties['postId'],
-        'geometry': {
-          'type': 'Point',
-          'coordinates': [position.longitude, position.latitude],
-        },
-        'properties': properties,
-      };
-
   // ── Sheets ─────────────────────────────────────────────────────────────────
 
   void _showOutOfRangeSheet(DiscoveryCluster cluster) {
@@ -353,7 +349,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('${cluster.postCount} posts here',
+            Text('${discoveryCountRange(cluster.postCount)} posts here',
                 style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 8),
             Text('Get within ${kReadableRadiusMetres.toStringAsFixed(0)}m to read them.'),
@@ -381,13 +377,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       });
     });
 
-
-    final mapKey = _mapKey;
-    if (mapKey != null) {
-      ref.listen(mapPostsProvider(mapKey), (_, next) {
-        if (_activePanel == null) next.whenData(_updateCellMarkers);
-      });
-    }
+    ref.listen(clustersProvider(_currentZoomBin), (_, clusters) {
+      if (_activePanel == null) _updateMarkers(clusters);
+    });
 
     ref.listen(discoveryProvider, (_, next) {
       if (_activePanel == null) next.whenData(_updateDiscoveryMarkers);
@@ -446,7 +438,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     child: Text(
-                      'z${_currentZoom.toStringAsFixed(1)}  r${resolutionForZoom(_currentZoom)}',
+                      'z${_currentZoom.toStringAsFixed(1)}  bin$_currentZoomBin',
                       style: const TextStyle(color: Colors.white, fontSize: 12),
                     ),
                   ),
@@ -455,7 +447,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             ),
           ),
           if (_activePanel == null) ...[
-            // Recentre sits above the bottom FAB row, right-aligned
             Positioned(
               right: 16,
               bottom: 100 + MediaQuery.of(context).padding.bottom,
@@ -465,7 +456,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                 child: const Icon(Icons.my_location),
               ),
             ),
-            // Filter · Create · Profile
             Positioned(
               left: 0,
               right: 0,
@@ -481,7 +471,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                         isScrollControlled: true,
                         builder: (_) => const FilterSheet(),
                       );
-                      _onCameraIdle();
                     },
                     child: const Icon(Icons.tune),
                   ),
@@ -526,9 +515,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   Widget _buildPanel(FeedKey feedKey) {
     final feedState = ref.watch(feedProvider(feedKey));
 
-    // Posts present → always render the panel, even mid-load: this is what lets
-    // an optimistically-prepended post show while the rest of the feed loads.
-    // Only fall back to spinner/error when there's nothing to show yet.
     if (feedState.posts.isEmpty) {
       if (feedState.error != null) {
         return const ColoredBox(
@@ -554,15 +540,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         final feedKey = _feedKey;
         if (feedKey == null) return;
         ref.read(feedProvider(feedKey).notifier).removePost(postId);
-        final newTop = ref.read(feedProvider(feedKey)).posts.firstOrNull;
-        final mapKey = _mapKey;
-        if (mapKey != null) {
-          ref.read(mapPostsProvider(mapKey).notifier).updateAfterDeletion(
-            cellId: feedKey.cell,
-            deletedPostId: postId,
-            newTopPost: newTop,
-          );
-        }
       },
     );
   }

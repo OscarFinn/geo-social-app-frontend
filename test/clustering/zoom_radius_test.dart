@@ -39,4 +39,35 @@ void main() {
       });
     });
   });
+
+  group('clusterMarkerRadius', () {
+    const R = 500.0; // absorption radius for tests
+    const min = kClusterMinRadiusPx;
+    const max = kClusterPx / 2;
+
+    test('spread 0 returns minPx regardless of absorption radius', () {
+      expect(clusterMarkerRadius(spread: 0, absorptionRadius: R), equals(min));
+    });
+
+    test('spread equal to absorptionRadius returns maxPx', () {
+      expect(
+        clusterMarkerRadius(spread: R, absorptionRadius: R),
+        closeTo(max, 1e-9),
+      );
+    });
+
+    test('spread greater than absorptionRadius is clamped to maxPx', () {
+      expect(
+        clusterMarkerRadius(spread: R * 2, absorptionRadius: R),
+        closeTo(max, 1e-9),
+      );
+    });
+
+    test('spread at half absorptionRadius returns midpoint between min and max', () {
+      expect(
+        clusterMarkerRadius(spread: R / 2, absorptionRadius: R),
+        closeTo(min + (max - min) * 0.5, 1e-9),
+      );
+    });
+  });
 }

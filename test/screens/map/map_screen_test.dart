@@ -24,6 +24,32 @@ void main() {
           expect(find.byType(MapLibreMap), findsOneWidget);
         },
       );
+
+      testWidgets(
+        'when rendered, then the create-post FAB is present',
+        (tester) async {
+          await tester.pumpWidget(
+            const ProviderScope(
+              child: MaterialApp(home: MapScreen()),
+            ),
+          );
+          await tester.pump();
+          expect(find.byKey(const Key('fab-create')), findsOneWidget);
+        },
+      );
+
+      testWidgets(
+        'when rendered, then the profile FAB is present',
+        (tester) async {
+          await tester.pumpWidget(
+            const ProviderScope(
+              child: MaterialApp(home: MapScreen()),
+            ),
+          );
+          await tester.pump();
+          expect(find.byKey(const Key('fab-profile')), findsOneWidget);
+        },
+      );
     });
   });
 }
