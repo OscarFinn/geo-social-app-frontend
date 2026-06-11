@@ -2,11 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'instrumentation.dart';
 import 'router.dart';
 
 void main() async {
   await dotenv.load();
-  runApp(const ProviderScope(child: GeoSocialApp()));
+  profilingObserver.startTimer();
+  runApp(ProviderScope(
+    observers: [profilingObserver],
+    child: const GeoSocialApp(),
+  ));
 }
 
 class GeoSocialApp extends ConsumerWidget {

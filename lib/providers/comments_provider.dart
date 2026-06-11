@@ -25,7 +25,7 @@ class _RealCommentsApi implements CommentsApi {
 }
 
 final commentsApiProvider =
-    Provider<CommentsApi>((ref) => _RealCommentsApi());
+    Provider<CommentsApi>((ref) => _RealCommentsApi(), name: 'commentsApi');
 
 class CommentsNotifier extends AsyncNotifier<List<Comment>> {
   CommentsNotifier(this._postId);
@@ -98,4 +98,5 @@ class CommentsNotifier extends AsyncNotifier<List<Comment>> {
 final commentsProvider =
     AsyncNotifierProvider.family<CommentsNotifier, List<Comment>, String>(
   (postId) => CommentsNotifier(postId),
+  name: 'comments',
 );

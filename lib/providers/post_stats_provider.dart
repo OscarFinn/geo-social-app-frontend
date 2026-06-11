@@ -49,6 +49,7 @@ class PostStatsNotifier extends Notifier<PostStats?> {
 final postStatsProvider =
     NotifierProvider.family<PostStatsNotifier, PostStats?, String>(
   (postId) => PostStatsNotifier(postId),
+  name: 'postStats',
 );
 
 Future<void> refreshStats(List<String> ids, WidgetRef ref) async {

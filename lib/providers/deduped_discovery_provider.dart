@@ -10,14 +10,17 @@ import 'points_provider.dart';
 /// For each discovery cell, the count of readable [PostPoint]s in that r9 cell
 /// is decremented from `post_count` (and `friend_count` for `is_friend` points).
 /// Cells whose `post_count` reaches 0 are dropped entirely.
-final discoveryProvider = Provider<AsyncValue<List<DiscoveryCluster>>>((ref) {
-  final discoveryState = ref.watch(discoveryFetchProvider);
-  final points = ref.watch(pointsProvider.select((s) => s.points));
+final discoveryProvider = Provider<AsyncValue<List<DiscoveryCluster>>>(
+  (ref) {
+    final discoveryState = ref.watch(discoveryFetchProvider);
+    final points = ref.watch(pointsProvider.select((s) => s.points));
 
-  if (discoveryState.isLoading) return const AsyncLoading();
+    if (discoveryState.isLoading) return const AsyncLoading();
 
-  return AsyncData(_dedup(discoveryState.clusters, points));
-});
+    return AsyncData(_dedup(discoveryState.clusters, points));
+  },
+  name: 'discovery',
+);
 
 List<DiscoveryCluster> _dedup(
   List<DiscoveryCluster> clusters,

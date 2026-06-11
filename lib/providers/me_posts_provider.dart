@@ -24,4 +24,4 @@ class MePostsNotifier extends AsyncNotifier<List<Post>> {
 }
 
 final mePostsProvider =
-    AsyncNotifierProvider<MePostsNotifier, List<Post>>(MePostsNotifier.new);
+    AsyncNotifierProvider<MePostsNotifier, List<Post>>(MePostsNotifier.new, name: 'mePosts');

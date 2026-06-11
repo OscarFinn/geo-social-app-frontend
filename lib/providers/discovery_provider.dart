@@ -92,7 +92,7 @@ class _RealDiscoveryApi implements DiscoveryApi {
           );
 }
 
-final discoveryApiProvider = Provider<DiscoveryApi>((ref) => _RealDiscoveryApi());
+final discoveryApiProvider = Provider<DiscoveryApi>((ref) => _RealDiscoveryApi(), name: 'discoveryApi');
 
 // ── Notifier ──────────────────────────────────────────────────────────────────
 
@@ -197,4 +197,4 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
 }
 
 final discoveryFetchProvider =
-    NotifierProvider<DiscoveryNotifier, DiscoveryState>(DiscoveryNotifier.new);
+    NotifierProvider<DiscoveryNotifier, DiscoveryState>(DiscoveryNotifier.new, name: 'discoveryFetch');

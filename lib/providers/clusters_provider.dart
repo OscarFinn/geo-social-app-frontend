@@ -9,22 +9,25 @@ import 'points_provider.dart';
 /// Cluster markers for the given zoom [bin], computed over the full readable
 /// disc. Recomputes when the point set, sort, or bin changes; does **not**
 /// recompute on camera pan (the bin key is unchanged by pan).
-final clustersProvider = Provider.family<List<MarkerCluster>, int>((ref, bin) {
-  final pointsState = ref.watch(pointsProvider);
-  final filter = ref.watch(filterProvider);
+final clustersProvider = Provider.family<List<MarkerCluster>, int>(
+  (ref, bin) {
+    final pointsState = ref.watch(pointsProvider);
+    final filter = ref.watch(filterProvider);
 
-  final points = pointsState.points;
-  final position = pointsState.lastFetchPosition;
-  if (points.isEmpty || position == null) return const [];
+    final points = pointsState.points;
+    final position = pointsState.lastFetchPosition;
+    if (points.isEmpty || position == null) return const [];
 
-  final sort = filter.sort == 'score' ? ClusterSort.score : ClusterSort.recency;
-  final radius = absorptionRadiusForBin(bin, position.latitude);
+    final sort = filter.sort == 'score' ? ClusterSort.score : ClusterSort.recency;
+    final radius = absorptionRadiusForBin(bin, position.latitude);
 
-  return clusterPoints(
-    points: points,
-    centerLat: position.latitude,
-    centerLng: position.longitude,
-    radiusMetres: radius,
-    sort: sort,
-  );
-});
+    return clusterPoints(
+      points: points,
+      centerLat: position.latitude,
+      centerLng: position.longitude,
+      radiusMetres: radius,
+      sort: sort,
+    );
+  },
+  name: 'clusters',
+);

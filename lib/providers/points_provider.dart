@@ -134,7 +134,7 @@ class _RealPointsApi implements PointsApi {
       );
 }
 
-final pointsApiProvider = Provider<PointsApi>((ref) => _RealPointsApi());
+final pointsApiProvider = Provider<PointsApi>((ref) => _RealPointsApi(), name: 'pointsApi');
 
 // ── Notifier ──────────────────────────────────────────────────────────────────
 
@@ -298,4 +298,4 @@ class PointsNotifier extends Notifier<PointsState> {
 }
 
 final pointsProvider =
-    NotifierProvider<PointsNotifier, PointsState>(PointsNotifier.new);
+    NotifierProvider<PointsNotifier, PointsState>(PointsNotifier.new, name: 'points');

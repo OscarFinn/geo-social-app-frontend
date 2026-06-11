@@ -115,7 +115,7 @@ class _RealFeedApi implements FeedApi {
       posts_api.getStats(ids);
 }
 
-final feedApiProvider = Provider<FeedApi>((ref) => _RealFeedApi());
+final feedApiProvider = Provider<FeedApi>((ref) => _RealFeedApi(), name: 'feedApi');
 
 class FeedNotifier extends Notifier<FeedState> {
   FeedNotifier(this._key);
@@ -242,4 +242,5 @@ class FeedNotifier extends Notifier<FeedState> {
 final feedProvider =
     NotifierProvider.family<FeedNotifier, FeedState, FeedKey>(
   (key) => FeedNotifier(key),
+  name: 'feed',
 );

@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import '../instrumentation.dart';
 import '../models/post_point.dart';
 import 'kd_tree.dart';
 import 'marker_cluster.dart';
@@ -37,57 +38,62 @@ List<MarkerCluster> clusterPoints({
   if (n == 0) return const [];
 
   final proj = LocalProjection(centerLat, centerLng);
-  final coords = List<Point<double>>.generate(
+  final coords = span('cluster.project', () => List<Point<double>>.generate(
     n,
     (i) => proj.project(points[i].lat, points[i].lng),
-  );
+  ));
 
   // Rank order, highest-ranked first.
-  final order = List<int>.generate(n, (i) => i)
-    ..sort((a, b) => _compare(points[a], points[b], sort));
-  // rank[i] = position of point i in the order, for sorting member ids.
-  final rank = List<int>.filled(n, 0);
-  for (var pos = 0; pos < n; pos++) {
-    rank[order[pos]] = pos;
-  }
+  final (:order, :rank) = span('cluster.sort', () {
+    final o = List<int>.generate(n, (i) => i)
+      ..sort((a, b) => _compare(points[a], points[b], sort));
+    // rank[i] = position of point i in the order, for sorting member ids.
+    final r = List<int>.filled(n, 0);
+    for (var pos = 0; pos < n; pos++) {
+      r[o[pos]] = pos;
+    }
+    return (order: o, rank: r);
+  });
 
-  final tree = KdTree(coords);
-  final claimed = List<bool>.filled(n, false);
-  final clusters = <MarkerCluster>[];
+  final tree = span('cluster.tree', () => KdTree(coords));
 
-  for (final seedIdx in order) {
-    if (claimed[seedIdx]) continue;
-    final sx = coords[seedIdx].x;
-    final sy = coords[seedIdx].y;
+  return span('cluster.greedy', () {
+    final claimed = List<bool>.filled(n, false);
+    final clusters = <MarkerCluster>[];
 
-    // Still-unclaimed points within R of the seed (includes the seed itself).
-    final members = <int>[];
-    for (final idx in tree.within(sx, sy, radiusMetres)) {
-      if (!claimed[idx]) {
-        claimed[idx] = true;
-        members.add(idx);
+    for (final seedIdx in order) {
+      if (claimed[seedIdx]) continue;
+      final sx = coords[seedIdx].x;
+      final sy = coords[seedIdx].y;
+
+      // Still-unclaimed points within R of the seed (includes the seed itself).
+      final members = <int>[];
+      for (final idx in tree.within(sx, sy, radiusMetres)) {
+        if (!claimed[idx]) {
+          claimed[idx] = true;
+          members.add(idx);
+        }
       }
+      // Highest-ranked member (the seed) first.
+      members.sort((a, b) => rank[a].compareTo(rank[b]));
+
+      var spread = 0.0;
+      for (final idx in members) {
+        final dx = coords[idx].x - sx;
+        final dy = coords[idx].y - sy;
+        final d = sqrt(dx * dx + dy * dy);
+        if (d > spread) spread = d;
+      }
+
+      clusters.add(MarkerCluster(
+        seed: points[seedIdx],
+        count: members.length,
+        spread: spread,
+        memberIds: [for (final idx in members) points[idx].id],
+      ));
     }
-    // Highest-ranked member (the seed) first.
-    members.sort((a, b) => rank[a].compareTo(rank[b]));
-
-    var spread = 0.0;
-    for (final idx in members) {
-      final dx = coords[idx].x - sx;
-      final dy = coords[idx].y - sy;
-      final d = sqrt(dx * dx + dy * dy);
-      if (d > spread) spread = d;
-    }
-
-    clusters.add(MarkerCluster(
-      seed: points[seedIdx],
-      count: members.length,
-      spread: spread,
-      memberIds: [for (final idx in members) points[idx].id],
-    ));
-  }
-
-  return clusters;
+    return clusters;
+  });
 }
 
 int _compare(PostPoint a, PostPoint b, ClusterSort sort) {

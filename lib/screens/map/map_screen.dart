@@ -8,6 +8,7 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../../clustering/marker_cluster.dart';
 import '../../clustering/zoom_radius.dart';
+import '../../instrumentation.dart';
 import '../../models/discovery_cluster.dart';
 import '../../models/post.dart';
 import '../../providers/clusters_provider.dart';
@@ -185,7 +186,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final lat = position?.latitude ?? 51.5;
     final absorptionR = absorptionRadiusForBin(_currentZoomBin, lat);
 
-    await _controller?.setGeoJsonSource('markers-source', {
+    final payload = {
       'type': 'FeatureCollection',
       'features': [
         for (final c in clusters)
@@ -201,7 +202,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             },
           ),
       ],
-    });
+    };
+    await span('send.markers', () => _controller?.setGeoJsonSource('markers-source', payload));
   }
 
   Future<void> _updateDiscoveryMarkers(List<DiscoveryCluster> clusters) async {

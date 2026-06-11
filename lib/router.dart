@@ -9,7 +9,7 @@ import 'screens/map/map_screen.dart';
 import 'screens/post/create_post_screen.dart';
 
 // Derived read-only bool so the router and tests don't depend on AuthState directly.
-final isAuthenticatedProvider = Provider<bool>((ref) => ref.watch(authProvider) != null);
+final isAuthenticatedProvider = Provider<bool>((ref) => ref.watch(authProvider) != null, name: 'isAuthenticated');
 
 class _RouterNotifier extends ChangeNotifier {
   _RouterNotifier(Ref ref) {
@@ -17,11 +17,12 @@ class _RouterNotifier extends ChangeNotifier {
   }
 }
 
-final routerProvider = Provider<GoRouter>((ref) {
-  final notifier = _RouterNotifier(ref);
-  ref.onDispose(notifier.dispose);
+final routerProvider = Provider<GoRouter>(
+  (ref) {
+    final notifier = _RouterNotifier(ref);
+    ref.onDispose(notifier.dispose);
 
-  return GoRouter(
+    return GoRouter(
     initialLocation: '/home',
     refreshListenable: notifier,
     redirect: (context, state) {
@@ -52,4 +53,6 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
-});
+  },
+  name: 'router',
+);
