@@ -98,7 +98,10 @@ void main() {
         isLoading: false,
       ));
 
-      final indexBefore = container.read(clusterIndexProvider);
+      // Assert identity on .tree, not the record: record identity is
+      // unspecified by the Dart spec (boxing), while KdTree is a class with
+      // stable identity — and tree reuse is the contract being proven.
+      final treeBefore = container.read(clusterIndexProvider)!.tree;
 
       // Same ids, same lat/lng — only scores differ (simulated refreshScores).
       points.set(PointsState(
@@ -107,8 +110,8 @@ void main() {
         isLoading: false,
       ));
 
-      final indexAfter = container.read(clusterIndexProvider);
-      expect(identical(indexBefore, indexAfter), isTrue);
+      final treeAfter = container.read(clusterIndexProvider)!.tree;
+      expect(identical(treeBefore, treeAfter), isTrue);
     });
 
     test('new list with a moved point rebuilds the index', () {
@@ -121,7 +124,7 @@ void main() {
         isLoading: false,
       ));
 
-      final indexBefore = container.read(clusterIndexProvider);
+      final treeBefore = container.read(clusterIndexProvider)!.tree;
 
       points.set(PointsState(
         points: [_point(id: 'p1', lat: 51.501, lng: -0.1)], // position changed
@@ -129,8 +132,8 @@ void main() {
         isLoading: false,
       ));
 
-      final indexAfter = container.read(clusterIndexProvider);
-      expect(identical(indexBefore, indexAfter), isFalse);
+      final treeAfter = container.read(clusterIndexProvider)!.tree;
+      expect(identical(treeBefore, treeAfter), isFalse);
     });
 
     test('two different bins share the same index (built once per point-set change)', () {

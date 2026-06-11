@@ -46,11 +46,10 @@ final clusterIndexProvider = NotifierProvider<ClusterIndexNotifier, ClusterIndex
 // ── Rank order ─────────────────────────────────────────────────────────────────
 // Chain internal — app code outside this file must not watch rankOrderProvider.
 
-final rankOrderProvider = Provider.family<RankOrder?, String>(
-  (ref, sortKey) {
+final rankOrderProvider = Provider.family<RankOrder?, ClusterSort>(
+  (ref, sort) {
     final points = ref.watch(pointsProvider.select((s) => s.points));
     if (points.isEmpty) return null;
-    final sort = sortKey == 'score' ? ClusterSort.score : ClusterSort.recency;
     return buildRankOrder(points, sort);
   },
   name: 'rankOrder',
@@ -66,10 +65,13 @@ final clustersProvider = Provider.family<List<MarkerCluster>, int>(
   (ref, bin) {
     final index = ref.watch(clusterIndexProvider);
     if (index == null) return const [];
-    final sort = ref.watch(filterProvider.select((f) => f.sort));
+    // The filter's string vocabulary is translated to ClusterSort here, the
+    // one place that reads it — the family key space stays closed.
+    final sortName = ref.watch(filterProvider.select((f) => f.sort));
+    final sort = sortName == 'score' ? ClusterSort.score : ClusterSort.recency;
     final rankOrder = ref.watch(rankOrderProvider(sort));
     if (rankOrder == null) return const [];
-    final points = ref.read(pointsProvider).points;
+    final points = ref.watch(pointsProvider.select((s) => s.points));
     return greedyCluster(
       points: points,
       index: index,
