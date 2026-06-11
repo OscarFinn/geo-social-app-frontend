@@ -234,6 +234,127 @@ void main() {
     });
   });
 
+  group('shared cluster index', () {
+    test('two bins are computed from one spatial index', () {
+      final (:container, :points, :discovery) = _setup();
+
+      points.set(PointsState(
+        points: [_point(id: 'p1'), _point(id: 'p2', lat: 51.5009)],
+        lastFetchPosition: _pos(51.5, -0.1),
+        isLoading: false,
+      ));
+
+      container.read(clustersProvider(0));
+      final treeAfterBin0 = container.read(clusterIndexProvider)!.tree;
+      container.read(clustersProvider(5));
+      final treeAfterBin5 = container.read(clusterIndexProvider)!.tree;
+
+      expect(identical(treeAfterBin0, treeAfterBin5), isTrue);
+    });
+
+    test('score-only update reuses the index (fingerprint guard)', () {
+      final (:container, :points, :discovery) = _setup();
+
+      final p1 = _point(id: 'p1', score: 1);
+      final p2 = _point(id: 'p2', lat: 51.5009, score: 2);
+      points.set(PointsState(
+        points: [p1, p2],
+        lastFetchPosition: _pos(51.5, -0.1),
+        isLoading: false,
+      ));
+      final before = container.read(clusterIndexProvider)!.tree;
+
+      // New list instance, same ids/positions, changed score — the shape a
+      // refreshScores emission has.
+      points.set(PointsState(
+        points: [_point(id: 'p1', score: 99), p2],
+        lastFetchPosition: _pos(51.5, -0.1),
+        isLoading: false,
+      ));
+      final after = container.read(clusterIndexProvider)!.tree;
+
+      expect(identical(before, after), isTrue);
+    });
+
+    test('a moved point rebuilds the index', () {
+      final (:container, :points, :discovery) = _setup();
+
+      points.set(PointsState(
+        points: [_point(id: 'p1'), _point(id: 'p2', lat: 51.5009)],
+        lastFetchPosition: _pos(51.5, -0.1),
+        isLoading: false,
+      ));
+      final before = container.read(clusterIndexProvider)!.tree;
+
+      points.set(PointsState(
+        points: [_point(id: 'p1', lat: 51.502), _point(id: 'p2', lat: 51.5009)],
+        lastFetchPosition: _pos(51.5, -0.1),
+        isLoading: false,
+      ));
+      final after = container.read(clusterIndexProvider)!.tree;
+
+      expect(identical(before, after), isFalse);
+    });
+
+    test('an added point rebuilds the index', () {
+      final (:container, :points, :discovery) = _setup();
+
+      points.set(PointsState(
+        points: [_point(id: 'p1')],
+        lastFetchPosition: _pos(51.5, -0.1),
+        isLoading: false,
+      ));
+      final before = container.read(clusterIndexProvider)!.tree;
+
+      points.set(PointsState(
+        points: [_point(id: 'p1'), _point(id: 'p2', lat: 51.5009)],
+        lastFetchPosition: _pos(51.5, -0.1),
+        isLoading: false,
+      ));
+      final after = container.read(clusterIndexProvider)!.tree;
+
+      expect(identical(before, after), isFalse);
+    });
+
+    test('a months-only filter change does not recompute clusters', () {
+      final (:container, :points, :discovery) = _setup();
+
+      points.set(PointsState(
+        points: [_point(id: 'p1')],
+        lastFetchPosition: _pos(51.5, -0.1),
+        isLoading: false,
+      ));
+      final before = container.read(clustersProvider(testBin));
+
+      container.read(filterProvider.notifier).setMonths([1, 2, 3]);
+      final after = container.read(clustersProvider(testBin));
+
+      expect(identical(before, after), isTrue);
+    });
+
+    test('a position-only update does not recompute clusters', () {
+      final (:container, :points, :discovery) = _setup();
+
+      final samePoints = [_point(id: 'p1')];
+      points.set(PointsState(
+        points: samePoints,
+        lastFetchPosition: _pos(51.5, -0.1),
+        isLoading: false,
+      ));
+      final before = container.read(clustersProvider(testBin));
+
+      // Same list instance, new fetch position — the shape of an empty delta.
+      points.set(PointsState(
+        points: samePoints,
+        lastFetchPosition: _pos(51.5004, -0.1),
+        isLoading: false,
+      ));
+      final after = container.read(clustersProvider(testBin));
+
+      expect(identical(before, after), isTrue);
+    });
+  });
+
   group('discoveryProvider', () {
     test('subtracts readable points from their r9 cell count', () {
       final (:container, :points, :discovery) = _setup();

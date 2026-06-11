@@ -15,6 +15,109 @@ enum ClusterSort {
   recency,
 }
 
+// ── Split types ───────────────────────────────────────────────────────────────
+
+/// Projection + coordinate index + kd-tree built from a point set.
+/// Rebuilt only when point POSITIONS change; score/visibility updates reuse the
+/// same instance (fingerprint guard in [ClusterIndexNotifier]).
+/// coords will become Float64List in Pass 5 when KdTree gets the matching update.
+typedef ClusterIndex = ({
+  LocalProjection projection,
+  List<Point<double>> coords,
+  KdTree tree,
+});
+
+extension ClusterIndexGeometry on ClusterIndex {
+  double get centerLat => projection.centerLat;
+}
+
+/// Traversal order and reverse-lookup for rank-seeded greedy.
+typedef RankOrder = ({
+  List<int> order, // rank position → point index (highest-ranked first)
+  List<int> rank,  // point index → rank position
+});
+
+// ── Split functions ───────────────────────────────────────────────────────────
+
+/// Builds a [ClusterIndex] from [points] projected about ([centerLat],
+/// [centerLng]). Callers must ensure [points] is non-empty.
+ClusterIndex buildClusterIndex(
+  List<PostPoint> points,
+  double centerLat,
+  double centerLng,
+) {
+  final proj = LocalProjection(centerLat, centerLng);
+  final coords = span('cluster.project', () => List<Point<double>>.generate(
+    points.length,
+    (i) => proj.project(points[i].lat, points[i].lng),
+  ));
+  final tree = span('cluster.tree', () => KdTree(coords));
+  return (projection: proj, coords: coords, tree: tree);
+}
+
+/// Builds rank traversal order for [points] under [sort].
+/// Callers must ensure [points] is non-empty.
+RankOrder buildRankOrder(List<PostPoint> points, ClusterSort sort) {
+  return span('cluster.sort', () {
+    final n = points.length;
+    final o = List<int>.generate(n, (i) => i)
+      ..sort((a, b) => _compare(points[a], points[b], sort));
+    final r = List<int>.filled(n, 0);
+    for (var pos = 0; pos < n; pos++) {
+      r[o[pos]] = pos;
+    }
+    return (order: o, rank: r);
+  });
+}
+
+/// Greedy pass over a pre-built [index] and [rankOrder].
+/// Callers must ensure [points] is non-empty and consistent with [index].
+List<MarkerCluster> greedyCluster({
+  required List<PostPoint> points,
+  required ClusterIndex index,
+  required RankOrder rankOrder,
+  required double radiusMetres,
+}) {
+  return span('cluster.greedy', () {
+    final n = points.length;
+    final claimed = List<bool>.filled(n, false);
+    final clusters = <MarkerCluster>[];
+
+    for (final seedIdx in rankOrder.order) {
+      if (claimed[seedIdx]) continue;
+      final sx = index.coords[seedIdx].x;
+      final sy = index.coords[seedIdx].y;
+
+      final members = <int>[];
+      for (final idx in index.tree.within(sx, sy, radiusMetres)) {
+        if (!claimed[idx]) {
+          claimed[idx] = true;
+          members.add(idx);
+        }
+      }
+      members.sort((a, b) => rankOrder.rank[a].compareTo(rankOrder.rank[b]));
+
+      var spread = 0.0;
+      for (final idx in members) {
+        final dx = index.coords[idx].x - sx;
+        final dy = index.coords[idx].y - sy;
+        final d = sqrt(dx * dx + dy * dy);
+        if (d > spread) spread = d;
+      }
+
+      clusters.add(MarkerCluster(
+        seed: points[seedIdx],
+        count: members.length,
+        spread: spread,
+        memberIds: [for (final idx in members) points[idx].id],
+      ));
+    }
+    return clusters;
+  });
+}
+
+// ── Backward-compatible monolith ──────────────────────────────────────────────
+
 /// Rank-seeded greedy clustering over the whole readable disc.
 ///
 /// Points are projected into local metres about ([centerLat], [centerLng]),
@@ -34,66 +137,10 @@ List<MarkerCluster> clusterPoints({
   required double radiusMetres,
   required ClusterSort sort,
 }) {
-  final n = points.length;
-  if (n == 0) return const [];
-
-  final proj = LocalProjection(centerLat, centerLng);
-  final coords = span('cluster.project', () => List<Point<double>>.generate(
-    n,
-    (i) => proj.project(points[i].lat, points[i].lng),
-  ));
-
-  // Rank order, highest-ranked first.
-  final (:order, :rank) = span('cluster.sort', () {
-    final o = List<int>.generate(n, (i) => i)
-      ..sort((a, b) => _compare(points[a], points[b], sort));
-    // rank[i] = position of point i in the order, for sorting member ids.
-    final r = List<int>.filled(n, 0);
-    for (var pos = 0; pos < n; pos++) {
-      r[o[pos]] = pos;
-    }
-    return (order: o, rank: r);
-  });
-
-  final tree = span('cluster.tree', () => KdTree(coords));
-
-  return span('cluster.greedy', () {
-    final claimed = List<bool>.filled(n, false);
-    final clusters = <MarkerCluster>[];
-
-    for (final seedIdx in order) {
-      if (claimed[seedIdx]) continue;
-      final sx = coords[seedIdx].x;
-      final sy = coords[seedIdx].y;
-
-      // Still-unclaimed points within R of the seed (includes the seed itself).
-      final members = <int>[];
-      for (final idx in tree.within(sx, sy, radiusMetres)) {
-        if (!claimed[idx]) {
-          claimed[idx] = true;
-          members.add(idx);
-        }
-      }
-      // Highest-ranked member (the seed) first.
-      members.sort((a, b) => rank[a].compareTo(rank[b]));
-
-      var spread = 0.0;
-      for (final idx in members) {
-        final dx = coords[idx].x - sx;
-        final dy = coords[idx].y - sy;
-        final d = sqrt(dx * dx + dy * dy);
-        if (d > spread) spread = d;
-      }
-
-      clusters.add(MarkerCluster(
-        seed: points[seedIdx],
-        count: members.length,
-        spread: spread,
-        memberIds: [for (final idx in members) points[idx].id],
-      ));
-    }
-    return clusters;
-  });
+  if (points.isEmpty) return const [];
+  final index = buildClusterIndex(points, centerLat, centerLng);
+  final order = buildRankOrder(points, sort);
+  return greedyCluster(points: points, index: index, rankOrder: order, radiusMetres: radiusMetres);
 }
 
 int _compare(PostPoint a, PostPoint b, ClusterSort sort) {

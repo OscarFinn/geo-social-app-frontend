@@ -1,0 +1,161 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:geo_social/models/post_point.dart';
+import 'package:geo_social/models/post_type.dart';
+import 'package:geo_social/models/visibility.dart';
+import 'package:geo_social/providers/clusters_provider.dart';
+import 'package:geo_social/providers/filter_provider.dart';
+import 'package:geo_social/providers/points_provider.dart';
+
+// ── Fake notifier ─────────────────────────────────────────────────────────────
+
+class FakePointsNotifier extends PointsNotifier {
+  @override
+  PointsState build() => PointsState.initial();
+  void set(PointsState s) => state = s;
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+Position _pos(double lat, double lng) => Position(
+      latitude: lat,
+      longitude: lng,
+      timestamp: DateTime.now(),
+      accuracy: 5,
+      altitude: 0,
+      altitudeAccuracy: 0,
+      heading: 0,
+      headingAccuracy: 0,
+      speed: 0,
+      speedAccuracy: 0,
+    );
+
+PostPoint _point({
+  required String id,
+  double lat = 51.5,
+  double lng = -0.1,
+  int score = 0,
+}) =>
+    PostPoint(
+      id: id,
+      lat: lat,
+      lng: lng,
+      cell: 'cell1',
+      score: score,
+      publishedAt: DateTime.utc(2026, 1, 1),
+      visibility: Visibility.public,
+      isFriend: false,
+      isOwn: false,
+      postType: PostType.textOnly,
+    );
+
+const _testBin = 2;
+
+({ProviderContainer container, FakePointsNotifier points}) _setup() {
+  final fake = FakePointsNotifier();
+  final container = ProviderContainer(
+    overrides: [pointsProvider.overrideWith(() => fake)],
+  );
+  addTearDown(container.dispose);
+  container.read(pointsProvider); // initialise
+  return (container: container, points: fake);
+}
+
+// ── Tests ─────────────────────────────────────────────────────────────────────
+
+void main() {
+  group('clusterIndexProvider', () {
+    test('months filter change does not rebuild the index or recompute clusters', () {
+      final (:container, :points) = _setup();
+      container.listen(clustersProvider(_testBin), (_, _) {}, fireImmediately: true);
+
+      points.set(PointsState(
+        points: [_point(id: 'p1')],
+        lastFetchPosition: _pos(51.5, -0.1),
+        isLoading: false,
+      ));
+
+      var clusterFires = 0;
+      container.listen(
+        clustersProvider(_testBin),
+        (_, _) => clusterFires++,
+        fireImmediately: false,
+      );
+
+      container.read(filterProvider.notifier).setMonths([1, 2, 3]);
+
+      expect(clusterFires, 0);
+    });
+
+    test('score refresh with same positions returns the identical index instance', () {
+      final (:container, :points) = _setup();
+      container.listen(clusterIndexProvider, (_, _) {}, fireImmediately: true);
+
+      points.set(PointsState(
+        points: [_point(id: 'p1', score: 1), _point(id: 'p2', score: 2)],
+        lastFetchPosition: _pos(51.5, -0.1),
+        isLoading: false,
+      ));
+
+      final indexBefore = container.read(clusterIndexProvider);
+
+      // Same ids, same lat/lng — only scores differ (simulated refreshScores).
+      points.set(PointsState(
+        points: [_point(id: 'p1', score: 99), _point(id: 'p2', score: 2)],
+        lastFetchPosition: _pos(51.5, -0.1),
+        isLoading: false,
+      ));
+
+      final indexAfter = container.read(clusterIndexProvider);
+      expect(identical(indexBefore, indexAfter), isTrue);
+    });
+
+    test('new list with a moved point rebuilds the index', () {
+      final (:container, :points) = _setup();
+      container.listen(clusterIndexProvider, (_, _) {}, fireImmediately: true);
+
+      points.set(PointsState(
+        points: [_point(id: 'p1', lat: 51.5, lng: -0.1)],
+        lastFetchPosition: _pos(51.5, -0.1),
+        isLoading: false,
+      ));
+
+      final indexBefore = container.read(clusterIndexProvider);
+
+      points.set(PointsState(
+        points: [_point(id: 'p1', lat: 51.501, lng: -0.1)], // position changed
+        lastFetchPosition: _pos(51.501, -0.1),
+        isLoading: false,
+      ));
+
+      final indexAfter = container.read(clusterIndexProvider);
+      expect(identical(indexBefore, indexAfter), isFalse);
+    });
+
+    test('two different bins share the same index (built once per point-set change)', () {
+      final (:container, :points) = _setup();
+      container.listen(clustersProvider(0), (_, _) {}, fireImmediately: true);
+      container.listen(clustersProvider(1), (_, _) {}, fireImmediately: true);
+
+      var indexFires = 0;
+      container.listen(
+        clusterIndexProvider,
+        (_, _) => indexFires++,
+        fireImmediately: false,
+      );
+
+      points.set(PointsState(
+        points: [_point(id: 'p1')],
+        lastFetchPosition: _pos(51.5, -0.1),
+        isLoading: false,
+      ));
+
+      // Read both bins — neither should trigger an additional index build.
+      container.read(clustersProvider(0));
+      container.read(clustersProvider(1));
+
+      expect(indexFires, 1); // one build for the point-set change, shared by both bins
+    });
+  });
+}
