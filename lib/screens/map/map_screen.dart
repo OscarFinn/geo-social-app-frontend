@@ -8,8 +8,8 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../../clustering/marker_cluster.dart';
 import '../../clustering/zoom_radius.dart';
-import '../../instrumentation.dart';
 import '../../models/discovery_cluster.dart';
+import 'geo_json_sink.dart';
 import '../../models/post.dart';
 import '../../providers/clusters_provider.dart';
 import '../../providers/deduped_discovery_provider.dart';
@@ -37,9 +37,10 @@ class MapScreen extends ConsumerStatefulWidget {
 class _MapScreenState extends ConsumerState<MapScreen> {
   MapLibreMapController? _controller;
   bool _styleLoaded = false;
+  GeoJsonSink? _sink;
 
   int _currentZoomBin = 0;
-  double _currentZoom = 0;
+  final _zoomNotifier = ValueNotifier<double>(0.0);
 
   _ActivePanel? _activePanel;
   FeedKey? _feedKey;
@@ -49,8 +50,15 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   // ── Map lifecycle ──────────────────────────────────────────────────────────
 
+  @override
+  void dispose() {
+    _zoomNotifier.dispose();
+    super.dispose();
+  }
+
   void _onMapCreated(MapLibreMapController controller) {
     _controller = controller;
+    _sink = ControllerGeoJsonSink(controller);
     controller.onFeatureTapped.add(_onFeatureTapped);
   }
 
@@ -153,8 +161,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final zoom = c.cameraPosition?.zoom ?? 10.0;
     final newBin = zoomBin(zoom);
 
-    // Always track zoom for the debug overlay and create-post resolution.
-    if (zoom != _currentZoom) setState(() => _currentZoom = zoom);
+    _zoomNotifier.value = zoom;
 
     // Only recompute clusters on a bin cross — pan within a bin is free.
     if (newBin != _currentZoomBin) {
@@ -176,8 +183,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   // ── Map updates ────────────────────────────────────────────────────────────
 
   void _clearMapMarkers() {
-    _updateMarkers([]);
-    _updateDiscoveryMarkers([]);
+    if (!_styleLoaded) return;
+    _sink?.clearAll();
   }
 
   Future<void> _updateMarkers(List<MarkerCluster> clusters) async {
@@ -185,39 +192,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final position = ref.read(pointsProvider).lastFetchPosition;
     final lat = position?.latitude ?? 51.5;
     final absorptionR = absorptionRadiusForBin(_currentZoomBin, lat);
-
-    final payload = {
-      'type': 'FeatureCollection',
-      'features': [
-        for (final c in clusters)
-          _feature(
-            LatLng(c.seed.lat, c.seed.lng),
-            c.seed.id,
-            {
-              'count': c.count > 1 ? c.count.toString() : '',
-              'radius': clusterMarkerRadius(
-                spread: c.spread,
-                absorptionRadius: absorptionR,
-              ),
-            },
-          ),
-      ],
-    };
-    await span('send.markers', () => _controller?.setGeoJsonSource('markers-source', payload));
+    await _sink?.sendClusters(clusters, absorptionR: absorptionR);
   }
 
   Future<void> _updateDiscoveryMarkers(List<DiscoveryCluster> clusters) async {
     if (!_styleLoaded) return;
-    await _controller?.setGeoJsonSource('discovery-source', {
-      'type': 'FeatureCollection',
-      'features': [
-        for (final c in clusters)
-          _feature(cellCenter(c.cellId), c.cellId, {
-            'postCount': c.postCount,
-            'range': discoveryCountRange(c.postCount),
-          }),
-      ],
-    });
+    await _sink?.sendDiscovery(clusters);
   }
 
   Future<void> _updateFeedMarkers(List<Post> posts, {String? activePostId}) async {
@@ -253,7 +233,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   // ── Feed panel ─────────────────────────────────────────────────────────────
 
   Future<void> _onCreatePost() async {
-    final resolution = resolutionForZoom(_currentZoom);
+    final resolution = resolutionForZoom(_controller?.cameraPosition?.zoom ?? 12.0);
     final created = await context.push<Post>('/create');
     if (created == null || !mounted) return;
     _openCreatedPost(created, resolution);
@@ -439,9 +419,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                   ),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    child: Text(
-                      'z${_currentZoom.toStringAsFixed(1)}  bin$_currentZoomBin',
-                      style: const TextStyle(color: Colors.white, fontSize: 12),
+                    child: ValueListenableBuilder<double>(
+                      valueListenable: _zoomNotifier,
+                      builder: (_, zoom, _) => Text(
+                        'z${zoom.toStringAsFixed(1)}  bin$_currentZoomBin',
+                        style: const TextStyle(color: Colors.white, fontSize: 12),
+                      ),
                     ),
                   ),
                 ),
