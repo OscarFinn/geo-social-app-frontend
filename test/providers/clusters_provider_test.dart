@@ -18,7 +18,7 @@ import 'package:geo_social/providers/points_provider.dart';
 // build() to skip all GPS/network wiring — state is driven by set() instead.
 class FakePointsNotifier extends PointsNotifier {
   @override
-  PointsState build() => const PointsState();
+  PointsState build() => PointsState.initial();
   void set(PointsState s) => state = s;
 }
 
@@ -123,6 +123,7 @@ void main() {
       points.set(PointsState(
         points: [_point(id: 'p1'), _point(id: 'p2')],
         lastFetchPosition: _pos(51.5, -0.1),
+        isLoading: false,
       ));
 
       final clusters = container.read(clustersProvider(testBin));
@@ -153,6 +154,7 @@ void main() {
       points.set(PointsState(
         points: [p1, p2],
         lastFetchPosition: _pos(51.5, -0.1),
+        isLoading: false,
       ));
 
       // Score sort: p1 (score 10) seeds first.
@@ -177,6 +179,7 @@ void main() {
       points.set(PointsState(
         points: [p1, p2],
         lastFetchPosition: _pos(51.5, -0.1),
+        isLoading: false,
       ));
 
       // p2 seeds first (score 10).
@@ -187,6 +190,7 @@ void main() {
       points.set(PointsState(
         points: [updatedP1, p2],
         lastFetchPosition: _pos(51.5, -0.1),
+        isLoading: false,
       ));
 
       // p1 now seeds first (score 99).
@@ -202,6 +206,7 @@ void main() {
       points.set(PointsState(
         points: [p1, p2],
         lastFetchPosition: _pos(51.5, -0.1),
+        isLoading: false,
       ));
 
       // Bin 0 (very large radius) — both points merge into one cluster.
@@ -220,6 +225,7 @@ void main() {
       points.set(PointsState(
         points: [_point(id: 'p1')],
         lastFetchPosition: _pos(51.5, -0.1),
+        isLoading: false,
       ));
 
       final first = container.read(clustersProvider(testBin));
@@ -241,6 +247,7 @@ void main() {
           _point(id: 'p2', cell: 'cellA'),
         ],
         lastFetchPosition: _pos(51.5, -0.1),
+        isLoading: false,
       ));
 
       final result = container.read(discoveryProvider).value!;
@@ -261,6 +268,7 @@ void main() {
           _point(id: 'p3', cell: 'cellA'),
         ],
         lastFetchPosition: _pos(51.5, -0.1),
+        isLoading: false,
       ));
 
       final result = container.read(discoveryProvider).value!;
@@ -279,6 +287,7 @@ void main() {
           _point(id: 'p2', cell: 'cellA'),
         ],
         lastFetchPosition: _pos(51.5, -0.1),
+        isLoading: false,
       ));
 
       final result = container.read(discoveryProvider).value!;
@@ -297,6 +306,7 @@ void main() {
           _point(id: 'p2', cell: 'cellA', isFriend: false), // not a friend
         ],
         lastFetchPosition: _pos(51.5, -0.1),
+        isLoading: false,
       ));
 
       final result = container.read(discoveryProvider).value!;
@@ -314,6 +324,7 @@ void main() {
       points.set(PointsState(
         points: [_point(id: 'p1', cell: 'cellA')], // different cell
         lastFetchPosition: _pos(51.5, -0.1),
+        isLoading: false,
       ));
 
       final result = container.read(discoveryProvider).value!;

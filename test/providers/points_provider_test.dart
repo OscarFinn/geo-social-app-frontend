@@ -182,7 +182,6 @@ void main() {
         expect(api.getPointsCallCount, 1);
         final state = container.read(pointsProvider);
         expect(state.points.map((p) => p.id), containsAll(['p1', 'p2']));
-        expect(state.snapshotAt, DateTime.utc(2026, 1, 1));
         expect(state.lastFetchPosition, isNotNull);
       });
     });
@@ -204,6 +203,60 @@ void main() {
 
         expect(api.getPointsCallCount, callsAfterFirst);
         expect(api.getPointsChangedCallCount, 0);
+      });
+
+      test('emits nothing when no point leaves the disc', () async {
+        final (:container, :api, :gps) = _setup();
+        addTearDown(container.dispose);
+
+        api.fullResult = (
+          points: [_point(id: 'p1')], // p1 well inside disc
+          snapshotAt: DateTime.utc(2026, 1, 1),
+        );
+        container.read(pointsProvider);
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+
+        var emitCount = 0;
+        container.listen(pointsProvider, (_, _) => emitCount++, fireImmediately: false);
+
+        gps.add(_pos(_baseLat + 0.0001, _baseLng)); // ~11 m, p1 still in disc
+        await pumpEventQueue();
+
+        expect(emitCount, 0);
+      });
+
+      test('emits exactly once when a point exits the disc', () async {
+        final (:container, :api, :gps) = _setup();
+        addTearDown(container.dispose);
+
+        // pFar is placed 550 m south — outside the disc but returned by the API.
+        // It is held in state after the full fetch; the next sub-threshold GPS
+        // tick runs the local filter and removes it.
+        final pFar = _point(
+          id: 'far',
+          lat: _baseLat - (kReadableRadiusMetres + 50) / _metresPerDegLat,
+          lng: _baseLng,
+        );
+        api.fullResult = (
+          points: [pFar, _point(id: 'near')],
+          snapshotAt: DateTime.utc(2026, 1, 1),
+        );
+        container.read(pointsProvider);
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+
+        var emitCount = 0;
+        container.listen(pointsProvider, (_, _) => emitCount++, fireImmediately: false);
+
+        gps.add(_pos(_baseLat + 0.0001, _baseLng)); // ~11 m, pFar still >500 m
+        await pumpEventQueue();
+
+        expect(emitCount, 1);
+        expect(
+          container.read(pointsProvider).points.map((p) => p.id),
+          isNot(contains('far')),
+        );
       });
     });
 
@@ -285,13 +338,18 @@ void main() {
         expect(ids, contains('p2'));
       });
 
-      test('snapshot and fetch position advance after a delta', () async {
+      test('non-empty delta advances fetch position and snapshot for next call', () async {
         final (:container, :api, :gps) = _setup();
         addTearDown(container.dispose);
 
         api.fullResult = (points: [], snapshotAt: DateTime.utc(2026, 1, 1));
         final newSnapshot = DateTime.utc(2026, 1, 2);
-        api.deltaResult = (upserts: [], removedIds: [], snapshotAt: newSnapshot);
+        // Non-empty delta so _set is called and lastFetchPosition advances.
+        api.deltaResult = (
+          upserts: [_point(id: 'new')],
+          removedIds: [],
+          snapshotAt: newSnapshot,
+        );
 
         container.read(pointsProvider);
         gps.add(_pos(_baseLat, _baseLng));
@@ -300,9 +358,43 @@ void main() {
         gps.add(_pos(_nearLat, _nearLng));
         await pumpEventQueue();
 
-        final state = container.read(pointsProvider);
-        expect(state.snapshotAt, newSnapshot);
-        expect(state.lastFetchPosition!.latitude, closeTo(_nearLat, 0.0001));
+        expect(
+          container.read(pointsProvider).lastFetchPosition!.latitude,
+          closeTo(_nearLat, 0.0001),
+        );
+
+        // Second move: verify the next delta uses the snapshot from the first.
+        final secondNearLat = _nearLat + (kMovementThresholdMetres + 50) / _metresPerDegLat;
+        gps.add(_pos(secondNearLat, _nearLng));
+        await pumpEventQueue();
+        expect(api.lastChangedSince, newSnapshot);
+      });
+
+      test('empty delta emits nothing; next delta uses the advanced snapshot', () async {
+        final (:container, :api, :gps) = _setup();
+        addTearDown(container.dispose);
+
+        api.fullResult = (points: [], snapshotAt: DateTime.utc(2026, 1, 1));
+        final emptyDeltaSnapshot = DateTime.utc(2026, 1, 2);
+        api.deltaResult = (upserts: [], removedIds: [], snapshotAt: emptyDeltaSnapshot);
+
+        container.read(pointsProvider);
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+
+        var emitCount = 0;
+        container.listen(pointsProvider, (_, _) => emitCount++, fireImmediately: false);
+
+        gps.add(_pos(_nearLat, _nearLng)); // triggers delta → empty result
+        await pumpEventQueue();
+        expect(emitCount, 0);
+
+        // Second move: still > 50 m from lastFetchPosition (_baseLat), triggers
+        // another delta whose since must use the advanced emptyDeltaSnapshot.
+        final secondNearLat = _nearLat + (kMovementThresholdMetres + 50) / _metresPerDegLat;
+        gps.add(_pos(secondNearLat, _nearLng));
+        await pumpEventQueue();
+        expect(api.lastChangedSince, emptyDeltaSnapshot);
       });
     });
 
@@ -432,22 +524,86 @@ void main() {
         expect(p2After.score, 7);
       });
 
-      test('advances statsSnapshotAt to the response snapshot', () async {
+      test('no matching ids: emits nothing and advances the stats cursor', () async {
         final (:container, :api, :gps) = _setup();
         addTearDown(container.dispose);
 
         api.fullResult = (points: [_point(id: 'p1')], snapshotAt: DateTime.utc(2026, 1, 1));
-
         container.read(pointsProvider);
         gps.add(_pos(_baseLat, _baseLng));
         await pumpEventQueue();
 
         final statsSnapshot = DateTime.utc(2026, 2, 1);
-        api.statsResult = (stats: [], snapshotAt: statsSnapshot);
+        api.statsResult = (stats: [(id: 'unknown', score: 99)], snapshotAt: statsSnapshot);
+
+        var emitCount = 0;
+        container.listen(pointsProvider, (_, _) => emitCount++, fireImmediately: false);
 
         await container.read(pointsProvider.notifier).refreshScores();
+        expect(emitCount, 0);
 
-        expect(container.read(pointsProvider).statsSnapshotAt, statsSnapshot);
+        // Cursor advanced: next call passes statsSnapshot as since.
+        api.statsResult = (stats: [], snapshotAt: DateTime.utc(2026, 2, 2));
+        await container.read(pointsProvider.notifier).refreshScores();
+        expect(api.lastStatsSince, statsSnapshot);
+      });
+
+      test('stats cursor survives an intervening delta (regression)', () async {
+        // Before Pass 1 _deltaFetch created PointsState(...) without
+        // statsSnapshotAt, silently nulling the cursor.
+        final (:container, :api, :gps) = _setup();
+        addTearDown(container.dispose);
+
+        api.fullResult = (points: [_point(id: 'p1')], snapshotAt: DateTime.utc(2026, 1, 1));
+        container.read(pointsProvider);
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+
+        final statsSnapshot = DateTime.utc(2026, 2, 1);
+        api.statsResult = (stats: [(id: 'unknown', score: 99)], snapshotAt: statsSnapshot);
+        await container.read(pointsProvider.notifier).refreshScores();
+
+        // Delta fetch must not reset the stats cursor.
+        api.deltaResult = (
+          upserts: [_point(id: 'new')],
+          removedIds: [],
+          snapshotAt: DateTime.utc(2026, 1, 3),
+        );
+        gps.add(_pos(_nearLat, _nearLng));
+        await pumpEventQueue();
+
+        api.statsResult = (stats: [], snapshotAt: DateTime.utc(2026, 2, 2));
+        await container.read(pointsProvider.notifier).refreshScores();
+        expect(api.lastStatsSince, statsSnapshot);
+      });
+
+      test('one changed score: emits once, only that PostPoint is a new instance', () async {
+        final (:container, :api, :gps) = _setup();
+        addTearDown(container.dispose);
+
+        final p1 = _point(id: 'p1', score: 1);
+        final p2 = _point(id: 'p2', score: 2);
+        api.fullResult = (points: [p1, p2], snapshotAt: DateTime.utc(2026, 1, 1));
+        container.read(pointsProvider);
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+
+        final p2Before = container.read(pointsProvider).points.firstWhere((p) => p.id == 'p2');
+
+        var emitCount = 0;
+        container.listen(pointsProvider, (_, _) => emitCount++, fireImmediately: false);
+
+        api.statsResult = (
+          stats: [(id: 'p1', score: 99)],
+          snapshotAt: DateTime.utc(2026, 1, 3),
+        );
+        await container.read(pointsProvider.notifier).refreshScores();
+
+        expect(emitCount, 1);
+        final points = container.read(pointsProvider).points;
+        expect(points.firstWhere((p) => p.id == 'p1').score, 99);
+        // p2 was not touched — must be the same instance.
+        expect(identical(p2Before, points.firstWhere((p) => p.id == 'p2')), isTrue);
       });
 
       test('passes statsSnapshotAt as since on subsequent calls', () async {

@@ -23,35 +23,27 @@ const kReadableRadiusMetres = 500.0;
 
 class PointsState {
   const PointsState({
-    this.points = const [],
-    this.snapshotAt,
-    this.statsSnapshotAt,
+    required this.points,
+    required this.isLoading,
     this.lastFetchPosition,
-    this.isLoading = false,
   });
 
+  const PointsState.initial()
+      : points = const [],
+        isLoading = true,
+        lastFetchPosition = null;
+
   final List<PostPoint> points;
-  final DateTime? snapshotAt;
-
-  /// Snapshot used as `since` for the next `/posts/points/stats` poll.
-  /// Initialised to [snapshotAt] after the first full fetch; advances
-  /// independently of [snapshotAt] after each [PointsNotifier.refreshScores].
-  final DateTime? statsSnapshotAt;
-
   final Position? lastFetchPosition;
   final bool isLoading;
 
   PointsState copyWith({
     List<PostPoint>? points,
-    DateTime? snapshotAt,
-    DateTime? statsSnapshotAt,
     Position? lastFetchPosition,
     bool? isLoading,
   }) =>
       PointsState(
         points: points ?? this.points,
-        snapshotAt: snapshotAt ?? this.snapshotAt,
-        statsSnapshotAt: statsSnapshotAt ?? this.statsSnapshotAt,
         lastFetchPosition: lastFetchPosition ?? this.lastFetchPosition,
         isLoading: isLoading ?? this.isLoading,
       );
@@ -140,6 +132,8 @@ final pointsApiProvider = Provider<PointsApi>((ref) => _RealPointsApi(), name: '
 
 class PointsNotifier extends Notifier<PointsState> {
   bool _disposed = false;
+  DateTime? _snapshotAt;
+  DateTime? _statsSnapshotAt;
 
   @override
   PointsState build() {
@@ -155,7 +149,7 @@ class PointsNotifier extends Notifier<PointsState> {
       if (position != null) _fullFetch(position);
     });
 
-    return const PointsState(isLoading: true);
+    return const PointsState.initial();
   }
 
   void _onPosition(Position position) {
@@ -171,15 +165,19 @@ class PointsNotifier extends Notifier<PointsState> {
       position.latitude, position.longitude,
     );
 
-    // Apply local disc filter on every tick regardless of fetch path.
-    final filtered = _filterToDisc(state.points, position);
-
     if (dist > kNonOverlapDistanceMetres) {
       _fullFetch(position);
-    } else if (dist > kMovementThresholdMetres) {
-      _set(state.copyWith(points: filtered));
+      return;
+    }
+
+    final filtered = _filterToDisc(state.points, position);
+
+    if (dist > kMovementThresholdMetres) {
+      if (!identical(filtered, state.points)) {
+        _set(state.copyWith(points: filtered));
+      }
       _deltaFetch(position, lastFetch);
-    } else {
+    } else if (!identical(filtered, state.points)) {
       _set(state.copyWith(points: filtered));
     }
   }
@@ -193,11 +191,12 @@ class PointsNotifier extends Notifier<PointsState> {
             lng: position.longitude,
             filter: filter,
           );
+      _snapshotAt = result.snapshotAt;
+      _statsSnapshotAt = result.snapshotAt;
       _set(PointsState(
         points: result.points,
-        snapshotAt: result.snapshotAt,
-        statsSnapshotAt: result.snapshotAt,
         lastFetchPosition: position,
+        isLoading: false,
       ));
     } catch (_) {
       _set(state.copyWith(isLoading: false));
@@ -205,9 +204,8 @@ class PointsNotifier extends Notifier<PointsState> {
   }
 
   Future<void> _deltaFetch(Position position, Position prevPosition) async {
-    final snapshot = state.snapshotAt;
+    final snapshot = _snapshotAt;
     if (snapshot == null) {
-      // No snapshot means we never completed a full fetch — fall back.
       _fullFetch(position);
       return;
     }
@@ -223,6 +221,10 @@ class PointsNotifier extends Notifier<PointsState> {
             filter: filter,
           );
 
+      _snapshotAt = result.snapshotAt;
+
+      if (result.upserts.isEmpty && result.removedIds.isEmpty) return;
+
       final byId = {for (final p in state.points) p.id: p};
       for (final u in result.upserts) {
         byId[u.id] = u;
@@ -233,29 +235,32 @@ class PointsNotifier extends Notifier<PointsState> {
 
       _set(PointsState(
         points: _filterToDisc(byId.values.toList(), position),
-        snapshotAt: result.snapshotAt,
         lastFetchPosition: position,
+        isLoading: false,
       ));
     } catch (_) {
       // Leave the current set in place on network error.
     }
   }
 
-  List<PostPoint> _filterToDisc(List<PostPoint> points, Position centre) =>
-      points
-          .where(
-            (p) =>
-                Geolocator.distanceBetween(
-                  centre.latitude, centre.longitude,
-                  p.lat, p.lng,
-                ) <=
-                kReadableRadiusMetres,
-          )
-          .toList();
+  List<PostPoint> _filterToDisc(List<PostPoint> points, Position centre) {
+    final filtered = points
+        .where(
+          (p) =>
+              Geolocator.distanceBetween(
+                centre.latitude, centre.longitude,
+                p.lat, p.lng,
+              ) <=
+              kReadableRadiusMetres,
+        )
+        .toList();
+    if (filtered.length == points.length) return points;
+    return filtered;
+  }
 
   Future<void> refreshScores() async {
     final position = state.lastFetchPosition;
-    final since = state.statsSnapshotAt ?? state.snapshotAt;
+    final since = _statsSnapshotAt ?? _snapshotAt;
     if (position == null || since == null) return;
 
     final filter = ref.read(filterProvider);
@@ -267,10 +272,14 @@ class PointsNotifier extends Notifier<PointsState> {
             filter: filter,
           );
 
+      _statsSnapshotAt = result.snapshotAt;
+
       final scoreMap = {for (final s in result.stats) s.id: s.score};
+      var changed = false;
       final updated = state.points.map((p) {
         final score = scoreMap[p.id];
-        if (score == null) return p;
+        if (score == null || score == p.score) return p;
+        changed = true;
         return PostPoint(
           id: p.id,
           lat: p.lat,
@@ -286,7 +295,7 @@ class PointsNotifier extends Notifier<PointsState> {
         );
       }).toList();
 
-      _set(state.copyWith(points: updated, statsSnapshotAt: result.snapshotAt));
+      if (changed) _set(state.copyWith(points: updated));
     } catch (_) {
       // Leave scores in place on network error.
     }
