@@ -5,7 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../providers/auth_provider.dart';
 
-const _devEmail = 'alice@example.com';
+const _devEmail = 'user0@example.com';
 const _devPassword = 'password123';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -114,7 +114,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   const SizedBox(height: 8),
                   OutlinedButton(
                     onPressed: _loading ? null : _devLogin,
-                    child: const Text('Dev: login as alice'),
+                    child: const Text('Dev: login as user0'),
                   ),
                 ],
               ],
