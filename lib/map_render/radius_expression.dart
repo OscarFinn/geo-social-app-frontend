@@ -1,42 +1,52 @@
+import 'dart:math';
+
 import '../clustering/zoom_radius.dart';
 
-// Normalise a cluster's spread (metres) to zoom-15 pixels at the cluster's
-// actual latitude. Shipping this value in the GeoJSON feature means the layer
-// expression needs only zoom-relative (lat-independent) math.
-double spreadPxFromMetres(double spread, double centerLat) =>
-    spread / metresPerPixel(15.0, centerLat);
+/// Zoom at which a cluster's catchment radius is normalised to pixels. Pinned to
+/// [kMinZoom] so the bottom interpolation stop carries the base coefficient.
+const double kSpreadNormZoom = kMinZoom;
 
-// Stop coefficients: (maxPx − minPx) / kClusterPx scaled by the Mercator zoom
-// factor at each stop (2^(zoom−15), i.e. 1 at z15, 64 at z21).
-//
-// These are the multipliers applied to spreadPx inside each stop's arithmetic
-// expression. Exported so the test suite can verify math equivalence against
-// clusterMarkerRadius without running MapLibre.
-const double kStopCoeff15 = (kClusterPx / 2 - kClusterMinRadiusPx) / kClusterPx;
-const double kStopCoeff21 = kStopCoeff15 * 64.0; // 2^(21−15)
+/// Fraction of its catchment radius a cluster marker is drawn to cover. At 0.5
+/// (R/2) adjacent surviving seeds — always ≥ R apart — produce discs that at
+/// most touch, tiling the map without overlap. Raise toward 1.0 for blanket,
+/// overlapping coverage. Tunable.
+const double kClusterCoverFactor = 0.5;
+
+/// Normalise a cluster's catchment radius (metres) to [kSpreadNormZoom] pixels
+/// at the cluster's actual latitude. Shipping this in the GeoJSON feature means
+/// the layer expression needs only zoom-relative (lat-independent) math.
+double coverPxFromMetres(double radiusMetres, double centerLat) =>
+    radiusMetres / metresPerPixel(kSpreadNormZoom, centerLat);
+
+// Stop coefficients applied to coverPx: the cover factor scaled by the Mercator
+// zoom factor at each stop (2^(zoom − kSpreadNormZoom), i.e. 1 at kMinZoom,
+// 2^(kMaxZoom − kMinZoom) at kMaxZoom). coeff(z)·coverPx works out to
+// kClusterCoverFactor · radiusMetres / metresPerPixel(z), so the marker covers a
+// constant ground fraction and grows with zoom. Exported so the test suite can
+// verify the equivalence without running MapLibre.
+const double kCoverCoeffMin = kClusterCoverFactor;
+final double kCoverCoeffMax = kCoverCoeffMin * pow(2, kMaxZoom - kMinZoom);
 
 /// MapLibre `circleRadius` expression for cluster markers.
 ///
-/// Features must carry a `spreadPx` property computed by [spreadPxFromMetres].
+/// Features must carry a `coverPx` property computed by [coverPxFromMetres].
 /// The expression interpolates with exponential base-2 (matching Mercator
-/// metre-per-pixel doubling) between zoom 15 and 21, so pinch-zoom scales
-/// markers continuously with zero bridge traffic.
+/// metre-per-pixel doubling) between [kMinZoom] and [kMaxZoom], so each marker
+/// covers a constant ground footprint and grows continuously with pinch-zoom at
+/// zero bridge traffic. Floored at [kClusterMinRadiusPx] for tap-target/visibility;
+/// no upper cap — markers are free to grow to cover their catchment disc.
 List<dynamic> clusterRadiusExpression() => [
       'interpolate',
       ['exponential', 2],
       ['zoom'],
-      15.0,
-      _stop(kStopCoeff15),
-      21.0,
-      _stop(kStopCoeff21),
+      kMinZoom,
+      _stop(kCoverCoeffMin),
+      kMaxZoom,
+      _stop(kCoverCoeffMax),
     ];
 
 List<dynamic> _stop(double coeff) => [
-      'min',
-      kClusterPx / 2,
-      [
-        'max',
-        kClusterMinRadiusPx,
-        ['+', kClusterMinRadiusPx, ['*', coeff, ['get', 'spreadPx']]],
-      ],
+      'max',
+      kClusterMinRadiusPx,
+      ['*', coeff, ['get', 'coverPx']],
     ];

@@ -152,6 +152,18 @@ void main() {
       expect(clusters.single.count, 1);
     });
 
+    test('every cluster carries the radius it was built with', () {
+      final points = [
+        _pt('a', east: 0, north: 0, score: 10),
+        _pt('b', east: 2000, north: 0, score: 5), // far enough to seed its own
+      ];
+      final clusters = _cluster(points, radiusMetres: 50);
+      expect(clusters, hasLength(2));
+      for (final c in clusters) {
+        expect(c.radiusMetres, 50);
+      }
+    });
+
     test('two coincident points → one cluster of two with zero spread', () {
       final points = [
         _pt('a', east: 10, north: 10, score: 5),

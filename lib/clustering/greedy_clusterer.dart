@@ -131,6 +131,7 @@ List<MarkerCluster> greedyCluster({
       clusters.add(MarkerCluster(
         seed: points[seedIdx],
         count: members.length,
+        radiusMetres: radiusMetres,
         spread: maxSq == 0 ? 0 : sqrt(maxSq),
         memberIds: [for (final idx in members) points[idx].id],
       ));

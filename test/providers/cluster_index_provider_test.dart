@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:geo_social/clustering/zoom_radius.dart';
 import 'package:geo_social/models/post_point.dart';
 import 'package:geo_social/models/post_type.dart';
 import 'package:geo_social/models/visibility.dart';
@@ -50,7 +51,7 @@ PostPoint _point({
       postType: PostType.textOnly,
     );
 
-const _testBin = 2;
+const _testBin = kMinZoomBin;
 
 ({ProviderContainer container, FakeReadablePointsNotifier points}) _setup() {
   final fake = FakeReadablePointsNotifier();
@@ -138,8 +139,8 @@ void main() {
 
     test('two different bins share the same index (built once per point-set change)', () {
       final (:container, :points) = _setup();
-      container.listen(clustersProvider(0), (_, _) {}, fireImmediately: true);
-      container.listen(clustersProvider(1), (_, _) {}, fireImmediately: true);
+      container.listen(clustersProvider(kMinZoomBin), (_, _) {}, fireImmediately: true);
+      container.listen(clustersProvider(kMinZoomBin + 1), (_, _) {}, fireImmediately: true);
 
       var indexFires = 0;
       container.listen(
@@ -155,8 +156,8 @@ void main() {
       ));
 
       // Read both bins — neither should trigger an additional index build.
-      container.read(clustersProvider(0));
-      container.read(clustersProvider(1));
+      container.read(clustersProvider(kMinZoomBin));
+      container.read(clustersProvider(kMinZoomBin + 1));
 
       expect(indexFires, 1); // one build for the point-set change, shared by both bins
     });

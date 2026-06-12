@@ -66,6 +66,7 @@ PostPoint _point(String id) => PostPoint(
 MarkerCluster _cluster(String id) => MarkerCluster(
       seed: _point(id),
       count: 1,
+      radiusMetres: 100,
       spread: 0,
       memberIds: [id],
     );

@@ -40,33 +40,39 @@ void main() {
     });
   });
 
-  group('clusterMarkerRadius', () {
-    const R = 500.0; // absorption radius for tests
-    const min = kClusterMinRadiusPx;
-    const max = kClusterPx / 2;
-
-    test('spread 0 returns minPx regardless of absorption radius', () {
-      expect(clusterMarkerRadius(spread: 0, absorptionRadius: R), equals(min));
+  group('zoomBin', () {
+    test('floors the zoom to its integer part', () {
+      expect(zoomBin(16.7), 16);
+      expect(zoomBin(16.0), 16);
     });
 
-    test('spread equal to absorptionRadius returns maxPx', () {
-      expect(
-        clusterMarkerRadius(spread: R, absorptionRadius: R),
-        closeTo(max, 1e-9),
-      );
+    test('clamps below the minimum bin', () {
+      expect(zoomBin(3), kMinZoomBin);
+      expect(zoomBin(kMinZoom - 1), kMinZoomBin);
     });
 
-    test('spread greater than absorptionRadius is clamped to maxPx', () {
-      expect(
-        clusterMarkerRadius(spread: R * 2, absorptionRadius: R),
-        closeTo(max, 1e-9),
-      );
+    test('clamps above the maximum bin', () {
+      expect(zoomBin(22), kMaxZoomBin);
+      expect(zoomBin(kMaxZoom), kMaxZoomBin);
+    });
+  });
+
+  group('absorptionRadiusForBin', () {
+    const lat = 51.5;
+
+    test('uses the bin midpoint zoom', () {
+      for (final bin in [kMinZoomBin, 15, kMaxZoomBin]) {
+        expect(
+          absorptionRadiusForBin(bin, lat),
+          closeTo(absorptionRadiusMetres(kClusterPx, bin + 0.5, lat), 1e-9),
+        );
+      }
     });
 
-    test('spread at half absorptionRadius returns midpoint between min and max', () {
+    test('consecutive bins halve the radius', () {
       expect(
-        clusterMarkerRadius(spread: R / 2, absorptionRadius: R),
-        closeTo(min + (max - min) * 0.5, 1e-9),
+        absorptionRadiusForBin(15, lat),
+        closeTo(absorptionRadiusForBin(14, lat) / 2, 1e-9),
       );
     });
   });

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:geo_social/clustering/zoom_radius.dart';
 import 'package:geo_social/models/discovery_cell.dart';
 import 'package:geo_social/models/post_point.dart';
 import 'package:geo_social/models/post_type.dart';
@@ -103,10 +104,10 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
-  // Absorption radius large enough to cluster all points placed within ~50 m
-  // of each other; small enough that points ~1 km apart stay separate.
-  // Bin 0 at London lat ≈ 2000 m — well above the 50 m inter-point gap.
-  const testBin = 0;
+  // Lowest reachable bin: largest absorption radius (~1 km at London lat) — far
+  // above the ~50 m inter-point gaps these tests use, so nearby points merge,
+  // while points placed ~2 km apart still stay separate.
+  const testBin = kMinZoomBin;
 
   group('clustersProvider', () {
     test('returns empty list when no points are loaded', () {
@@ -209,14 +210,14 @@ void main() {
         isLoading: false,
       ));
 
-      // Bin 0 (very large radius) — both points merge into one cluster.
-      final bin0 = container.read(clustersProvider(0));
-      expect(bin0, hasLength(1));
+      // Lowest bin (very large radius) — both points merge into one cluster.
+      final binLow = container.read(clustersProvider(kMinZoomBin));
+      expect(binLow, hasLength(1));
 
-      // Bin 5 (very small radius at high zoom) — points are too far apart to
-      // merge, so we expect two separate clusters.
-      final bin5 = container.read(clustersProvider(5));
-      expect(bin5, hasLength(2));
+      // Highest bin (very small radius at high zoom) — points are too far apart
+      // to merge, so we expect two separate clusters.
+      final binHigh = container.read(clustersProvider(kMaxZoomBin));
+      expect(binHigh, hasLength(2));
     });
 
     test('same bin with no dependency changes returns stable result', () {
@@ -244,12 +245,12 @@ void main() {
         isLoading: false,
       ));
 
-      container.read(clustersProvider(0));
-      final treeAfterBin0 = container.read(clusterIndexProvider)!.tree;
-      container.read(clustersProvider(5));
-      final treeAfterBin5 = container.read(clusterIndexProvider)!.tree;
+      container.read(clustersProvider(kMinZoomBin));
+      final treeAfterBinLow = container.read(clusterIndexProvider)!.tree;
+      container.read(clustersProvider(kMaxZoomBin));
+      final treeAfterBinHigh = container.read(clusterIndexProvider)!.tree;
 
-      expect(identical(treeAfterBin0, treeAfterBin5), isTrue);
+      expect(identical(treeAfterBinLow, treeAfterBinHigh), isTrue);
     });
 
     test('score-only update reuses the index (fingerprint guard)', () {

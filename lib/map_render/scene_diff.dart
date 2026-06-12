@@ -7,7 +7,9 @@ bool clustersSame(List<MarkerCluster> a, List<MarkerCluster>? b) {
   if (identical(a, b)) return true;
   for (var i = 0; i < a.length; i++) {
     final ca = a[i], cb = b[i];
-    if (ca.seed.id != cb.seed.id || ca.count != cb.count || ca.spread != cb.spread) {
+    if (ca.seed.id != cb.seed.id ||
+        ca.count != cb.count ||
+        ca.radiusMetres != cb.radiusMetres) {
       return false;
     }
   }

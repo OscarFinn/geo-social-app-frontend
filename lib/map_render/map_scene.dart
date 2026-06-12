@@ -17,7 +17,7 @@ class MapScene {
   final String? activePostId;
 
   // Latitude of the projection origin used when building the cluster index.
-  // Passed to feature builders so spreadPx is lat-correct per cluster.
+  // Passed to feature builders so coverPx is lat-correct per cluster.
   final double centerLat;
 
   static const empty = MapScene();

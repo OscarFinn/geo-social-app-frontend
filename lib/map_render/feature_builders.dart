@@ -13,7 +13,7 @@ Map<String, dynamic> clusterFeature(MarkerCluster c, double centerLat) => {
       },
       'properties': {
         if (c.count > 1) 'count': c.count.toString(),
-        'spreadPx': spreadPxFromMetres(c.spread, centerLat),
+        'coverPx': coverPxFromMetres(c.radiusMetres, centerLat),
       },
     };
 

@@ -153,7 +153,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   Future<void> _onCameraIdle() async {
     if (_controller == null || !_styleLoaded) return;
-    final zoom = _controller!.cameraPosition?.zoom ?? 10.0;
+    final zoom = _controller!.cameraPosition?.zoom ?? kInitialZoom;
     _zoomNotifier.value = zoom;
     ref.read(zoomBinProvider.notifier).update(zoomBin(zoom));
   }
@@ -287,9 +287,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         children: [
           MapLibreMap(
             styleString: styleUrl,
+            minMaxZoomPreference:
+                const MinMaxZoomPreference(kMinZoom, kMaxZoom),
             initialCameraPosition: const CameraPosition(
               target: LatLng(51.5074, -0.1278),
-              zoom: 12,
+              zoom: kInitialZoom,
             ),
             myLocationEnabled: true,
             myLocationTrackingMode: MyLocationTrackingMode.none,

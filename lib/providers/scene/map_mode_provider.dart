@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../clustering/zoom_radius.dart';
 import '../sources/feed_provider.dart';
 
 // ── MapMode ───────────────────────────────────────────────────────────────────
@@ -95,7 +96,7 @@ final mapModeProvider =
 
 class ZoomBinNotifier extends Notifier<int> {
   @override
-  int build() => 0;
+  int build() => zoomBin(kInitialZoom);
 
   void update(int newBin) {
     if (newBin != state) state = newBin;

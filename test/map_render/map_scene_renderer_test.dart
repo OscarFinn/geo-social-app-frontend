@@ -35,8 +35,14 @@ PostPoint _pp(String id) => PostPoint(
       postType: PostType.textOnly,
     );
 
-MarkerCluster _mc(String id, {int count = 1, double spread = 0}) =>
-    MarkerCluster(seed: _pp(id), count: count, spread: spread, memberIds: [id]);
+MarkerCluster _mc(String id,
+        {int count = 1, double radiusMetres = 200, double spread = 0}) =>
+    MarkerCluster(
+        seed: _pp(id),
+        count: count,
+        radiusMetres: radiusMetres,
+        spread: spread,
+        memberIds: [id]);
 
 // Explicit lat/lng — no H3 FFI needed.
 DiscoveryCell _dc(String cellId) =>
@@ -139,11 +145,9 @@ void main() {
       expect(sink.calls, isEmpty);
     });
 
-    test('bin crossing with identical clusters → zero sends on second apply', () async {
-      // Regression: before Pass 4, a bin change meant different absorptionR →
-      // different baked radius property → send skipped only by structural diff.
-      // Now features carry bin-independent spreadPx, so zero sends is provable
-      // at the payload level too.
+    test('re-applying identical clusters → zero sends on second apply', () async {
+      // The structural diff (clustersSame) short-circuits on equal clusters:
+      // same seed/count/radiusMetres → identical feature payload → no send.
       final sink = _RecordingGeoJsonSink();
       final renderer = MapSceneRenderer(sink);
 
@@ -158,12 +162,12 @@ void main() {
       expect(sink.calls, isEmpty);
     });
 
-    test('cluster feature contains spreadPx but not radius', () async {
+    test('cluster feature contains coverPx but not radius', () async {
       final sink = _RecordingGeoJsonSink();
       final renderer = MapSceneRenderer(sink);
 
       await renderer.apply(MapScene(
-        clusters: [_mc('a', count: 2, spread: 30.0)],
+        clusters: [_mc('a', count: 2, radiusMetres: 200)],
         centerLat: 51.5,
       ));
 
@@ -171,7 +175,7 @@ void main() {
       final features =
           (sink.calls.first.$2['features'] as List).cast<Map<String, dynamic>>();
       final props = features.first['properties'] as Map<String, dynamic>;
-      expect(props.containsKey('spreadPx'), isTrue);
+      expect(props.containsKey('coverPx'), isTrue);
       expect(props.containsKey('radius'), isFalse);
     });
   });

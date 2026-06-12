@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geo_social/clustering/zoom_radius.dart';
 import 'package:geo_social/models/filter_state.dart';
 import 'package:geo_social/providers/sources/feed_provider.dart';
 import 'package:geo_social/providers/scene/map_mode_provider.dart';
@@ -105,26 +106,26 @@ void main() {
   });
 
   group('ZoomBinNotifier', () {
-    test('starts at bin 0', () {
+    test('starts at the initial-zoom bin', () {
       final c = _setup();
-      expect(c.read(zoomBinProvider), 0);
+      expect(c.read(zoomBinProvider), zoomBin(kInitialZoom));
     });
 
     test('update to a different bin emits a notification', () {
       final c = _setup();
       var count = 0;
       c.listen(zoomBinProvider, (_, _) => count++);
-      c.read(zoomBinProvider.notifier).update(2);
+      c.read(zoomBinProvider.notifier).update(14);
       expect(count, 1);
-      expect(c.read(zoomBinProvider), 2);
+      expect(c.read(zoomBinProvider), 14);
     });
 
     test('update to the same bin produces zero notifications', () {
       final c = _setup();
-      c.read(zoomBinProvider.notifier).update(2);
+      c.read(zoomBinProvider.notifier).update(14);
       var count = 0;
       c.listen(zoomBinProvider, (_, _) => count++);
-      c.read(zoomBinProvider.notifier).update(2);
+      c.read(zoomBinProvider.notifier).update(14);
       expect(count, 0);
     });
   });
