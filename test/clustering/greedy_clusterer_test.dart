@@ -263,4 +263,30 @@ void main() {
       }
     });
   });
+
+  group('clusterPoints — determinism', () {
+    test('same input produces identical output on repeated calls', () {
+      final rng = Random(99);
+      final points = List<PostPoint>.generate(
+        50,
+        (i) => _pt(
+          'p$i',
+          east: rng.nextDouble() * 400 - 200,
+          north: rng.nextDouble() * 400 - 200,
+          score: rng.nextInt(20),
+        ),
+      );
+
+      final first = _cluster(points, radiusMetres: 60);
+      final second = _cluster(points, radiusMetres: 60);
+
+      expect(first.length, second.length);
+      for (var i = 0; i < first.length; i++) {
+        expect(first[i].seed.id, second[i].seed.id, reason: 'cluster $i seed');
+        expect(first[i].count, second[i].count, reason: 'cluster $i count');
+        expect(first[i].spread, closeTo(second[i].spread, 1e-9), reason: 'cluster $i spread');
+        expect(first[i].memberIds, second[i].memberIds, reason: 'cluster $i memberIds');
+      }
+    });
+  });
 }

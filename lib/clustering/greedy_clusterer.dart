@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:typed_data';
 
 import '../instrumentation.dart';
 import '../models/post_point.dart';
@@ -17,13 +18,12 @@ enum ClusterSort {
 
 // ── Split types ───────────────────────────────────────────────────────────────
 
-/// Projection + coordinate index + kd-tree built from a point set.
+/// Projection + flat coordinate buffer + kd-tree built from a point set.
 /// Rebuilt only when point POSITIONS change; score/visibility updates reuse the
 /// same instance (fingerprint guard in [ClusterIndexNotifier]).
-/// coords will become Float64List in Pass 5 when KdTree gets the matching update.
 typedef ClusterIndex = ({
   LocalProjection projection,
-  List<Point<double>> coords,
+  Float64List coords, // interleaved (x, y) pairs, index-aligned with points
   KdTree tree,
 });
 
@@ -47,10 +47,16 @@ ClusterIndex buildClusterIndex(
   double centerLng,
 ) {
   final proj = LocalProjection(centerLat, centerLng);
-  final coords = span('cluster.project', () => List<Point<double>>.generate(
-    points.length,
-    (i) => proj.project(points[i].lat, points[i].lng),
-  ));
+  final n = points.length;
+  final coords = span('cluster.project', () {
+    final buf = Float64List(n * 2);
+    for (var i = 0; i < n; i++) {
+      final p = proj.project(points[i].lat, points[i].lng);
+      buf[2 * i] = p.x;
+      buf[2 * i + 1] = p.y;
+    }
+    return buf;
+  });
   final tree = span('cluster.tree', () => KdTree(coords));
   return (projection: proj, coords: coords, tree: tree);
 }
@@ -60,8 +66,28 @@ ClusterIndex buildClusterIndex(
 RankOrder buildRankOrder(List<PostPoint> points, ClusterSort sort) {
   return span('cluster.sort', () {
     final n = points.length;
+    // Pre-extract sort keys into typed arrays to avoid per-comparison
+    // DateTime method dispatch over the full list.
+    final epochs = Int64List(n);
+    final scores = Int32List(n);
+    for (var i = 0; i < n; i++) {
+      epochs[i] = points[i].publishedAt.microsecondsSinceEpoch;
+      scores[i] = points[i].score;
+    }
     final o = List<int>.generate(n, (i) => i)
-      ..sort((a, b) => _compare(points[a], points[b], sort));
+      ..sort((a, b) {
+        switch (sort) {
+          case ClusterSort.score:
+            final byScore = scores[b] - scores[a];
+            if (byScore != 0) return byScore;
+            final byEpoch = epochs[b].compareTo(epochs[a]);
+            if (byEpoch != 0) return byEpoch;
+          case ClusterSort.recency:
+            final byEpoch = epochs[b].compareTo(epochs[a]);
+            if (byEpoch != 0) return byEpoch;
+        }
+        return points[a].id.compareTo(points[b].id);
+      });
     final r = List<int>.filled(n, 0);
     for (var pos = 0; pos < n; pos++) {
       r[o[pos]] = pos;
@@ -85,30 +111,27 @@ List<MarkerCluster> greedyCluster({
 
     for (final seedIdx in rankOrder.order) {
       if (claimed[seedIdx]) continue;
-      final sx = index.coords[seedIdx].x;
-      final sy = index.coords[seedIdx].y;
+      final sx = index.coords[2 * seedIdx];
+      final sy = index.coords[2 * seedIdx + 1];
 
-      final members = <int>[];
-      for (final idx in index.tree.within(sx, sy, radiusMetres)) {
-        if (!claimed[idx]) {
-          claimed[idx] = true;
-          members.add(idx);
-        }
+      final members = index.tree.within(sx, sy, radiusMetres, claimed);
+      for (final idx in members) {
+        claimed[idx] = true;
       }
       members.sort((a, b) => rankOrder.rank[a].compareTo(rankOrder.rank[b]));
 
-      var spread = 0.0;
+      var maxSq = 0.0;
       for (final idx in members) {
-        final dx = index.coords[idx].x - sx;
-        final dy = index.coords[idx].y - sy;
-        final d = sqrt(dx * dx + dy * dy);
-        if (d > spread) spread = d;
+        final dx = index.coords[2 * idx] - sx;
+        final dy = index.coords[2 * idx + 1] - sy;
+        final dSq = dx * dx + dy * dy;
+        if (dSq > maxSq) maxSq = dSq;
       }
 
       clusters.add(MarkerCluster(
         seed: points[seedIdx],
         count: members.length,
-        spread: spread,
+        spread: maxSq == 0 ? 0 : sqrt(maxSq),
         memberIds: [for (final idx in members) points[idx].id],
       ));
     }
@@ -141,19 +164,4 @@ List<MarkerCluster> clusterPoints({
   final index = buildClusterIndex(points, centerLat, centerLng);
   final order = buildRankOrder(points, sort);
   return greedyCluster(points: points, index: index, rankOrder: order, radiusMetres: radiusMetres);
-}
-
-int _compare(PostPoint a, PostPoint b, ClusterSort sort) {
-  switch (sort) {
-    case ClusterSort.score:
-      final byScore = b.score.compareTo(a.score);
-      if (byScore != 0) return byScore;
-      final byRecency = b.publishedAt.compareTo(a.publishedAt);
-      if (byRecency != 0) return byRecency;
-      return a.id.compareTo(b.id);
-    case ClusterSort.recency:
-      final byRecency = b.publishedAt.compareTo(a.publishedAt);
-      if (byRecency != 0) return byRecency;
-      return a.id.compareTo(b.id);
-  }
 }
