@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../api/comments_api.dart' as comments_api;
-import '../models/comment.dart';
+import '../../api/comments_api.dart' as comments_api;
+import '../../models/comment.dart';
 import 'post_stats_provider.dart';
 
 abstract class CommentsApi {
@@ -10,7 +10,7 @@ abstract class CommentsApi {
   Future<void> deleteComment(String commentId);
 }
 
-class _RealCommentsApi implements CommentsApi {
+class _HttpCommentsApi implements CommentsApi {
   @override
   Future<List<Comment>> getComments(String postId) =>
       comments_api.getComments(postId);
@@ -25,7 +25,7 @@ class _RealCommentsApi implements CommentsApi {
 }
 
 final commentsApiProvider =
-    Provider<CommentsApi>((ref) => _RealCommentsApi(), name: 'commentsApi');
+    Provider<CommentsApi>((ref) => _HttpCommentsApi(), name: 'commentsApi');
 
 class CommentsNotifier extends AsyncNotifier<List<Comment>> {
   CommentsNotifier(this._postId);

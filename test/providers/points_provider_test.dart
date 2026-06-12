@@ -8,13 +8,13 @@ import 'package:geo_social/models/filter_state.dart';
 import 'package:geo_social/models/post_point.dart';
 import 'package:geo_social/models/post_type.dart';
 import 'package:geo_social/models/visibility.dart';
-import 'package:geo_social/providers/filter_provider.dart';
-import 'package:geo_social/providers/location_provider.dart';
-import 'package:geo_social/providers/points_provider.dart';
+import 'package:geo_social/providers/sources/filter_provider.dart';
+import 'package:geo_social/providers/sources/location_provider.dart';
+import 'package:geo_social/providers/sources/readable_points_provider.dart';
 
 // ── Fake API ──────────────────────────────────────────────────────────────────
 
-class FakePointsApi implements PointsApi {
+class FakeReadablePointsApi implements ReadablePointsApi {
   int getPointsCallCount = 0;
   int getPointsChangedCallCount = 0;
   int getPointsStatsCallCount = 0;
@@ -136,13 +136,13 @@ const _farLng = _baseLng;
 
 // ── Container factory ─────────────────────────────────────────────────────────
 
-({ProviderContainer container, FakePointsApi api, StreamController<Position> gps})
+({ProviderContainer container, FakeReadablePointsApi api, StreamController<Position> gps})
     _setup() {
-  final api = FakePointsApi();
+  final api = FakeReadablePointsApi();
   final gps = StreamController<Position>.broadcast();
 
   final container = ProviderContainer(overrides: [
-    pointsApiProvider.overrideWithValue(api),
+    readablePointsApiProvider.overrideWithValue(api),
     locationProvider.overrideWith((ref) => gps.stream),
   ]);
 
@@ -151,7 +151,7 @@ const _farLng = _baseLng;
   // Keep the provider actively subscribed for the whole test, mirroring how the
   // UI watches it. Without an active listener its internal
   // ref.listen(locationProvider) doesn't receive later stream events.
-  container.listen(pointsProvider, (_, _) {}, fireImmediately: true);
+  container.listen(readablePointsProvider, (_, _) {}, fireImmediately: true);
 
   return (container: container, api: api, gps: gps);
 }
@@ -162,7 +162,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
-  group('pointsProvider', () {
+  group('readablePointsProvider', () {
     group('first GPS fix', () {
       test('triggers a full fetch and exposes the returned points', () async {
         final (:container, :api, :gps) = _setup();
@@ -175,12 +175,12 @@ void main() {
           snapshotAt: DateTime.utc(2026, 1, 1),
         );
 
-        container.read(pointsProvider); // initialise
+        container.read(readablePointsProvider); // initialise
         gps.add(_pos(_baseLat, _baseLng));
         await pumpEventQueue();
 
         expect(api.getPointsCallCount, 1);
-        final state = container.read(pointsProvider);
+        final state = container.read(readablePointsProvider);
         expect(state.points.map((p) => p.id), containsAll(['p1', 'p2']));
         expect(state.lastFetchPosition, isNotNull);
       });
@@ -191,7 +191,7 @@ void main() {
         final (:container, :api, :gps) = _setup();
         addTearDown(container.dispose);
 
-        container.read(pointsProvider);
+        container.read(readablePointsProvider);
         // First fix → full fetch.
         gps.add(_pos(_baseLat, _baseLng));
         await pumpEventQueue();
@@ -213,12 +213,12 @@ void main() {
           points: [_point(id: 'p1')], // p1 well inside disc
           snapshotAt: DateTime.utc(2026, 1, 1),
         );
-        container.read(pointsProvider);
+        container.read(readablePointsProvider);
         gps.add(_pos(_baseLat, _baseLng));
         await pumpEventQueue();
 
         var emitCount = 0;
-        container.listen(pointsProvider, (_, _) => emitCount++, fireImmediately: false);
+        container.listen(readablePointsProvider, (_, _) => emitCount++, fireImmediately: false);
 
         gps.add(_pos(_baseLat + 0.0001, _baseLng)); // ~11 m, p1 still in disc
         await pumpEventQueue();
@@ -242,19 +242,19 @@ void main() {
           points: [pFar, _point(id: 'near')],
           snapshotAt: DateTime.utc(2026, 1, 1),
         );
-        container.read(pointsProvider);
+        container.read(readablePointsProvider);
         gps.add(_pos(_baseLat, _baseLng));
         await pumpEventQueue();
 
         var emitCount = 0;
-        container.listen(pointsProvider, (_, _) => emitCount++, fireImmediately: false);
+        container.listen(readablePointsProvider, (_, _) => emitCount++, fireImmediately: false);
 
         gps.add(_pos(_baseLat + 0.0001, _baseLng)); // ~11 m, pFar still >500 m
         await pumpEventQueue();
 
         expect(emitCount, 1);
         expect(
-          container.read(pointsProvider).points.map((p) => p.id),
+          container.read(readablePointsProvider).points.map((p) => p.id),
           isNot(contains('far')),
         );
       });
@@ -269,7 +269,7 @@ void main() {
         final snapshot = DateTime.utc(2026, 6, 1);
         api.fullResult = (points: [], snapshotAt: snapshot);
 
-        container.read(pointsProvider);
+        container.read(readablePointsProvider);
         gps.add(_pos(_baseLat, _baseLng));
         await pumpEventQueue();
 
@@ -290,7 +290,7 @@ void main() {
         final existing = _point(id: 'p1', score: 1);
         api.fullResult = (points: [existing], snapshotAt: DateTime.utc(2026, 1, 1));
 
-        container.read(pointsProvider);
+        container.read(readablePointsProvider);
         gps.add(_pos(_baseLat, _baseLng));
         await pumpEventQueue();
 
@@ -305,9 +305,9 @@ void main() {
         gps.add(_pos(_nearLat, _nearLng));
         await pumpEventQueue();
 
-        final ids = container.read(pointsProvider).points.map((p) => p.id);
+        final ids = container.read(readablePointsProvider).points.map((p) => p.id);
         expect(ids, containsAll(['p1', 'p2']));
-        final p1 = container.read(pointsProvider).points.firstWhere((p) => p.id == 'p1');
+        final p1 = container.read(readablePointsProvider).points.firstWhere((p) => p.id == 'p1');
         expect(p1.score, 5);
       });
 
@@ -320,7 +320,7 @@ void main() {
           snapshotAt: DateTime.utc(2026, 1, 1),
         );
 
-        container.read(pointsProvider);
+        container.read(readablePointsProvider);
         gps.add(_pos(_baseLat, _baseLng));
         await pumpEventQueue();
 
@@ -333,7 +333,7 @@ void main() {
         gps.add(_pos(_nearLat, _nearLng));
         await pumpEventQueue();
 
-        final ids = container.read(pointsProvider).points.map((p) => p.id);
+        final ids = container.read(readablePointsProvider).points.map((p) => p.id);
         expect(ids, isNot(contains('p1')));
         expect(ids, contains('p2'));
       });
@@ -351,7 +351,7 @@ void main() {
           snapshotAt: newSnapshot,
         );
 
-        container.read(pointsProvider);
+        container.read(readablePointsProvider);
         gps.add(_pos(_baseLat, _baseLng));
         await pumpEventQueue();
 
@@ -359,7 +359,7 @@ void main() {
         await pumpEventQueue();
 
         expect(
-          container.read(pointsProvider).lastFetchPosition!.latitude,
+          container.read(readablePointsProvider).lastFetchPosition!.latitude,
           closeTo(_nearLat, 0.0001),
         );
 
@@ -378,12 +378,12 @@ void main() {
         final emptyDeltaSnapshot = DateTime.utc(2026, 1, 2);
         api.deltaResult = (upserts: [], removedIds: [], snapshotAt: emptyDeltaSnapshot);
 
-        container.read(pointsProvider);
+        container.read(readablePointsProvider);
         gps.add(_pos(_baseLat, _baseLng));
         await pumpEventQueue();
 
         var emitCount = 0;
-        container.listen(pointsProvider, (_, _) => emitCount++, fireImmediately: false);
+        container.listen(readablePointsProvider, (_, _) => emitCount++, fireImmediately: false);
 
         gps.add(_pos(_nearLat, _nearLng)); // triggers delta → empty result
         await pumpEventQueue();
@@ -416,7 +416,7 @@ void main() {
           snapshotAt: DateTime.utc(2026, 1, 1),
         );
 
-        container.read(pointsProvider);
+        container.read(readablePointsProvider);
         gps.add(_pos(_baseLat, _baseLng));
         await pumpEventQueue();
 
@@ -428,7 +428,7 @@ void main() {
 
         expect(api.getPointsCallCount, callsAfterFirst);
         expect(api.getPointsChangedCallCount, 0);
-        final ids = container.read(pointsProvider).points.map((p) => p.id);
+        final ids = container.read(readablePointsProvider).points.map((p) => p.id);
         expect(ids, isNot(contains('far')));
         expect(ids, contains('near'));
       });
@@ -441,7 +441,7 @@ void main() {
 
         api.fullResult = (points: [], snapshotAt: DateTime.utc(2026, 1, 1));
 
-        container.read(pointsProvider);
+        container.read(readablePointsProvider);
         gps.add(_pos(_baseLat, _baseLng));
         await pumpEventQueue();
 
@@ -463,7 +463,7 @@ void main() {
 
         api.fullResult = (points: [], snapshotAt: DateTime.utc(2026, 1, 1));
 
-        container.read(pointsProvider);
+        container.read(readablePointsProvider);
         gps.add(_pos(_baseLat, _baseLng));
         await pumpEventQueue();
 
@@ -487,7 +487,7 @@ void main() {
         final p2 = _point(id: 'p2', score: 2);
         api.fullResult = (points: [p1, p2], snapshotAt: DateTime.utc(2026, 1, 1));
 
-        container.read(pointsProvider);
+        container.read(readablePointsProvider);
         gps.add(_pos(_baseLat, _baseLng));
         await pumpEventQueue();
 
@@ -496,9 +496,9 @@ void main() {
           snapshotAt: DateTime.utc(2026, 1, 3),
         );
 
-        await container.read(pointsProvider.notifier).refreshScores();
+        await container.read(readablePointsProvider.notifier).refreshScores();
 
-        final updated = container.read(pointsProvider).points.firstWhere((p) => p.id == 'p1');
+        final updated = container.read(readablePointsProvider).points.firstWhere((p) => p.id == 'p1');
         expect(updated.score, 99);
       });
 
@@ -509,7 +509,7 @@ void main() {
         final p2 = _point(id: 'p2', score: 7);
         api.fullResult = (points: [_point(id: 'p1'), p2], snapshotAt: DateTime.utc(2026, 1, 1));
 
-        container.read(pointsProvider);
+        container.read(readablePointsProvider);
         gps.add(_pos(_baseLat, _baseLng));
         await pumpEventQueue();
 
@@ -518,9 +518,9 @@ void main() {
           snapshotAt: DateTime.utc(2026, 1, 3),
         );
 
-        await container.read(pointsProvider.notifier).refreshScores();
+        await container.read(readablePointsProvider.notifier).refreshScores();
 
-        final p2After = container.read(pointsProvider).points.firstWhere((p) => p.id == 'p2');
+        final p2After = container.read(readablePointsProvider).points.firstWhere((p) => p.id == 'p2');
         expect(p2After.score, 7);
       });
 
@@ -529,7 +529,7 @@ void main() {
         addTearDown(container.dispose);
 
         api.fullResult = (points: [_point(id: 'p1')], snapshotAt: DateTime.utc(2026, 1, 1));
-        container.read(pointsProvider);
+        container.read(readablePointsProvider);
         gps.add(_pos(_baseLat, _baseLng));
         await pumpEventQueue();
 
@@ -537,31 +537,31 @@ void main() {
         api.statsResult = (stats: [(id: 'unknown', score: 99)], snapshotAt: statsSnapshot);
 
         var emitCount = 0;
-        container.listen(pointsProvider, (_, _) => emitCount++, fireImmediately: false);
+        container.listen(readablePointsProvider, (_, _) => emitCount++, fireImmediately: false);
 
-        await container.read(pointsProvider.notifier).refreshScores();
+        await container.read(readablePointsProvider.notifier).refreshScores();
         expect(emitCount, 0);
 
         // Cursor advanced: next call passes statsSnapshot as since.
         api.statsResult = (stats: [], snapshotAt: DateTime.utc(2026, 2, 2));
-        await container.read(pointsProvider.notifier).refreshScores();
+        await container.read(readablePointsProvider.notifier).refreshScores();
         expect(api.lastStatsSince, statsSnapshot);
       });
 
       test('stats cursor survives an intervening delta (regression)', () async {
-        // Before Pass 1 _deltaFetch created PointsState(...) without
+        // Before Pass 1 _deltaFetch created ReadablePointsState(...) without
         // statsSnapshotAt, silently nulling the cursor.
         final (:container, :api, :gps) = _setup();
         addTearDown(container.dispose);
 
         api.fullResult = (points: [_point(id: 'p1')], snapshotAt: DateTime.utc(2026, 1, 1));
-        container.read(pointsProvider);
+        container.read(readablePointsProvider);
         gps.add(_pos(_baseLat, _baseLng));
         await pumpEventQueue();
 
         final statsSnapshot = DateTime.utc(2026, 2, 1);
         api.statsResult = (stats: [(id: 'unknown', score: 99)], snapshotAt: statsSnapshot);
-        await container.read(pointsProvider.notifier).refreshScores();
+        await container.read(readablePointsProvider.notifier).refreshScores();
 
         // Delta fetch must not reset the stats cursor.
         api.deltaResult = (
@@ -573,7 +573,7 @@ void main() {
         await pumpEventQueue();
 
         api.statsResult = (stats: [], snapshotAt: DateTime.utc(2026, 2, 2));
-        await container.read(pointsProvider.notifier).refreshScores();
+        await container.read(readablePointsProvider.notifier).refreshScores();
         expect(api.lastStatsSince, statsSnapshot);
       });
 
@@ -584,23 +584,23 @@ void main() {
         final p1 = _point(id: 'p1', score: 1);
         final p2 = _point(id: 'p2', score: 2);
         api.fullResult = (points: [p1, p2], snapshotAt: DateTime.utc(2026, 1, 1));
-        container.read(pointsProvider);
+        container.read(readablePointsProvider);
         gps.add(_pos(_baseLat, _baseLng));
         await pumpEventQueue();
 
-        final p2Before = container.read(pointsProvider).points.firstWhere((p) => p.id == 'p2');
+        final p2Before = container.read(readablePointsProvider).points.firstWhere((p) => p.id == 'p2');
 
         var emitCount = 0;
-        container.listen(pointsProvider, (_, _) => emitCount++, fireImmediately: false);
+        container.listen(readablePointsProvider, (_, _) => emitCount++, fireImmediately: false);
 
         api.statsResult = (
           stats: [(id: 'p1', score: 99)],
           snapshotAt: DateTime.utc(2026, 1, 3),
         );
-        await container.read(pointsProvider.notifier).refreshScores();
+        await container.read(readablePointsProvider.notifier).refreshScores();
 
         expect(emitCount, 1);
-        final points = container.read(pointsProvider).points;
+        final points = container.read(readablePointsProvider).points;
         expect(points.firstWhere((p) => p.id == 'p1').score, 99);
         // p2 was not touched — must be the same instance.
         expect(identical(p2Before, points.firstWhere((p) => p.id == 'p2')), isTrue);
@@ -612,16 +612,16 @@ void main() {
 
         api.fullResult = (points: [_point(id: 'p1')], snapshotAt: DateTime.utc(2026, 1, 1));
 
-        container.read(pointsProvider);
+        container.read(readablePointsProvider);
         gps.add(_pos(_baseLat, _baseLng));
         await pumpEventQueue();
 
         final firstStatsSnapshot = DateTime.utc(2026, 2, 1);
         api.statsResult = (stats: [], snapshotAt: firstStatsSnapshot);
-        await container.read(pointsProvider.notifier).refreshScores();
+        await container.read(readablePointsProvider.notifier).refreshScores();
 
         api.statsResult = (stats: [], snapshotAt: DateTime.utc(2026, 2, 2));
-        await container.read(pointsProvider.notifier).refreshScores();
+        await container.read(readablePointsProvider.notifier).refreshScores();
 
         expect(api.lastStatsSince, firstStatsSnapshot);
       });
@@ -630,11 +630,11 @@ void main() {
         final (:container, :api, :gps) = _setup();
         addTearDown(container.dispose);
 
-        container.read(pointsProvider);
+        container.read(readablePointsProvider);
         // No GPS fix — no fetch position.
         await pumpEventQueue();
 
-        await container.read(pointsProvider.notifier).refreshScores();
+        await container.read(readablePointsProvider.notifier).refreshScores();
 
         expect(api.getPointsStatsCallCount, 0);
       });

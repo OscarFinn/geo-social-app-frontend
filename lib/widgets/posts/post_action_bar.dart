@@ -3,8 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../api/posts_api.dart' as posts_api;
 import '../../models/post.dart';
-import '../../providers/auth_provider.dart';
-import '../../providers/post_stats_provider.dart';
+import '../../providers/sources/auth_provider.dart';
+import '../../providers/sources/post_stats_provider.dart';
 
 class PostActionBar extends ConsumerWidget {
   const PostActionBar({

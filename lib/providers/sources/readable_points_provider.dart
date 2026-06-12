@@ -1,9 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 
-import '../api/posts_api.dart' as posts_api;
-import '../models/filter_state.dart';
-import '../models/post_point.dart';
+import '../../api/posts_api.dart' as posts_api;
+import '../../models/filter_state.dart';
+import '../../models/post_point.dart';
 import 'filter_provider.dart';
 import 'location_provider.dart';
 
@@ -21,14 +21,14 @@ const kReadableRadiusMetres = 500.0;
 
 // ── State ─────────────────────────────────────────────────────────────────────
 
-class PointsState {
-  const PointsState({
+class ReadablePointsState {
+  const ReadablePointsState({
     required this.points,
     required this.isLoading,
     this.lastFetchPosition,
   });
 
-  const PointsState.initial()
+  const ReadablePointsState.initial()
       : points = const [],
         isLoading = true,
         lastFetchPosition = null;
@@ -37,12 +37,12 @@ class PointsState {
   final Position? lastFetchPosition;
   final bool isLoading;
 
-  PointsState copyWith({
+  ReadablePointsState copyWith({
     List<PostPoint>? points,
     Position? lastFetchPosition,
     bool? isLoading,
   }) =>
-      PointsState(
+      ReadablePointsState(
         points: points ?? this.points,
         lastFetchPosition: lastFetchPosition ?? this.lastFetchPosition,
         isLoading: isLoading ?? this.isLoading,
@@ -51,7 +51,7 @@ class PointsState {
 
 // ── API abstraction ───────────────────────────────────────────────────────────
 
-abstract class PointsApi {
+abstract class ReadablePointsApi {
   Future<({List<PostPoint> points, DateTime snapshotAt})> getPoints({
     required double lat,
     required double lng,
@@ -76,7 +76,7 @@ abstract class PointsApi {
   });
 }
 
-class _RealPointsApi implements PointsApi {
+class _HttpReadablePointsApi implements ReadablePointsApi {
   @override
   Future<({List<PostPoint> points, DateTime snapshotAt})> getPoints({
     required double lat,
@@ -126,17 +126,17 @@ class _RealPointsApi implements PointsApi {
       );
 }
 
-final pointsApiProvider = Provider<PointsApi>((ref) => _RealPointsApi(), name: 'pointsApi');
+final readablePointsApiProvider = Provider<ReadablePointsApi>((ref) => _HttpReadablePointsApi(), name: 'pointsApi');
 
 // ── Notifier ──────────────────────────────────────────────────────────────────
 
-class PointsNotifier extends Notifier<PointsState> {
+class ReadablePointsNotifier extends Notifier<ReadablePointsState> {
   bool _disposed = false;
   DateTime? _snapshotAt;
   DateTime? _statsSnapshotAt;
 
   @override
-  PointsState build() {
+  ReadablePointsState build() {
     ref.onDispose(() => _disposed = true);
 
     ref.listen(locationProvider, (_, next) {
@@ -149,7 +149,7 @@ class PointsNotifier extends Notifier<PointsState> {
       if (position != null) _fullFetch(position);
     });
 
-    return const PointsState.initial();
+    return const ReadablePointsState.initial();
   }
 
   void _onPosition(Position position) {
@@ -186,14 +186,14 @@ class PointsNotifier extends Notifier<PointsState> {
     final filter = ref.read(filterProvider);
     _set(state.copyWith(isLoading: true));
     try {
-      final result = await ref.read(pointsApiProvider).getPoints(
+      final result = await ref.read(readablePointsApiProvider).getPoints(
             lat: position.latitude,
             lng: position.longitude,
             filter: filter,
           );
       _snapshotAt = result.snapshotAt;
       _statsSnapshotAt = result.snapshotAt;
-      _set(PointsState(
+      _set(ReadablePointsState(
         points: result.points,
         lastFetchPosition: position,
         isLoading: false,
@@ -212,7 +212,7 @@ class PointsNotifier extends Notifier<PointsState> {
 
     final filter = ref.read(filterProvider);
     try {
-      final result = await ref.read(pointsApiProvider).getPointsChanged(
+      final result = await ref.read(readablePointsApiProvider).getPointsChanged(
             lat: position.latitude,
             lng: position.longitude,
             prevLat: prevPosition.latitude,
@@ -233,7 +233,7 @@ class PointsNotifier extends Notifier<PointsState> {
         byId.remove(id);
       }
 
-      _set(PointsState(
+      _set(ReadablePointsState(
         points: _filterToDisc(byId.values.toList(), position),
         lastFetchPosition: position,
         isLoading: false,
@@ -265,7 +265,7 @@ class PointsNotifier extends Notifier<PointsState> {
 
     final filter = ref.read(filterProvider);
     try {
-      final result = await ref.read(pointsApiProvider).getPointsStats(
+      final result = await ref.read(readablePointsApiProvider).getPointsStats(
             lat: position.latitude,
             lng: position.longitude,
             since: since,
@@ -301,10 +301,10 @@ class PointsNotifier extends Notifier<PointsState> {
     }
   }
 
-  void _set(PointsState next) {
+  void _set(ReadablePointsState next) {
     if (!_disposed) state = next;
   }
 }
 
-final pointsProvider =
-    NotifierProvider<PointsNotifier, PointsState>(PointsNotifier.new, name: 'points');
+final readablePointsProvider =
+    NotifierProvider<ReadablePointsNotifier, ReadablePointsState>(ReadablePointsNotifier.new, name: 'points');

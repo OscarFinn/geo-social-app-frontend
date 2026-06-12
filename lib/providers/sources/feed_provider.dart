@@ -1,9 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../api/posts_api.dart' as posts_api;
-import '../models/filter_state.dart';
-import '../models/post.dart';
-import '../models/post_stats.dart';
+import '../../api/posts_api.dart' as posts_api;
+import '../../models/filter_state.dart';
+import '../../models/post.dart';
+import '../../models/post_stats.dart';
 import 'post_stats_provider.dart';
 
 typedef FeedKey = ({
@@ -70,7 +70,7 @@ abstract class FeedApi {
   Future<List<PostStats>> getStats(List<String> ids);
 }
 
-class _RealFeedApi implements FeedApi {
+class _HttpFeedApi implements FeedApi {
   @override
   Future<(List<Post>, Map<String, PostStats>, String?)> getFeed({
     required String cell,
@@ -115,7 +115,7 @@ class _RealFeedApi implements FeedApi {
       posts_api.getStats(ids);
 }
 
-final feedApiProvider = Provider<FeedApi>((ref) => _RealFeedApi(), name: 'feedApi');
+final feedApiProvider = Provider<FeedApi>((ref) => _HttpFeedApi(), name: 'feedApi');
 
 class FeedNotifier extends Notifier<FeedState> {
   FeedNotifier(this._key);

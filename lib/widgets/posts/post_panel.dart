@@ -6,8 +6,8 @@ import 'post_list.dart';
 
 enum _PanelMode { list, card }
 
-class ContentPanel extends StatefulWidget {
-  const ContentPanel({
+class PostPanel extends StatefulWidget {
+  const PostPanel({
     super.key,
     required this.posts,
     required this.onDismiss,
@@ -30,20 +30,20 @@ class ContentPanel extends StatefulWidget {
   final bool startInCardView;
 
   @override
-  State<ContentPanel> createState() => _ContentPanelState();
+  State<PostPanel> createState() => _PostPanelState();
 }
 
-class _ContentPanelState extends State<ContentPanel> {
+class _PostPanelState extends State<PostPanel> {
   late _PanelMode _mode =
       widget.startInCardView ? _PanelMode.card : _PanelMode.list;
   int _cardIndex = 0;
   final _scrollController = ScrollController();
   final _stackController = CardStackController();
 
-  static const _estimatedItemHeight = 72.0;
+  static const _kEstimatedItemHeight = 72.0;
 
   @override
-  void didUpdateWidget(ContentPanel old) {
+  void didUpdateWidget(PostPanel old) {
     super.didUpdateWidget(old);
     if (widget.posts.length < old.posts.length) {
       if (widget.posts.isEmpty) {
@@ -74,7 +74,7 @@ class _ContentPanelState extends State<ContentPanel> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
         _scrollController.jumpTo(
-          (_cardIndex * _estimatedItemHeight)
+          (_cardIndex * _kEstimatedItemHeight)
               .clamp(0, _scrollController.position.maxScrollExtent),
         );
       }

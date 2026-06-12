@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../api/posts_api.dart' as posts_api;
-import '../models/post_stats.dart';
+import '../../api/posts_api.dart' as posts_api;
+import '../../models/post_stats.dart';
 
 class PostStatsNotifier extends Notifier<PostStats?> {
   PostStatsNotifier(this._postId);

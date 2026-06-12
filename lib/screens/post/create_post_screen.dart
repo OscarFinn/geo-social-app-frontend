@@ -10,8 +10,8 @@ import '../../api/posts_api.dart';
 import '../../models/post.dart';
 import '../../models/post_type.dart';
 import '../../models/visibility.dart' as post_visibility;
-import '../../providers/auth_provider.dart';
-import '../../providers/location_provider.dart';
+import '../../providers/sources/auth_provider.dart';
+import '../../providers/sources/location_provider.dart';
 import '../../utils/geo_utils.dart';
 
 const _maxLength = 500;

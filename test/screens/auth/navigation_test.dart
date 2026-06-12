@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/main.dart';
 import 'package:geo_social/models/post.dart';
-import 'package:geo_social/providers/me_posts_provider.dart';
+import 'package:geo_social/providers/sources/me_posts_provider.dart';
 import 'package:geo_social/router.dart';
 
 class _FakeMePostsNotifier extends MePostsNotifier {

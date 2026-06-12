@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../models/filter_state.dart';
+import '../../models/filter_state.dart';
 
 class FilterNotifier extends Notifier<FilterState> {
   @override

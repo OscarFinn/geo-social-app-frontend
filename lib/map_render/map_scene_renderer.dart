@@ -1,0 +1,88 @@
+import '../models/post.dart';
+import '../clustering/marker_cluster.dart';
+import '../models/discovery_cell.dart';
+import 'feature_builders.dart';
+import 'map_scene.dart';
+import 'map_sources.dart';
+import 'scene_diff.dart';
+
+// ── GeoJsonSink ───────────────────────────────────────────────────────────────
+
+abstract interface class GeoJsonSink {
+  Future<void> setGeoJson(String sourceId, Map<String, dynamic> fc);
+}
+
+// ── MapSceneRenderer ──────────────────────────────────────────────────────────
+
+class MapSceneRenderer {
+  MapSceneRenderer(this._sink);
+
+  final GeoJsonSink _sink;
+
+  // Per-source applied state — updated after each successful send so a
+  // partial failure leaves the next diff correct for the sources that did land.
+  List<MarkerCluster> _appliedClusters = const [];
+  List<DiscoveryCell> _appliedDiscovery = const [];
+  List<Post> _appliedFeedPins = const [];
+  String? _appliedActivePostId;
+
+  // Latest-wins queue — a second apply() arriving mid-send is held in
+  // _pending and dispatched after the in-flight send finishes.
+  MapScene? _pending;
+  bool _busy = false;
+
+  Future<void> apply(MapScene next) async {
+    _pending = next;
+    if (_busy) return;
+    _busy = true;
+    try {
+      while (_pending != null) {
+        final scene = _pending!;
+        _pending = null;
+        await _send(scene);
+      }
+    } finally {
+      _busy = false;
+    }
+  }
+
+  Future<void> _send(MapScene scene) async {
+    if (!clustersSame(scene.clusters, _appliedClusters)) {
+      await _sink.setGeoJson(
+        kClustersSource,
+        scene.clusters.isEmpty
+            ? emptyFc()
+            : featureCollection([
+                for (final c in scene.clusters) clusterFeature(c, scene.absorptionR),
+              ]),
+      );
+      _appliedClusters = scene.clusters;
+    }
+
+    if (!discoverySame(scene.discovery, _appliedDiscovery)) {
+      await _sink.setGeoJson(
+        kDiscoverySource,
+        scene.discovery.isEmpty
+            ? emptyFc()
+            : featureCollection([
+                for (final c in scene.discovery) discoveryFeature(c),
+              ]),
+      );
+      _appliedDiscovery = scene.discovery;
+    }
+
+    if (!feedSame(scene.feedPins, _appliedFeedPins, scene.activePostId, _appliedActivePostId)) {
+      await _sink.setGeoJson(
+        kFeedSource,
+        scene.feedPins.isEmpty
+            ? emptyFc()
+            : featureCollection([
+                for (final p in scene.feedPins)
+                  feedPinFeature(p, isActive: p.id == scene.activePostId),
+              ]),
+      );
+      _appliedFeedPins = scene.feedPins;
+      _appliedActivePostId = scene.activePostId;
+    }
+  }
+}

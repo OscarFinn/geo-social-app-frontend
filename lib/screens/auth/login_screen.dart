@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../providers/auth_provider.dart';
+import '../../providers/sources/auth_provider.dart';
 
 const _devEmail = 'user0@example.com';
 const _devPassword = 'password123';

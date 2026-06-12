@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/filter_state.dart';
-import '../../providers/filter_provider.dart';
+import '../../providers/sources/filter_provider.dart';
 
 class FilterSheet extends ConsumerWidget {
   const FilterSheet({super.key});

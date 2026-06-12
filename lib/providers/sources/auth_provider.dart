@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-import '../api/auth_api.dart' as auth_api;
+import '../../api/auth_api.dart' as auth_api;
 
 class AuthState {
   const AuthState({required this.token, required this.userId});

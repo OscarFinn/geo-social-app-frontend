@@ -1,9 +1,7 @@
-import '../../clustering/marker_cluster.dart';
-import '../../models/discovery_cluster.dart';
+import '../clustering/marker_cluster.dart';
+import '../models/discovery_cell.dart';
+import '../models/post.dart';
 
-/// Returns true when [a] and [b] carry identical marker payloads — same seed
-/// id, count, and spread at every position. Returns false when [b] is null so
-/// the first send is never skipped.
 bool clustersSame(List<MarkerCluster> a, List<MarkerCluster>? b) {
   if (b == null || a.length != b.length) return false;
   if (identical(a, b)) return true;
@@ -16,14 +14,23 @@ bool clustersSame(List<MarkerCluster> a, List<MarkerCluster>? b) {
   return true;
 }
 
-/// Returns true when [a] and [b] carry identical discovery payloads — same
-/// cellId and postCount at every position.
-bool discoverySame(List<DiscoveryCluster> a, List<DiscoveryCluster>? b) {
+bool discoverySame(List<DiscoveryCell> a, List<DiscoveryCell>? b) {
   if (b == null || a.length != b.length) return false;
   if (identical(a, b)) return true;
   for (var i = 0; i < a.length; i++) {
     final ca = a[i], cb = b[i];
     if (ca.cellId != cb.cellId || ca.postCount != cb.postCount) return false;
+  }
+  return true;
+}
+
+bool feedSame(List<Post> a, List<Post>? b, String? activeA, String? activeB) {
+  if (b == null) return false;
+  if (activeA != activeB) return false;
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i].id != b[i].id) return false;
   }
   return true;
 }

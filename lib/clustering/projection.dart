@@ -17,13 +17,13 @@ class LocalProjection {
 
   /// Equatorial Earth radius (metres) — matches the circumference constant in
   /// `geo_utils.dart` (2πr = 40075016.686).
-  static const double _earthRadius = 6378137.0;
-  static const double _degToRad = pi / 180;
+  static const double _kEarthRadiusMetres = 6378137.0;
+  static const double _kDegToRad = pi / 180;
 
   /// Projects [lat]/[lng] to metres east (x) / north (y) of the centre.
   Point<double> project(double lat, double lng) {
-    final x = (lng - centerLng) * _degToRad * _earthRadius * _cosLat;
-    final y = (lat - centerLat) * _degToRad * _earthRadius;
+    final x = (lng - centerLng) * _kDegToRad * _kEarthRadiusMetres * _cosLat;
+    final y = (lat - centerLat) * _kDegToRad * _kEarthRadiusMetres;
     return Point<double>(x, y);
   }
 }

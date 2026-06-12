@@ -2,7 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/models/comment.dart';
-import 'package:geo_social/providers/comments_provider.dart';
+import 'package:geo_social/providers/sources/comments_provider.dart';
 
 class FakeCommentsApi implements CommentsApi {
   FakeCommentsApi({

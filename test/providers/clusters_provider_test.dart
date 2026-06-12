@@ -2,24 +2,24 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:geo_social/models/discovery_cluster.dart';
+import 'package:geo_social/models/discovery_cell.dart';
 import 'package:geo_social/models/post_point.dart';
 import 'package:geo_social/models/post_type.dart';
 import 'package:geo_social/models/visibility.dart';
-import 'package:geo_social/providers/clusters_provider.dart';
-import 'package:geo_social/providers/deduped_discovery_provider.dart';
-import 'package:geo_social/providers/discovery_provider.dart';
-import 'package:geo_social/providers/filter_provider.dart';
-import 'package:geo_social/providers/points_provider.dart';
+import 'package:geo_social/providers/derived/clusters_provider.dart';
+import 'package:geo_social/providers/derived/discovery_provider.dart';
+import 'package:geo_social/providers/sources/discovery_fetch_provider.dart';
+import 'package:geo_social/providers/sources/filter_provider.dart';
+import 'package:geo_social/providers/sources/readable_points_provider.dart';
 
 // ── Fake notifiers ────────────────────────────────────────────────────────────
 
 // Extend the real notifier types so overrideWith type-checks, but override
 // build() to skip all GPS/network wiring — state is driven by set() instead.
-class FakePointsNotifier extends PointsNotifier {
+class FakeReadablePointsNotifier extends ReadablePointsNotifier {
   @override
-  PointsState build() => PointsState.initial();
-  void set(PointsState s) => state = s;
+  ReadablePointsState build() => ReadablePointsState.initial();
+  void set(ReadablePointsState s) => state = s;
 }
 
 class FakeDiscoveryNotifier extends DiscoveryNotifier {
@@ -65,25 +65,25 @@ PostPoint _point({
       postType: PostType.textOnly,
     );
 
-DiscoveryCluster _cluster({
+DiscoveryCell _cluster({
   required String cellId,
   int postCount = 5,
   int friendCount = 0,
 }) =>
-    DiscoveryCluster(cellId: cellId, postCount: postCount, friendCount: friendCount);
+    DiscoveryCell(cellId: cellId, postCount: postCount, friendCount: friendCount, lat: 51.5, lng: -0.1);
 
 // ── Container factory ─────────────────────────────────────────────────────────
 
 ({
   ProviderContainer container,
-  FakePointsNotifier points,
+  FakeReadablePointsNotifier points,
   FakeDiscoveryNotifier discovery,
 }) _setup() {
-  final fakePoints = FakePointsNotifier();
+  final fakePoints = FakeReadablePointsNotifier();
   final fakeDiscovery = FakeDiscoveryNotifier();
 
   final container = ProviderContainer(overrides: [
-    pointsProvider.overrideWith(() => fakePoints),
+    readablePointsProvider.overrideWith(() => fakePoints),
     discoveryFetchProvider.overrideWith(() => fakeDiscovery),
   ]);
 
@@ -91,7 +91,7 @@ DiscoveryCluster _cluster({
 
   // Force both notifiers to be built immediately so set() can be called
   // before any provider is watched by the test subject.
-  container.listen(pointsProvider, (_, _) {}, fireImmediately: true);
+  container.listen(readablePointsProvider, (_, _) {}, fireImmediately: true);
   container.listen(discoveryFetchProvider, (_, _) {}, fireImmediately: true);
 
   return (container: container, points: fakePoints, discovery: fakeDiscovery);
@@ -120,7 +120,7 @@ void main() {
       final (:container, :points, :discovery) = _setup();
       container.listen(clustersProvider(testBin), (_, _) {}, fireImmediately: true);
 
-      points.set(PointsState(
+      points.set(ReadablePointsState(
         points: [_point(id: 'p1'), _point(id: 'p2')],
         lastFetchPosition: _pos(51.5, -0.1),
         isLoading: false,
@@ -151,7 +151,7 @@ void main() {
         score: 1,
         publishedAt: DateTime.utc(2026, 6, 1),
       );
-      points.set(PointsState(
+      points.set(ReadablePointsState(
         points: [p1, p2],
         lastFetchPosition: _pos(51.5, -0.1),
         isLoading: false,
@@ -176,7 +176,7 @@ void main() {
 
       final p1 = _point(id: 'p1', lat: 51.5, lng: -0.1, score: 1);
       final p2 = _point(id: 'p2', lat: 51.518, lng: -0.1, score: 10);
-      points.set(PointsState(
+      points.set(ReadablePointsState(
         points: [p1, p2],
         lastFetchPosition: _pos(51.5, -0.1),
         isLoading: false,
@@ -187,7 +187,7 @@ void main() {
 
       // Simulate refreshScores giving p1 a higher score.
       final updatedP1 = _point(id: 'p1', lat: 51.5, lng: -0.1, score: 99);
-      points.set(PointsState(
+      points.set(ReadablePointsState(
         points: [updatedP1, p2],
         lastFetchPosition: _pos(51.5, -0.1),
         isLoading: false,
@@ -203,7 +203,7 @@ void main() {
       // Two points ~100 m apart.
       final p1 = _point(id: 'p1', lat: 51.5, lng: -0.1, score: 10);
       final p2 = _point(id: 'p2', lat: 51.5009, lng: -0.1, score: 1); // ~100 m
-      points.set(PointsState(
+      points.set(ReadablePointsState(
         points: [p1, p2],
         lastFetchPosition: _pos(51.5, -0.1),
         isLoading: false,
@@ -222,7 +222,7 @@ void main() {
     test('same bin with no dependency changes returns stable result', () {
       final (:container, :points, :discovery) = _setup();
 
-      points.set(PointsState(
+      points.set(ReadablePointsState(
         points: [_point(id: 'p1')],
         lastFetchPosition: _pos(51.5, -0.1),
         isLoading: false,
@@ -238,7 +238,7 @@ void main() {
     test('two bins are computed from one spatial index', () {
       final (:container, :points, :discovery) = _setup();
 
-      points.set(PointsState(
+      points.set(ReadablePointsState(
         points: [_point(id: 'p1'), _point(id: 'p2', lat: 51.5009)],
         lastFetchPosition: _pos(51.5, -0.1),
         isLoading: false,
@@ -257,7 +257,7 @@ void main() {
 
       final p1 = _point(id: 'p1', score: 1);
       final p2 = _point(id: 'p2', lat: 51.5009, score: 2);
-      points.set(PointsState(
+      points.set(ReadablePointsState(
         points: [p1, p2],
         lastFetchPosition: _pos(51.5, -0.1),
         isLoading: false,
@@ -266,7 +266,7 @@ void main() {
 
       // New list instance, same ids/positions, changed score — the shape a
       // refreshScores emission has.
-      points.set(PointsState(
+      points.set(ReadablePointsState(
         points: [_point(id: 'p1', score: 99), p2],
         lastFetchPosition: _pos(51.5, -0.1),
         isLoading: false,
@@ -279,14 +279,14 @@ void main() {
     test('a moved point rebuilds the index', () {
       final (:container, :points, :discovery) = _setup();
 
-      points.set(PointsState(
+      points.set(ReadablePointsState(
         points: [_point(id: 'p1'), _point(id: 'p2', lat: 51.5009)],
         lastFetchPosition: _pos(51.5, -0.1),
         isLoading: false,
       ));
       final before = container.read(clusterIndexProvider)!.tree;
 
-      points.set(PointsState(
+      points.set(ReadablePointsState(
         points: [_point(id: 'p1', lat: 51.502), _point(id: 'p2', lat: 51.5009)],
         lastFetchPosition: _pos(51.5, -0.1),
         isLoading: false,
@@ -299,14 +299,14 @@ void main() {
     test('an added point rebuilds the index', () {
       final (:container, :points, :discovery) = _setup();
 
-      points.set(PointsState(
+      points.set(ReadablePointsState(
         points: [_point(id: 'p1')],
         lastFetchPosition: _pos(51.5, -0.1),
         isLoading: false,
       ));
       final before = container.read(clusterIndexProvider)!.tree;
 
-      points.set(PointsState(
+      points.set(ReadablePointsState(
         points: [_point(id: 'p1'), _point(id: 'p2', lat: 51.5009)],
         lastFetchPosition: _pos(51.5, -0.1),
         isLoading: false,
@@ -319,7 +319,7 @@ void main() {
     test('a months-only filter change does not recompute clusters', () {
       final (:container, :points, :discovery) = _setup();
 
-      points.set(PointsState(
+      points.set(ReadablePointsState(
         points: [_point(id: 'p1')],
         lastFetchPosition: _pos(51.5, -0.1),
         isLoading: false,
@@ -336,7 +336,7 @@ void main() {
       final (:container, :points, :discovery) = _setup();
 
       final samePoints = [_point(id: 'p1')];
-      points.set(PointsState(
+      points.set(ReadablePointsState(
         points: samePoints,
         lastFetchPosition: _pos(51.5, -0.1),
         isLoading: false,
@@ -344,7 +344,7 @@ void main() {
       final before = container.read(clustersProvider(testBin));
 
       // Same list instance, new fetch position — the shape of an empty delta.
-      points.set(PointsState(
+      points.set(ReadablePointsState(
         points: samePoints,
         lastFetchPosition: _pos(51.5004, -0.1),
         isLoading: false,
@@ -362,7 +362,7 @@ void main() {
       discovery.set(DiscoveryState(
         clusters: [_cluster(cellId: 'cellA', postCount: 5)],
       ));
-      points.set(PointsState(
+      points.set(ReadablePointsState(
         points: [
           _point(id: 'p1', cell: 'cellA'),
           _point(id: 'p2', cell: 'cellA'),
@@ -382,7 +382,7 @@ void main() {
       discovery.set(DiscoveryState(
         clusters: [_cluster(cellId: 'cellA', postCount: 1)],
       ));
-      points.set(PointsState(
+      points.set(ReadablePointsState(
         points: [
           _point(id: 'p1', cell: 'cellA'),
           _point(id: 'p2', cell: 'cellA'),
@@ -402,7 +402,7 @@ void main() {
       discovery.set(DiscoveryState(
         clusters: [_cluster(cellId: 'cellA', postCount: 2)],
       ));
-      points.set(PointsState(
+      points.set(ReadablePointsState(
         points: [
           _point(id: 'p1', cell: 'cellA'),
           _point(id: 'p2', cell: 'cellA'),
@@ -421,7 +421,7 @@ void main() {
       discovery.set(DiscoveryState(
         clusters: [_cluster(cellId: 'cellA', postCount: 5, friendCount: 3)],
       ));
-      points.set(PointsState(
+      points.set(ReadablePointsState(
         points: [
           _point(id: 'p1', cell: 'cellA', isFriend: true),
           _point(id: 'p2', cell: 'cellA', isFriend: false), // not a friend
@@ -442,7 +442,7 @@ void main() {
       discovery.set(DiscoveryState(
         clusters: [_cluster(cellId: 'cellB', postCount: 4, friendCount: 1)],
       ));
-      points.set(PointsState(
+      points.set(ReadablePointsState(
         points: [_point(id: 'p1', cell: 'cellA')], // different cell
         lastFetchPosition: _pos(51.5, -0.1),
         isLoading: false,
@@ -459,7 +459,7 @@ void main() {
       // Default DiscoveryState has isLoading: false and empty clusters —
       // AsyncData([]) is the expected value.
       final result = container.read(discoveryProvider);
-      expect(result, isA<AsyncData<List<DiscoveryCluster>>>());
+      expect(result, isA<AsyncData<List<DiscoveryCell>>>());
     });
   });
 }

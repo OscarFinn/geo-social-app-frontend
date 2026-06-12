@@ -4,16 +4,16 @@ import 'package:geolocator/geolocator.dart';
 import 'package:geo_social/models/post_point.dart';
 import 'package:geo_social/models/post_type.dart';
 import 'package:geo_social/models/visibility.dart';
-import 'package:geo_social/providers/clusters_provider.dart';
-import 'package:geo_social/providers/filter_provider.dart';
-import 'package:geo_social/providers/points_provider.dart';
+import 'package:geo_social/providers/derived/clusters_provider.dart';
+import 'package:geo_social/providers/sources/filter_provider.dart';
+import 'package:geo_social/providers/sources/readable_points_provider.dart';
 
 // ── Fake notifier ─────────────────────────────────────────────────────────────
 
-class FakePointsNotifier extends PointsNotifier {
+class FakeReadablePointsNotifier extends ReadablePointsNotifier {
   @override
-  PointsState build() => PointsState.initial();
-  void set(PointsState s) => state = s;
+  ReadablePointsState build() => ReadablePointsState.initial();
+  void set(ReadablePointsState s) => state = s;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -52,13 +52,13 @@ PostPoint _point({
 
 const _testBin = 2;
 
-({ProviderContainer container, FakePointsNotifier points}) _setup() {
-  final fake = FakePointsNotifier();
+({ProviderContainer container, FakeReadablePointsNotifier points}) _setup() {
+  final fake = FakeReadablePointsNotifier();
   final container = ProviderContainer(
-    overrides: [pointsProvider.overrideWith(() => fake)],
+    overrides: [readablePointsProvider.overrideWith(() => fake)],
   );
   addTearDown(container.dispose);
-  container.read(pointsProvider); // initialise
+  container.read(readablePointsProvider); // initialise
   return (container: container, points: fake);
 }
 
@@ -70,7 +70,7 @@ void main() {
       final (:container, :points) = _setup();
       container.listen(clustersProvider(_testBin), (_, _) {}, fireImmediately: true);
 
-      points.set(PointsState(
+      points.set(ReadablePointsState(
         points: [_point(id: 'p1')],
         lastFetchPosition: _pos(51.5, -0.1),
         isLoading: false,
@@ -92,7 +92,7 @@ void main() {
       final (:container, :points) = _setup();
       container.listen(clusterIndexProvider, (_, _) {}, fireImmediately: true);
 
-      points.set(PointsState(
+      points.set(ReadablePointsState(
         points: [_point(id: 'p1', score: 1), _point(id: 'p2', score: 2)],
         lastFetchPosition: _pos(51.5, -0.1),
         isLoading: false,
@@ -104,7 +104,7 @@ void main() {
       final treeBefore = container.read(clusterIndexProvider)!.tree;
 
       // Same ids, same lat/lng — only scores differ (simulated refreshScores).
-      points.set(PointsState(
+      points.set(ReadablePointsState(
         points: [_point(id: 'p1', score: 99), _point(id: 'p2', score: 2)],
         lastFetchPosition: _pos(51.5, -0.1),
         isLoading: false,
@@ -118,7 +118,7 @@ void main() {
       final (:container, :points) = _setup();
       container.listen(clusterIndexProvider, (_, _) {}, fireImmediately: true);
 
-      points.set(PointsState(
+      points.set(ReadablePointsState(
         points: [_point(id: 'p1', lat: 51.5, lng: -0.1)],
         lastFetchPosition: _pos(51.5, -0.1),
         isLoading: false,
@@ -126,7 +126,7 @@ void main() {
 
       final treeBefore = container.read(clusterIndexProvider)!.tree;
 
-      points.set(PointsState(
+      points.set(ReadablePointsState(
         points: [_point(id: 'p1', lat: 51.501, lng: -0.1)], // position changed
         lastFetchPosition: _pos(51.501, -0.1),
         isLoading: false,
@@ -148,7 +148,7 @@ void main() {
         fireImmediately: false,
       );
 
-      points.set(PointsState(
+      points.set(ReadablePointsState(
         points: [_point(id: 'p1')],
         lastFetchPosition: _pos(51.5, -0.1),
         isLoading: false,

@@ -1,5 +1,6 @@
-import '../models/discovery_cluster.dart';
+import '../models/discovery_cell.dart';
 import '../models/post.dart';
+import '../utils/h3_utils.dart';
 import '../models/post_point.dart';
 import '../models/post_stats.dart';
 import '../models/post_type.dart';
@@ -7,7 +8,7 @@ import '../models/visibility.dart';
 import 'client.dart';
 
 
-Future<({List<DiscoveryCluster> clusters, DateTime snapshotAt})> getDiscovery({
+Future<({List<DiscoveryCell> clusters, DateTime snapshotAt})> getDiscovery({
   required double lat,
   required double lng,
   String? from,
@@ -23,14 +24,23 @@ Future<({List<DiscoveryCluster> clusters, DateTime snapshotAt})> getDiscovery({
   });
   final data = response.data as Map<String, dynamic>;
   return (
-    clusters: (data['clusters'] as List)
-        .map((e) => DiscoveryCluster.fromJson(e as Map<String, dynamic>))
-        .toList(),
+    clusters: (data['clusters'] as List).map((e) {
+      final m = e as Map<String, dynamic>;
+      final cellId = m['cell_id'] as String;
+      final center = cellCenter(cellId);
+      return DiscoveryCell(
+        cellId: cellId,
+        postCount: m['post_count'] as int,
+        friendCount: m['friend_count'] as int,
+        lat: center.latitude,
+        lng: center.longitude,
+      );
+    }).toList(),
     snapshotAt: DateTime.parse(data['snapshot_at'] as String),
   );
 }
 
-Future<({List<DiscoveryCluster> changed, List<String> removedCellIds, DateTime snapshotAt})>
+Future<({List<DiscoveryCell> changed, List<String> removedCellIds, DateTime snapshotAt})>
     getDiscoveryChanged({
   required double lat,
   required double lng,
@@ -53,9 +63,18 @@ Future<({List<DiscoveryCluster> changed, List<String> removedCellIds, DateTime s
   });
   final data = response.data as Map<String, dynamic>;
   return (
-    changed: (data['changed'] as List)
-        .map((e) => DiscoveryCluster.fromJson(e as Map<String, dynamic>))
-        .toList(),
+    changed: (data['changed'] as List).map((e) {
+      final m = e as Map<String, dynamic>;
+      final cellId = m['cell_id'] as String;
+      final center = cellCenter(cellId);
+      return DiscoveryCell(
+        cellId: cellId,
+        postCount: m['post_count'] as int,
+        friendCount: m['friend_count'] as int,
+        lat: center.latitude,
+        lng: center.longitude,
+      );
+    }).toList(),
     removedCellIds: (data['removed_cell_ids'] as List).cast<String>(),
     snapshotAt: DateTime.parse(data['snapshot_at'] as String),
   );

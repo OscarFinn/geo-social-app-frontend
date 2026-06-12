@@ -1,37 +1,33 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 
-import '../api/posts_api.dart' as posts_api;
-import '../models/discovery_cluster.dart';
-import '../models/filter_state.dart';
+import '../../api/posts_api.dart' as posts_api;
+import '../../models/discovery_cell.dart';
+import '../../models/filter_state.dart';
 import 'filter_provider.dart';
 import 'location_provider.dart';
-import 'points_provider.dart' show kMovementThresholdMetres, kNonOverlapDistanceMetres;
+import 'readable_points_provider.dart' show kMovementThresholdMetres, kNonOverlapDistanceMetres;
 
 // ── State ─────────────────────────────────────────────────────────────────────
 
 class DiscoveryState {
   const DiscoveryState({
     this.clusters = const [],
-    this.snapshotAt,
     this.lastFetchPosition,
     this.isLoading = false,
   });
 
-  final List<DiscoveryCluster> clusters;
-  final DateTime? snapshotAt;
+  final List<DiscoveryCell> clusters;
   final Position? lastFetchPosition;
   final bool isLoading;
 
   DiscoveryState copyWith({
-    List<DiscoveryCluster>? clusters,
-    DateTime? snapshotAt,
+    List<DiscoveryCell>? clusters,
     Position? lastFetchPosition,
     bool? isLoading,
   }) =>
       DiscoveryState(
         clusters: clusters ?? this.clusters,
-        snapshotAt: snapshotAt ?? this.snapshotAt,
         lastFetchPosition: lastFetchPosition ?? this.lastFetchPosition,
         isLoading: isLoading ?? this.isLoading,
       );
@@ -40,13 +36,13 @@ class DiscoveryState {
 // ── API abstraction ───────────────────────────────────────────────────────────
 
 abstract class DiscoveryApi {
-  Future<({List<DiscoveryCluster> clusters, DateTime snapshotAt})> getDiscovery({
+  Future<({List<DiscoveryCell> clusters, DateTime snapshotAt})> getDiscovery({
     required double lat,
     required double lng,
     required FilterState filter,
   });
 
-  Future<({List<DiscoveryCluster> changed, List<String> removedCellIds, DateTime snapshotAt})>
+  Future<({List<DiscoveryCell> changed, List<String> removedCellIds, DateTime snapshotAt})>
       getDiscoveryChanged({
     required double lat,
     required double lng,
@@ -57,9 +53,9 @@ abstract class DiscoveryApi {
   });
 }
 
-class _RealDiscoveryApi implements DiscoveryApi {
+class _HttpDiscoveryApi implements DiscoveryApi {
   @override
-  Future<({List<DiscoveryCluster> clusters, DateTime snapshotAt})> getDiscovery({
+  Future<({List<DiscoveryCell> clusters, DateTime snapshotAt})> getDiscovery({
     required double lat,
     required double lng,
     required FilterState filter,
@@ -72,7 +68,7 @@ class _RealDiscoveryApi implements DiscoveryApi {
       );
 
   @override
-  Future<({List<DiscoveryCluster> changed, List<String> removedCellIds, DateTime snapshotAt})>
+  Future<({List<DiscoveryCell> changed, List<String> removedCellIds, DateTime snapshotAt})>
       getDiscoveryChanged({
     required double lat,
     required double lng,
@@ -92,12 +88,15 @@ class _RealDiscoveryApi implements DiscoveryApi {
           );
 }
 
-final discoveryApiProvider = Provider<DiscoveryApi>((ref) => _RealDiscoveryApi(), name: 'discoveryApi');
+final discoveryApiProvider = Provider<DiscoveryApi>((ref) => _HttpDiscoveryApi(), name: 'discoveryApi');
 
 // ── Notifier ──────────────────────────────────────────────────────────────────
 
 class DiscoveryNotifier extends Notifier<DiscoveryState> {
   bool _disposed = false;
+  // Delta-fetch protocol cursor — private so advancing it never triggers emission.
+  // Assumes non-autoDispose and build() watching nothing; if either changes, move with it.
+  DateTime? _snapshotAt;
 
   @override
   DiscoveryState build() {
@@ -145,9 +144,9 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
             lng: position.longitude,
             filter: filter,
           );
+      _snapshotAt = result.snapshotAt;
       _set(DiscoveryState(
         clusters: result.clusters,
-        snapshotAt: result.snapshotAt,
         lastFetchPosition: position,
       ));
     } catch (_) {
@@ -156,7 +155,7 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
   }
 
   Future<void> _deltaFetch(Position position, Position prevPosition) async {
-    final snapshot = state.snapshotAt;
+    final snapshot = _snapshotAt;
     if (snapshot == null) {
       _fullFetch(position);
       return;
@@ -173,6 +172,10 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
             filter: filter,
           );
 
+      _snapshotAt = result.snapshotAt;
+
+      if (result.changed.isEmpty && result.removedCellIds.isEmpty) return;
+
       final byId = {for (final c in state.clusters) c.cellId: c};
       for (final c in result.changed) {
         byId[c.cellId] = c;
@@ -183,7 +186,6 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
 
       _set(DiscoveryState(
         clusters: byId.values.where((c) => c.postCount > 0).toList(),
-        snapshotAt: result.snapshotAt,
         lastFetchPosition: position,
       ));
     } catch (_) {

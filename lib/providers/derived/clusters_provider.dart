@@ -1,11 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../clustering/greedy_clusterer.dart';
-import '../clustering/marker_cluster.dart';
-import '../clustering/zoom_radius.dart';
-import '../models/post_point.dart';
-import 'filter_provider.dart';
-import 'points_provider.dart';
+import '../../clustering/greedy_clusterer.dart';
+import '../../clustering/marker_cluster.dart';
+import '../../clustering/zoom_radius.dart';
+import '../../models/post_point.dart';
+import '../sources/filter_provider.dart';
+import '../sources/readable_points_provider.dart';
 
 // ── Cluster index (projection + tree) ─────────────────────────────────────────
 // Chain internal — app code outside this file must not watch clusterIndexProvider.
@@ -16,9 +16,9 @@ class ClusterIndexNotifier extends Notifier<ClusterIndex?> {
 
   @override
   ClusterIndex? build() {
-    final points = ref.watch(pointsProvider.select((s) => s.points));
+    final points = ref.watch(readablePointsProvider.select((s) => s.points));
     if (points.isEmpty) return null;
-    final origin = ref.read(pointsProvider).lastFetchPosition;
+    final origin = ref.read(readablePointsProvider).lastFetchPosition;
     if (origin == null) return null;
     if (_samePositions(points, _builtFrom)) return _cached;
     _builtFrom = points;
@@ -48,7 +48,7 @@ final clusterIndexProvider = NotifierProvider<ClusterIndexNotifier, ClusterIndex
 
 final rankOrderProvider = Provider.family<RankOrder?, ClusterSort>(
   (ref, sort) {
-    final points = ref.watch(pointsProvider.select((s) => s.points));
+    final points = ref.watch(readablePointsProvider.select((s) => s.points));
     if (points.isEmpty) return null;
     return buildRankOrder(points, sort);
   },
@@ -59,7 +59,7 @@ final rankOrderProvider = Provider.family<RankOrder?, ClusterSort>(
 
 /// Cluster markers for the given zoom [bin], computed over the full readable
 /// disc. Recomputes when positions change, sort changes, or the bin changes.
-/// Invariant to [PointsState.lastFetchPosition], [PointsState.isLoading], and
+/// Invariant to [ReadablePointsState.lastFetchPosition], [ReadablePointsState.isLoading], and
 /// filter time-range fields — those never reach this provider.
 final clustersProvider = Provider.family<List<MarkerCluster>, int>(
   (ref, bin) {
@@ -71,7 +71,7 @@ final clustersProvider = Provider.family<List<MarkerCluster>, int>(
     final sort = sortName == 'score' ? ClusterSort.score : ClusterSort.recency;
     final rankOrder = ref.watch(rankOrderProvider(sort));
     if (rankOrder == null) return const [];
-    final points = ref.watch(pointsProvider.select((s) => s.points));
+    final points = ref.watch(readablePointsProvider.select((s) => s.points));
     return greedyCluster(
       points: points,
       index: index,

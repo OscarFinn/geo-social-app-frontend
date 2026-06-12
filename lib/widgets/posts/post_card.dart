@@ -3,8 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/comment.dart';
 import '../../models/post.dart';
-import '../../providers/auth_provider.dart';
-import '../../providers/comments_provider.dart';
+import '../../providers/sources/auth_provider.dart';
+import '../../providers/sources/comments_provider.dart';
 import '../../utils/time_utils.dart';
 import 'post_action_bar.dart';
 

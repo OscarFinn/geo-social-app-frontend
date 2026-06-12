@@ -26,7 +26,7 @@ double absorptionRadiusMetres(double pixels, double zoom, double latDeg) =>
 // Midpoints are placeholders — tune after seeing the app running.
 
 const _kBinCount = 6;
-const _binMidZooms = [15.0, 16.5, 17.5, 18.5, 19.5, 20.5];
+const _kBinMidZooms = [15.0, 16.5, 17.5, 18.5, 19.5, 20.5];
 
 /// Maps a raw map zoom level to a bin index (0–5).
 /// The map screen passes this to [clustersProvider] as its family key.
@@ -43,7 +43,7 @@ int zoomBin(double zoom) {
 /// zoom so the radius is constant within the bin.
 double absorptionRadiusForBin(int bin, double latDeg) {
   assert(bin >= 0 && bin < _kBinCount);
-  return absorptionRadiusMetres(kClusterPx, _binMidZooms[bin], latDeg);
+  return absorptionRadiusMetres(kClusterPx, _kBinMidZooms[bin], latDeg);
 }
 
 // ── Cluster marker sizing ─────────────────────────────────────────────────────

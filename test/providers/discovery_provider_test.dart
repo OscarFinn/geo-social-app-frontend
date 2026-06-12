@@ -4,12 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:geo_social/models/discovery_cluster.dart';
+import 'package:geo_social/models/discovery_cell.dart';
 import 'package:geo_social/models/filter_state.dart';
-import 'package:geo_social/providers/discovery_provider.dart';
-import 'package:geo_social/providers/filter_provider.dart';
-import 'package:geo_social/providers/location_provider.dart';
-import 'package:geo_social/providers/points_provider.dart';
+import 'package:geo_social/providers/sources/discovery_fetch_provider.dart';
+import 'package:geo_social/providers/sources/filter_provider.dart';
+import 'package:geo_social/providers/sources/location_provider.dart';
+import 'package:geo_social/providers/sources/readable_points_provider.dart';
 
 // ── Fake API ──────────────────────────────────────────────────────────────────
 
@@ -17,12 +17,12 @@ class FakeDiscoveryApi implements DiscoveryApi {
   int getDiscoveryCallCount = 0;
   int getDiscoveryChangedCallCount = 0;
 
-  ({List<DiscoveryCluster> clusters, DateTime snapshotAt}) fullResult = (
+  ({List<DiscoveryCell> clusters, DateTime snapshotAt}) fullResult = (
     clusters: [],
     snapshotAt: DateTime.utc(2026, 1, 1),
   );
 
-  ({List<DiscoveryCluster> changed, List<String> removedCellIds, DateTime snapshotAt})
+  ({List<DiscoveryCell> changed, List<String> removedCellIds, DateTime snapshotAt})
       deltaResult = (
     changed: [],
     removedCellIds: [],
@@ -35,7 +35,7 @@ class FakeDiscoveryApi implements DiscoveryApi {
   DateTime? lastChangedSince;
 
   @override
-  Future<({List<DiscoveryCluster> clusters, DateTime snapshotAt})> getDiscovery({
+  Future<({List<DiscoveryCell> clusters, DateTime snapshotAt})> getDiscovery({
     required double lat,
     required double lng,
     required FilterState filter,
@@ -46,7 +46,7 @@ class FakeDiscoveryApi implements DiscoveryApi {
   }
 
   @override
-  Future<({List<DiscoveryCluster> changed, List<String> removedCellIds, DateTime snapshotAt})>
+  Future<({List<DiscoveryCell> changed, List<String> removedCellIds, DateTime snapshotAt})>
       getDiscoveryChanged({
     required double lat,
     required double lng,
@@ -78,12 +78,12 @@ Position _pos(double lat, double lng) => Position(
       speedAccuracy: 0,
     );
 
-DiscoveryCluster _cluster({
+DiscoveryCell _cluster({
   required String cellId,
   int postCount = 3,
   int friendCount = 0,
 }) =>
-    DiscoveryCluster(cellId: cellId, postCount: postCount, friendCount: friendCount);
+    DiscoveryCell(cellId: cellId, postCount: postCount, friendCount: friendCount, lat: 51.5, lng: -0.1);
 
 const _baseLat = 51.5;
 const _baseLng = -0.1;
@@ -138,7 +138,6 @@ void main() {
         expect(api.getDiscoveryCallCount, 1);
         final state = container.read(discoveryFetchProvider);
         expect(state.clusters.map((c) => c.cellId), containsAll(['cell1', 'cell2']));
-        expect(state.snapshotAt, DateTime.utc(2026, 1, 1));
         expect(state.lastFetchPosition, isNotNull);
       });
     });
@@ -265,24 +264,82 @@ void main() {
         expect(ids, isNot(contains('cell1')));
       });
 
-      test('snapshot and fetch position advance after a delta', () async {
+      test('empty delta produces zero notifications on discoveryFetchProvider', () async {
         final (:container, :api, :gps) = _setup();
         addTearDown(container.dispose);
 
-        api.fullResult = (clusters: [], snapshotAt: DateTime.utc(2026, 1, 1));
-        final newSnapshot = DateTime.utc(2026, 1, 2);
-        api.deltaResult = (changed: [], removedCellIds: [], snapshotAt: newSnapshot);
+        api.fullResult = (
+          clusters: [_cluster(cellId: 'c1')],
+          snapshotAt: DateTime.utc(2026, 1, 1),
+        );
+        api.deltaResult = (changed: [], removedCellIds: [], snapshotAt: DateTime.utc(2026, 1, 2));
 
         container.read(discoveryFetchProvider);
         gps.add(_pos(_baseLat, _baseLng));
         await pumpEventQueue();
 
+        var notifications = 0;
+        container.listen(discoveryFetchProvider, (_, _) => notifications++);
+
         gps.add(_pos(_nearLat, _nearLng));
         await pumpEventQueue();
 
-        final state = container.read(discoveryFetchProvider);
-        expect(state.snapshotAt, newSnapshot);
-        expect(state.lastFetchPosition!.latitude, closeTo(_nearLat, 0.0001));
+        expect(notifications, 0);
+      });
+
+      test('snapshot advances after empty delta: next since uses the new snapshot', () async {
+        final (:container, :api, :gps) = _setup();
+        addTearDown(container.dispose);
+
+        final snap1 = DateTime.utc(2026, 1, 1);
+        final snap2 = DateTime.utc(2026, 1, 2);
+        api.fullResult = (clusters: [], snapshotAt: snap1);
+        api.deltaResult = (changed: [], removedCellIds: [], snapshotAt: snap2);
+
+        container.read(discoveryFetchProvider);
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+
+        // First delta (empty): advances snapshot to snap2.
+        gps.add(_pos(_nearLat, _nearLng));
+        await pumpEventQueue();
+
+        // Second delta: since must be snap2, not snap1.
+        const step = (kMovementThresholdMetres + 50) / _metresPerDegLat;
+        gps.add(_pos(_nearLat + step, _nearLng));
+        await pumpEventQueue();
+
+        expect(api.lastChangedSince, snap2);
+      });
+
+      test('unchanged cluster instances are kept by reference after a partial delta', () async {
+        final (:container, :api, :gps) = _setup();
+        addTearDown(container.dispose);
+
+        final c1 = _cluster(cellId: 'c1');
+        final c2 = _cluster(cellId: 'c2');
+        api.fullResult = (clusters: [c1, c2], snapshotAt: DateTime.utc(2026, 1, 1));
+
+        container.read(discoveryFetchProvider);
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+
+        final c1AfterFull =
+            container.read(discoveryFetchProvider).clusters.firstWhere((c) => c.cellId == 'c1');
+
+        // Delta only updates c2; c1 is unchanged.
+        api.deltaResult = (
+          changed: [_cluster(cellId: 'c2', postCount: 10)],
+          removedCellIds: [],
+          snapshotAt: DateTime.utc(2026, 1, 2),
+        );
+
+        gps.add(_pos(_nearLat, _nearLng));
+        await pumpEventQueue();
+
+        final c1AfterDelta =
+            container.read(discoveryFetchProvider).clusters.firstWhere((c) => c.cellId == 'c1');
+        expect(identical(c1AfterFull, c1AfterDelta), isTrue);
       });
     });
 

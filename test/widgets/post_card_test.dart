@@ -3,8 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/models/comment.dart';
 import 'package:geo_social/models/post_stats.dart';
-import 'package:geo_social/providers/comments_provider.dart';
-import 'package:geo_social/providers/post_stats_provider.dart';
+import 'package:geo_social/providers/sources/comments_provider.dart';
+import 'package:geo_social/providers/sources/post_stats_provider.dart';
 import 'package:geo_social/widgets/posts/post_card.dart';
 
 import '../support/fixtures.dart';

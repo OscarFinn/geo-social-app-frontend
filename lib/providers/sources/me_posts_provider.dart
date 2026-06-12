@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../api/me_api.dart' as me_api;
-import '../models/post.dart';
+import '../../api/me_api.dart' as me_api;
+import '../../models/post.dart';
 import 'post_stats_provider.dart';
 
 class MePostsNotifier extends AsyncNotifier<List<Post>> {
