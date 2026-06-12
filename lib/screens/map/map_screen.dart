@@ -8,6 +8,7 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../../clustering/zoom_radius.dart';
 import '../../map_render/map_scene_renderer.dart';
+import '../../map_render/radius_expression.dart';
 import '../../map_render/map_sources.dart';
 import '../../models/discovery_cell.dart';
 import '../../models/post.dart';
@@ -113,8 +114,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       await c.addCircleLayer(
         kClustersSource,
         kClustersLayer,
-        const CircleLayerProperties(
-          circleRadius: [Expressions.get, 'radius'],
+        CircleLayerProperties(
+          circleRadius: clusterRadiusExpression(),
           circleColor: '#111111',
         ),
       );

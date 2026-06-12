@@ -53,7 +53,7 @@ class MapSceneRenderer {
         scene.clusters.isEmpty
             ? emptyFc()
             : featureCollection([
-                for (final c in scene.clusters) clusterFeature(c, scene.absorptionR),
+                for (final c in scene.clusters) clusterFeature(c, scene.centerLat),
               ]),
       );
       _appliedClusters = scene.clusters;

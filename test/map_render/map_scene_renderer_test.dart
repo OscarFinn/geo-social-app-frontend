@@ -89,7 +89,7 @@ void main() {
       final browseScene = MapScene(
         clusters: [_mc('a')],
         discovery: [_dc('d1')],
-        absorptionR: 100,
+        centerLat: 51.5,
       );
       await renderer.apply(browseScene);
       sink.calls.clear();
@@ -137,6 +137,42 @@ void main() {
 
       await renderer.apply(MapScene.empty);
       expect(sink.calls, isEmpty);
+    });
+
+    test('bin crossing with identical clusters → zero sends on second apply', () async {
+      // Regression: before Pass 4, a bin change meant different absorptionR →
+      // different baked radius property → send skipped only by structural diff.
+      // Now features carry bin-independent spreadPx, so zero sends is provable
+      // at the payload level too.
+      final sink = _RecordingGeoJsonSink();
+      final renderer = MapSceneRenderer(sink);
+
+      final clusters = [_mc('a', count: 3, spread: 25.0), _mc('b')];
+
+      // First apply (simulates bin N).
+      await renderer.apply(MapScene(clusters: clusters, centerLat: 51.5));
+      sink.calls.clear();
+
+      // Second apply (simulates bin N+1) — same clusters, same centerLat.
+      await renderer.apply(MapScene(clusters: clusters, centerLat: 51.5));
+      expect(sink.calls, isEmpty);
+    });
+
+    test('cluster feature contains spreadPx but not radius', () async {
+      final sink = _RecordingGeoJsonSink();
+      final renderer = MapSceneRenderer(sink);
+
+      await renderer.apply(MapScene(
+        clusters: [_mc('a', count: 2, spread: 30.0)],
+        centerLat: 51.5,
+      ));
+
+      expect(sink.calls, hasLength(1));
+      final features =
+          (sink.calls.first.$2['features'] as List).cast<Map<String, dynamic>>();
+      final props = features.first['properties'] as Map<String, dynamic>;
+      expect(props.containsKey('spreadPx'), isTrue);
+      expect(props.containsKey('radius'), isFalse);
     });
   });
 }

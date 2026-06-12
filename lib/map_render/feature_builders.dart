@@ -1,10 +1,10 @@
 import '../clustering/marker_cluster.dart';
-import '../clustering/zoom_radius.dart';
 import '../models/discovery_cell.dart';
 import '../models/post.dart';
 import '../utils/geo_utils.dart';
+import 'radius_expression.dart';
 
-Map<String, dynamic> clusterFeature(MarkerCluster c, double absorptionR) => {
+Map<String, dynamic> clusterFeature(MarkerCluster c, double centerLat) => {
       'type': 'Feature',
       'id': c.seed.id,
       'geometry': {
@@ -13,7 +13,7 @@ Map<String, dynamic> clusterFeature(MarkerCluster c, double absorptionR) => {
       },
       'properties': {
         if (c.count > 1) 'count': c.count.toString(),
-        'radius': clusterMarkerRadius(spread: c.spread, absorptionRadius: absorptionR),
+        'spreadPx': spreadPxFromMetres(c.spread, centerLat),
       },
     };
 

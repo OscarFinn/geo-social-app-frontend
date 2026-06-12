@@ -8,14 +8,17 @@ class MapScene {
     this.discovery = const [],
     this.feedPins = const [],
     this.activePostId,
-    this.absorptionR = 0,
+    this.centerLat = 0,
   });
 
   final List<MarkerCluster> clusters;
   final List<DiscoveryCell> discovery;
   final List<Post> feedPins;
   final String? activePostId;
-  final double absorptionR;
+
+  // Latitude of the projection origin used when building the cluster index.
+  // Passed to feature builders so spreadPx is lat-correct per cluster.
+  final double centerLat;
 
   static const empty = MapScene();
 }
