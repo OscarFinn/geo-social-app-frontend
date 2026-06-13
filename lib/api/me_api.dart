@@ -14,6 +14,11 @@ Future<(List<Post>, Map<String, PostStats>)> getMyPosts({
   return _parsePostList(response.data as List);
 }
 
+Future<(List<Post>, Map<String, PostStats>)> getDrafts() async {
+  final response = await dio.get('/me/drafts');
+  return _parsePostList(response.data as List);
+}
+
 Future<List<DeletedPostSummary>> getDeletedPosts() async {
   final response = await dio.get('/me/posts/deleted');
   return (response.data as List)

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/comment.dart';
 import '../../models/post.dart';
+import '../../models/visibility.dart' as post_visibility;
 import '../../providers/sources/auth_provider.dart';
 import '../../providers/sources/comments_provider.dart';
 import '../../utils/time_utils.dart';
@@ -13,10 +14,12 @@ class PostCard extends ConsumerWidget {
     super.key,
     required this.post,
     this.onDeleted,
+    this.onEdited,
   });
 
   final Post post;
   final void Function(String postId)? onDeleted;
+  final void Function(Post post)? onEdited;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -30,13 +33,17 @@ class PostCard extends ConsumerWidget {
           child: ListView(
             padding: EdgeInsets.zero,
             children: [
-              _Header(displayName: post.displayName ?? post.username),
+              _Header(
+              displayName: post.displayName ?? post.username,
+              visibility: post.visibility,
+              isOwnPost: isOwnPost,
+            ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 child: Text(post.body),
               ),
               _Timestamp(pinnedAt: post.pinnedAt, publishedAt: post.publishedAt),
-              PostActionBar(post: post, onDeleted: onDeleted),
+              PostActionBar(post: post, onDeleted: onDeleted, onEdited: onEdited),
               const Divider(),
               ...commentsState.when(
                 loading: () => [
@@ -86,9 +93,21 @@ class PostCard extends ConsumerWidget {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.displayName});
+  const _Header({
+    required this.displayName,
+    required this.visibility,
+    required this.isOwnPost,
+  });
 
   final String displayName;
+  final post_visibility.Visibility visibility;
+  final bool isOwnPost;
+
+  IconData get _visibilityIcon => switch (visibility) {
+        post_visibility.Visibility.public => Icons.public,
+        post_visibility.Visibility.friends => Icons.group,
+        post_visibility.Visibility.private => Icons.lock,
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -99,6 +118,10 @@ class _Header extends StatelessWidget {
           const CircleAvatar(radius: 16, child: Icon(Icons.person, size: 16)),
           const SizedBox(width: 8),
           Text(displayName, style: const TextStyle(fontWeight: FontWeight.bold)),
+          if (isOwnPost) ...[
+            const SizedBox(width: 6),
+            Icon(_visibilityIcon, size: 14, color: Colors.grey[600]),
+          ],
         ],
       ),
     );

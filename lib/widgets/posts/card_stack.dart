@@ -18,6 +18,7 @@ class CardStack extends StatefulWidget {
     required this.onDismiss,
     this.onCardChanged,
     this.onPostDeleted,
+    this.onPostEdited,
     this.initialIndex = 0,
   });
 
@@ -27,6 +28,7 @@ class CardStack extends StatefulWidget {
   final VoidCallback onDismiss;
   final void Function(int index)? onCardChanged;
   final void Function(String postId)? onPostDeleted;
+  final void Function(Post post)? onPostEdited;
 
   @override
   State<CardStack> createState() => _CardStackState();
@@ -90,6 +92,7 @@ class _CardStackState extends State<CardStack> {
         posts: widget.posts,
         index: _index,
         onPostDeleted: widget.onPostDeleted,
+        onPostEdited: widget.onPostEdited,
       ),
     );
   }
@@ -100,11 +103,13 @@ class _CardStackLayout extends StatelessWidget {
     required this.posts,
     required this.index,
     this.onPostDeleted,
+    this.onPostEdited,
   });
 
   final List<Post> posts;
   final int index;
   final void Function(String postId)? onPostDeleted;
+  final void Function(Post post)? onPostEdited;
 
   @override
   Widget build(BuildContext context) {
@@ -118,7 +123,11 @@ class _CardStackLayout extends StatelessWidget {
           _fanCard(offset: const Offset(3, 3)),
         Card(
           margin: EdgeInsets.zero,
-          child: PostCard(post: posts[index], onDeleted: onPostDeleted),
+          child: PostCard(
+            post: posts[index],
+            onDeleted: onPostDeleted,
+            onEdited: onPostEdited,
+          ),
         ),
       ],
     );

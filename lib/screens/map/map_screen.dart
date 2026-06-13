@@ -423,6 +423,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       onPostDeleted: (postId) {
         ref.read(feedProvider(feedKey).notifier).removePost(postId);
       },
+      onPostEdited: (post) {
+        ref.read(feedProvider(feedKey).notifier).updatePost(post);
+      },
     );
   }
 
@@ -445,6 +448,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         sectionHeader: const _ProfileHeader(),
         onPostDeleted: (postId) {
           ref.read(mePostsProvider.notifier).removePost(postId);
+        },
+        onPostEdited: (post) {
+          ref.read(mePostsProvider.notifier).updatePost(post);
         },
       ),
     );

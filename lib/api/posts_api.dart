@@ -145,8 +145,19 @@ Future<String> createPost({
   return response.data['id'] as String;
 }
 
+Future<void> editPost(String id, {String? body, Visibility? visibility}) =>
+    dio.patch('/posts/$id', data: {
+      if (body != null) 'body': body,
+      if (visibility != null) 'visibility': visibility.toJson(),
+    });
+
 Future<void> deletePost(String id) =>
     dio.delete('/posts/$id');
+
+Future<String> publishPost(String id) async {
+  final response = await dio.post('/posts/$id/publish');
+  return response.data['id'] as String;
+}
 
 Future<void> restorePost(String id) =>
     dio.post('/posts/$id/restore');

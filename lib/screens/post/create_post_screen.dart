@@ -13,6 +13,7 @@ import '../../models/visibility.dart' as post_visibility;
 import '../../providers/sources/auth_provider.dart';
 import '../../providers/sources/location_provider.dart';
 import '../../utils/geo_utils.dart';
+import '../../widgets/posts/visibility_selector.dart';
 
 const _maxLength = 500;
 const _maxPinDistanceMetres = 40.0;
@@ -177,8 +178,13 @@ class PostFormStep extends StatefulWidget {
   final LatLng position;
   final VoidCallback onBack;
 
-  // Null while a submit is in flight — disables the post button.
-  final Future<void> Function(String body, LatLng position)? onSubmit;
+  // Null while a submit is in flight — disables both action buttons.
+  final Future<void> Function(
+    String body,
+    LatLng position,
+    post_visibility.Visibility visibility,
+    bool publish,
+  )? onSubmit;
 
   @override
   State<PostFormStep> createState() => _PostFormStepState();
@@ -186,6 +192,7 @@ class PostFormStep extends StatefulWidget {
 
 class _PostFormStepState extends State<PostFormStep> {
   final _bodyController = TextEditingController();
+  post_visibility.Visibility _visibility = post_visibility.Visibility.public;
   bool _submitting = false;
 
   @override
@@ -194,11 +201,11 @@ class _PostFormStepState extends State<PostFormStep> {
     super.dispose();
   }
 
-  Future<void> _handleSubmit() async {
+  Future<void> _handleSubmit({required bool publish}) async {
     final onSubmit = widget.onSubmit;
     if (onSubmit == null) return;
     setState(() => _submitting = true);
-    await onSubmit(_bodyController.text.trim(), widget.position);
+    await onSubmit(_bodyController.text.trim(), widget.position, _visibility, publish);
     if (mounted) setState(() => _submitting = false);
   }
 
@@ -209,7 +216,7 @@ class _PostFormStepState extends State<PostFormStep> {
 
     final body = _bodyController.text;
     final remaining = _maxLength - body.length;
-    final canPost = body.trim().isNotEmpty && !_submitting && widget.onSubmit != null;
+    final canAct = body.trim().isNotEmpty && !_submitting && widget.onSubmit != null;
     final mapHeight = MediaQuery.of(context).size.height * 0.35;
 
     return Scaffold(
@@ -270,6 +277,13 @@ class _PostFormStepState extends State<PostFormStep> {
               ),
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: VisibilitySelector(
+              value: _visibility,
+              onChanged: (v) => setState(() => _visibility = v),
+            ),
+          ),
           SafeArea(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
@@ -282,9 +296,15 @@ class _PostFormStepState extends State<PostFormStep> {
                         ),
                   ),
                   const Spacer(),
+                  TextButton(
+                    key: const Key('draft-button'),
+                    onPressed: canAct ? () => _handleSubmit(publish: false) : null,
+                    child: const Text('Save as draft'),
+                  ),
+                  const SizedBox(width: 8),
                   ElevatedButton(
                     key: const Key('post-button'),
-                    onPressed: canPost ? _handleSubmit : null,
+                    onPressed: canAct ? () => _handleSubmit(publish: true) : null,
                     child: _submitting
                         ? const SizedBox(
                             width: 16,
@@ -310,14 +330,30 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
   LatLng? _selectedPosition;
   bool _submitting = false;
 
-  Future<void> _submit(String body, LatLng position) async {
+  Future<void> _submit(
+    String body,
+    LatLng position,
+    post_visibility.Visibility visibility,
+    bool publish,
+  ) async {
     setState(() => _submitting = true);
     try {
       final id = await createPost(
         body: body,
         lat: position.latitude,
         lng: position.longitude,
+        visibility: visibility,
+        publish: publish,
       );
+      if (!publish) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Saved to drafts')),
+          );
+          context.pop();
+        }
+        return;
+      }
       // Build the created post optimistically and hand it back to the map so it
       // can open straight onto it. username is a placeholder — the next feed
       // load replaces it with the server's value.
@@ -329,7 +365,7 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
         lat: position.latitude,
         lng: position.longitude,
         postType: PostType.textOnly,
-        visibility: post_visibility.Visibility.public,
+        visibility: visibility,
         pinnedAt: DateTime.now().toUtc(),
         isFriend: false,
       );

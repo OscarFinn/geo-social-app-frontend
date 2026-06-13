@@ -222,6 +222,78 @@ void main() {
       });
     });
 
+    group('given a post is updated', () {
+      test('when updated, then the matching post is replaced', () async {
+        final posts = [_post('1'), _post('2')];
+        final stats = {'1': _stats('1'), '2': _stats('2')};
+        final container =
+            _containerWith(FakeFeedApi(feedResult: (posts, stats, null)));
+        addTearDown(container.dispose);
+
+        final notifier = container.read(feedProvider(_key).notifier);
+        await notifier.whenLoaded;
+
+        notifier.updatePost(buildPost(id: '1', body: 'updated body'));
+
+        final state = container.read(feedProvider(_key));
+        expect(state.posts[0].body, 'updated body');
+        expect(state.posts[1].id, '2');
+      });
+
+      test('when updated, then sibling posts are the same instance', () async {
+        final p2 = _post('2');
+        final posts = [_post('1'), p2];
+        final stats = {'1': _stats('1'), '2': _stats('2')};
+        final container =
+            _containerWith(FakeFeedApi(feedResult: (posts, stats, null)));
+        addTearDown(container.dispose);
+
+        final notifier = container.read(feedProvider(_key).notifier);
+        await notifier.whenLoaded;
+
+        notifier.updatePost(buildPost(id: '1', body: 'updated'));
+
+        final state = container.read(feedProvider(_key));
+        expect(identical(state.posts[1], p2), true);
+      });
+
+      test('when updated with the same instance, then state object is unchanged',
+          () async {
+        final posts = [_post('1'), _post('2')];
+        final stats = {'1': _stats('1'), '2': _stats('2')};
+        final container =
+            _containerWith(FakeFeedApi(feedResult: (posts, stats, null)));
+        addTearDown(container.dispose);
+
+        final notifier = container.read(feedProvider(_key).notifier);
+        await notifier.whenLoaded;
+
+        final before = container.read(feedProvider(_key));
+        notifier.updatePost(before.posts[0]);
+
+        final after = container.read(feedProvider(_key));
+        expect(identical(before, after), true);
+      });
+
+      test('when updated with unknown id, then state object is unchanged',
+          () async {
+        final posts = [_post('1')];
+        final stats = {'1': _stats('1')};
+        final container =
+            _containerWith(FakeFeedApi(feedResult: (posts, stats, null)));
+        addTearDown(container.dispose);
+
+        final notifier = container.read(feedProvider(_key).notifier);
+        await notifier.whenLoaded;
+
+        final before = container.read(feedProvider(_key));
+        notifier.updatePost(buildPost(id: 'unknown'));
+
+        final after = container.read(feedProvider(_key));
+        expect(identical(before, after), true);
+      });
+    });
+
     group('given a poll with new posts available', () {
       test('when polled, then newPostsAvailable reflects the count', () async {
         final posts = [_post('1')];

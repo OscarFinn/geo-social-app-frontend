@@ -228,6 +228,16 @@ class FeedNotifier extends Notifier<FeedState> {
     ));
   }
 
+  void updatePost(Post updated) {
+    final posts = state.posts;
+    final idx = posts.indexWhere((p) => p.id == updated.id);
+    if (idx < 0) return;
+    if (identical(posts[idx], updated)) return;
+    final next = [...posts];
+    next[idx] = updated;
+    _set(state.copyWith(posts: next));
+  }
+
   void _set(FeedState next) {
     if (!_disposed) state = next;
   }

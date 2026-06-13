@@ -5,16 +5,19 @@ import '../../api/posts_api.dart' as posts_api;
 import '../../models/post.dart';
 import '../../providers/sources/auth_provider.dart';
 import '../../providers/sources/post_stats_provider.dart';
+import 'edit_post_sheet.dart';
 
 class PostActionBar extends ConsumerWidget {
   const PostActionBar({
     super.key,
     required this.post,
     this.onDeleted,
+    this.onEdited,
   });
 
   final Post post;
   final void Function(String postId)? onDeleted;
+  final void Function(Post post)? onEdited;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -29,6 +32,26 @@ class PostActionBar extends ConsumerWidget {
       children: [
         const Spacer(),
         if (isOwnPost) ...[
+          IconButton(
+            iconSize: 16,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(),
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: () {
+              final height =
+                  MediaQuery.of(context).size.height * 0.75;
+              showModalBottomSheet<void>(
+                context: context,
+                isScrollControlled: true,
+                constraints: BoxConstraints(maxHeight: height),
+                builder: (_) => EditPostSheet(
+                  post: post,
+                  onEdited: (updated) => onEdited?.call(updated),
+                ),
+              );
+            },
+          ),
+          const SizedBox(width: 8),
           IconButton(
             iconSize: 16,
             padding: EdgeInsets.zero,

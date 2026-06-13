@@ -1,3 +1,4 @@
+import 'package:geo_social/models/deleted_post_summary.dart';
 import 'package:geo_social/models/post.dart';
 import 'package:geo_social/models/post_type.dart';
 import 'package:geo_social/models/visibility.dart';
@@ -33,4 +34,19 @@ Post buildPost({
       imageUrl: imageUrl,
       avatarUrl: avatarUrl,
       displayName: displayName,
+    );
+
+DeletedPostSummary buildDeletedPostSummary({
+  String id = '1',
+  String preview = 'preview',
+  DateTime? pinnedAt,
+  DateTime? deletedAt,
+  String? firstImage,
+}) =>
+    DeletedPostSummary(
+      id: id,
+      preview: preview,
+      pinnedAt: pinnedAt ?? DateTime(2026, 5, 26, 12),
+      deletedAt: deletedAt ?? DateTime(2026, 6, 1, 12),
+      firstImage: firstImage,
     );

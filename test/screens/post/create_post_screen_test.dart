@@ -2,13 +2,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geo_social/models/visibility.dart' as post_visibility;
 import 'package:geo_social/providers/sources/auth_provider.dart';
 import 'package:geo_social/screens/post/create_post_screen.dart';
 import 'package:geo_social/utils/geo_utils.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 // Mounts the post form directly at a known position, bypassing the map step.
-Widget buildPostForm(LatLng position) {
+Widget buildPostForm(
+  LatLng position, {
+  Future<void> Function(
+          String body,
+          LatLng position,
+          post_visibility.Visibility visibility,
+          bool publish)?
+      onSubmit,
+}) {
   return ProviderScope(
     overrides: [
       authProvider.overrideWith(() {
@@ -20,7 +29,7 @@ Widget buildPostForm(LatLng position) {
       home: PostFormStep(
         position: position,
         onBack: () {},
-        onSubmit: (_, _) async {},
+        onSubmit: onSubmit ?? (_, _, _, _) async {},
       ),
     ),
   );
@@ -112,7 +121,7 @@ void main() {
         home: PostFormStep(
           position: position,
           onBack: () => backCalled = true,
-          onSubmit: (_, _) async {},
+          onSubmit: (_, _, _, _) async {},
         ),
       ),
     ));
@@ -129,7 +138,7 @@ void main() {
         home: PostFormStep(
           position: position,
           onBack: () {},
-          onSubmit: (body, pos) async {
+          onSubmit: (body, pos, _, _) async {
             submittedBody = body;
             submittedPosition = pos;
           },
@@ -144,5 +153,68 @@ void main() {
 
     expect(submittedBody, 'test post');
     expect(submittedPosition, position);
+  });
+
+  testWidgets('visibility defaults to public', (tester) async {
+    post_visibility.Visibility? submitted;
+    await tester.pumpWidget(buildPostForm(
+      position,
+      onSubmit: (_, _, visibility, _) async => submitted = visibility,
+    ));
+
+    await tester.enterText(find.byKey(const Key('body-field')), 'hello');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('post-button')));
+    await tester.pump();
+
+    expect(submitted, post_visibility.Visibility.public);
+  });
+
+  testWidgets('selecting private passes Visibility.private to onSubmit',
+      (tester) async {
+    post_visibility.Visibility? submitted;
+    await tester.pumpWidget(buildPostForm(
+      position,
+      onSubmit: (_, _, visibility, _) async => submitted = visibility,
+    ));
+
+    await tester.tap(find.text('Private'));
+    await tester.pump();
+    await tester.enterText(find.byKey(const Key('body-field')), 'hello');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('post-button')));
+    await tester.pump();
+
+    expect(submitted, post_visibility.Visibility.private);
+  });
+
+  testWidgets('Save as draft calls onSubmit with publish: false', (tester) async {
+    bool? publishValue;
+    await tester.pumpWidget(buildPostForm(
+      position,
+      onSubmit: (_, _, _, publish) async => publishValue = publish,
+    ));
+
+    await tester.enterText(find.byKey(const Key('body-field')), 'draft text');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('draft-button')));
+    await tester.pump();
+
+    expect(publishValue, false);
+  });
+
+  testWidgets('Post button calls onSubmit with publish: true', (tester) async {
+    bool? publishValue;
+    await tester.pumpWidget(buildPostForm(
+      position,
+      onSubmit: (_, _, _, publish) async => publishValue = publish,
+    ));
+
+    await tester.enterText(find.byKey(const Key('body-field')), 'post text');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('post-button')));
+    await tester.pump();
+
+    expect(publishValue, true);
   });
 }

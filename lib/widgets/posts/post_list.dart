@@ -10,12 +10,14 @@ class PostList extends StatelessWidget {
     required this.scrollController,
     required this.onTap,
     this.onPostDeleted,
+    this.onPostEdited,
   });
 
   final List<Post> posts;
   final ScrollController scrollController;
   final void Function(int index) onTap;
   final void Function(String postId)? onPostDeleted;
+  final void Function(Post post)? onPostEdited;
 
   @override
   Widget build(BuildContext context) {
@@ -28,6 +30,7 @@ class PostList extends StatelessWidget {
         post: posts[index],
         onTap: () => onTap(index),
         onDeleted: onPostDeleted,
+        onEdited: onPostEdited,
       ),
     );
   }

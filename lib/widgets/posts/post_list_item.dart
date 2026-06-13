@@ -10,11 +10,13 @@ class PostListItem extends StatelessWidget {
     required this.post,
     required this.onTap,
     this.onDeleted,
+    this.onEdited,
   });
 
   final Post post;
   final VoidCallback onTap;
   final void Function(String postId)? onDeleted;
+  final void Function(Post post)? onEdited;
 
   @override
   Widget build(BuildContext context) {
@@ -50,7 +52,7 @@ class PostListItem extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
             ),
             const SizedBox(height: 4),
-            PostActionBar(post: post, onDeleted: onDeleted),
+            PostActionBar(post: post, onDeleted: onDeleted, onEdited: onEdited),
           ],
         ),
       ),

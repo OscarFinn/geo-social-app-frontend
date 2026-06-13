@@ -14,6 +14,7 @@ class PostPanel extends StatefulWidget {
     required this.onReturnToDefault,
     required this.onCentreOnPost,
     this.onPostDeleted,
+    this.onPostEdited,
     this.sectionHeader,
     this.startInCardView = false,
   });
@@ -23,6 +24,7 @@ class PostPanel extends StatefulWidget {
   final VoidCallback onReturnToDefault;
   final void Function(Post post) onCentreOnPost;
   final void Function(String postId)? onPostDeleted;
+  final void Function(Post post)? onPostEdited;
   final Widget? sectionHeader;
 
   // Open straight into the card view (used after creating a post, which lands
@@ -119,6 +121,7 @@ class _PostPanelState extends State<PostPanel> {
                           scrollController: _scrollController,
                           onTap: _openCard,
                           onPostDeleted: widget.onPostDeleted,
+                          onPostEdited: widget.onPostEdited,
                         ),
                       )
                 : CardStack(
@@ -128,6 +131,7 @@ class _PostPanelState extends State<PostPanel> {
                     onDismiss: _backToList,
                     onCardChanged: _onCardChanged,
                     onPostDeleted: widget.onPostDeleted,
+                    onPostEdited: widget.onPostEdited,
                   ),
           ),
         ],
