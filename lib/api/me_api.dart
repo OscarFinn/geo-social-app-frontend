@@ -1,7 +1,26 @@
 import '../models/deleted_post_summary.dart';
+import '../models/me_profile.dart';
 import '../models/post.dart';
 import '../models/post_stats.dart';
 import 'client.dart';
+
+Future<MeProfile> getMe() async {
+  final response = await dio.get('/me');
+  return MeProfile.fromJson(response.data as Map<String, dynamic>);
+}
+
+Future<MeProfile> updateMe({
+  String? displayName,
+  String? bio,
+  String? avatarUrl,
+}) async {
+  final response = await dio.patch('/me', data: {
+    if (displayName != null) 'display_name': displayName,
+    if (bio != null) 'bio': bio,
+    if (avatarUrl != null) 'avatar_url': avatarUrl,
+  });
+  return MeProfile.fromJson(response.data as Map<String, dynamic>);
+}
 
 Future<(List<Post>, Map<String, PostStats>)> getMyPosts({
   int limit = 50,
