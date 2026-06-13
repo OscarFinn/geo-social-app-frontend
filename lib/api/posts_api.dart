@@ -145,6 +145,20 @@ Future<String> createPost({
   return response.data['id'] as String;
 }
 
+Future<(List<Post>, Map<String, PostStats>)> getPostsByIds(
+  List<String> ids, {
+  required double lat,
+  required double lng,
+}) async {
+  final response = await dio.post('/posts/by-ids', data: {
+    'ids': ids,
+    'lat': lat,
+    'lng': lng,
+  });
+  return _parsePostList(
+      (response.data as Map<String, dynamic>)['posts'] as List);
+}
+
 Future<void> editPost(String id, {String? body, Visibility? visibility}) =>
     dio.patch('/posts/$id', data: {
       if (body != null) 'body': body,
