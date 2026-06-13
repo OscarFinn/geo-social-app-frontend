@@ -22,8 +22,15 @@ import '../../providers/sources/me_posts_provider.dart';
 import '../../providers/sources/readable_points_provider.dart';
 import '../../utils/geo_utils.dart';
 import '../../utils/h3_utils.dart';
+import '../../providers/scene/panel_stack_provider.dart';
+import '../../widgets/panel/panel_region.dart';
 import '../../widgets/posts/post_panel.dart';
 import '../filter/filter_sheet.dart';
+import '../profile/drafts_screen.dart';
+import '../profile/edit_profile_screen.dart';
+import '../profile/friends_screen.dart';
+import '../profile/recently_deleted_screen.dart';
+import '../profile/user_profile_screen.dart';
 
 const _panelHeightFraction = 0.75;
 
@@ -260,7 +267,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final apiKey = dotenv.env['MAPTILER_API_KEY']!;
     final styleUrl = 'https://api.maptiler.com/maps/streets-v2/style.json?key=$apiKey';
     final mode = ref.watch(mapModeProvider);
+    final panelStack = ref.watch(panelStackProvider);
     final currentZoomBin = ref.watch(zoomBinProvider);
+
+    // A panel is open if the legacy MapMode switch shows one, or the new
+    // provider-driven panel stack has an entry. Both lock the map + hide FABs.
+    final panelOpen = mode is! BrowseMode || panelStack.isNotEmpty;
 
     // One-shot first-fix camera centring.
     ref.listen(locationProvider, (_, next) {
@@ -296,11 +308,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             myLocationEnabled: true,
             myLocationTrackingMode: MyLocationTrackingMode.none,
             trackCameraPosition: true,
-            scrollGesturesEnabled: mode is BrowseMode,
-            zoomGesturesEnabled: mode is BrowseMode,
-            rotateGesturesEnabled: mode is BrowseMode,
-            tiltGesturesEnabled: mode is BrowseMode,
-            doubleClickZoomEnabled: mode is BrowseMode,
+            scrollGesturesEnabled: !panelOpen,
+            zoomGesturesEnabled: !panelOpen,
+            rotateGesturesEnabled: !panelOpen,
+            tiltGesturesEnabled: !panelOpen,
+            doubleClickZoomEnabled: !panelOpen,
             onMapCreated: _onMapCreated,
             onStyleLoadedCallback: _onStyleLoaded,
             onCameraIdle: _onCameraIdle,
@@ -331,7 +343,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               ),
             ),
           ),
-          if (mode is BrowseMode) ...[
+          if (!panelOpen) ...[
             Positioned(
               right: 16,
               bottom: 100 + MediaQuery.of(context).padding.bottom,
@@ -391,10 +403,31 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                 ProfilePanelMode() => _buildProfilePanel(),
               },
             ),
+          // New provider-driven panel surface, layered above the legacy switch.
+          // Self-hides when the stack is empty.
+          if (panelStack.isNotEmpty)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: stackHeight,
+              child: PanelRegion(builder: _panelEntry),
+            ),
         ],
       ),
     );
   }
+
+  Widget _panelEntry(BuildContext context, PanelEntry entry) => switch (entry) {
+        FriendsEntry() => const FriendsScreen(),
+        DraftsEntry() => const DraftsScreen(),
+        RecentlyDeletedEntry() => const RecentlyDeletedScreen(),
+        EditProfileEntry() => const EditProfileScreen(),
+        UserProfileEntry(:final userId) => UserProfileScreen(userId: userId),
+        // Own profile is still served by the legacy ProfilePanelMode during the
+        // transition; nothing pushes ProfileEntry yet.
+        ProfileEntry() => const SizedBox.shrink(),
+      };
 
   Widget _buildCellPanel(FeedKey feedKey, bool openInCardMode) {
     final feedState = ref.watch(feedProvider(feedKey));
