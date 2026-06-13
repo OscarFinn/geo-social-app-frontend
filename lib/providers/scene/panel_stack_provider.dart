@@ -1,0 +1,119 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+// ── PanelEntry ──────────────────────────────────────────────────────────────
+//
+// One screen on the panel stack — the *navigational* history rendered over the
+// persistent map. Spatial view-state (zoom bin, pan, card swipe) is NOT modelled
+// here; it lives inside each entry's widget. Only discrete drills (open a post,
+// open a profile) are stack entries — see §1 of docs/panels_and_screens_plan.md.
+
+sealed class PanelEntry {
+  const PanelEntry();
+}
+
+/// The current user's own profile.
+class ProfileEntry extends PanelEntry {
+  const ProfileEntry();
+
+  @override
+  bool operator ==(Object other) => other is ProfileEntry;
+
+  @override
+  int get hashCode => runtimeType.hashCode;
+}
+
+/// Another user's profile.
+class UserProfileEntry extends PanelEntry {
+  const UserProfileEntry(this.userId);
+
+  final String userId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is UserProfileEntry && other.userId == userId;
+
+  @override
+  int get hashCode => Object.hash(runtimeType, userId);
+}
+
+/// The friends list (friends + requests).
+class FriendsEntry extends PanelEntry {
+  const FriendsEntry();
+
+  @override
+  bool operator ==(Object other) => other is FriendsEntry;
+
+  @override
+  int get hashCode => runtimeType.hashCode;
+}
+
+/// The current user's drafts.
+class DraftsEntry extends PanelEntry {
+  const DraftsEntry();
+
+  @override
+  bool operator ==(Object other) => other is DraftsEntry;
+
+  @override
+  int get hashCode => runtimeType.hashCode;
+}
+
+/// The current user's recently-deleted posts.
+class RecentlyDeletedEntry extends PanelEntry {
+  const RecentlyDeletedEntry();
+
+  @override
+  bool operator ==(Object other) => other is RecentlyDeletedEntry;
+
+  @override
+  int get hashCode => runtimeType.hashCode;
+}
+
+/// Edit the current user's profile.
+class EditProfileEntry extends PanelEntry {
+  const EditProfileEntry();
+
+  @override
+  bool operator ==(Object other) => other is EditProfileEntry;
+
+  @override
+  int get hashCode => runtimeType.hashCode;
+}
+
+// ── PanelStackNotifier ──────────────────────────────────────────────────────
+//
+// The single source of truth for what is shown over the map. Empty = browse
+// (no panel). All push/pop logic is pure so it's unit-testable without widgets;
+// the declarative Navigator and the map-screen PopScope are dumb reflectors of
+// this state.
+
+class PanelStackNotifier extends Notifier<List<PanelEntry>> {
+  @override
+  List<PanelEntry> build() => const [];
+
+  /// Drill into a new screen. Re-pushing the current top is a no-op (re-tapping
+  /// the thing you're already on); pushing an entry equal to a *deeper* one is
+  /// allowed — that's genuine A → B → A history.
+  void push(PanelEntry entry) {
+    if (state.isNotEmpty && state.last == entry) return;
+    state = [...state, entry];
+  }
+
+  /// Back one level. No-op on an empty stack.
+  void pop() {
+    if (state.isEmpty) return;
+    state = state.sublist(0, state.length - 1);
+  }
+
+  /// Close the panel entirely (back to browse).
+  void collapse() {
+    if (state.isEmpty) return;
+    state = const [];
+  }
+}
+
+final panelStackProvider =
+    NotifierProvider<PanelStackNotifier, List<PanelEntry>>(
+  PanelStackNotifier.new,
+  name: 'panelStack',
+);
