@@ -5,6 +5,11 @@ import '../../models/post.dart';
 import '../../models/post_stats.dart';
 import 'post_stats_provider.dart';
 
+/// The server caps `/posts/by-ids` at 50 ids per request; callers must not
+/// exceed it. Larger clusters show their top-ranked 50 (members are sorted
+/// seed-first); pagination / "load more" is a follow-up.
+const kPostsByIdsLimit = 50;
+
 abstract class ClusterPostsApi {
   Future<(List<Post>, Map<String, PostStats>)> getPostsByIds(
     List<String> ids, {
@@ -41,6 +46,7 @@ class ClusterPostsNotifier extends AsyncNotifier<List<Post>> {
       state = const AsyncValue.data([]);
       return;
     }
+    state = const AsyncValue.loading();
     final (posts, stats) = await ref
         .read(clusterPostsApiProvider)
         .getPostsByIds(ids, lat: lat, lng: lng);

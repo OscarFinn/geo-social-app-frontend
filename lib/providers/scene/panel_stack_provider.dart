@@ -80,6 +80,30 @@ class EditProfileEntry extends PanelEntry {
   int get hashCode => runtimeType.hashCode;
 }
 
+/// A drilled-into cluster's member posts (list ↔ card). Identified by its seed
+/// id — re-tapping the same cluster is a no-op. [memberIds] + [lat]/[lng] are the
+/// load arguments, carried so the panel can fetch the posts on mount.
+class ClusterEntry extends PanelEntry {
+  const ClusterEntry({
+    required this.seedId,
+    required this.memberIds,
+    required this.lat,
+    required this.lng,
+  });
+
+  final String seedId;
+  final List<String> memberIds;
+  final double lat;
+  final double lng;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ClusterEntry && other.seedId == seedId;
+
+  @override
+  int get hashCode => Object.hash(runtimeType, seedId);
+}
+
 // ── PanelStackNotifier ──────────────────────────────────────────────────────
 //
 // The single source of truth for what is shown over the map. Empty = browse

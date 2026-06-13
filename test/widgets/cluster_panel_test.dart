@@ -1,0 +1,99 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:geo_social/models/post.dart';
+import 'package:geo_social/models/post_stats.dart';
+import 'package:geo_social/providers/scene/panel_stack_provider.dart';
+import 'package:geo_social/providers/sources/cluster_posts_provider.dart';
+import 'package:geo_social/widgets/panel/cluster_panel.dart';
+import 'package:geo_social/widgets/posts/post_panel.dart';
+
+import '../support/fixtures.dart';
+
+class _FakeClusterPostsApi implements ClusterPostsApi {
+  _FakeClusterPostsApi(this.posts);
+
+  final List<Post> posts;
+  List<String>? lastIds;
+
+  @override
+  Future<(List<Post>, Map<String, PostStats>)> getPostsByIds(
+    List<String> ids, {
+    required double lat,
+    required double lng,
+  }) async {
+    lastIds = ids;
+    return (posts, const <String, PostStats>{});
+  }
+}
+
+Future<ProviderContainer> _pump(
+  WidgetTester tester,
+  List<Post> posts, {
+  List<String> memberIds = const ['p1', 'p2'],
+  _FakeClusterPostsApi? api,
+}) async {
+  final container = ProviderContainer(
+    overrides: [
+      clusterPostsApiProvider
+          .overrideWithValue(api ?? _FakeClusterPostsApi(posts)),
+    ],
+  );
+  addTearDown(container.dispose);
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        home: Scaffold(
+          body: ClusterPanel(memberIds: memberIds, lat: 51.5, lng: -0.1),
+        ),
+      ),
+    ),
+  );
+  return container;
+}
+
+void main() {
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+
+  group('ClusterPanel', () {
+    testWidgets('loads its member posts on mount and renders a PostPanel',
+        (tester) async {
+      await _pump(tester, [buildPost(id: 'p1'), buildPost(id: 'p2')]);
+      await tester.pumpAndSettle();
+      expect(find.byType(PostPanel), findsOneWidget);
+    });
+
+    testWidgets('caps the load at 50 ids (server limit) for large clusters',
+        (tester) async {
+      final api = _FakeClusterPostsApi([buildPost(id: 'id0')]);
+      await _pump(
+        tester,
+        const [],
+        memberIds: List.generate(60, (i) => 'id$i'),
+        api: api,
+      );
+      await tester.pumpAndSettle();
+      expect(api.lastIds, hasLength(50));
+    });
+
+    testWidgets('dismiss pops the panel stack', (tester) async {
+      final c = await _pump(tester, [buildPost(id: 'p1')]);
+      c.read(panelStackProvider.notifier).push(
+            const ClusterEntry(
+              seedId: 'p1',
+              memberIds: ['p1'],
+              lat: 51.5,
+              lng: -0.1,
+            ),
+          );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pumpAndSettle();
+
+      expect(c.read(panelStackProvider), isEmpty);
+    });
+  });
+}

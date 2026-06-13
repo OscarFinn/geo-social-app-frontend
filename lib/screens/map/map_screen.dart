@@ -12,6 +12,7 @@ import '../../map_render/radius_expression.dart';
 import '../../map_render/map_sources.dart';
 import '../../models/discovery_cell.dart';
 import '../../models/post.dart';
+import '../../providers/derived/clusters_provider.dart';
 import '../../providers/derived/discovery_provider.dart';
 import '../../providers/sources/feed_provider.dart';
 import '../../providers/sources/filter_provider.dart';
@@ -23,6 +24,7 @@ import '../../providers/sources/readable_points_provider.dart';
 import '../../utils/geo_utils.dart';
 import '../../utils/h3_utils.dart';
 import '../../providers/scene/panel_stack_provider.dart';
+import '../../widgets/panel/cluster_panel.dart';
 import '../../widgets/panel/panel_region.dart';
 import '../../widgets/posts/post_panel.dart';
 import '../filter/filter_sheet.dart';
@@ -78,7 +80,23 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           .firstOrNull;
       if (match != null) _showOutOfRangeSheet(match);
     }
-    // kClustersLayer: drill-in deferred — no-op for now.
+    if (layerId == kClustersLayer) {
+      final bin = ref.read(zoomBinProvider);
+      final cluster = ref
+          .read(clustersProvider(bin))
+          .where((c) => c.seed.id == id)
+          .firstOrNull;
+      final pos = ref.read(locationProvider).value;
+      if (cluster == null || pos == null) return;
+      ref.read(panelStackProvider.notifier).push(
+            ClusterEntry(
+              seedId: cluster.seed.id,
+              memberIds: cluster.memberIds,
+              lat: pos.latitude,
+              lng: pos.longitude,
+            ),
+          );
+    }
   }
 
   Future<void> _onStyleLoaded() async {
@@ -424,6 +442,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         RecentlyDeletedEntry() => const RecentlyDeletedScreen(),
         EditProfileEntry() => const EditProfileScreen(),
         UserProfileEntry(:final userId) => UserProfileScreen(userId: userId),
+        ClusterEntry(:final memberIds, :final lat, :final lng) =>
+          ClusterPanel(memberIds: memberIds, lat: lat, lng: lng),
         // Own profile is still served by the legacy ProfilePanelMode during the
         // transition; nothing pushes ProfileEntry yet.
         ProfileEntry() => const SizedBox.shrink(),
