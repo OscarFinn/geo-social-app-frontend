@@ -7,11 +7,6 @@ import 'screens/auth/login_screen.dart';
 import 'screens/auth/register_screen.dart';
 import 'screens/map/map_screen.dart';
 import 'screens/post/create_post_screen.dart';
-import 'screens/profile/drafts_screen.dart';
-import 'screens/profile/edit_profile_screen.dart';
-import 'screens/profile/friends_screen.dart';
-import 'screens/profile/recently_deleted_screen.dart';
-import 'screens/profile/user_profile_screen.dart';
 
 // Derived read-only bool so the router and tests don't depend on AuthState directly.
 final isAuthenticatedProvider = Provider<bool>((ref) => ref.watch(authProvider) != null, name: 'isAuthenticated');
@@ -55,27 +50,6 @@ final routerProvider = Provider<GoRouter>(
       GoRoute(
         path: '/create',
         builder: (context, state) => const CreatePostScreen(),
-      ),
-      GoRoute(
-        path: '/me/drafts',
-        builder: (context, state) => const DraftsScreen(),
-      ),
-      GoRoute(
-        path: '/me/recently-deleted',
-        builder: (context, state) => const RecentlyDeletedScreen(),
-      ),
-      GoRoute(
-        path: '/me/edit',
-        builder: (context, state) => const EditProfileScreen(),
-      ),
-      GoRoute(
-        path: '/friends',
-        builder: (context, state) => const FriendsScreen(),
-      ),
-      GoRoute(
-        path: '/users/:id',
-        builder: (context, state) =>
-            UserProfileScreen(userId: state.pathParameters['id']!),
       ),
     ],
   );
