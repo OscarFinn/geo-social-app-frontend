@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
+import '../../providers/scene/panel_stack_provider.dart';
 import '../../providers/sources/me_profile_provider.dart';
+import '../../widgets/panel/panel_header.dart';
 
 class EditProfileScreen extends ConsumerStatefulWidget {
   const EditProfileScreen({super.key});
@@ -39,7 +40,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
             displayName: _displayNameController.text.trim(),
             bio: _bioController.text.trim(),
           );
-      if (mounted) context.pop();
+      if (mounted) ref.read(panelStackProvider.notifier).pop();
     } catch (_) {
       if (mounted) {
         setState(() => _saving = false);
@@ -52,29 +53,38 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Edit Profile')),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          children: [
-            TextField(
-              controller: _displayNameController,
-              decoration: const InputDecoration(labelText: 'Display name'),
+    return Material(
+      color: Theme.of(context).colorScheme.surface,
+      child: Column(
+        children: [
+          PanelHeader(
+            title: 'Edit Profile',
+            onBack: () => ref.read(panelStackProvider.notifier).pop(),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              children: [
+                TextField(
+                  controller: _displayNameController,
+                  decoration:
+                      const InputDecoration(labelText: 'Display name'),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _bioController,
+                  maxLines: 3,
+                  decoration: const InputDecoration(labelText: 'Bio'),
+                ),
+                const SizedBox(height: 24),
+                ElevatedButton(
+                  onPressed: _saving ? null : _save,
+                  child: const Text('Save'),
+                ),
+              ],
             ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _bioController,
-              maxLines: 3,
-              decoration: const InputDecoration(labelText: 'Bio'),
-            ),
-            const SizedBox(height: 24),
-            ElevatedButton(
-              onPressed: _saving ? null : _save,
-              child: const Text('Save'),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

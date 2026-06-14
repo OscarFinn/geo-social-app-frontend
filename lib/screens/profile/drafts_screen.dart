@@ -3,8 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../api/posts_api.dart' as posts_api;
 import '../../models/post.dart';
+import '../../providers/scene/panel_stack_provider.dart';
 import '../../providers/sources/drafts_provider.dart';
 import '../../utils/time_utils.dart';
+import '../../widgets/panel/panel_header.dart';
 import '../../widgets/posts/edit_post_sheet.dart';
 
 class DraftsScreen extends ConsumerWidget {
@@ -14,29 +16,40 @@ class DraftsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(draftsProvider);
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Drafts')),
-      body: state.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (_, _) => const Center(child: Text('Could not load drafts')),
-        data: (drafts) => drafts.isEmpty
-            ? const Center(child: Text('No drafts'))
-            : ListView.separated(
-                itemCount: drafts.length,
-                separatorBuilder: (_, _) => const Divider(height: 1),
-                itemBuilder: (context, index) => _DraftItem(
-                  post: drafts[index],
-                  onPublish: () => ref
-                      .read(draftsProvider.notifier)
-                      .publish(drafts[index].id),
-                  onDelete: () => ref
-                      .read(draftsProvider.notifier)
-                      .removeDraft(drafts[index].id),
-                  onEdited: (updated) => ref
-                      .read(draftsProvider.notifier)
-                      .updateDraft(updated),
-                ),
-              ),
+    return Material(
+      color: Theme.of(context).colorScheme.surface,
+      child: Column(
+        children: [
+          PanelHeader(
+            title: 'Drafts',
+            onBack: () => ref.read(panelStackProvider.notifier).pop(),
+          ),
+          Expanded(
+            child: state.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (_, _) =>
+                  const Center(child: Text('Could not load drafts')),
+              data: (drafts) => drafts.isEmpty
+                  ? const Center(child: Text('No drafts'))
+                  : ListView.separated(
+                      itemCount: drafts.length,
+                      separatorBuilder: (_, _) => const Divider(height: 1),
+                      itemBuilder: (context, index) => _DraftItem(
+                        post: drafts[index],
+                        onPublish: () => ref
+                            .read(draftsProvider.notifier)
+                            .publish(drafts[index].id),
+                        onDelete: () => ref
+                            .read(draftsProvider.notifier)
+                            .removeDraft(drafts[index].id),
+                        onEdited: (updated) => ref
+                            .read(draftsProvider.notifier)
+                            .updateDraft(updated),
+                      ),
+                    ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -103,7 +116,8 @@ class _DraftItem extends StatelessWidget {
                   } catch (_) {
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Failed to delete draft')),
+                        const SnackBar(
+                            content: Text('Failed to delete draft')),
                       );
                     }
                   }
