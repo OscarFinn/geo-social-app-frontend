@@ -8,13 +8,12 @@ import 'package:geo_social/providers/sources/post_stats_provider.dart';
 
 import '../support/fixtures.dart';
 
-class _FakeClusterPostsApi implements ClusterPostsApi {
-  _FakeClusterPostsApi({required List<Post> posts, Map<String, PostStats>? stats})
-      : _posts = posts,
-        _stats = stats ?? {};
+class _FakeApi implements ClusterPostsApi {
+  _FakeApi({required this.posts, Map<String, PostStats>? stats})
+      : stats = stats ?? {};
 
-  final List<Post> _posts;
-  final Map<String, PostStats> _stats;
+  final List<Post> posts;
+  final Map<String, PostStats> stats;
   final List<({List<String> ids, double lat, double lng})> calls = [];
 
   @override
@@ -24,11 +23,13 @@ class _FakeClusterPostsApi implements ClusterPostsApi {
     required double lng,
   }) async {
     calls.add((ids: ids, lat: lat, lng: lng));
-    return (_posts, _stats);
+    // Return only the posts whose ids were requested, in request order.
+    final byId = {for (final p in posts) p.id: p};
+    return ([for (final id in ids) if (byId.containsKey(id)) byId[id]!], stats);
   }
 }
 
-ProviderContainer _container(_FakeClusterPostsApi api) => ProviderContainer(
+ProviderContainer _container(_FakeApi api) => ProviderContainer(
       overrides: [clusterPostsApiProvider.overrideWithValue(api)],
     );
 
@@ -36,47 +37,74 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
-  group('clusterPostsProvider', () {
-    test('build returns empty list', () async {
-      final container = _container(_FakeClusterPostsApi(posts: []));
+  group('clusterPostsProvider — initial state', () {
+    test('build returns empty state', () async {
+      final container = _container(_FakeApi(posts: []));
       addTearDown(container.dispose);
 
-      final posts = await container.read(clusterPostsProvider.future);
+      final state = await container.read(clusterPostsProvider.future);
 
-      expect(posts, isEmpty);
+      expect(state.posts, isEmpty);
+      expect(state.totalCount, 0);
+      expect(state.hasMore, isFalse);
     });
+  });
 
-    test('load fetches posts and updates state', () async {
+  group('clusterPostsProvider — load()', () {
+    test('load fetches first page and sets state', () async {
       final p1 = buildPost(id: 'p1');
       final p2 = buildPost(id: 'p2');
-      final api = _FakeClusterPostsApi(posts: [p1, p2]);
+      final api = _FakeApi(posts: [p1, p2]);
       final container = _container(api);
       addTearDown(container.dispose);
 
       await container.read(clusterPostsProvider.future);
       await container.read(clusterPostsProvider.notifier).load(
-            ids: ['p1', 'p2'],
+            allMemberIds: ['p1', 'p2'],
             lat: 51.5,
             lng: -0.1,
           );
 
-      final posts = container.read(clusterPostsProvider).value!;
-      expect(posts.map((p) => p.id), ['p1', 'p2']);
+      final state = container.read(clusterPostsProvider).value!;
+      expect(state.posts.map((p) => p.id), ['p1', 'p2']);
+      expect(state.totalCount, 2);
+      expect(state.hasMore, isFalse);
       expect(api.calls, hasLength(1));
       expect(api.calls.first.ids, ['p1', 'p2']);
     });
 
-    test('load seeds postStatsProvider for each post', () async {
-      final p1 = buildPost(id: 'p1');
-      final stats = {
-        'p1': PostStats(postId: 'p1', upvotes: 3, downvotes: 0, commentCount: 0),
-      };
-      final container = _container(_FakeClusterPostsApi(posts: [p1], stats: stats));
+    test('load caps first request at kPostsByIdsLimit', () async {
+      final allIds = List.generate(70, (i) => 'p$i');
+      final allPosts = allIds.map((id) => buildPost(id: id)).toList();
+      final api = _FakeApi(posts: allPosts);
+      final container = _container(api);
       addTearDown(container.dispose);
 
       await container.read(clusterPostsProvider.future);
       await container.read(clusterPostsProvider.notifier).load(
-            ids: ['p1'],
+            allMemberIds: allIds,
+            lat: 51.5,
+            lng: -0.1,
+          );
+
+      final state = container.read(clusterPostsProvider).value!;
+      expect(state.posts.length, kPostsByIdsLimit);
+      expect(state.totalCount, 70);
+      expect(state.hasMore, isTrue);
+      expect(api.calls.first.ids, hasLength(kPostsByIdsLimit));
+    });
+
+    test('load seeds postStatsProvider for returned posts', () async {
+      final p1 = buildPost(id: 'p1');
+      final stats = {
+        'p1': PostStats(postId: 'p1', upvotes: 3, downvotes: 0, commentCount: 0),
+      };
+      final container = _container(_FakeApi(posts: [p1], stats: stats));
+      addTearDown(container.dispose);
+
+      await container.read(clusterPostsProvider.future);
+      await container.read(clusterPostsProvider.notifier).load(
+            allMemberIds: ['p1'],
             lat: 51.5,
             lng: -0.1,
           );
@@ -84,18 +112,124 @@ void main() {
       expect(container.read(postStatsProvider('p1'))?.upvotes, 3);
     });
 
-    test('load with empty ids skips the api call and clears state', () async {
-      final api = _FakeClusterPostsApi(posts: [buildPost()]);
+    test('load with empty ids skips api and clears state', () async {
+      final api = _FakeApi(posts: [buildPost()]);
       final container = _container(api);
       addTearDown(container.dispose);
 
       await container.read(clusterPostsProvider.future);
-      await container
-          .read(clusterPostsProvider.notifier)
-          .load(ids: [], lat: 51.5, lng: -0.1);
+      await container.read(clusterPostsProvider.notifier).load(
+            allMemberIds: [],
+            lat: 51.5,
+            lng: -0.1,
+          );
 
       expect(api.calls, isEmpty);
-      expect(container.read(clusterPostsProvider).value!, isEmpty);
+      expect(container.read(clusterPostsProvider).value!.posts, isEmpty);
     });
   });
+
+  group('clusterPostsProvider — loadMore()', () {
+    test('loadMore appends next page', () async {
+      final allIds = List.generate(70, (i) => 'p$i');
+      final allPosts = allIds.map((id) => buildPost(id: id)).toList();
+      final api = _FakeApi(posts: allPosts);
+      final container = _container(api);
+      addTearDown(container.dispose);
+
+      await container.read(clusterPostsProvider.future);
+      await container.read(clusterPostsProvider.notifier).load(
+            allMemberIds: allIds,
+            lat: 51.5,
+            lng: -0.1,
+          );
+      await container.read(clusterPostsProvider.notifier).loadMore();
+
+      final state = container.read(clusterPostsProvider).value!;
+      expect(state.posts.length, 70);
+      expect(state.hasMore, isFalse);
+      // First call = 50, second call = 20
+      expect(api.calls, hasLength(2));
+      expect(api.calls[1].ids, hasLength(20));
+    });
+
+    test('loadMore requests the correct next-page ids', () async {
+      final allIds = List.generate(60, (i) => 'p$i');
+      final allPosts = allIds.map((id) => buildPost(id: id)).toList();
+      final api = _FakeApi(posts: allPosts);
+      final container = _container(api);
+      addTearDown(container.dispose);
+
+      await container.read(clusterPostsProvider.future);
+      await container.read(clusterPostsProvider.notifier).load(
+            allMemberIds: allIds,
+            lat: 51.5,
+            lng: -0.1,
+          );
+      await container.read(clusterPostsProvider.notifier).loadMore();
+
+      // Second call must start where the first left off (index 50).
+      expect(api.calls[1].ids, allIds.sublist(50));
+    });
+
+    test('loadMore is no-op when hasMore is false', () async {
+      final api = _FakeApi(posts: [buildPost(id: 'p1')]);
+      final container = _container(api);
+      addTearDown(container.dispose);
+
+      await container.read(clusterPostsProvider.future);
+      await container.read(clusterPostsProvider.notifier).load(
+            allMemberIds: ['p1'],
+            lat: 51.5,
+            lng: -0.1,
+          );
+      await container.read(clusterPostsProvider.notifier).loadMore();
+
+      expect(api.calls, hasLength(1));
+    });
+
+    test('loadMore seeds postStatsProvider for new posts', () async {
+      final p2Stats = {
+        'p2': PostStats(postId: 'p2', upvotes: 5, downvotes: 0, commentCount: 0),
+      };
+      final ids = [
+        ...List.generate(kPostsByIdsLimit, (i) => 'x$i'),
+        'p2',
+      ];
+      final container = ProviderContainer(
+        overrides: [
+          clusterPostsApiProvider.overrideWith((_) => _SequentialApi([
+                ([for (var i = 0; i < kPostsByIdsLimit; i++) buildPost(id: 'x$i')], {}),
+                ([buildPost(id: 'p2')], p2Stats),
+              ])),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(clusterPostsProvider.future);
+      await container.read(clusterPostsProvider.notifier).load(
+            allMemberIds: ids,
+            lat: 51.5,
+            lng: -0.1,
+          );
+      await container.read(clusterPostsProvider.notifier).loadMore();
+
+      expect(container.read(postStatsProvider('p2'))?.upvotes, 5);
+    });
+  });
+}
+
+// Helper: returns successive responses for each API call.
+class _SequentialApi implements ClusterPostsApi {
+  _SequentialApi(this._responses);
+  final List<(List<Post>, Map<String, PostStats>)> _responses;
+  int _i = 0;
+
+  @override
+  Future<(List<Post>, Map<String, PostStats>)> getPostsByIds(
+    List<String> ids, {
+    required double lat,
+    required double lng,
+  }) async =>
+      _responses[_i++];
 }

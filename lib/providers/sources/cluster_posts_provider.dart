@@ -5,10 +5,10 @@ import '../../models/post.dart';
 import '../../models/post_stats.dart';
 import 'post_stats_provider.dart';
 
-/// The server caps `/posts/by-ids` at 50 ids per request; callers must not
-/// exceed it. Larger clusters show their top-ranked 50 (members are sorted
-/// seed-first); pagination / "load more" is a follow-up.
+/// The server caps `/posts/by-ids` at 50 ids per request.
 const kPostsByIdsLimit = 50;
+
+// ── API abstraction ───────────────────────────────────────────────────────────
 
 abstract class ClusterPostsApi {
   Future<(List<Post>, Map<String, PostStats>)> getPostsByIds(
@@ -33,32 +33,111 @@ final clusterPostsApiProvider = Provider<ClusterPostsApi>(
   name: 'clusterPostsApi',
 );
 
-class ClusterPostsNotifier extends AsyncNotifier<List<Post>> {
-  @override
-  Future<List<Post>> build() async => const [];
+// ── State ─────────────────────────────────────────────────────────────────────
 
+class ClusterPostsState {
+  const ClusterPostsState({
+    required this.posts,
+    required this.totalCount,
+    this.isLoadingMore = false,
+  });
+
+  final List<Post> posts;
+
+  /// Total number of members in this cluster (length of the full id list).
+  final int totalCount;
+
+  /// True while a [ClusterPostsNotifier.loadMore] request is in flight.
+  final bool isLoadingMore;
+
+  bool get hasMore => posts.length < totalCount;
+
+  ClusterPostsState copyWith({
+    List<Post>? posts,
+    int? totalCount,
+    bool? isLoadingMore,
+  }) =>
+      ClusterPostsState(
+        posts: posts ?? this.posts,
+        totalCount: totalCount ?? this.totalCount,
+        isLoadingMore: isLoadingMore ?? this.isLoadingMore,
+      );
+}
+
+// ── Notifier ──────────────────────────────────────────────────────────────────
+
+class ClusterPostsNotifier
+    extends AsyncNotifier<ClusterPostsState> {
+  List<String> _allMemberIds = const [];
+  double _lat = 0;
+  double _lng = 0;
+
+  @override
+  Future<ClusterPostsState> build() async =>
+      const ClusterPostsState(posts: [], totalCount: 0);
+
+  /// Load the first page of [allMemberIds]. Stores the full list for later
+  /// [loadMore] calls; only the first [kPostsByIdsLimit] ids are fetched now.
   Future<void> load({
-    required List<String> ids,
+    required List<String> allMemberIds,
     required double lat,
     required double lng,
   }) async {
-    if (ids.isEmpty) {
-      state = const AsyncValue.data([]);
+    _allMemberIds = allMemberIds;
+    _lat = lat;
+    _lng = lng;
+
+    if (allMemberIds.isEmpty) {
+      state = const AsyncValue.data(
+          ClusterPostsState(posts: [], totalCount: 0));
       return;
     }
+
     state = const AsyncValue.loading();
+    final batch = allMemberIds.take(kPostsByIdsLimit).toList();
     final (posts, stats) = await ref
         .read(clusterPostsApiProvider)
-        .getPostsByIds(ids, lat: lat, lng: lng);
+        .getPostsByIds(batch, lat: lat, lng: lng);
+    _seedStats(stats);
+    state = AsyncValue.data(ClusterPostsState(
+      posts: posts,
+      totalCount: allMemberIds.length,
+    ));
+  }
+
+  /// Append the next [kPostsByIdsLimit] members. No-op when [hasMore] is false
+  /// or a load is already in progress.
+  Future<void> loadMore() async {
+    final current = state.value;
+    if (current == null || !current.hasMore || current.isLoadingMore) return;
+
+    state = AsyncValue.data(current.copyWith(isLoadingMore: true));
+
+    final nextBatch = _allMemberIds
+        .skip(current.posts.length)
+        .take(kPostsByIdsLimit)
+        .toList();
+    final (newPosts, stats) = await ref
+        .read(clusterPostsApiProvider)
+        .getPostsByIds(nextBatch, lat: _lat, lng: _lng);
+    _seedStats(stats);
+
+    final refreshed = state.value ?? current;
+    state = AsyncValue.data(ClusterPostsState(
+      posts: [...refreshed.posts, ...newPosts],
+      totalCount: _allMemberIds.length,
+    ));
+  }
+
+  void _seedStats(Map<String, PostStats> stats) {
     for (final entry in stats.entries) {
       ref.read(postStatsProvider(entry.key).notifier).seed(entry.value);
     }
-    state = AsyncValue.data(posts);
   }
 }
 
 final clusterPostsProvider =
-    AsyncNotifierProvider.autoDispose<ClusterPostsNotifier, List<Post>>(
+    AsyncNotifierProvider.autoDispose<ClusterPostsNotifier, ClusterPostsState>(
   ClusterPostsNotifier.new,
   name: 'clusterPosts',
 );
