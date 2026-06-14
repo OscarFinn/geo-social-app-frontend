@@ -80,6 +80,17 @@ class EditProfileEntry extends PanelEntry {
   int get hashCode => runtimeType.hashCode;
 }
 
+/// User search for sending friend requests.
+class UserSearchEntry extends PanelEntry {
+  const UserSearchEntry();
+
+  @override
+  bool operator ==(Object other) => other is UserSearchEntry;
+
+  @override
+  int get hashCode => runtimeType.hashCode;
+}
+
 /// A drilled-into cluster's member posts (list ↔ card). Identified by its seed
 /// id — re-tapping the same cluster is a no-op. [memberIds] + [lat]/[lng] are the
 /// load arguments, carried so the panel can fetch the posts on mount.

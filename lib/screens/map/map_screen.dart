@@ -33,6 +33,7 @@ import '../profile/drafts_screen.dart';
 import '../profile/edit_profile_screen.dart';
 import '../profile/friends_screen.dart';
 import '../profile/recently_deleted_screen.dart';
+import '../profile/user_search_screen.dart';
 import '../profile/user_profile_screen.dart';
 
 const _panelHeightFraction = 0.75;
@@ -479,6 +480,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   Widget _panelEntry(BuildContext context, PanelEntry entry) => switch (entry) {
         FriendsEntry() => const FriendsScreen(),
+        UserSearchEntry() => const UserSearchScreen(),
         DraftsEntry() => const DraftsScreen(),
         RecentlyDeletedEntry() => const RecentlyDeletedScreen(),
         EditProfileEntry() => const EditProfileScreen(),
@@ -563,11 +565,11 @@ class _ControllerGeoJsonSink implements GeoJsonSink {
       _controller.setGeoJsonSource(sourceId, fc);
 }
 
-class _ProfileHeader extends StatelessWidget {
+class _ProfileHeader extends ConsumerWidget {
   const _ProfileHeader();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Row(
@@ -577,8 +579,17 @@ class _ProfileHeader extends StatelessWidget {
             child: Icon(Icons.person, size: 24),
           ),
           const SizedBox(width: 12),
-          const Text('me',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          const Expanded(
+            child: Text('me',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          ),
+          IconButton(
+            icon: const Icon(Icons.people),
+            tooltip: 'Friends',
+            onPressed: () => ref
+                .read(panelStackProvider.notifier)
+                .push(const FriendsEntry()),
+          ),
         ],
       ),
     );
