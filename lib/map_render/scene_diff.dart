@@ -36,3 +36,16 @@ bool feedSame(List<Post> a, List<Post>? b, String? activeA, String? activeB) {
   }
   return true;
 }
+
+/// Returns true if the highlight state (primaryId + highlightIds) is unchanged.
+bool highlightSame(
+  String? primaryA,
+  String? primaryB,
+  Set<String> hlA,
+  Set<String> hlB,
+) {
+  if (primaryA != primaryB) return false;
+  if (hlA.length != hlB.length) return false;
+  if (identical(hlA, hlB)) return true;
+  return hlA.containsAll(hlB);
+}
