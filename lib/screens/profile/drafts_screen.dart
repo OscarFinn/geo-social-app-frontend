@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../api/posts_api.dart' as posts_api;
 import '../../models/post.dart';
 import '../../providers/scene/panel_stack_provider.dart';
 import '../../providers/sources/drafts_provider.dart';
@@ -41,7 +40,7 @@ class DraftsScreen extends ConsumerWidget {
                             .publish(drafts[index].id),
                         onDelete: () => ref
                             .read(draftsProvider.notifier)
-                            .removeDraft(drafts[index].id),
+                            .delete(drafts[index].id),
                         onEdited: (updated) => ref
                             .read(draftsProvider.notifier)
                             .updateDraft(updated),
@@ -109,19 +108,7 @@ class _DraftItem extends StatelessWidget {
                 child: const Text('Edit'),
               ),
               TextButton(
-                onPressed: () async {
-                  try {
-                    await posts_api.deletePost(post.id);
-                    onDelete();
-                  } catch (_) {
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                            content: Text('Failed to delete draft')),
-                      );
-                    }
-                  }
-                },
+                onPressed: onDelete,
                 child: const Text('Delete'),
               ),
             ],

@@ -10,6 +10,7 @@ import 'post_stats_provider.dart';
 abstract class DraftsApi {
   Future<(List<Post>, Map<String, PostStats>)> getDrafts();
   Future<String> publishPost(String id);
+  Future<void> deletePost(String id);
 }
 
 class _HttpDraftsApi implements DraftsApi {
@@ -19,6 +20,9 @@ class _HttpDraftsApi implements DraftsApi {
 
   @override
   Future<String> publishPost(String id) => posts_api.publishPost(id);
+
+  @override
+  Future<void> deletePost(String id) => posts_api.deletePost(id);
 }
 
 final draftsApiProvider = Provider<DraftsApi>(
@@ -52,6 +56,11 @@ class DraftsNotifier extends AsyncNotifier<List<Post>> {
     final next = [...current];
     next[idx] = updated;
     state = AsyncValue.data(next);
+  }
+
+  Future<void> delete(String id) async {
+    await ref.read(draftsApiProvider).deletePost(id);
+    removeDraft(id);
   }
 
   void removeDraft(String id) {

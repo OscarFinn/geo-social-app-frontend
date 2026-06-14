@@ -20,6 +20,25 @@ class _FakeDraftsApi implements DraftsApi {
 
   @override
   Future<String> publishPost(String id) async => id;
+
+  @override
+  Future<void> deletePost(String id) async {}
+}
+
+class _FailingDeleteDraftsApi implements DraftsApi {
+  _FailingDeleteDraftsApi({required List<Post> drafts}) : _drafts = drafts;
+
+  final List<Post> _drafts;
+
+  @override
+  Future<(List<Post>, Map<String, PostStats>)> getDrafts() async =>
+      (_drafts, <String, PostStats>{});
+
+  @override
+  Future<String> publishPost(String id) async => id;
+
+  @override
+  Future<void> deletePost(String id) async => throw Exception('server error');
 }
 
 ProviderContainer _containerWith(_FakeDraftsApi api) => ProviderContainer(
@@ -102,6 +121,38 @@ void main() {
         expect(posts.map((p) => p.id), ['d2']);
       });
     });
+
+    group('given delete is called', () {
+      test('delete removes the draft from state on success', () async {
+        final drafts = [buildPost(id: 'd1'), buildPost(id: 'd2')];
+        final container = _containerWith(_FakeDraftsApi(drafts: drafts));
+        addTearDown(container.dispose);
+
+        await container.read(draftsProvider.future);
+        await container.read(draftsProvider.notifier).delete('d1');
+
+        final posts = container.read(draftsProvider).value!;
+        expect(posts.map((p) => p.id), ['d2']);
+      });
+
+      test('delete leaves state unchanged if the API throws', () async {
+        final drafts = [buildPost(id: 'd1'), buildPost(id: 'd2')];
+        final container = ProviderContainer(overrides: [
+          draftsApiProvider.overrideWithValue(
+              _FailingDeleteDraftsApi(drafts: drafts)),
+        ]);
+        addTearDown(container.dispose);
+
+        await container.read(draftsProvider.future);
+        await expectLater(
+          container.read(draftsProvider.notifier).delete('d1'),
+          throwsException,
+        );
+
+        final posts = container.read(draftsProvider).value!;
+        expect(posts.map((p) => p.id), ['d1', 'd2']);
+      });
+    });
   });
 }
 
@@ -115,6 +166,9 @@ class _FakeDraftsApiWithStats implements DraftsApi {
 
   @override
   Future<String> publishPost(String id) async => id;
+
+  @override
+  Future<void> deletePost(String id) async {}
 }
 
 class _FakeMePostsApi implements MePostsApi {
