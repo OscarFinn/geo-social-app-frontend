@@ -55,6 +55,20 @@ final rankOrderProvider = Provider.family<RankOrder?, ClusterSort>(
   name: 'rankOrder',
 );
 
+// ── Last-known position (pure doubles, no native types) ───────────────────────
+// Derives lat/lng from the cluster index projection centre — the same position
+// used to build the readable disc. Consumers use this as the API coordinate for
+// by-ids requests, which is correct: seeds are proven readable at this position.
+
+final lastKnownPositionProvider = Provider<({double lat, double lng})?>(
+  (ref) {
+    final index = ref.watch(clusterIndexProvider);
+    if (index == null) return null;
+    return (lat: index.projection.centerLat, lng: index.projection.centerLng);
+  },
+  name: 'lastKnownPosition',
+);
+
 // ── Clusters (greedy pass only) ────────────────────────────────────────────────
 
 /// Cluster markers for the given zoom [bin], computed over the full readable
