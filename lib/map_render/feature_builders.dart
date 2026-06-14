@@ -4,18 +4,39 @@ import '../models/post.dart';
 import '../utils/geo_utils.dart';
 import 'radius_expression.dart';
 
-Map<String, dynamic> clusterFeature(MarkerCluster c, double centerLat) => {
-      'type': 'Feature',
-      'id': c.seed.id,
-      'geometry': {
-        'type': 'Point',
-        'coordinates': [c.seed.lng, c.seed.lat],
-      },
-      'properties': {
-        if (c.count > 1) 'count': c.count.toString(),
-        'coverPx': coverPxFromMetres(c.radiusMetres, centerLat),
-      },
-    };
+/// hl values for the clusters/pins layer `circleColor` match expression.
+/// 0 = default, 1 = in list, 2 = primary (current card).
+const int hlDefault = 0;
+const int hlInList = 1;
+const int hlPrimary = 2;
+
+Map<String, dynamic> clusterFeature(
+  MarkerCluster c,
+  double centerLat, {
+  Set<String> highlightIds = const {},
+  String? primaryId,
+}) {
+  final id = c.seed.id;
+  final hl = id == primaryId
+      ? hlPrimary
+      : highlightIds.contains(id)
+          ? hlInList
+          : hlDefault;
+  return {
+    'type': 'Feature',
+    'id': id,
+    'geometry': {
+      'type': 'Point',
+      'coordinates': [c.seed.lng, c.seed.lat],
+    },
+    'properties': {
+      if (c.count > 1) 'count': c.count.toString(),
+      'coverPx': coverPxFromMetres(c.spread, centerLat),
+      'hl': hl,
+      'postType': c.seed.postType.toJson(),
+    },
+  };
+}
 
 Map<String, dynamic> discoveryFeature(DiscoveryCell c) => {
       'type': 'Feature',

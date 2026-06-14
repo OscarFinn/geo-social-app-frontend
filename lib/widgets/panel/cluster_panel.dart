@@ -1,16 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../models/post.dart';
+import '../../providers/scene/focus_channel_provider.dart';
 import '../../providers/scene/panel_stack_provider.dart';
 import '../../providers/sources/cluster_posts_provider.dart';
 import '../posts/post_panel.dart';
 
-/// Panel content for a drilled-into cluster: loads the member posts on mount and
-/// renders them as a list ↔ card stack via [PostPanel].
+/// Panel content for a drilled-into cluster: loads the member posts on mount
+/// and renders them as a list ↔ card stack via [PostPanel].
 ///
-/// Map-centring on the active post (the focus/highlight channel, §12 of
-/// docs/panels_and_screens_plan.md) is not wired yet — `onCentreOnPost` /
-/// `onReturnToDefault` are no-ops for this first cut.
+/// Camera centring is wired via [focusChannelProvider] (plan §12). Pagination
+/// for clusters > [kPostsByIdsLimit] members is supported via a "Load more"
+/// footer; the full [memberIds] list is passed to the notifier and paged
+/// client-side.
 class ClusterPanel extends ConsumerStatefulWidget {
   const ClusterPanel({
     super.key,
@@ -31,21 +34,29 @@ class _ClusterPanelState extends ConsumerState<ClusterPanel> {
   @override
   void initState() {
     super.initState();
-    // Deferred to after the first frame — a provider can't be mutated during a
-    // build lifecycle (initState).
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       ref.read(clusterPostsProvider.notifier).load(
-            // /posts/by-ids caps at kPostsByIdsLimit — show the top-ranked
-            // members (memberIds are sorted seed-first).
-            ids: widget.memberIds.take(kPostsByIdsLimit).toList(),
+            allMemberIds: widget.memberIds,
             lat: widget.lat,
             lng: widget.lng,
           );
     });
   }
 
-  void _dismiss() => ref.read(panelStackProvider.notifier).pop();
+  void _dismiss() {
+    ref.read(focusChannelProvider.notifier).clear();
+    ref.read(panelStackProvider.notifier).pop();
+  }
+
+  void _centreOnPost(Post post) =>
+      ref.read(focusChannelProvider.notifier).centreOnPost(post);
+
+  void _returnToDefault() =>
+      ref.read(focusChannelProvider.notifier).clear();
+
+  void _loadMore() =>
+      ref.read(clusterPostsProvider.notifier).loadMore();
 
   @override
   Widget build(BuildContext context) {
@@ -55,15 +66,68 @@ class _ClusterPanelState extends ConsumerState<ClusterPanel> {
       child: state.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (_, _) => const Center(child: Text('Could not load posts')),
-        data: (posts) => posts.isEmpty
+        data: (s) => s.posts.isEmpty
             ? const Center(child: Text('No posts here'))
-            : PostPanel(
-                posts: posts,
-                onDismiss: _dismiss,
-                onReturnToDefault: () {},
-                onCentreOnPost: (_) {},
-              ),
+            : _buildContent(s),
       ),
     );
   }
+
+  Widget _buildContent(ClusterPostsState s) {
+    final showHeader = s.totalCount > kPostsByIdsLimit;
+    return Column(
+      children: [
+        Expanded(
+          child: PostPanel(
+            posts: s.posts,
+            onDismiss: _dismiss,
+            onReturnToDefault: _returnToDefault,
+            onCentreOnPost: _centreOnPost,
+            sectionHeader: showHeader
+                ? _CountHeader(loaded: s.posts.length, total: s.totalCount)
+                : null,
+          ),
+        ),
+        if (s.hasMore) _LoadMoreFooter(loading: s.isLoadingMore, onTap: _loadMore),
+      ],
+    );
+  }
+}
+
+class _CountHeader extends StatelessWidget {
+  const _CountHeader({required this.loaded, required this.total});
+  final int loaded;
+  final int total;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Text(
+          'Top $loaded of $total',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      );
+}
+
+class _LoadMoreFooter extends StatelessWidget {
+  const _LoadMoreFooter({required this.loading, required this.onTap});
+  final bool loading;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: loading
+            ? const SizedBox(
+                height: 36,
+                child: Center(
+                    child: SizedBox.square(
+                        dimension: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2))),
+              )
+            : TextButton(
+                onPressed: onTap,
+                child: const Text('Load more'),
+              ),
+      );
 }

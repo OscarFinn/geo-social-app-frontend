@@ -9,6 +9,9 @@ class MapScene {
     this.feedPins = const [],
     this.activePostId,
     this.centerLat = 0,
+    this.highlightIds = const {},
+    this.primaryId,
+    this.seedSnippets = const {},
   });
 
   final List<MarkerCluster> clusters;
@@ -19,6 +22,15 @@ class MapScene {
   // Latitude of the projection origin used when building the cluster index.
   // Passed to feature builders so coverPx is lat-correct per cluster.
   final double centerLat;
+
+  /// Post ids visible in the panel list — rendered with hl=1 on the map.
+  final Set<String> highlightIds;
+
+  /// The single post currently shown in card mode — rendered with hl=2.
+  final String? primaryId;
+
+  /// Seed body snippets keyed by seed post id, shown as a label on markers.
+  final Map<String, String> seedSnippets;
 
   static const empty = MapScene();
 }

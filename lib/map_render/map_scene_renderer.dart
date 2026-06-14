@@ -25,6 +25,8 @@ class MapSceneRenderer {
   List<DiscoveryCell> _appliedDiscovery = const [];
   List<Post> _appliedFeedPins = const [];
   String? _appliedActivePostId;
+  String? _appliedPrimaryId;
+  Set<String> _appliedHighlightIds = const {};
 
   // Latest-wins queue — a second apply() arriving mid-send is held in
   // _pending and dispatched after the in-flight send finishes.
@@ -47,16 +49,32 @@ class MapSceneRenderer {
   }
 
   Future<void> _send(MapScene scene) async {
-    if (!clustersSame(scene.clusters, _appliedClusters)) {
+    final clustersChanged = !clustersSame(scene.clusters, _appliedClusters);
+    final highlightChanged = !highlightSame(
+      scene.primaryId,
+      _appliedPrimaryId,
+      scene.highlightIds,
+      _appliedHighlightIds,
+    );
+
+    if (clustersChanged || highlightChanged) {
       await _sink.setGeoJson(
         kClustersSource,
         scene.clusters.isEmpty
             ? emptyFc()
             : featureCollection([
-                for (final c in scene.clusters) clusterFeature(c, scene.centerLat),
+                for (final c in scene.clusters)
+                  clusterFeature(
+                    c,
+                    scene.centerLat,
+                    highlightIds: scene.highlightIds,
+                    primaryId: scene.primaryId,
+                  ),
               ]),
       );
       _appliedClusters = scene.clusters;
+      _appliedPrimaryId = scene.primaryId;
+      _appliedHighlightIds = scene.highlightIds;
     }
 
     if (!discoverySame(scene.discovery, _appliedDiscovery)) {

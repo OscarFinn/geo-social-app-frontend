@@ -162,12 +162,28 @@ void main() {
       expect(sink.calls, isEmpty);
     });
 
+    test('standalone cluster feature carries postType property', () async {
+      final sink = _RecordingGeoJsonSink();
+      final renderer = MapSceneRenderer(sink);
+
+      await renderer.apply(MapScene(
+        clusters: [_mc('a', count: 1, spread: 100)],
+        centerLat: 51.5,
+      ));
+
+      final features =
+          (sink.calls.first.$2['features'] as List).cast<Map<String, dynamic>>();
+      final props = features.first['properties'] as Map<String, dynamic>;
+      expect(props['postType'], 'text_only');
+      expect(props.containsKey('count'), isFalse);
+    });
+
     test('cluster feature contains coverPx but not radius', () async {
       final sink = _RecordingGeoJsonSink();
       final renderer = MapSceneRenderer(sink);
 
       await renderer.apply(MapScene(
-        clusters: [_mc('a', count: 2, radiusMetres: 200)],
+        clusters: [_mc('a', count: 2, spread: 200)],
         centerLat: 51.5,
       ));
 

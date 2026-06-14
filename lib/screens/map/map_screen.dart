@@ -23,6 +23,7 @@ import '../../providers/sources/me_posts_provider.dart';
 import '../../providers/sources/readable_points_provider.dart';
 import '../../utils/geo_utils.dart';
 import '../../utils/h3_utils.dart';
+import '../../providers/scene/focus_channel_provider.dart';
 import '../../providers/scene/panel_stack_provider.dart';
 import '../../widgets/panel/cluster_panel.dart';
 import '../../widgets/panel/panel_region.dart';
@@ -135,13 +136,23 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       );
 
       // Cluster markers on top of discovery.
+      // circleColor keys on the 'hl' feature property:
+      //   2 = primary (current card) → accent
+      //   1 = in-list              → mid-grey
+      //   0 = default              → near-black
       await c.addGeoJsonSource(kClustersSource, empty);
       await c.addCircleLayer(
         kClustersSource,
         kClustersLayer,
         CircleLayerProperties(
           circleRadius: clusterRadiusExpression(),
-          circleColor: '#111111',
+          circleColor: [
+            Expressions.match,
+            [Expressions.get, 'hl'],
+            2, '#E05C5C',
+            1, '#666666',
+            '#111111',
+          ],
         ),
       );
       await c.addSymbolLayer(
@@ -154,6 +165,27 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           textIgnorePlacement: true,
           textAllowOverlap: true,
         ),
+        filter: ['has', 'count'],
+        enableInteraction: false,
+      );
+      await c.addSymbolLayer(
+        kClustersSource,
+        'clusters-type-layer',
+        const SymbolLayerProperties(
+          textField: [
+            Expressions.match,
+            [Expressions.get, 'postType'],
+            'text_only', 'T',
+            'camera', 'C',
+            'album', 'A',
+            '',
+          ],
+          textSize: 12,
+          textColor: '#ffffff',
+          textIgnorePlacement: true,
+          textAllowOverlap: true,
+        ),
+        filter: ['!', ['has', 'count']],
         enableInteraction: false,
       );
 
@@ -307,6 +339,15 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     // Single scene listener — the only thing that drives map marker updates.
     ref.listen(mapSceneProvider, (_, scene) {
       if (_styleLoaded) _renderer?.apply(scene);
+    });
+
+    // Focus channel: animate camera when a panel entry centres on a post.
+    ref.listen(focusChannelProvider, (_, focus) {
+      if (focus.lat != null && focus.lng != null) {
+        _controller?.animateCamera(
+          CameraUpdate.newLatLng(LatLng(focus.lat!, focus.lng!)),
+        );
+      }
     });
 
     final stackHeight = MediaQuery.of(context).size.height * _panelHeightFraction;
