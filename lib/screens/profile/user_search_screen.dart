@@ -8,6 +8,7 @@ import '../../providers/scene/panel_stack_provider.dart';
 import '../../providers/sources/friend_graph_provider.dart';
 import '../../providers/sources/user_profile_provider.dart';
 import '../../widgets/panel/panel_header.dart';
+import '../../widgets/panel/panel_scaffold.dart';
 
 class UserSearchScreen extends ConsumerStatefulWidget {
   const UserSearchScreen({super.key, this.scrollController});
@@ -19,31 +20,59 @@ class UserSearchScreen extends ConsumerStatefulWidget {
 }
 
 class _UserSearchScreenState extends ConsumerState<UserSearchScreen> {
-  final _controller = TextEditingController();
+  final _textController = TextEditingController();
   String _query = '';
 
   @override
   void dispose() {
-    _controller.dispose();
+    _textController.dispose();
     super.dispose();
+  }
+
+  Widget _buildContent(AsyncValue<List<UserCard>> results) {
+    if (_query.isEmpty) {
+      return const SliverFillRemaining(
+        hasScrollBody: false,
+        child: Center(child: Text('Search for people by username')),
+      );
+    }
+    return results.when(
+      loading: () => const SliverFillRemaining(
+        hasScrollBody: false,
+        child: Center(child: CircularProgressIndicator()),
+      ),
+      error: (_, _) => const SliverFillRemaining(
+        hasScrollBody: false,
+        child: Center(child: Text('Search failed')),
+      ),
+      data: (users) => users.isEmpty
+          ? const SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(child: Text('No results')),
+            )
+          : SliverList.builder(
+              itemCount: users.length,
+              itemBuilder: (_, i) => _SearchResultTile(user: users[i]),
+            ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final results = ref.watch(userSearchProvider(_query));
 
-    return Material(
-      color: Theme.of(context).colorScheme.surface,
-      child: Column(
-        children: [
-          PanelHeader(
-            title: 'Add Friends',
-            onBack: () => ref.read(panelStackProvider.notifier).pop(),
-          ),
-          Padding(
+    return PanelScaffold(
+      scrollController: widget.scrollController,
+      header: PanelHeader(
+        title: 'Add Friends',
+        onBack: () => ref.read(panelStackProvider.notifier).pop(),
+      ),
+      slivers: [
+        SliverToBoxAdapter(
+          child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
             child: TextField(
-              controller: _controller,
+              controller: _textController,
               autofocus: true,
               decoration: const InputDecoration(
                 hintText: 'Search by username',
@@ -54,26 +83,9 @@ class _UserSearchScreenState extends ConsumerState<UserSearchScreen> {
               onChanged: (v) => setState(() => _query = v.trim()),
             ),
           ),
-          Expanded(
-            child: _query.isEmpty
-                ? const Center(child: Text('Search for people by username'))
-                : results.when(
-                    loading: () =>
-                        const Center(child: CircularProgressIndicator()),
-                    error: (_, _) =>
-                        const Center(child: Text('Search failed')),
-                    data: (users) => users.isEmpty
-                        ? const Center(child: Text('No results'))
-                        : ListView.builder(
-                            controller: widget.scrollController,
-                            itemCount: users.length,
-                            itemBuilder: (_, i) =>
-                                _SearchResultTile(user: users[i]),
-                          ),
-                  ),
-          ),
-        ],
-      ),
+        ),
+        _buildContent(results),
+      ],
     );
   }
 }

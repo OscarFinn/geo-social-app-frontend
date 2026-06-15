@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/scene/panel_stack_provider.dart';
 import '../../providers/sources/me_profile_provider.dart';
 import '../../widgets/panel/panel_header.dart';
+import '../../widgets/panel/panel_scaffold.dart';
 
 class EditProfileScreen extends ConsumerStatefulWidget {
   const EditProfileScreen({super.key, this.scrollController});
@@ -55,15 +56,15 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Theme.of(context).colorScheme.surface,
-      child: Column(
-        children: [
-          PanelHeader(
-            title: 'Edit Profile',
-            onBack: () => ref.read(panelStackProvider.notifier).pop(),
-          ),
-          Padding(
+    return PanelScaffold(
+      scrollController: widget.scrollController,
+      header: PanelHeader(
+        title: 'Edit Profile',
+        onBack: () => ref.read(panelStackProvider.notifier).pop(),
+      ),
+      slivers: [
+        SliverToBoxAdapter(
+          child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
               children: [
@@ -86,8 +87,8 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
               ],
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

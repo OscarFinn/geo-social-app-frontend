@@ -15,11 +15,13 @@ class PostCard extends ConsumerWidget {
     required this.post,
     this.onDeleted,
     this.onEdited,
+    this.onAuthorTap,
   });
 
   final Post post;
   final void Function(String postId)? onDeleted;
   final void Function(Post post)? onEdited;
+  final void Function(String userId)? onAuthorTap;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -34,10 +36,11 @@ class PostCard extends ConsumerWidget {
             padding: EdgeInsets.zero,
             children: [
               _Header(
-              displayName: post.displayName ?? post.username,
-              visibility: post.visibility,
-              isOwnPost: isOwnPost,
-            ),
+                displayName: post.displayName ?? post.username,
+                visibility: post.visibility,
+                isOwnPost: isOwnPost,
+                onAuthorTap: onAuthorTap != null ? () => onAuthorTap!(post.userId) : null,
+              ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 child: Text(post.body),
@@ -97,11 +100,13 @@ class _Header extends StatelessWidget {
     required this.displayName,
     required this.visibility,
     required this.isOwnPost,
+    this.onAuthorTap,
   });
 
   final String displayName;
   final post_visibility.Visibility visibility;
   final bool isOwnPost;
+  final VoidCallback? onAuthorTap;
 
   IconData get _visibilityIcon => switch (visibility) {
         post_visibility.Visibility.public => Icons.public,
@@ -111,19 +116,28 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final authorContent = Row(
+      children: [
+        const CircleAvatar(radius: 16, child: Icon(Icons.person, size: 16)),
+        const SizedBox(width: 8),
+        Text(displayName, style: const TextStyle(fontWeight: FontWeight.bold)),
+        if (isOwnPost) ...[
+          const SizedBox(width: 6),
+          Icon(_visibilityIcon, size: 14, color: Colors.grey[600]),
+        ],
+      ],
+    );
+
     return Padding(
       padding: const EdgeInsets.all(16),
-      child: Row(
-        children: [
-          const CircleAvatar(radius: 16, child: Icon(Icons.person, size: 16)),
-          const SizedBox(width: 8),
-          Text(displayName, style: const TextStyle(fontWeight: FontWeight.bold)),
-          if (isOwnPost) ...[
-            const SizedBox(width: 6),
-            Icon(_visibilityIcon, size: 14, color: Colors.grey[600]),
-          ],
-        ],
-      ),
+      child: onAuthorTap != null
+          ? GestureDetector(
+              key: const Key('author-tap-area'),
+              behavior: HitTestBehavior.opaque,
+              onTap: onAuthorTap,
+              child: authorContent,
+            )
+          : authorContent,
     );
   }
 }

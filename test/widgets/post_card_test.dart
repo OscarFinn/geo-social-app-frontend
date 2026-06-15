@@ -35,7 +35,11 @@ PostStats _stats({String? userVote}) => PostStats(
       userVote: userVote,
     );
 
-Future<void> _pump(WidgetTester tester, PostStats stats) async {
+Future<void> _pump(
+  WidgetTester tester,
+  PostStats stats, {
+  void Function(String userId)? onAuthorTap,
+}) async {
   final container = ProviderContainer(overrides: [
     commentsApiProvider.overrideWithValue(_FakeCommentsApi()),
   ]);
@@ -43,8 +47,11 @@ Future<void> _pump(WidgetTester tester, PostStats stats) async {
   addTearDown(container.dispose);
   await tester.pumpWidget(UncontrolledProviderScope(
     container: container,
-    child: MaterialApp(home: Scaffold(body: PostCard(post: _post))),
+    child: MaterialApp(
+      home: Scaffold(body: PostCard(post: _post, onAuthorTap: onAuthorTap)),
+    ),
   ));
+  await tester.pumpAndSettle();
 }
 
 Color? _iconColor(WidgetTester tester, Key key) {
@@ -58,6 +65,19 @@ Color? _iconColor(WidgetTester tester, Key key) {
 
 void main() {
   group('PostCard', () {
+    testWidgets('tapping author header calls onAuthorTap with post userId', (tester) async {
+      String? tappedId;
+      await _pump(tester, _stats(), onAuthorTap: (id) => tappedId = id);
+      await tester.tap(find.byKey(const Key('author-tap-area')));
+      await tester.pump();
+      expect(tappedId, 'u1');
+    });
+
+    testWidgets('author-tap-area absent when onAuthorTap is null', (tester) async {
+      await _pump(tester, _stats());
+      expect(find.byKey(const Key('author-tap-area')), findsNothing);
+    });
+
     testWidgets('given no vote, neither button is highlighted', (tester) async {
       await _pump(tester, _stats());
       expect(_iconColor(tester, const Key('upvote-button')), isNull);

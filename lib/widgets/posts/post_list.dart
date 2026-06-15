@@ -11,6 +11,7 @@ class PostList extends StatelessWidget {
     required this.onTap,
     this.onPostDeleted,
     this.onPostEdited,
+    this.onAuthorTap,
   });
 
   final List<Post> posts;
@@ -18,6 +19,7 @@ class PostList extends StatelessWidget {
   final void Function(int index) onTap;
   final void Function(String postId)? onPostDeleted;
   final void Function(Post post)? onPostEdited;
+  final void Function(String userId)? onAuthorTap;
 
   @override
   Widget build(BuildContext context) {
@@ -31,6 +33,7 @@ class PostList extends StatelessWidget {
         onTap: () => onTap(index),
         onDeleted: onPostDeleted,
         onEdited: onPostEdited,
+        onAuthorTap: onAuthorTap,
       ),
     );
   }

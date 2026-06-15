@@ -6,6 +6,7 @@ import '../../models/user_card.dart';
 import '../../providers/scene/panel_stack_provider.dart';
 import '../../providers/sources/friend_graph_provider.dart';
 import '../../widgets/panel/panel_header.dart';
+import '../../widgets/panel/panel_scaffold.dart';
 
 class FriendsScreen extends ConsumerWidget {
   const FriendsScreen({super.key, this.scrollController});
@@ -16,42 +17,53 @@ class FriendsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final graphAsync = ref.watch(friendGraphProvider);
 
-    return Material(
-      color: Theme.of(context).colorScheme.surface,
-      child: graphAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (_, _) => const Center(child: Text('Could not load friends')),
-        data: (graph) => Column(
-          children: [
-            PanelHeader(
-              title: 'Friends',
-              onClose: () =>
-                  ref.read(panelStackProvider.notifier).pop(),
-              trailing: IconButton(
-                icon: const Icon(Icons.person_search),
-                onPressed: () => ref
-                    .read(panelStackProvider.notifier)
-                    .push(const UserSearchEntry()),
-              ),
-            ),
-            if (graph.incoming.isNotEmpty || graph.outgoing.isNotEmpty)
-              _RequestsSection(
-                incoming: graph.incoming,
-                outgoing: graph.outgoing,
-              ),
-            Expanded(
-              child: graph.friends.isEmpty
-                  ? const Center(child: Text('No friends yet'))
-                  : ListView.builder(
-                      controller: scrollController,
-                      itemCount: graph.friends.length,
-                      itemBuilder: (_, i) =>
-                          _FriendTile(friend: graph.friends[i]),
-                    ),
-            ),
-          ],
+    return PanelScaffold(
+      scrollController: scrollController,
+      header: PanelHeader(
+        title: 'Friends',
+        onClose: () => ref.read(panelStackProvider.notifier).pop(),
+        trailing: IconButton(
+          icon: const Icon(Icons.person_search),
+          onPressed: () => ref
+              .read(panelStackProvider.notifier)
+              .push(const UserSearchEntry()),
         ),
       ),
+      slivers: [
+        ...graphAsync.when(
+          loading: () => [
+            const SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(child: CircularProgressIndicator()),
+            ),
+          ],
+          error: (_, _) => [
+            const SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(child: Text('Could not load friends')),
+            ),
+          ],
+          data: (graph) => [
+            if (graph.incoming.isNotEmpty || graph.outgoing.isNotEmpty)
+              SliverToBoxAdapter(
+                child: _RequestsSection(
+                  incoming: graph.incoming,
+                  outgoing: graph.outgoing,
+                ),
+              ),
+            if (graph.friends.isEmpty)
+              const SliverFillRemaining(
+                hasScrollBody: false,
+                child: Center(child: Text('No friends yet')),
+              )
+            else
+              SliverList.builder(
+                itemCount: graph.friends.length,
+                itemBuilder: (_, i) => _FriendTile(friend: graph.friends[i]),
+              ),
+          ],
+        ),
+      ],
     );
   }
 }

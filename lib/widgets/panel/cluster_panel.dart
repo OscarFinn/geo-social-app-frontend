@@ -86,6 +86,8 @@ class _ClusterPanelState extends ConsumerState<ClusterPanel> {
             sectionHeader: showHeader
                 ? _CountHeader(loaded: s.posts.length, total: s.totalCount)
                 : null,
+            onAuthorTap: (userId) =>
+                ref.read(panelStackProvider.notifier).push(UserProfileEntry(userId)),
           ),
         ),
         if (s.hasMore) _LoadMoreFooter(loading: s.isLoadingMore, onTap: _loadMore),

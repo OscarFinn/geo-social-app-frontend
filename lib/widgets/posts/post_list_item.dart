@@ -11,15 +11,35 @@ class PostListItem extends StatelessWidget {
     required this.onTap,
     this.onDeleted,
     this.onEdited,
+    this.onAuthorTap,
   });
 
   final Post post;
   final VoidCallback onTap;
   final void Function(String postId)? onDeleted;
   final void Function(Post post)? onEdited;
+  final void Function(String userId)? onAuthorTap;
 
   @override
   Widget build(BuildContext context) {
+    final authorRow = Row(
+      children: [
+        const CircleAvatar(radius: 12, child: Icon(Icons.person, size: 12)),
+        const SizedBox(width: 8),
+        Text(
+          post.displayName ?? post.username,
+          style: const TextStyle(fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          post.publishedAt != null && post.publishedAt != post.pinnedAt
+              ? '${formatRelative(post.pinnedAt)} · published ${formatRelative(post.publishedAt!)}'
+              : formatRelative(post.pinnedAt),
+          style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+        ),
+      ],
+    );
+
     return GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
@@ -28,23 +48,15 @@ class PostListItem extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                const CircleAvatar(radius: 12, child: Icon(Icons.person, size: 12)),
-                const SizedBox(width: 8),
-                Text(
-                  post.displayName ?? post.username,
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  post.publishedAt != null && post.publishedAt != post.pinnedAt
-                      ? '${formatRelative(post.pinnedAt)} · published ${formatRelative(post.publishedAt!)}'
-                      : formatRelative(post.pinnedAt),
-                  style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                ),
-              ],
-            ),
+            if (onAuthorTap != null)
+              GestureDetector(
+                key: const Key('author-tap-area'),
+                behavior: HitTestBehavior.opaque,
+                onTap: () => onAuthorTap!(post.userId),
+                child: authorRow,
+              )
+            else
+              authorRow,
             const SizedBox(height: 6),
             Text(
               post.body,

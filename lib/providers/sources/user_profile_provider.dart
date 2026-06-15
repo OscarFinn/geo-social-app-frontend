@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
 
 import '../../api/users_api.dart' as users_api;
 import '../../models/post.dart';
@@ -7,6 +8,7 @@ import '../../models/user_card.dart';
 import '../../models/user_profile.dart';
 import 'location_provider.dart';
 import 'post_stats_provider.dart';
+import 'readable_points_provider.dart' show kReadableRadiusMetres;
 
 // Single seam covering all /users/* calls. Shared by the three family providers.
 abstract class UsersApi {
@@ -97,7 +99,18 @@ class UserPostsNotifier extends AsyncNotifier<List<Post>> {
     for (final entry in stats.entries) {
       ref.read(postStatsProvider(entry.key).notifier).seed(entry.value);
     }
-    return posts;
+    final sorted = List<Post>.from(posts)
+      ..sort((a, b) {
+        final aDist = Geolocator.distanceBetween(
+            pos.latitude, pos.longitude, a.lat, a.lng);
+        final bDist = Geolocator.distanceBetween(
+            pos.latitude, pos.longitude, b.lat, b.lng);
+        final aIn = aDist <= kReadableRadiusMetres;
+        final bIn = bDist <= kReadableRadiusMetres;
+        if (aIn == bIn) return 0;
+        return aIn ? -1 : 1;
+      });
+    return sorted;
   }
 }
 
