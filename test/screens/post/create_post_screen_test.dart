@@ -98,6 +98,30 @@ void main() {
     expect(button.onPressed, isNull);
   });
 
+  testWidgets('draft button enabled when body is empty', (tester) async {
+    await tester.pumpWidget(buildPostForm(position));
+    final button = tester.widget<TextButton>(find.byKey(const Key('draft-button')));
+    expect(button.onPressed, isNotNull);
+  });
+
+  testWidgets('draft calls onSubmit with empty body and publish: false', (tester) async {
+    String? submittedBody;
+    bool? publishValue;
+    await tester.pumpWidget(buildPostForm(
+      position,
+      onSubmit: (body, _, _, publish) async {
+        submittedBody = body;
+        publishValue = publish;
+      },
+    ));
+
+    await tester.tap(find.byKey(const Key('draft-button')));
+    await tester.pump();
+
+    expect(submittedBody, '');
+    expect(publishValue, false);
+  });
+
   testWidgets('post button enabled when body has text', (tester) async {
     await tester.pumpWidget(buildPostForm(position));
     await tester.enterText(find.byKey(const Key('body-field')), 'hello world');

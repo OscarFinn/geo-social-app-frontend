@@ -216,7 +216,8 @@ class _PostFormStepState extends State<PostFormStep> {
 
     final body = _bodyController.text;
     final remaining = _maxLength - body.length;
-    final canAct = body.trim().isNotEmpty && !_submitting && widget.onSubmit != null;
+    final canDraft = !_submitting && widget.onSubmit != null;
+    final canPublish = body.trim().isNotEmpty && canDraft;
     final mapHeight = MediaQuery.of(context).size.height * 0.35;
 
     return Scaffold(
@@ -298,13 +299,13 @@ class _PostFormStepState extends State<PostFormStep> {
                   const Spacer(),
                   TextButton(
                     key: const Key('draft-button'),
-                    onPressed: canAct ? () => _handleSubmit(publish: false) : null,
+                    onPressed: canDraft ? () => _handleSubmit(publish: false) : null,
                     child: const Text('Save as draft'),
                   ),
                   const SizedBox(width: 8),
                   ElevatedButton(
                     key: const Key('post-button'),
-                    onPressed: canAct ? () => _handleSubmit(publish: true) : null,
+                    onPressed: canPublish ? () => _handleSubmit(publish: true) : null,
                     child: _submitting
                         ? const SizedBox(
                             width: 16,
