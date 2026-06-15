@@ -6,8 +6,10 @@ import '../../providers/sources/user_profile_provider.dart';
 import '../../widgets/panel/panel_header.dart';
 
 class UserProfileScreen extends ConsumerWidget {
-  const UserProfileScreen({super.key, required this.userId});
+  const UserProfileScreen({super.key, required this.userId, this.scrollController});
+
   final String userId;
+  final ScrollController? scrollController;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

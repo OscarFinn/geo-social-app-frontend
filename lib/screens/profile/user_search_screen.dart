@@ -10,7 +10,9 @@ import '../../providers/sources/user_profile_provider.dart';
 import '../../widgets/panel/panel_header.dart';
 
 class UserSearchScreen extends ConsumerStatefulWidget {
-  const UserSearchScreen({super.key});
+  const UserSearchScreen({super.key, this.scrollController});
+
+  final ScrollController? scrollController;
 
   @override
   ConsumerState<UserSearchScreen> createState() => _UserSearchScreenState();
@@ -63,6 +65,7 @@ class _UserSearchScreenState extends ConsumerState<UserSearchScreen> {
                     data: (users) => users.isEmpty
                         ? const Center(child: Text('No results'))
                         : ListView.builder(
+                            controller: widget.scrollController,
                             itemCount: users.length,
                             itemBuilder: (_, i) =>
                                 _SearchResultTile(user: users[i]),

@@ -24,6 +24,7 @@ import '../../providers/sources/readable_points_provider.dart';
 import '../../utils/geo_utils.dart';
 import '../../utils/h3_utils.dart';
 import '../../providers/scene/focus_channel_provider.dart';
+import '../../providers/scene/panel_height_provider.dart';
 import '../../providers/scene/panel_stack_provider.dart';
 import '../../widgets/panel/cluster_panel.dart';
 import '../../widgets/panel/panel_region.dart';
@@ -53,12 +54,92 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   final _zoomNotifier = ValueNotifier<double>(0.0);
   bool _hasCentredOnUser = false;
 
+  // ── Panel sheet ────────────────────────────────────────────────────────────
+
+  final _sheetController = DraggableScrollableController();
+
+  // Last inset bottom pushed to the map — used to avoid redundant
+  // updateContentInsets calls when the detent hasn't changed.
+  double _lastAppliedInsetBottom = 0;
+
   // ── Map lifecycle ──────────────────────────────────────────────────────────
 
   @override
+  void initState() {
+    super.initState();
+    _sheetController.addListener(_onSheetSizeChanged);
+  }
+
+  @override
   void dispose() {
+    _sheetController.dispose();
     _zoomNotifier.dispose();
     super.dispose();
+  }
+
+  // Called every frame while the sheet is moving. Only updates state when the
+  // sheet has settled at a recognised snap point.
+  void _onSheetSizeChanged() {
+    if (!_sheetController.isAttached) return;
+    final size = _sheetController.size;
+    const epsilon = 0.003;
+
+    if (size < epsilon) {
+      ref.read(panelStackProvider.notifier).collapse();
+      return;
+    }
+
+    for (final h in PanelHeight.values) {
+      if ((size - h.fraction).abs() < epsilon) {
+        ref.read(panelHeightProvider.notifier).settle(h);
+        _applyPanelInsets(h.fraction);
+        break;
+      }
+    }
+  }
+
+  // Pushes content insets to the map. Skips the call when the bottom hasn't
+  // meaningfully changed (< 1 logical pixel) to avoid redundant platform work.
+  void _applyPanelInsets(double fraction) {
+    final bottom = MediaQuery.of(context).size.height * fraction;
+    if ((bottom - _lastAppliedInsetBottom).abs() < 1.0) return;
+    _lastAppliedInsetBottom = bottom;
+    _controller?.updateContentInsets(EdgeInsets.only(
+      top: MediaQuery.of(context).padding.top,
+      bottom: bottom,
+    ));
+  }
+
+  // Builds the DraggableScrollableSheet that hosts PanelRegion. Snap points
+  // and lock state are derived from the active entry's supportedHeights /
+  // heightLocked properties so each panel controls its own behaviour.
+  Widget _buildDraggablePanel(PanelEntry top) {
+    final remembered = ref.read(panelHeightProvider);
+    final initialHeight = top.heightLocked
+        ? PanelHeight.large
+        : (top.supportedHeights.contains(remembered)
+            ? remembered
+            : top.supportedHeights.last);
+
+    // Intermediate snap points — everything in supportedHeights except the
+    // largest (which is implicitly maxChildSize).
+    final midSnaps = top.supportedHeights
+        .where((h) => h != top.supportedHeights.last)
+        .map((h) => h.fraction)
+        .toList();
+
+    return DraggableScrollableSheet(
+      controller: _sheetController,
+      initialChildSize: initialHeight.fraction,
+      minChildSize: top.heightLocked ? PanelHeight.large.fraction : 0.0,
+      maxChildSize: PanelHeight.large.fraction,
+      snap: !top.heightLocked,
+      snapSizes: midSnaps,
+      builder: (_, scrollController) => PanelRegion(
+        scrollController: scrollController,
+        builder: _panelEntry,
+      ),
+    );
   }
 
   void _onMapCreated(MapLibreMapController controller) {
@@ -351,6 +432,36 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       }
     });
 
+    // Memory: when a new entry is pushed, open at the remembered height if
+    // supported; otherwise fall back to the entry's largest supported height.
+    ref.listen(panelStackProvider.select((s) => s.length), (prev, curr) {
+      if (curr <= (prev ?? 0)) return; // pop or collapse, not a push
+      final stack = ref.read(panelStackProvider);
+      if (stack.isEmpty || !_sheetController.isAttached) return;
+      final top = stack.last;
+      if (top.heightLocked) return;
+      final remembered = ref.read(panelHeightProvider);
+      final target = top.supportedHeights.contains(remembered)
+          ? remembered
+          : top.supportedHeights.last;
+      _sheetController.animateTo(
+        target.fraction,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+      ref.read(panelHeightProvider.notifier).settle(target);
+    });
+
+    // Zero panel insets when the stack empties (sheet dismissed or collapsed).
+    // Also applies the notch top-inset fix (Task 07d) in the same code path.
+    ref.listen(panelStackProvider.select((s) => s.isEmpty), (_, isEmpty) {
+      if (!isEmpty) return;
+      _lastAppliedInsetBottom = 0;
+      _controller?.updateContentInsets(
+        EdgeInsets.only(top: MediaQuery.of(context).padding.top),
+      );
+    });
+
     final stackHeight = MediaQuery.of(context).size.height * _panelHeightFraction;
 
     return Scaffold(
@@ -463,28 +574,25 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                 ProfilePanelMode() => _buildProfilePanel(),
               },
             ),
-          // New provider-driven panel surface, layered above the legacy switch.
-          // Self-hides when the stack is empty.
+          // Provider-driven panel surface — DraggableScrollableSheet so each
+          // panel controls its own snap heights and swipe-to-dismiss steps
+          // through them before exiting. Self-hides when the stack is empty.
           if (panelStack.isNotEmpty)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              height: stackHeight,
-              child: PanelRegion(builder: _panelEntry),
+            Positioned.fill(
+              child: _buildDraggablePanel(panelStack.last),
             ),
         ],
       ),
     );
   }
 
-  Widget _panelEntry(BuildContext context, PanelEntry entry) => switch (entry) {
-        FriendsEntry() => const FriendsScreen(),
-        UserSearchEntry() => const UserSearchScreen(),
-        DraftsEntry() => const DraftsScreen(),
-        RecentlyDeletedEntry() => const RecentlyDeletedScreen(),
-        EditProfileEntry() => const EditProfileScreen(),
-        UserProfileEntry(:final userId) => UserProfileScreen(userId: userId),
+  Widget _panelEntry(BuildContext context, PanelEntry entry, ScrollController? scrollController) => switch (entry) {
+        FriendsEntry() => FriendsScreen(scrollController: scrollController),
+        UserSearchEntry() => UserSearchScreen(scrollController: scrollController),
+        DraftsEntry() => DraftsScreen(scrollController: scrollController),
+        RecentlyDeletedEntry() => RecentlyDeletedScreen(scrollController: scrollController),
+        EditProfileEntry() => EditProfileScreen(scrollController: scrollController),
+        UserProfileEntry(:final userId) => UserProfileScreen(userId: userId, scrollController: scrollController),
         ClusterEntry(:final memberIds, :final lat, :final lng) =>
           ClusterPanel(memberIds: memberIds, lat: lat, lng: lng),
         // Own profile is still served by the legacy ProfilePanelMode during the

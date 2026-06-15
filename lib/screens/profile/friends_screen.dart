@@ -8,7 +8,9 @@ import '../../providers/sources/friend_graph_provider.dart';
 import '../../widgets/panel/panel_header.dart';
 
 class FriendsScreen extends ConsumerWidget {
-  const FriendsScreen({super.key});
+  const FriendsScreen({super.key, this.scrollController});
+
+  final ScrollController? scrollController;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -41,6 +43,7 @@ class FriendsScreen extends ConsumerWidget {
               child: graph.friends.isEmpty
                   ? const Center(child: Text('No friends yet'))
                   : ListView.builder(
+                      controller: scrollController,
                       itemCount: graph.friends.length,
                       itemBuilder: (_, i) =>
                           _FriendTile(friend: graph.friends[i]),

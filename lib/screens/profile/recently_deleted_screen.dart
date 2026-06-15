@@ -6,7 +6,9 @@ import '../../providers/sources/deleted_posts_provider.dart';
 import '../../widgets/panel/panel_header.dart';
 
 class RecentlyDeletedScreen extends ConsumerWidget {
-  const RecentlyDeletedScreen({super.key});
+  const RecentlyDeletedScreen({super.key, this.scrollController});
+
+  final ScrollController? scrollController;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -28,6 +30,7 @@ class RecentlyDeletedScreen extends ConsumerWidget {
               data: (posts) => posts.isEmpty
                   ? const Center(child: Text('No recently deleted posts'))
                   : ListView.separated(
+                      controller: scrollController,
                       itemCount: posts.length,
                       separatorBuilder: (_, _) => const Divider(height: 1),
                       itemBuilder: (context, i) {

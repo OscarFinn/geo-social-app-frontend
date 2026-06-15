@@ -6,7 +6,9 @@ import '../../providers/sources/me_profile_provider.dart';
 import '../../widgets/panel/panel_header.dart';
 
 class EditProfileScreen extends ConsumerStatefulWidget {
-  const EditProfileScreen({super.key});
+  const EditProfileScreen({super.key, this.scrollController});
+
+  final ScrollController? scrollController;
 
   @override
   ConsumerState<EditProfileScreen> createState() => _EditProfileScreenState();

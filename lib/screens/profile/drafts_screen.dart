@@ -9,7 +9,9 @@ import '../../widgets/panel/panel_header.dart';
 import '../../widgets/posts/edit_post_sheet.dart';
 
 class DraftsScreen extends ConsumerWidget {
-  const DraftsScreen({super.key});
+  const DraftsScreen({super.key, this.scrollController});
+
+  final ScrollController? scrollController;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -31,6 +33,7 @@ class DraftsScreen extends ConsumerWidget {
               data: (drafts) => drafts.isEmpty
                   ? const Center(child: Text('No drafts'))
                   : ListView.separated(
+                      controller: scrollController,
                       itemCount: drafts.length,
                       separatorBuilder: (_, _) => const Divider(height: 1),
                       itemBuilder: (context, index) => _DraftItem(
