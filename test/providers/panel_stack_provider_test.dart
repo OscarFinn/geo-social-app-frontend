@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geo_social/providers/scene/panel_height_provider.dart';
 import 'package:geo_social/providers/scene/panel_stack_provider.dart';
+
 
 ProviderContainer _setup() {
   final c = ProviderContainer();
@@ -90,6 +92,40 @@ void main() {
     test('UserProfileEntry equality is by userId', () {
       expect(const UserProfileEntry('x'), const UserProfileEntry('x'));
       expect(const UserProfileEntry('x'), isNot(const UserProfileEntry('y')));
+    });
+  });
+
+  group('PanelEntry.supportedHeights', () {
+    test('defaults to [large] only', () {
+      // Any entry that does not override the default.
+      expect(
+        const FriendsEntry().supportedHeights,
+        [PanelHeight.large],
+      );
+    });
+
+    test('ClusterEntry only supports large (card gestures conflict with drag)', () {
+      expect(
+        const ClusterEntry(seedId: 's', memberIds: [], lat: 0, lng: 0)
+            .supportedHeights,
+        [PanelHeight.large],
+      );
+    });
+  });
+
+  group('PanelEntry.heightLocked', () {
+    test('ClusterEntry is height-locked', () {
+      expect(
+        const ClusterEntry(seedId: 's', memberIds: [], lat: 0, lng: 0)
+            .heightLocked,
+        isTrue,
+      );
+    });
+
+    test('other entries are not height-locked', () {
+      expect(const FriendsEntry().heightLocked, isFalse);
+      expect(const DraftsEntry().heightLocked, isFalse);
+      expect(const ProfileEntry().heightLocked, isFalse);
     });
   });
 }

@@ -5,7 +5,7 @@ import 'package:geo_social/providers/scene/panel_stack_provider.dart';
 import 'package:geo_social/widgets/panel/panel_region.dart';
 
 // Renders each entry as a distinguishable label so tests can assert the top.
-Widget _testBuilder(BuildContext context, PanelEntry entry) {
+Widget _testBuilder(BuildContext context, PanelEntry entry, ScrollController? scrollController) {
   final label = switch (entry) {
     ProfileEntry() => 'profile',
     FriendsEntry() => 'friends',

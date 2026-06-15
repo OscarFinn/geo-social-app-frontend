@@ -14,9 +14,22 @@ import '../../providers/scene/panel_stack_provider.dart';
 /// list's scroll position — is reconstructed from providers, not preserved
 /// off-screen; see §12 of docs/panels_and_screens_plan.md.)
 class PanelRegion extends ConsumerWidget {
-  const PanelRegion({super.key, required this.builder});
+  const PanelRegion({
+    super.key,
+    required this.builder,
+    this.scrollController,
+  });
 
-  final Widget Function(BuildContext context, PanelEntry entry) builder;
+  final Widget Function(
+    BuildContext context,
+    PanelEntry entry,
+    ScrollController? scrollController,
+  ) builder;
+
+  /// The [ScrollController] from the enclosing [DraggableScrollableSheet],
+  /// threaded through to each panel's scrollable so that dragging the list
+  /// also drags the sheet.
+  final ScrollController? scrollController;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -31,7 +44,7 @@ class PanelRegion extends ConsumerWidget {
         if (didPop) return;
         ref.read(panelStackProvider.notifier).pop();
       },
-      child: builder(context, top),
+      child: builder(context, top, scrollController),
     );
   }
 }

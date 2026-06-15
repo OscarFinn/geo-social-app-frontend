@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'panel_height_provider.dart';
+
 // ── PanelEntry ──────────────────────────────────────────────────────────────
 //
 // One screen on the panel stack — the *navigational* history rendered over the
@@ -9,6 +11,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 sealed class PanelEntry {
   const PanelEntry();
+
+  /// The heights this entry snaps to, ordered small→large. The DSS uses these
+  /// as snap points; swiping down steps through them before dismissing.
+  /// Override to opt into additional heights (e.g. [small, large]).
+  List<PanelHeight> get supportedHeights => const [PanelHeight.large];
+
+  /// When true the sheet cannot be dragged at all — used for entries whose
+  /// internal gestures (e.g. card swipes) conflict with the sheet drag.
+  /// Dismiss is via the entry's own close action only.
+  bool get heightLocked => false;
 }
 
 /// The current user's own profile.
@@ -95,6 +107,10 @@ class UserSearchEntry extends PanelEntry {
 /// id — re-tapping the same cluster is a no-op. [memberIds] + [lat]/[lng] are the
 /// load arguments, carried so the panel can fetch the posts on mount.
 class ClusterEntry extends PanelEntry {
+  // Card swipe gestures conflict with the sheet drag, so the sheet is locked
+  // at large. Dismiss is via the panel's own close button.
+  @override
+  bool get heightLocked => true;
   const ClusterEntry({
     required this.seedId,
     required this.memberIds,
