@@ -1,15 +1,89 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/main.dart';
+import 'package:geo_social/models/friend_request_view.dart';
+import 'package:geo_social/models/me_profile.dart';
 import 'package:geo_social/models/post.dart';
+import 'package:geo_social/models/post_stats.dart';
+import 'package:geo_social/models/relationship.dart';
+import 'package:geo_social/models/user_card.dart';
+import 'package:geo_social/models/user_profile.dart';
+import 'package:geo_social/providers/sources/friend_graph_provider.dart';
 import 'package:geo_social/providers/sources/me_posts_provider.dart';
+import 'package:geo_social/providers/sources/me_profile_provider.dart';
+import 'package:geo_social/providers/sources/user_profile_provider.dart';
 import 'package:geo_social/router.dart';
+import 'package:geo_social/screens/profile/user_profile_screen.dart';
 
-class _FakeMePostsNotifier extends MePostsNotifier {
+// ── Stubs (return immediately, no Dio timers) ─────────────────────────────────
+
+class _StubMeApi implements MeApi {
   @override
-  Future<List<Post>> build() async => const [];
+  Future<MeProfile> getMe() async => MeProfile(
+        id: 'test_user',
+        username: 'test',
+        email: 'test@test.com',
+        displayName: null,
+        friendCount: 0,
+        postCount: 0,
+        createdAt: DateTime(2024),
+      );
+
+  @override
+  Future<MeProfile> updateMe(
+          {String? displayName, String? bio, String? avatarUrl}) async =>
+      getMe();
+}
+
+class _StubMePostsApi implements MePostsApi {
+  @override
+  Future<(List<Post>, Map<String, PostStats>)> getMyPosts() async =>
+      (<Post>[], <String, PostStats>{});
+}
+
+class _StubFriendsApi implements FriendsApi {
+  @override
+  Future<List<UserCard>> getFriends() async => [];
+  @override
+  Future<List<FriendRequestView>> getIncoming() async => [];
+  @override
+  Future<List<FriendRequestView>> getOutgoing() async => [];
+  @override
+  Future<Relationship> sendRequest(String addresseeId) async =>
+      Relationship.requestSent;
+  @override
+  Future<void> acceptRequest(String requestId) async {}
+  @override
+  Future<void> deleteRequest(String requestId) async {}
+  @override
+  Future<void> removeFriend(String userId) async {}
+}
+
+class _StubUsersApi implements UsersApi {
+  @override
+  Future<List<UserCard>> searchUsers(String q) async => [];
+  @override
+  Future<UserProfile> getUser(String id) async => UserProfile(
+        id: id,
+        username: 'stub',
+        displayName: null,
+        friendCount: 0,
+        postCount: 0,
+        createdAt: DateTime(2024),
+        relationship: Relationship.none,
+      );
+  @override
+  Future<(List<Post>, Map<String, PostStats>)> getUserPosts(
+    String id, {
+    required double lat,
+    required double lng,
+    int limit = 50,
+    int offset = 0,
+  }) async =>
+      (<Post>[], <String, PostStats>{});
 }
 
 void main() {
@@ -98,19 +172,24 @@ void main() {
       testWidgets(
         'when the profile FAB is tapped, then the profile panel is shown',
         (tester) async {
+          FlutterSecureStorage.setMockInitialValues(
+              {'jwt': 'token', 'user_id': 'test_user'});
           await tester.pumpWidget(
             ProviderScope(
               overrides: [
                 isAuthenticatedProvider.overrideWithValue(true),
-                mePostsProvider.overrideWith(_FakeMePostsNotifier.new),
+                meApiProvider.overrideWithValue(_StubMeApi()),
+                mePostsApiProvider.overrideWithValue(_StubMePostsApi()),
+                friendsApiProvider.overrideWithValue(_StubFriendsApi()),
+                usersApiProvider.overrideWithValue(_StubUsersApi()),
               ],
               child: const GeoSocialApp(),
             ),
           );
           await tester.pumpAndSettle();
           await tester.tap(find.byKey(const Key('fab-profile')));
-          await tester.pump();
-          expect(find.byKey(const Key('profile-panel')), findsOneWidget);
+          await tester.pumpAndSettle();
+          expect(find.byType(UserProfileScreen), findsOneWidget);
         },
       );
     });

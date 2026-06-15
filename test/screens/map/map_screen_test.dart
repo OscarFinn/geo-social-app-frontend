@@ -66,11 +66,12 @@ void main() {
           await tester.pump();
           expect(find.byKey(const Key('fab-create')), findsOneWidget);
 
-          // ProfileEntry renders a no-op placeholder (no network), so this
-          // asserts the integration — a pushed entry locks the surface.
+          // UserSearchEntry returns [] immediately for an empty query
+          // (no network), so this asserts the integration — a pushed entry
+          // locks the surface.
           container
               .read(panelStackProvider.notifier)
-              .push(const ProfileEntry());
+              .push(const UserSearchEntry());
           await tester.pump();
 
           expect(find.byKey(const Key('fab-create')), findsNothing);

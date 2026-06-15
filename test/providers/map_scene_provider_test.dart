@@ -13,18 +13,9 @@ import 'package:geo_social/providers/derived/discovery_provider.dart';
 import 'package:geo_social/providers/sources/feed_provider.dart';
 import 'package:geo_social/providers/scene/map_mode_provider.dart';
 import 'package:geo_social/providers/scene/map_scene_provider.dart';
-import 'package:geo_social/providers/sources/me_posts_provider.dart';
 import 'package:geo_social/providers/sources/readable_points_provider.dart';
 
 // ── Fakes ─────────────────────────────────────────────────────────────────────
-
-class FakeMePostsNotifier extends MePostsNotifier {
-  final List<Post> _posts;
-  FakeMePostsNotifier(this._posts);
-
-  @override
-  Future<List<Post>> build() async => _posts;
-}
 
 class FakeFeedNotifier extends FeedNotifier {
   final List<Post> _posts;
@@ -99,7 +90,6 @@ FeedKey _key(String cell) => (
 
 ({ProviderContainer container, _MutableClusters clusters}) _setup({
   List<DiscoveryCell> discovery = const [],
-  List<Post> mePosts = const [],
   FeedKey? feedKey,
   List<Post> feedPosts = const [],
 }) {
@@ -111,15 +101,12 @@ FeedKey _key(String cell) => (
     clustersProvider.overrideWith((ref, bin) => ref.watch(_mutableClustersProvider)),
     discoveryProvider.overrideWithValue(AsyncData(discovery)),
     readablePointsProvider.overrideWith(() => _FakeReadablePointsNotifier()),
-    mePostsProvider.overrideWith(() => FakeMePostsNotifier(mePosts)),
     if (key != null)
       feedProvider(key).overrideWith(() => FakeFeedNotifier(key, feedPosts)),
   ]);
 
   addTearDown(container.dispose);
-  // Warm up providers so .set() works and async builds settle before tests start.
   container.listen(_mutableClustersProvider, (_, _) {}, fireImmediately: true);
-  container.listen(mePostsProvider, (_, _) {}, fireImmediately: true);
   return (container: container, clusters: fakeClusters);
 }
 
@@ -185,61 +172,13 @@ void main() {
       });
     });
 
-    group('ProfilePanelMode', () {
-      test('scene contains mePosts as feedPins, no clusters or discovery', () async {
-        final (:container, :clusters) = _setup(
-          mePosts: [_post('p1')],
-          discovery: [_cell('d1')],
-        );
-
-        // Let the async mePostsProvider build settle before any reads.
-        await pumpEventQueue();
-
-        clusters.set([_cluster('c1')]);
-        await pumpEventQueue();
-
-        container.read(mapModeProvider.notifier).toProfile();
-        await pumpEventQueue();
-
-        final scene = container.read(mapSceneProvider);
-        expect(scene.feedPins, hasLength(1));
-        expect(scene.feedPins.first.id, 'p1');
-        expect(scene.clusters, isEmpty);
-        expect(scene.discovery, isEmpty);
-      });
-
-      test('cluster changes while in profile mode do not notify mapSceneProvider', () async {
-        final (:container, :clusters) = _setup(
-          mePosts: [_post('p1')],
-        );
-
-        // Add listener BEFORE mode change so mapSceneProvider has an active
-        // subscription. This ensures it reruns eagerly on the mode switch,
-        // dropping the cluster dependency rather than holding the stale
-        // BrowseMode computation.
-        var count = 0;
-        container.listen(mapSceneProvider, (_, _) => count++);
-
-        clusters.set([_cluster('c1')]);
-        await pumpEventQueue(); // triggers browse scene update, count++
-
-        container.read(mapModeProvider.notifier).toProfile();
-        await pumpEventQueue(); // mapSceneProvider reruns in ProfilePanelMode, drops cluster dep
-
-        count = 0; // reset: only count notifications AFTER entering profile mode
-
-        clusters.set([_cluster('c1'), _cluster('c2')]);
-        await pumpEventQueue();
-
-        expect(count, 0);
-      });
-    });
-
     group('mode transitions', () {
-      test('browse → profile → browse restores cluster and discovery content', () async {
+      test('browse → cell → browse restores cluster and discovery content', () async {
+        final key = _key('cell1');
         final (:container, :clusters) = _setup(
           discovery: [_cell('d1')],
-          mePosts: [_post('p1')],
+          feedKey: key,
+          feedPosts: [_post('p1')],
         );
 
         clusters.set([_cluster('c1')]);
@@ -248,7 +187,7 @@ void main() {
         final sceneInBrowse = container.read(mapSceneProvider);
         expect(sceneInBrowse.clusters, hasLength(1));
 
-        container.read(mapModeProvider.notifier).toProfile();
+        container.read(mapModeProvider.notifier).toCell(feedKey: key);
         await pumpEventQueue();
         expect(container.read(mapSceneProvider).clusters, isEmpty);
 

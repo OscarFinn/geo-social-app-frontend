@@ -41,19 +41,6 @@ class CellPanelMode extends MapMode {
   int get hashCode => Object.hash(feedKey, activePostId, openInCardMode);
 }
 
-class ProfilePanelMode extends MapMode {
-  const ProfilePanelMode({this.activePostId});
-
-  final String? activePostId;
-
-  @override
-  bool operator ==(Object other) =>
-      other is ProfilePanelMode && other.activePostId == activePostId;
-
-  @override
-  int get hashCode => Object.hash(runtimeType, activePostId);
-}
-
 // ── MapModeNotifier ───────────────────────────────────────────────────────────
 
 class MapModeNotifier extends Notifier<MapMode> {
@@ -61,7 +48,6 @@ class MapModeNotifier extends Notifier<MapMode> {
   MapMode build() => const BrowseMode();
 
   void toBrowse() => state = const BrowseMode();
-  void toProfile() => state = const ProfilePanelMode();
 
   void toCell({
     required FeedKey feedKey,
@@ -82,8 +68,6 @@ class MapModeNotifier extends Notifier<MapMode> {
         activePostId: id,
         openInCardMode: current.openInCardMode,
       );
-    } else if (current is ProfilePanelMode) {
-      state = ProfilePanelMode(activePostId: id);
     }
   }
 }

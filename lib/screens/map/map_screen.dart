@@ -19,7 +19,7 @@ import '../../providers/sources/filter_provider.dart';
 import '../../providers/sources/location_provider.dart';
 import '../../providers/scene/map_mode_provider.dart';
 import '../../providers/scene/map_scene_provider.dart';
-import '../../providers/sources/me_posts_provider.dart';
+import '../../providers/sources/auth_provider.dart';
 import '../../providers/sources/readable_points_provider.dart';
 import '../../utils/geo_utils.dart';
 import '../../utils/h3_utils.dart';
@@ -339,9 +339,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   }
 
   void _openProfile() {
-    ref.read(mapModeProvider.notifier).toProfile();
-    final panelHeight = MediaQuery.of(context).size.height * _panelHeightFraction;
-    _controller?.updateContentInsets(EdgeInsets.only(bottom: panelHeight));
+    ref.read(panelStackProvider.notifier).push(const ProfileEntry());
   }
 
   void _closePanel() {
@@ -560,19 +558,13 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               ),
             ),
           ],
-          if (mode is! BrowseMode)
+          if (mode is CellPanelMode)
             Positioned(
-              key: mode is ProfilePanelMode ? const Key('profile-panel') : null,
               left: 0,
               right: 0,
               bottom: 0,
               height: stackHeight,
-              child: switch (mode) {
-                BrowseMode() => const SizedBox(),
-                CellPanelMode(:final feedKey, :final openInCardMode) =>
-                  _buildCellPanel(feedKey, openInCardMode),
-                ProfilePanelMode() => _buildProfilePanel(),
-              },
+              child: _buildCellPanel(mode.feedKey, mode.openInCardMode),
             ),
           // Provider-driven panel surface — DraggableScrollableSheet so each
           // panel controls its own snap heights and swipe-to-dismiss steps
@@ -586,19 +578,20 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     );
   }
 
-  Widget _panelEntry(BuildContext context, PanelEntry entry, ScrollController? scrollController) => switch (entry) {
-        FriendsEntry() => FriendsScreen(scrollController: scrollController),
-        UserSearchEntry() => UserSearchScreen(scrollController: scrollController),
-        DraftsEntry() => DraftsScreen(scrollController: scrollController),
-        RecentlyDeletedEntry() => RecentlyDeletedScreen(scrollController: scrollController),
-        EditProfileEntry() => EditProfileScreen(scrollController: scrollController),
-        UserProfileEntry(:final userId) => UserProfileScreen(userId: userId, scrollController: scrollController),
-        ClusterEntry(:final memberIds, :final lat, :final lng) =>
-          ClusterPanel(memberIds: memberIds, lat: lat, lng: lng),
-        // Own profile is still served by the legacy ProfilePanelMode during the
-        // transition; nothing pushes ProfileEntry yet.
-        ProfileEntry() => const SizedBox.shrink(),
-      };
+  Widget _panelEntry(BuildContext context, PanelEntry entry, ScrollController? scrollController) {
+    final myId = ref.read(authProvider)?.userId ?? '';
+    return switch (entry) {
+      FriendsEntry() => FriendsScreen(scrollController: scrollController),
+      UserSearchEntry() => UserSearchScreen(scrollController: scrollController),
+      DraftsEntry() => DraftsScreen(scrollController: scrollController),
+      RecentlyDeletedEntry() => RecentlyDeletedScreen(scrollController: scrollController),
+      EditProfileEntry() => EditProfileScreen(scrollController: scrollController),
+      ProfileEntry() => UserProfileScreen(userId: myId, scrollController: scrollController),
+      UserProfileEntry(:final userId) => UserProfileScreen(userId: userId, scrollController: scrollController),
+      ClusterEntry(:final memberIds, :final lat, :final lng) =>
+        ClusterPanel(memberIds: memberIds, lat: lat, lng: lng),
+    };
+  }
 
   Widget _buildCellPanel(FeedKey feedKey, bool openInCardMode) {
     final feedState = ref.watch(feedProvider(feedKey));
@@ -630,35 +623,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       onPostEdited: (post) {
         ref.read(feedProvider(feedKey).notifier).updatePost(post);
       },
+      onAuthorTap: (userId) =>
+          ref.read(panelStackProvider.notifier).push(UserProfileEntry(userId)),
     );
   }
 
-  Widget _buildProfilePanel() {
-    final meState = ref.watch(mePostsProvider);
-    return meState.when(
-      loading: () => const ColoredBox(
-        color: Colors.white,
-        child: Center(child: CircularProgressIndicator()),
-      ),
-      error: (_, _) => const ColoredBox(
-        color: Colors.white,
-        child: Center(child: Text('Could not load posts')),
-      ),
-      data: (posts) => PostPanel(
-        posts: posts,
-        onDismiss: _closePanel,
-        onReturnToDefault: _recentreOnUser,
-        onCentreOnPost: _onCentreOnPost,
-        sectionHeader: const _ProfileHeader(),
-        onPostDeleted: (postId) {
-          ref.read(mePostsProvider.notifier).removePost(postId);
-        },
-        onPostEdited: (post) {
-          ref.read(mePostsProvider.notifier).updatePost(post);
-        },
-      ),
-    );
-  }
 }
 
 // ── Production GeoJsonSink adapter ────────────────────────────────────────────
@@ -673,33 +642,3 @@ class _ControllerGeoJsonSink implements GeoJsonSink {
       _controller.setGeoJsonSource(sourceId, fc);
 }
 
-class _ProfileHeader extends ConsumerWidget {
-  const _ProfileHeader();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Row(
-        children: [
-          const CircleAvatar(
-            radius: 24,
-            child: Icon(Icons.person, size: 24),
-          ),
-          const SizedBox(width: 12),
-          const Expanded(
-            child: Text('me',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-          ),
-          IconButton(
-            icon: const Icon(Icons.people),
-            tooltip: 'Friends',
-            onPressed: () => ref
-                .read(panelStackProvider.notifier)
-                .push(const FriendsEntry()),
-          ),
-        ],
-      ),
-    );
-  }
-}

@@ -7,7 +7,6 @@ import '../derived/discovery_provider.dart';
 import '../sources/feed_provider.dart';
 import 'focus_channel_provider.dart';
 import 'map_mode_provider.dart';
-import '../sources/me_posts_provider.dart';
 import '../sources/seed_previews_provider.dart';
 
 export '../../map_render/map_scene.dart' show MapScene;
@@ -43,11 +42,6 @@ final mapSceneProvider = Provider<MapScene>(
       case CellPanelMode(:final feedKey, :final activePostId):
         return MapScene(
           feedPins: ref.watch(feedProvider(feedKey).select((s) => s.posts)),
-          activePostId: activePostId,
-        );
-      case ProfilePanelMode(:final activePostId):
-        return MapScene(
-          feedPins: ref.watch(mePostsProvider).value ?? const [],
           activePostId: activePostId,
         );
     }

@@ -35,15 +35,9 @@ void main() {
 
     test('toBrowse transitions from any mode to BrowseMode', () {
       final c = _setup();
-      c.read(mapModeProvider.notifier).toProfile();
+      c.read(mapModeProvider.notifier).toCell(feedKey: _key('abc'));
       c.read(mapModeProvider.notifier).toBrowse();
       expect(c.read(mapModeProvider), isA<BrowseMode>());
-    });
-
-    test('toProfile transitions to ProfilePanelMode', () {
-      final c = _setup();
-      c.read(mapModeProvider.notifier).toProfile();
-      expect(c.read(mapModeProvider), isA<ProfilePanelMode>());
     });
 
     test('toCell transitions to CellPanelMode with correct feedKey', () {
@@ -75,15 +69,6 @@ void main() {
       var count = 0;
       c.listen(mapModeProvider, (_, _) => count++);
       c.read(mapModeProvider.notifier).toBrowse(); // already in BrowseMode
-      expect(count, 0);
-    });
-
-    test('identical toProfile after toProfile produces zero notifications', () {
-      final c = _setup();
-      c.read(mapModeProvider.notifier).toProfile();
-      var count = 0;
-      c.listen(mapModeProvider, (_, _) => count++);
-      c.read(mapModeProvider.notifier).toProfile();
       expect(count, 0);
     });
 
