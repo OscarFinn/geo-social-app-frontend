@@ -8,7 +8,7 @@ import 'package:geo_social/models/post_type.dart';
 import 'package:geo_social/models/post_point.dart';
 import 'package:geo_social/models/visibility.dart';
 import 'package:geo_social/providers/derived/clusters_provider.dart';
-import 'package:geo_social/providers/scene/map_mode_provider.dart';
+import 'package:geo_social/providers/scene/zoom_bin_provider.dart';
 import 'package:geo_social/providers/sources/seed_previews_provider.dart';
 
 import '../support/fixtures.dart';

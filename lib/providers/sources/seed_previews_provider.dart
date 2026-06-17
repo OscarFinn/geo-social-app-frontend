@@ -4,7 +4,7 @@ import '../../api/posts_api.dart' as posts_api;
 import '../../models/post.dart';
 import '../../models/post_stats.dart';
 import '../derived/clusters_provider.dart';
-import '../scene/map_mode_provider.dart';
+import '../scene/zoom_bin_provider.dart';
 
 // ── API abstraction ───────────────────────────────────────────────────────────
 // Separate from ClusterPostsApi so drill-in and preview fetches are injectable
