@@ -4,7 +4,6 @@ import 'package:geo_social/map_render/map_scene.dart';
 import 'package:geo_social/map_render/map_scene_renderer.dart';
 import 'package:geo_social/map_render/map_sources.dart';
 import 'package:geo_social/models/discovery_cell.dart';
-import 'package:geo_social/models/post.dart';
 import 'package:geo_social/models/post_point.dart';
 import 'package:geo_social/models/post_type.dart';
 import 'package:geo_social/models/visibility.dart';
@@ -48,19 +47,6 @@ MarkerCluster _mc(String id,
 DiscoveryCell _dc(String cellId) =>
     DiscoveryCell(cellId: cellId, postCount: 3, friendCount: 0, lat: 51.5, lng: -0.1);
 
-Post _post(String id) => Post(
-      id: id,
-      userId: 'u1',
-      username: 'u',
-      body: 'b',
-      lat: 51.5,
-      lng: -0.1,
-      postType: PostType.textOnly,
-      visibility: Visibility.public,
-      pinnedAt: DateTime.utc(2026),
-      isFriend: false,
-    );
-
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 void main() {
@@ -88,53 +74,19 @@ void main() {
       expect(sink.calls, isEmpty);
     });
 
-    test('browse→profile: clusters and discovery sources cleared, feed source set', () async {
-      final sink = _RecordingGeoJsonSink();
-      final renderer = MapSceneRenderer(sink);
-
-      final browseScene = MapScene(
-        clusters: [_mc('a')],
-        discovery: [_dc('d1')],
-        centerLat: 51.5,
-      );
-      await renderer.apply(browseScene);
-      sink.calls.clear();
-
-      final profileScene = MapScene(feedPins: [_post('p1')]);
-      await renderer.apply(profileScene);
-
-      final sourcesSent = sink.calls.map((c) => c.$1).toSet();
-      expect(sourcesSent, containsAll([kClustersSource, kDiscoverySource, kFeedSource]));
-    });
-
     test('one changed cluster → only clusters-source re-sent', () async {
       final sink = _RecordingGeoJsonSink();
       final renderer = MapSceneRenderer(sink);
 
       final discovery = [_dc('d1')];
-      final feed = [_post('p1')];
 
-      await renderer.apply(MapScene(clusters: [_mc('a')], discovery: discovery, feedPins: feed));
+      await renderer.apply(MapScene(clusters: [_mc('a')], discovery: discovery));
       sink.calls.clear();
 
-      await renderer.apply(MapScene(clusters: [_mc('b')], discovery: discovery, feedPins: feed));
+      await renderer.apply(MapScene(clusters: [_mc('b')], discovery: discovery));
 
       expect(sink.calls, hasLength(1));
       expect(sink.calls.first.$1, kClustersSource);
-    });
-
-    test('activePostId change → only feed-source re-sent', () async {
-      final sink = _RecordingGeoJsonSink();
-      final renderer = MapSceneRenderer(sink);
-
-      final posts = [_post('p1'), _post('p2')];
-      await renderer.apply(MapScene(feedPins: posts, activePostId: 'p1'));
-      sink.calls.clear();
-
-      await renderer.apply(MapScene(feedPins: posts, activePostId: 'p2'));
-
-      expect(sink.calls, hasLength(1));
-      expect(sink.calls.first.$1, kFeedSource);
     });
 
     test('empty scene applied to empty renderer → zero calls', () async {

@@ -1,6 +1,5 @@
 import '../clustering/marker_cluster.dart';
 import '../models/discovery_cell.dart';
-import '../models/post.dart';
 
 bool clustersSame(List<MarkerCluster> a, List<MarkerCluster>? b) {
   if (b == null || a.length != b.length) return false;
@@ -22,17 +21,6 @@ bool discoverySame(List<DiscoveryCell> a, List<DiscoveryCell>? b) {
   for (var i = 0; i < a.length; i++) {
     final ca = a[i], cb = b[i];
     if (ca.cellId != cb.cellId || ca.postCount != cb.postCount) return false;
-  }
-  return true;
-}
-
-bool feedSame(List<Post> a, List<Post>? b, String? activeA, String? activeB) {
-  if (b == null) return false;
-  if (activeA != activeB) return false;
-  if (identical(a, b)) return true;
-  if (a.length != b.length) return false;
-  for (var i = 0; i < a.length; i++) {
-    if (a[i].id != b[i].id) return false;
   }
   return true;
 }

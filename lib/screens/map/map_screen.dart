@@ -12,26 +12,22 @@ import '../../map_render/map_scene_renderer.dart';
 import '../../map_render/radius_expression.dart';
 import '../../map_render/map_sources.dart';
 import '../../models/discovery_cell.dart';
-import '../../models/post.dart';
 import '../../models/visibility.dart';
 import '../../providers/derived/clusters_provider.dart';
 import '../../providers/derived/discovery_provider.dart';
-import '../../providers/sources/feed_provider.dart';
 import '../../providers/sources/location_provider.dart';
 import '../../providers/sources/pin_capture_provider.dart';
-import '../../providers/scene/map_mode_provider.dart';
 import '../../providers/scene/map_scene_provider.dart';
+import '../../providers/scene/zoom_bin_provider.dart';
 import '../../providers/sources/auth_provider.dart';
 import '../../providers/sources/readable_points_provider.dart';
 import '../../utils/geo_utils.dart';
-import '../../utils/h3_utils.dart';
 import '../../providers/scene/focus_channel_provider.dart';
 import '../../providers/scene/panel_height_provider.dart';
 import '../../providers/scene/panel_stack_provider.dart';
 import '../../widgets/panel/cluster_panel.dart';
 import '../../widgets/panel/create_post_panel.dart';
 import '../../widgets/panel/panel_region.dart';
-import '../../widgets/posts/post_panel.dart';
 import '../filter/filter_sheet.dart';
 import '../profile/drafts_screen.dart';
 import '../profile/edit_profile_screen.dart';
@@ -40,7 +36,6 @@ import '../profile/recently_deleted_screen.dart';
 import '../profile/user_search_screen.dart';
 import '../profile/user_profile_screen.dart';
 
-const _panelHeightFraction = 0.75;
 // Margin between the pin-placement ring and the shorter screen edge, so the
 // 50 m circle fills most of the view with a little breathing room.
 const _pinRingMarginPx = 24.0;
@@ -301,14 +296,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         enableInteraction: false,
       );
 
-      // Feed pins on top of clusters.
-      await c.addGeoJsonSource(kFeedSource, empty);
-      await c.addCircleLayer(
-        kFeedSource,
-        kFeedLayer,
-        const CircleLayerProperties(circleRadius: 10, circleColor: '#111111'),
-      );
-
       // Pin radius ring — translucent circle centred on anchor, sized in
       // ground metres. Added before pin marker so marker renders on top.
       await c.addGeoJsonSource(kPinRadiusSource, empty);
@@ -550,23 +537,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     ref.read(panelStackProvider.notifier).push(const ProfileEntry());
   }
 
-  void _closePanel() {
-    ref.read(mapModeProvider.notifier).toBrowse();
-    _controller?.updateContentInsets(EdgeInsets.zero);
-  }
-
-  void _onCentreOnPost(Post post) {
-    _controller?.animateCamera(CameraUpdate.newLatLng(LatLng(post.lat, post.lng)));
-    ref.read(mapModeProvider.notifier).setActivePost(post.id);
-  }
-
-  void _onCentreOnCell() {
-    final mode = ref.read(mapModeProvider);
-    if (mode is! CellPanelMode) return;
-    _controller?.animateCamera(CameraUpdate.newLatLng(cellCenter(mode.feedKey.cell)));
-    ref.read(mapModeProvider.notifier).setActivePost(null);
-  }
-
   // ── Sheets ─────────────────────────────────────────────────────────────────
 
   void _showOutOfRangeSheet(DiscoveryCell cluster) {
@@ -594,16 +564,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   Widget build(BuildContext context) {
     final apiKey = dotenv.env['MAPTILER_API_KEY']!;
     final styleUrl = 'https://api.maptiler.com/maps/streets-v2/style.json?key=$apiKey';
-    final mode = ref.watch(mapModeProvider);
     final panelStack = ref.watch(panelStackProvider);
     final currentZoomBin = ref.watch(zoomBinProvider);
     final pinActive = ref.watch(pinCaptureProvider.select((p) => p.active));
     final pinPlaced = ref.watch(pinCaptureProvider.select((p) => p.placed));
 
-    // A panel is open if the legacy MapMode switch shows one, the provider-
-    // driven panel stack has an entry, or pin placement is active.
-    // All three lock map gestures and hide the default FABs.
-    final panelOpen = mode is! BrowseMode || panelStack.isNotEmpty || pinActive;
+    final panelOpen = panelStack.isNotEmpty || pinActive;
 
     // One-shot first-fix camera centring.
     ref.listen(locationProvider, (_, next) {
@@ -661,8 +627,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         EdgeInsets.only(top: MediaQuery.of(context).padding.top),
       );
     });
-
-    final stackHeight = MediaQuery.of(context).size.height * _panelHeightFraction;
 
     return Scaffold(
       key: const Key('map-screen'),
@@ -760,14 +724,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               ),
             ),
           ],
-          if (mode is CellPanelMode)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              height: stackHeight,
-              child: _buildCellPanel(mode.feedKey, mode.openInCardMode),
-            ),
           // ── Pin placement overlays (pixel space) ──────────────────────────
           // Hidden once the compose panel is up (panelStack not empty) — the
           // panel covers the map.
@@ -920,40 +876,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     };
   }
 
-  Widget _buildCellPanel(FeedKey feedKey, bool openInCardMode) {
-    final feedState = ref.watch(feedProvider(feedKey));
-
-    if (feedState.posts.isEmpty) {
-      if (feedState.error != null) {
-        return const ColoredBox(
-          color: Colors.white,
-          child: Center(child: Text('Could not load posts')),
-        );
-      }
-      if (feedState.isInitialLoading) {
-        return const ColoredBox(
-          color: Colors.white,
-          child: Center(child: CircularProgressIndicator()),
-        );
-      }
-    }
-
-    return PostPanel(
-      posts: feedState.posts,
-      startInCardView: openInCardMode,
-      onDismiss: _closePanel,
-      onReturnToDefault: _onCentreOnCell,
-      onCentreOnPost: _onCentreOnPost,
-      onPostDeleted: (postId) {
-        ref.read(feedProvider(feedKey).notifier).removePost(postId);
-      },
-      onPostEdited: (post) {
-        ref.read(feedProvider(feedKey).notifier).updatePost(post);
-      },
-      onAuthorTap: (userId) =>
-          ref.read(panelStackProvider.notifier).push(UserProfileEntry(userId)),
-    );
-  }
 }
 
 // ── Production GeoJsonSink adapter ────────────────────────────────────────────

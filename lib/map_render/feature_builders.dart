@@ -1,6 +1,5 @@
 import '../clustering/marker_cluster.dart';
 import '../models/discovery_cell.dart';
-import '../models/post.dart';
 import '../utils/geo_utils.dart';
 import 'radius_expression.dart';
 
@@ -48,18 +47,6 @@ Map<String, dynamic> discoveryFeature(DiscoveryCell c) => {
       'properties': {
         'postCount': c.postCount,
         'range': discoveryCountRange(c.postCount),
-      },
-    };
-
-Map<String, dynamic> feedPinFeature(Post p, {required bool isActive}) => {
-      'type': 'Feature',
-      'id': p.id,
-      'geometry': {
-        'type': 'Point',
-        'coordinates': [p.lng, p.lat],
-      },
-      'properties': {
-        'active': isActive,
       },
     };
 

@@ -1,4 +1,3 @@
-import '../models/post.dart';
 import '../clustering/marker_cluster.dart';
 import '../models/discovery_cell.dart';
 import 'feature_builders.dart';
@@ -23,8 +22,6 @@ class MapSceneRenderer {
   // partial failure leaves the next diff correct for the sources that did land.
   List<MarkerCluster> _appliedClusters = const [];
   List<DiscoveryCell> _appliedDiscovery = const [];
-  List<Post> _appliedFeedPins = const [];
-  String? _appliedActivePostId;
   String? _appliedPrimaryId;
   Set<String> _appliedHighlightIds = const {};
   double? _appliedPinLat;
@@ -91,20 +88,6 @@ class MapSceneRenderer {
               ]),
       );
       _appliedDiscovery = scene.discovery;
-    }
-
-    if (!feedSame(scene.feedPins, _appliedFeedPins, scene.activePostId, _appliedActivePostId)) {
-      await _sink.setGeoJson(
-        kFeedSource,
-        scene.feedPins.isEmpty
-            ? emptyFc()
-            : featureCollection([
-                for (final p in scene.feedPins)
-                  feedPinFeature(p, isActive: p.id == scene.activePostId),
-              ]),
-      );
-      _appliedFeedPins = scene.feedPins;
-      _appliedActivePostId = scene.activePostId;
     }
 
     if (scene.pinLat != _appliedPinLat || scene.pinLng != _appliedPinLng) {

@@ -80,37 +80,6 @@ Future<({List<DiscoveryCell> changed, List<String> removedCellIds, DateTime snap
   );
 }
 
-Future<(List<Post>, Map<String, PostStats>, String?)> getFeed({
-  required String cell,
-  required int resolution,
-  required double lat,
-  required double lng,
-  String sort = 'score',
-  int limit = 50,
-  String? cursor,
-  String? from,
-  String? to,
-  List<int>? months,
-  bool friendsOnly = false,
-}) async {
-  final response = await dio.get('/posts/feed', queryParameters: {
-    'cell': cell,
-    'resolution': resolution,
-    'lat': lat,
-    'lng': lng,
-    'sort': sort,
-    'limit': limit,
-    if (cursor != null) 'cursor': cursor,
-    if (from != null) 'from': from,
-    if (to != null) 'to': to,
-    if (months != null) 'months': months.join(','),
-    if (friendsOnly) 'friends_only': true,
-  });
-  final data = response.data as Map<String, dynamic>;
-  final (posts, stats) = _parsePostList(data['posts'] as List);
-  return (posts, stats, data['next_cursor'] as String?);
-}
-
 Future<(Post, PostStats)> getPost({
   required String id,
   required double lat,
@@ -192,32 +161,6 @@ Future<List<PostStats>> getStats(List<String> ids) async {
   return (response.data as List)
       .map((e) => PostStats.fromJson(e as Map<String, dynamic>))
       .toList();
-}
-
-Future<({
-  int addedCount,
-  List<String> statsChanged,
-  DateTime nextSince,
-})> getFeedChanged({
-  required String cell,
-  required int resolution,
-  required double lat,
-  required double lng,
-  required DateTime since,
-}) async {
-  final response = await dio.get('/posts/feed/changed', queryParameters: {
-    'cell': cell,
-    'resolution': resolution,
-    'lat': lat,
-    'lng': lng,
-    'since': since.toUtc().toIso8601String(),
-  });
-  final data = response.data as Map<String, dynamic>;
-  return (
-    addedCount: data['added_count'] as int,
-    statsChanged: (data['stats_changed'] as List).cast<String>(),
-    nextSince: DateTime.parse(data['next_since'] as String),
-  );
 }
 
 Future<({List<PostPoint> points, DateTime snapshotAt})> getPoints({

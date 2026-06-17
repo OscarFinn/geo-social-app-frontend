@@ -5,7 +5,6 @@ import '../../models/friend_graph.dart';
 import '../../models/friend_request_view.dart';
 import '../../models/relationship.dart';
 import '../../models/user_card.dart';
-import 'feed_provider.dart';
 import 'me_profile_provider.dart';
 import 'readable_points_provider.dart';
 
@@ -163,7 +162,6 @@ class FriendGraphNotifier extends AsyncNotifier<FriendGraph> {
   void _invalidateAfterFriendshipChange() {
     ref.invalidate(meProfileProvider);
     ref.invalidate(readablePointsProvider);
-    ref.invalidate(feedProvider);
   }
 }
 

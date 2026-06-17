@@ -1,13 +1,10 @@
 import '../clustering/marker_cluster.dart';
 import '../models/discovery_cell.dart';
-import '../models/post.dart';
 
 class MapScene {
   const MapScene({
     this.clusters = const [],
     this.discovery = const [],
-    this.feedPins = const [],
-    this.activePostId,
     this.centerLat = 0,
     this.highlightIds = const {},
     this.primaryId,
@@ -20,8 +17,6 @@ class MapScene {
 
   final List<MarkerCluster> clusters;
   final List<DiscoveryCell> discovery;
-  final List<Post> feedPins;
-  final String? activePostId;
 
   // Create-post pin capture — the draggable pin and the fixed-anchor radius
   // circle it can't leave. Both null when pin capture is inactive.
