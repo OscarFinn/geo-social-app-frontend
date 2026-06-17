@@ -1,5 +1,5 @@
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
-import 'package:geo_social/models/discovery_cell.dart';
+import 'package:geo_social/core/models/discovery_cell.dart';
 import 'package:geo_social/core/engines/map_render/feature_builders.dart';
 import 'package:geo_social/core/engines/map_render/map_scene.dart';
 import 'package:geo_social/core/engines/map_render/map_sources.dart';

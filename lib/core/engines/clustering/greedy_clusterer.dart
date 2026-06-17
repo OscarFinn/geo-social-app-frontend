@@ -2,7 +2,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:geo_social/core/observability/instrumentation.dart';
-import 'package:geo_social/models/post_point.dart';
+import 'package:geo_social/core/models/post_point.dart';
 import 'package:geo_social/core/engines/clustering/kd_tree.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/clustering/projection.dart';

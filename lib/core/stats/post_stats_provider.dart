@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../api/posts_api.dart' as posts_api;
+import '../../features/posts/posts_api.dart' as posts_api; // seam: core→posts; vote/stats should be abstracted behind an interface
 import 'package:geo_social/core/models/post_stats.dart';
 
 class PostStatsNotifier extends Notifier<PostStats?> {

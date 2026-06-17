@@ -1,4 +1,4 @@
-import 'package:geo_social/models/deleted_post_summary.dart';
+import 'package:geo_social/features/profile/deleted_post_summary.dart';
 import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';

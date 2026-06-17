@@ -3,9 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:geo_social/core/auth/auth_provider.dart';
-import 'package:geo_social/screens/auth/login_screen.dart';
-import 'package:geo_social/screens/auth/register_screen.dart';
-import 'package:geo_social/screens/map/map_screen.dart';
+import 'package:geo_social/features/auth/ui/login_screen.dart';
+import 'package:geo_social/features/auth/ui/register_screen.dart';
+import 'package:geo_social/features/map/ui/map_screen.dart';
 
 // Derived read-only bool so the router and tests don't depend on AuthState directly.
 final isAuthenticatedProvider = Provider<bool>((ref) => ref.watch(authProvider) != null, name: 'isAuthenticated');

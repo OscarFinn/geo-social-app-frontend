@@ -15,13 +15,13 @@ Foundation zone shared by all features. May not import from `features/`. Contain
 - `observability/` — profiling observer (`instrumentation.dart`).
 - `utils/` — H3 helpers (`h3_utils`), geo formatting (`geo_utils`), time formatting (`time_utils`).
 
-## In-flight
+## Known issues
 
-Phase 2 of the structural restructure (this move). Phase 3 moves `features/` one by one.
+- **`post_stats_provider` violation** — `core/stats/post_stats_provider.dart` imports `features/posts/posts_api.dart` for vote/stats calls. This is a `core→features` dependency inversion; tagged `// seam: core→posts` in code. Fix: abstract the API behind a `PostStatsApi` interface in core (features inject the impl), or move the fetch calls out of core entirely.
 
 ## Todo
 
-- Import-boundary lint (`custom_lint` banned-imports) — deferred to fast-follow phase after all features land.
+- Import-boundary lint (`custom_lint` banned-imports) — after all features landed.
 
 ## Local invariants
 
@@ -32,4 +32,4 @@ Phase 2 of the structural restructure (this move). Phase 3 moves `features/` one
 ## Seams
 
 - `postStatsProvider` (core/stats) ← seeded by `feedProvider`, `pagedPostsProvider`, `commentsProvider`, `draftsProvider`, `mePostsProvider`, `userProfileProvider`. Each seed site tagged `// seam:`.
-- `engines/clustering/` and `engines/map_render/` reference `PostPoint` and `DiscoveryCell` from `lib/models/` (pre-Phase-3 location); those models move to their feature in Phase 3.
+- `engines/clustering/` and `engines/map_render/` reference `PostPoint` and `DiscoveryCell` from `core/models/`. They were placed here (rather than `features/map/`) precisely because of this engine dependency.

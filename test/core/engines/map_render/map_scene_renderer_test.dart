@@ -3,8 +3,8 @@ import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/map_render/map_scene.dart';
 import 'package:geo_social/core/engines/map_render/map_scene_renderer.dart';
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
-import 'package:geo_social/models/discovery_cell.dart';
-import 'package:geo_social/models/post_point.dart';
+import 'package:geo_social/core/models/discovery_cell.dart';
+import 'package:geo_social/core/models/post_point.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
 

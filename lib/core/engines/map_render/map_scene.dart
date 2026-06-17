@@ -1,5 +1,5 @@
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
-import 'package:geo_social/models/discovery_cell.dart';
+import 'package:geo_social/core/models/discovery_cell.dart';
 
 class MapScene {
   const MapScene({

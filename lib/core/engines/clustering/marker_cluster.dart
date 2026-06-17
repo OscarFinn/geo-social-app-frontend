@@ -1,4 +1,4 @@
-import 'package:geo_social/models/post_point.dart';
+import 'package:geo_social/core/models/post_point.dart';
 
 /// One rendered cluster marker emitted by the greedy pass.
 ///
