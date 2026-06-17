@@ -1,8 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../api/comments_api.dart' as comments_api;
-import '../../models/comment.dart';
-import 'post_stats_provider.dart';
+import 'package:geo_social/core/models/comment.dart';
+import 'package:geo_social/core/stats/post_stats_provider.dart';
 
 abstract class CommentsApi {
   Future<List<Comment>> getComments(String postId);

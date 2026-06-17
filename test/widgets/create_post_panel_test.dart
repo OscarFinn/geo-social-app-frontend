@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart' hide Visibility;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geo_social/models/visibility.dart';
+import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/providers/sources/pin_capture_provider.dart';
 import 'package:geo_social/widgets/panel/create_post_panel.dart';
 import 'package:geo_social/widgets/posts/visibility_selector.dart';

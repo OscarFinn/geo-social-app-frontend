@@ -1,8 +1,8 @@
 import '../models/deleted_post_summary.dart';
 import '../models/me_profile.dart';
-import '../models/post.dart';
-import '../models/post_stats.dart';
-import 'client.dart';
+import 'package:geo_social/core/models/post.dart';
+import 'package:geo_social/core/models/post_stats.dart';
+import 'package:geo_social/core/network/client.dart';
 
 Future<MeProfile> getMe() async {
   final response = await dio.get('/me');

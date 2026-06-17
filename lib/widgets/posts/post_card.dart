@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../models/comment.dart';
-import '../../models/post.dart';
-import '../../models/visibility.dart' as post_visibility;
-import '../../providers/sources/auth_provider.dart';
+import 'package:geo_social/core/models/comment.dart';
+import 'package:geo_social/core/models/post.dart';
+import 'package:geo_social/core/models/visibility.dart' as post_visibility;
+import 'package:geo_social/core/auth/auth_provider.dart';
 import '../../providers/sources/comments_provider.dart';
-import '../../utils/time_utils.dart';
+import 'package:geo_social/core/utils/time_utils.dart';
 import 'post_action_bar.dart';
 
 class PostCard extends ConsumerWidget {

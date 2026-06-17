@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geo_social/models/post.dart';
+import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/widgets/posts/card_stack.dart';
 
 import '../support/fixtures.dart';

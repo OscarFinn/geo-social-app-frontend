@@ -4,11 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/relationship.dart';
 import '../../models/user_card.dart';
 import '../../providers/derived/relationship_provider.dart';
-import '../../providers/scene/panel_stack_provider.dart';
+import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import '../../providers/sources/friend_graph_provider.dart';
 import '../../providers/sources/user_profile_provider.dart';
-import '../../widgets/panel/panel_header.dart';
-import '../../widgets/panel/panel_scaffold.dart';
+import 'package:geo_social/core/navigation/panel_header.dart';
+import 'package:geo_social/core/navigation/panel_scaffold.dart';
 
 class UserSearchScreen extends ConsumerStatefulWidget {
   const UserSearchScreen({super.key, this.scrollController});

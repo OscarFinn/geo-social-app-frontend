@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../clustering/greedy_clusterer.dart';
-import '../../map_render/map_scene.dart';
+import 'package:geo_social/core/engines/clustering/greedy_clusterer.dart';
+import 'package:geo_social/core/engines/map_render/map_scene.dart';
 import '../derived/clusters_provider.dart';
 import '../derived/discovery_provider.dart';
 import 'focus_channel_provider.dart';
@@ -9,7 +9,7 @@ import 'zoom_bin_provider.dart';
 import '../sources/pin_capture_provider.dart';
 import '../sources/seed_previews_provider.dart';
 
-export '../../map_render/map_scene.dart' show MapScene;
+export 'package:geo_social/core/engines/map_render/map_scene.dart' show MapScene;
 
 // ── mapSceneProvider ──────────────────────────────────────────────────────────
 

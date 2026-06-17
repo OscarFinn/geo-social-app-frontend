@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../models/post.dart';
+import 'package:geo_social/core/models/post.dart';
 import 'card_stack.dart';
 import 'post_list.dart';
 

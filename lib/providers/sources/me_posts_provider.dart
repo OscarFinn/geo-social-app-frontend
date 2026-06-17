@@ -1,9 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../api/me_api.dart' as me_api;
-import '../../models/post.dart';
-import '../../models/post_stats.dart';
-import 'post_stats_provider.dart';
+import 'package:geo_social/core/models/post.dart';
+import 'package:geo_social/core/models/post_stats.dart';
+import 'package:geo_social/core/stats/post_stats_provider.dart';
 
 abstract class MePostsApi {
   Future<(List<Post>, Map<String, PostStats>)> getMyPosts();

@@ -5,14 +5,14 @@ import '../../models/friend_request_view.dart';
 import '../../models/relationship.dart';
 import '../../models/user_card.dart';
 import '../../providers/scene/focus_channel_provider.dart';
-import '../../providers/scene/panel_stack_provider.dart';
-import '../../providers/sources/auth_provider.dart';
+import 'package:geo_social/core/navigation/panel_stack_provider.dart';
+import 'package:geo_social/core/auth/auth_provider.dart';
 import '../../providers/sources/friend_graph_provider.dart';
 import '../../providers/sources/me_posts_provider.dart';
 import '../../providers/sources/me_profile_provider.dart';
 import '../../providers/sources/user_profile_provider.dart';
-import '../../widgets/panel/panel_header.dart';
-import '../../widgets/panel/panel_scaffold.dart';
+import 'package:geo_social/core/navigation/panel_header.dart';
+import 'package:geo_social/core/navigation/panel_scaffold.dart';
 import '../../widgets/posts/post_list_item.dart';
 
 class UserProfileScreen extends ConsumerStatefulWidget {

@@ -4,13 +4,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:geo_social/models/post.dart';
-import 'package:geo_social/models/post_stats.dart';
-import 'package:geo_social/models/post_type.dart';
+import 'package:geo_social/core/models/post.dart';
+import 'package:geo_social/core/models/post_stats.dart';
+import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/models/user_card.dart';
 import 'package:geo_social/models/user_profile.dart';
-import 'package:geo_social/models/visibility.dart';
-import 'package:geo_social/providers/sources/location_provider.dart';
+import 'package:geo_social/core/models/visibility.dart';
+import 'package:geo_social/core/location/location_provider.dart';
 import 'package:geo_social/providers/sources/user_profile_provider.dart';
 
 // ── Constants ─────────────────────────────────────────────────────────────────

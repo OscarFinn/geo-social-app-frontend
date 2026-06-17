@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../../models/post.dart';
-import '../../utils/time_utils.dart';
+import 'package:geo_social/core/models/post.dart';
+import 'package:geo_social/core/utils/time_utils.dart';
 import 'post_action_bar.dart';
 
 class PostListItem extends StatelessWidget {

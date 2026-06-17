@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../models/post.dart';
+import 'package:geo_social/core/models/post.dart';
 import '../../providers/scene/focus_channel_provider.dart';
-import '../../providers/scene/panel_stack_provider.dart';
+import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import '../../providers/sources/cluster_posts_provider.dart';
 import '../posts/post_panel.dart';
 

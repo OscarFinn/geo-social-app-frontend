@@ -1,8 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../api/posts_api.dart' as posts_api;
-import '../../models/post.dart';
-import '../../models/post_stats.dart';
+import 'package:geo_social/core/models/post.dart';
+import 'package:geo_social/core/models/post_stats.dart';
 import '../derived/clusters_provider.dart';
 import '../scene/zoom_bin_provider.dart';
 

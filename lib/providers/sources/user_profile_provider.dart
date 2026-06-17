@@ -2,12 +2,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../../api/users_api.dart' as users_api;
-import '../../models/post.dart';
-import '../../models/post_stats.dart';
+import 'package:geo_social/core/models/post.dart';
+import 'package:geo_social/core/models/post_stats.dart';
 import '../../models/user_card.dart';
 import '../../models/user_profile.dart';
-import 'location_provider.dart';
-import 'post_stats_provider.dart';
+import 'package:geo_social/core/location/location_provider.dart';
+import 'package:geo_social/core/stats/post_stats_provider.dart';
 import 'readable_points_provider.dart' show kReadableRadiusMetres;
 
 // Single seam covering all /users/* calls. Shared by the three family providers.

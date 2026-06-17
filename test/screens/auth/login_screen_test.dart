@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geo_social/providers/sources/auth_provider.dart';
+import 'package:geo_social/core/auth/auth_provider.dart';
 import 'package:geo_social/screens/auth/login_screen.dart';
 
 class _FakeAuthNotifier extends AuthNotifier {

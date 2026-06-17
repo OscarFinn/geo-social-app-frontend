@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../providers/scene/panel_stack_provider.dart';
+import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import '../../providers/sources/me_profile_provider.dart';
-import '../../widgets/panel/panel_header.dart';
-import '../../widgets/panel/panel_scaffold.dart';
+import 'package:geo_social/core/navigation/panel_header.dart';
+import 'package:geo_social/core/navigation/panel_scaffold.dart';
 
 class EditProfileScreen extends ConsumerStatefulWidget {
   const EditProfileScreen({super.key, this.scrollController});

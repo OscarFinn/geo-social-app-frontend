@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../models/post.dart';
+import 'package:geo_social/core/models/post.dart';
 import 'post_list_item.dart';
 
 class PostList extends StatelessWidget {

@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../clustering/zoom_radius.dart';
+import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
 
 class ZoomBinNotifier extends Notifier<int> {
   @override

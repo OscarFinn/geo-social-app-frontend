@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../models/visibility.dart' as model;
+import 'package:geo_social/core/models/visibility.dart' as model;
 import '../../providers/sources/pin_capture_provider.dart';
 import '../posts/visibility_selector.dart';
-import 'panel_header.dart';
-import 'panel_scaffold.dart';
+import 'package:geo_social/core/navigation/panel_header.dart';
+import 'package:geo_social/core/navigation/panel_scaffold.dart';
 
 const _maxBodyLength = 500;
 

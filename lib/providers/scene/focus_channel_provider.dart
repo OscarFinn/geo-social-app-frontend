@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../models/post.dart';
+import 'package:geo_social/core/models/post.dart';
 
 // ── FocusState ────────────────────────────────────────────────────────────────
 //

@@ -1,5 +1,5 @@
-import '../models/comment.dart';
-import 'client.dart';
+import 'package:geo_social/core/models/comment.dart';
+import 'package:geo_social/core/network/client.dart';
 
 Future<List<Comment>> getComments(String postId) async {
   final response = await dio.get('/posts/$postId/comments');

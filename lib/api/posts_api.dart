@@ -1,11 +1,11 @@
 import '../models/discovery_cell.dart';
-import '../models/post.dart';
-import '../utils/h3_utils.dart';
+import 'package:geo_social/core/models/post.dart';
+import 'package:geo_social/core/utils/h3_utils.dart';
 import '../models/post_point.dart';
-import '../models/post_stats.dart';
-import '../models/post_type.dart';
-import '../models/visibility.dart';
-import 'client.dart';
+import 'package:geo_social/core/models/post_stats.dart';
+import 'package:geo_social/core/models/post_type.dart';
+import 'package:geo_social/core/models/visibility.dart';
+import 'package:geo_social/core/network/client.dart';
 
 
 Future<({List<DiscoveryCell> clusters, DateTime snapshotAt})> getDiscovery({

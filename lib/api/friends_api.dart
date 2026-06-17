@@ -1,7 +1,7 @@
 import '../models/friend_request_view.dart';
 import '../models/relationship.dart';
 import '../models/user_card.dart';
-import 'client.dart';
+import 'package:geo_social/core/network/client.dart';
 
 Future<List<UserCard>> getFriends() async {
   final response = await dio.get('/me/friends');

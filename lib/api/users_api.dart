@@ -1,8 +1,8 @@
-import '../models/post.dart';
-import '../models/post_stats.dart';
+import 'package:geo_social/core/models/post.dart';
+import 'package:geo_social/core/models/post_stats.dart';
 import '../models/user_card.dart';
 import '../models/user_profile.dart';
-import 'client.dart';
+import 'package:geo_social/core/network/client.dart';
 
 Future<List<UserCard>> searchUsers(String q) async {
   final response = await dio.get('/users/search', queryParameters: {'q': q});

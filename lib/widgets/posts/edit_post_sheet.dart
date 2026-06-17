@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../api/posts_api.dart' as posts_api;
-import '../../models/post.dart';
-import '../../models/visibility.dart' as post_visibility;
+import 'package:geo_social/core/models/post.dart';
+import 'package:geo_social/core/models/visibility.dart' as post_visibility;
 import 'visibility_selector.dart';
 
 class EditPostSheet extends StatefulWidget {

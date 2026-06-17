@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:geo_social/models/post.dart';
+import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/widgets/posts/post_card.dart';
 
 class CardStackController {

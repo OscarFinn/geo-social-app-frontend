@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geo_social/models/visibility.dart' as post_visibility;
+import 'package:geo_social/core/models/visibility.dart' as post_visibility;
 import 'package:geo_social/widgets/posts/edit_post_sheet.dart';
 
 import '../support/fixtures.dart';

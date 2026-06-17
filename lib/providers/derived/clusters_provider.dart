@@ -1,10 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../clustering/greedy_clusterer.dart';
-import '../../clustering/marker_cluster.dart';
-import '../../clustering/zoom_radius.dart';
+import 'package:geo_social/core/engines/clustering/greedy_clusterer.dart';
+import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
+import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
 import '../../models/post_point.dart';
-import '../sources/filter_provider.dart';
+import 'package:geo_social/core/filter/filter_provider.dart';
 import '../sources/readable_points_provider.dart';
 
 // ── Cluster index (projection + tree) ─────────────────────────────────────────

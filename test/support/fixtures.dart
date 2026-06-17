@@ -1,7 +1,7 @@
 import 'package:geo_social/models/deleted_post_summary.dart';
-import 'package:geo_social/models/post.dart';
-import 'package:geo_social/models/post_type.dart';
-import 'package:geo_social/models/visibility.dart';
+import 'package:geo_social/core/models/post.dart';
+import 'package:geo_social/core/models/post_type.dart';
+import 'package:geo_social/core/models/visibility.dart';
 
 Post buildPost({
   String id = '1',

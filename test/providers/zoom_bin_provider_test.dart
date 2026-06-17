@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:geo_social/clustering/zoom_radius.dart';
+import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
 import 'package:geo_social/providers/scene/zoom_bin_provider.dart';
 
 ProviderContainer _setup() {

@@ -1,9 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../api/posts_api.dart' as posts_api;
-import '../../models/post.dart';
-import '../../models/post_stats.dart';
-import 'post_stats_provider.dart';
+import 'package:geo_social/core/models/post.dart';
+import 'package:geo_social/core/models/post_stats.dart';
+import 'package:geo_social/core/stats/post_stats_provider.dart';
 
 /// The server caps `/posts/by-ids` at 50 ids per request.
 const kPostsByIdsLimit = 50;

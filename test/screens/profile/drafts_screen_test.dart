@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geo_social/models/post.dart';
-import 'package:geo_social/models/post_stats.dart';
+import 'package:geo_social/core/models/post.dart';
+import 'package:geo_social/core/models/post_stats.dart';
 import 'package:geo_social/providers/sources/drafts_provider.dart';
 import 'package:geo_social/screens/profile/drafts_screen.dart';
 

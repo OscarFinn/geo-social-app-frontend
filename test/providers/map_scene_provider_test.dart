@@ -1,11 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geo_social/clustering/marker_cluster.dart';
+import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/models/discovery_cell.dart';
 import 'package:geo_social/models/post_point.dart';
-import 'package:geo_social/models/post_type.dart';
-import 'package:geo_social/models/visibility.dart';
+import 'package:geo_social/core/models/post_type.dart';
+import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/providers/derived/clusters_provider.dart';
 import 'package:geo_social/providers/derived/discovery_provider.dart';
 import 'package:geo_social/providers/scene/map_scene_provider.dart';

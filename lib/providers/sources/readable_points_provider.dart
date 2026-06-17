@@ -2,10 +2,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../../api/posts_api.dart' as posts_api;
-import '../../models/filter_state.dart';
+import 'package:geo_social/core/filter/filter_state.dart';
 import '../../models/post_point.dart';
-import 'filter_provider.dart';
-import 'location_provider.dart';
+import 'package:geo_social/core/filter/filter_provider.dart';
+import 'package:geo_social/core/location/location_provider.dart';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 

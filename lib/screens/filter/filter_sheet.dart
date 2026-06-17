@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../models/filter_state.dart';
-import '../../providers/sources/filter_provider.dart';
+import 'package:geo_social/core/filter/filter_state.dart';
+import 'package:geo_social/core/filter/filter_provider.dart';
 
 class FilterSheet extends ConsumerWidget {
   const FilterSheet({super.key});

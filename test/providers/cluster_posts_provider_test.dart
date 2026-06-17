@@ -1,10 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geo_social/models/post.dart';
-import 'package:geo_social/models/post_stats.dart';
+import 'package:geo_social/core/models/post.dart';
+import 'package:geo_social/core/models/post_stats.dart';
 import 'package:geo_social/providers/sources/cluster_posts_provider.dart';
-import 'package:geo_social/providers/sources/post_stats_provider.dart';
+import 'package:geo_social/core/stats/post_stats_provider.dart';
 
 import '../support/fixtures.dart';
 

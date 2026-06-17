@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/models/friend_request_view.dart';
 import 'package:geo_social/models/relationship.dart';
 import 'package:geo_social/models/user_card.dart';
-import 'package:geo_social/providers/scene/panel_stack_provider.dart';
+import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/providers/sources/friend_graph_provider.dart';
 import 'package:geo_social/screens/profile/friends_screen.dart';
 

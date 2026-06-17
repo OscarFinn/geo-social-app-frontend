@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../api/posts_api.dart' as posts_api;
-import '../../models/post.dart';
-import '../../providers/sources/auth_provider.dart';
-import '../../providers/sources/post_stats_provider.dart';
+import 'package:geo_social/core/models/post.dart';
+import 'package:geo_social/core/auth/auth_provider.dart';
+import 'package:geo_social/core/stats/post_stats_provider.dart';
 import 'edit_post_sheet.dart';
 
 class PostActionBar extends ConsumerWidget {

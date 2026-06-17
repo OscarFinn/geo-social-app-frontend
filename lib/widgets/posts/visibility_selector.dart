@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../models/visibility.dart' as post_visibility;
+import 'package:geo_social/core/models/visibility.dart' as post_visibility;
 
 class VisibilitySelector extends StatelessWidget {
   const VisibilitySelector({

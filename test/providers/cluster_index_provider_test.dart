@@ -1,12 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:geo_social/clustering/zoom_radius.dart';
+import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
 import 'package:geo_social/models/post_point.dart';
-import 'package:geo_social/models/post_type.dart';
-import 'package:geo_social/models/visibility.dart';
+import 'package:geo_social/core/models/post_type.dart';
+import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/providers/derived/clusters_provider.dart';
-import 'package:geo_social/providers/sources/filter_provider.dart';
+import 'package:geo_social/core/filter/filter_provider.dart';
 import 'package:geo_social/providers/sources/readable_points_provider.dart';
 
 // ── Fake notifier ─────────────────────────────────────────────────────────────
