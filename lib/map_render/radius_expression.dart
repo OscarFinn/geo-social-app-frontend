@@ -27,6 +27,19 @@ double coverPxFromMetres(double radiusMetres, double centerLat) =>
 const double kCoverCoeffMin = kClusterCoverFactor;
 final double kCoverCoeffMax = kCoverCoeffMin * pow(2, kMaxZoom - kMinZoom);
 
+/// MapLibre `circleRadius` expression for the pin-placement radius ring.
+/// Same zoom interpolation as [clusterRadiusExpression] but with no minimum-
+/// pixel floor — the ring must shrink to zero so it tracks ground metres only.
+List<dynamic> pinRadiusExpression() => [
+      'interpolate',
+      ['exponential', 2],
+      ['zoom'],
+      kMinZoom,
+      ['*', kCoverCoeffMin, ['get', 'coverPx']],
+      kMaxZoom,
+      ['*', kCoverCoeffMax, ['get', 'coverPx']],
+    ];
+
 /// MapLibre `circleRadius` expression for cluster markers.
 ///
 /// Features must carry a `coverPx` property computed by [coverPxFromMetres].

@@ -27,6 +27,10 @@ class MapSceneRenderer {
   String? _appliedActivePostId;
   String? _appliedPrimaryId;
   Set<String> _appliedHighlightIds = const {};
+  double? _appliedPinLat;
+  double? _appliedPinLng;
+  double? _appliedPinAnchorLat;
+  double? _appliedPinAnchorLng;
 
   // Latest-wins queue — a second apply() arriving mid-send is held in
   // _pending and dispatched after the in-flight send finishes.
@@ -101,6 +105,30 @@ class MapSceneRenderer {
       );
       _appliedFeedPins = scene.feedPins;
       _appliedActivePostId = scene.activePostId;
+    }
+
+    if (scene.pinLat != _appliedPinLat || scene.pinLng != _appliedPinLng) {
+      await _sink.setGeoJson(
+        kPinSource,
+        scene.pinLat == null || scene.pinLng == null
+            ? emptyFc()
+            : featureCollection([pinFeature(scene.pinLat!, scene.pinLng!)]),
+      );
+      _appliedPinLat = scene.pinLat;
+      _appliedPinLng = scene.pinLng;
+    }
+
+    if (scene.pinAnchorLat != _appliedPinAnchorLat ||
+        scene.pinAnchorLng != _appliedPinAnchorLng) {
+      await _sink.setGeoJson(
+        kPinRadiusSource,
+        scene.pinAnchorLat == null || scene.pinAnchorLng == null
+            ? emptyFc()
+            : featureCollection(
+                [pinRadiusFeature(scene.pinAnchorLat!, scene.pinAnchorLng!)]),
+      );
+      _appliedPinAnchorLat = scene.pinAnchorLat;
+      _appliedPinAnchorLng = scene.pinAnchorLng;
     }
   }
 }

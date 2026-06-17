@@ -217,6 +217,176 @@ void main() {
       expect(container.read(postStatsProvider('p2'))?.upvotes, 5);
     });
   });
+
+  group('clusterPostsProvider — loadWithPinned()', () {
+    test('pins the post at the top with no api call for it', () async {
+      final pinned = buildPost(id: 'new');
+      final m1 = buildPost(id: 'm1');
+      final api = _FakeApi(posts: [m1]);
+      final container = _container(api);
+      addTearDown(container.dispose);
+
+      await container.read(clusterPostsProvider.future);
+      await container.read(clusterPostsProvider.notifier).loadWithPinned(
+            pinned: pinned,
+            allMemberIds: ['m1', 'new'],
+            lat: 51.5,
+            lng: -0.1,
+          );
+
+      final state = container.read(clusterPostsProvider).value!;
+      expect(state.posts.map((p) => p.id), ['new', 'm1']);
+      expect(api.calls, hasLength(1));
+      expect(api.calls.single.ids, ['m1']);
+    });
+
+    test('totalCount counts the pinned post as a member', () async {
+      final pinned = buildPost(id: 'new');
+      final api = _FakeApi(posts: [buildPost(id: 'm1')]);
+      final container = _container(api);
+      addTearDown(container.dispose);
+
+      await container.read(clusterPostsProvider.future);
+      await container.read(clusterPostsProvider.notifier).loadWithPinned(
+            pinned: pinned,
+            allMemberIds: ['m1', 'new'],
+            lat: 51.5,
+            lng: -0.1,
+          );
+
+      final state = container.read(clusterPostsProvider).value!;
+      expect(state.totalCount, 2);
+      expect(state.hasMore, isFalse);
+    });
+
+    test('skips members ahead of the pinned post in rank order, not just appended ones', () async {
+      final pinned = buildPost(id: 'new');
+      final m1 = buildPost(id: 'm1');
+      final m2 = buildPost(id: 'm2');
+      final api = _FakeApi(posts: [m1, m2]);
+      final container = _container(api);
+      addTearDown(container.dispose);
+
+      await container.read(clusterPostsProvider.future);
+      // 'new' ranks in the middle of the cluster's member order.
+      await container.read(clusterPostsProvider.notifier).loadWithPinned(
+            pinned: pinned,
+            allMemberIds: ['m1', 'new', 'm2'],
+            lat: 51.5,
+            lng: -0.1,
+          );
+
+      final state = container.read(clusterPostsProvider).value!;
+      expect(state.posts.map((p) => p.id), ['new', 'm1', 'm2']);
+      expect(api.calls.single.ids, ['m1', 'm2']);
+    });
+
+    test('no other members: skips the api call entirely', () async {
+      final pinned = buildPost(id: 'new');
+      final api = _FakeApi(posts: []);
+      final container = _container(api);
+      addTearDown(container.dispose);
+
+      await container.read(clusterPostsProvider.future);
+      await container.read(clusterPostsProvider.notifier).loadWithPinned(
+            pinned: pinned,
+            allMemberIds: ['new'],
+            lat: 51.5,
+            lng: -0.1,
+          );
+
+      final state = container.read(clusterPostsProvider).value!;
+      expect(state.posts.map((p) => p.id), ['new']);
+      expect(state.totalCount, 1);
+      expect(api.calls, isEmpty);
+    });
+
+    test('caps the forward window at kPostsByIdsLimit', () async {
+      final pinned = buildPost(id: 'new');
+      final otherIds = List.generate(60, (i) => 'm$i');
+      final api = _FakeApi(posts: otherIds.map((id) => buildPost(id: id)).toList());
+      final container = _container(api);
+      addTearDown(container.dispose);
+
+      await container.read(clusterPostsProvider.future);
+      await container.read(clusterPostsProvider.notifier).loadWithPinned(
+            pinned: pinned,
+            allMemberIds: ['new', ...otherIds],
+            lat: 51.5,
+            lng: -0.1,
+          );
+
+      final state = container.read(clusterPostsProvider).value!;
+      expect(state.posts.length, kPostsByIdsLimit + 1); // pinned + 50
+      expect(state.hasMore, isTrue);
+      expect(api.calls.single.ids, hasLength(kPostsByIdsLimit));
+    });
+
+    test('seeds zero stats for the pinned post', () async {
+      final pinned = buildPost(id: 'new');
+      final api = _FakeApi(posts: []);
+      final container = _container(api);
+      addTearDown(container.dispose);
+
+      await container.read(clusterPostsProvider.future);
+      await container.read(clusterPostsProvider.notifier).loadWithPinned(
+            pinned: pinned,
+            allMemberIds: ['new'],
+            lat: 51.5,
+            lng: -0.1,
+          );
+
+      final stats = container.read(postStatsProvider('new'));
+      expect(stats?.upvotes, 0);
+      expect(stats?.downvotes, 0);
+      expect(stats?.commentCount, 0);
+      expect(stats?.userVote, null);
+    });
+
+    test('still seeds postStatsProvider for fetched members', () async {
+      final pinned = buildPost(id: 'new');
+      final m1Stats = {
+        'm1': PostStats(postId: 'm1', upvotes: 4, downvotes: 1, commentCount: 0),
+      };
+      final api = _FakeApi(posts: [buildPost(id: 'm1')], stats: m1Stats);
+      final container = _container(api);
+      addTearDown(container.dispose);
+
+      await container.read(clusterPostsProvider.future);
+      await container.read(clusterPostsProvider.notifier).loadWithPinned(
+            pinned: pinned,
+            allMemberIds: ['m1', 'new'],
+            lat: 51.5,
+            lng: -0.1,
+          );
+
+      expect(container.read(postStatsProvider('m1'))?.upvotes, 4);
+    });
+
+    test('loadMore after loadWithPinned continues from the forward window correctly', () async {
+      final pinned = buildPost(id: 'new');
+      final otherIds = List.generate(60, (i) => 'm$i');
+      final api = _FakeApi(posts: otherIds.map((id) => buildPost(id: id)).toList());
+      final container = _container(api);
+      addTearDown(container.dispose);
+
+      await container.read(clusterPostsProvider.future);
+      await container.read(clusterPostsProvider.notifier).loadWithPinned(
+            pinned: pinned,
+            allMemberIds: ['new', ...otherIds],
+            lat: 51.5,
+            lng: -0.1,
+          );
+      await container.read(clusterPostsProvider.notifier).loadMore();
+
+      final state = container.read(clusterPostsProvider).value!;
+      expect(state.posts.length, 61); // pinned + all 60 others
+      expect(state.hasMore, isFalse);
+      expect(api.calls, hasLength(2));
+      // Second call picks up exactly where the forward window left off.
+      expect(api.calls[1].ids, otherIds.sublist(kPostsByIdsLimit));
+    });
+  });
 }
 
 // Helper: returns successive responses for each API call.

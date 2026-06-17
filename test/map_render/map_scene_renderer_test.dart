@@ -194,5 +194,80 @@ void main() {
       expect(props.containsKey('coverPx'), isTrue);
       expect(props.containsKey('radius'), isFalse);
     });
+
+    group('pin capture', () {
+      test('pinLat/pinLng set → pin-source receives a point feature there', () async {
+        final sink = _RecordingGeoJsonSink();
+        final renderer = MapSceneRenderer(sink);
+
+        await renderer.apply(MapScene(pinLat: 51.5, pinLng: -0.1));
+
+        final call = sink.calls.singleWhere((c) => c.$1 == kPinSource);
+        final features = (call.$2['features'] as List).cast<Map<String, dynamic>>();
+        expect(features, hasLength(1));
+        expect(features.first['geometry']['coordinates'], [-0.1, 51.5]);
+      });
+
+      test('pinAnchorLat/Lng set → pin-radius-source receives a feature there', () async {
+        final sink = _RecordingGeoJsonSink();
+        final renderer = MapSceneRenderer(sink);
+
+        await renderer.apply(MapScene(pinAnchorLat: 51.5, pinAnchorLng: -0.1));
+
+        final call = sink.calls.singleWhere((c) => c.$1 == kPinRadiusSource);
+        final features = (call.$2['features'] as List).cast<Map<String, dynamic>>();
+        expect(features, hasLength(1));
+        expect(features.first['geometry']['coordinates'], [-0.1, 51.5]);
+      });
+
+      test('no pin in scene → no pin sources sent', () async {
+        final sink = _RecordingGeoJsonSink();
+        final renderer = MapSceneRenderer(sink);
+
+        await renderer.apply(const MapScene());
+
+        expect(sink.calls.where((c) => c.$1 == kPinSource), isEmpty);
+        expect(sink.calls.where((c) => c.$1 == kPinRadiusSource), isEmpty);
+      });
+
+      test('pin position unchanged between applies → no re-send', () async {
+        final sink = _RecordingGeoJsonSink();
+        final renderer = MapSceneRenderer(sink);
+
+        await renderer.apply(MapScene(pinLat: 51.5, pinLng: -0.1, pinAnchorLat: 51.5, pinAnchorLng: -0.1));
+        sink.calls.clear();
+
+        await renderer.apply(MapScene(pinLat: 51.5, pinLng: -0.1, pinAnchorLat: 51.5, pinAnchorLng: -0.1));
+        expect(sink.calls, isEmpty);
+      });
+
+      test('pin dragged (lat/lng changes, anchor fixed) → only pin-source re-sent', () async {
+        final sink = _RecordingGeoJsonSink();
+        final renderer = MapSceneRenderer(sink);
+
+        await renderer.apply(MapScene(pinLat: 51.5, pinLng: -0.1, pinAnchorLat: 51.5, pinAnchorLng: -0.1));
+        sink.calls.clear();
+
+        await renderer.apply(MapScene(pinLat: 51.5001, pinLng: -0.1, pinAnchorLat: 51.5, pinAnchorLng: -0.1));
+
+        expect(sink.calls, hasLength(1));
+        expect(sink.calls.first.$1, kPinSource);
+      });
+
+      test('pin cleared (capture exits) → both pin sources reset to empty', () async {
+        final sink = _RecordingGeoJsonSink();
+        final renderer = MapSceneRenderer(sink);
+
+        await renderer.apply(MapScene(pinLat: 51.5, pinLng: -0.1, pinAnchorLat: 51.5, pinAnchorLng: -0.1));
+        sink.calls.clear();
+
+        await renderer.apply(const MapScene());
+
+        final pinCall = sink.calls.singleWhere((c) => c.$1 == kPinSource);
+        final radiusCall = sink.calls.singleWhere((c) => c.$1 == kPinRadiusSource);
+        expect(pinCall.$2['features'], isEmpty);
+        expect(radiusCall.$2['features'], isEmpty);
+      });
+    });
   });
 }

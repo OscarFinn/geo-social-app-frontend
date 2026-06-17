@@ -129,6 +129,42 @@ class ClusterPostsNotifier
     ));
   }
 
+  /// Load with [pinned] held at the top — used by the create-post landing.
+  /// [pinned]'s body is already known (the create response), so it's never
+  /// fetched; the forward window covers the rest of [allMemberIds] in their
+  /// existing rank order. Reorders the stored member list so a later
+  /// [loadMore] continues correctly from where this window left off.
+  Future<void> loadWithPinned({
+    required Post pinned,
+    required List<String> allMemberIds,
+    required double lat,
+    required double lng,
+  }) async {
+    _allMemberIds = [pinned.id, ...allMemberIds.where((id) => id != pinned.id)];
+    _lat = lat;
+    _lng = lng;
+
+    ref.read(postStatsProvider(pinned.id).notifier).seed(
+          PostStats(postId: pinned.id, upvotes: 0, downvotes: 0, commentCount: 0),
+        );
+
+    final window = _allMemberIds.skip(1).take(kPostsByIdsLimit).toList();
+    if (window.isEmpty) {
+      state = AsyncValue.data(
+          ClusterPostsState(posts: [pinned], totalCount: _allMemberIds.length));
+      return;
+    }
+
+    state = const AsyncValue.loading();
+    final (posts, stats) =
+        await ref.read(clusterPostsApiProvider).getPostsByIds(window, lat: lat, lng: lng);
+    _seedStats(stats);
+    state = AsyncValue.data(ClusterPostsState(
+      posts: [pinned, ...posts],
+      totalCount: _allMemberIds.length,
+    ));
+  }
+
   void _seedStats(Map<String, PostStats> stats) {
     for (final entry in stats.entries) {
       ref.read(postStatsProvider(entry.key).notifier).seed(entry.value);

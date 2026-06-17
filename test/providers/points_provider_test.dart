@@ -639,5 +639,95 @@ void main() {
         expect(api.getPointsStatsCallCount, 0);
       });
     });
+
+    group('insertOptimistic', () {
+      test('adds a new point not already present', () async {
+        final (:container, :api, :gps) = _setup();
+        addTearDown(container.dispose);
+
+        api.fullResult = (points: [_point(id: 'p1')], snapshotAt: DateTime.utc(2026, 1, 1));
+        container.read(readablePointsProvider);
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+
+        container.read(readablePointsProvider.notifier).insertOptimistic(_point(id: 'new'));
+
+        final ids = container.read(readablePointsProvider).points.map((p) => p.id);
+        expect(ids, containsAll(['p1', 'new']));
+      });
+
+      test('replaces an existing point with the same id', () async {
+        final (:container, :api, :gps) = _setup();
+        addTearDown(container.dispose);
+
+        api.fullResult = (
+          points: [_point(id: 'p1', score: 1)],
+          snapshotAt: DateTime.utc(2026, 1, 1),
+        );
+        container.read(readablePointsProvider);
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+
+        container.read(readablePointsProvider.notifier).insertOptimistic(_point(id: 'p1', score: 9));
+
+        final state = container.read(readablePointsProvider);
+        expect(state.points.length, 1);
+        expect(state.points.single.score, 9);
+      });
+
+      test('does not touch lastFetchPosition or isLoading', () async {
+        final (:container, :api, :gps) = _setup();
+        addTearDown(container.dispose);
+
+        api.fullResult = (points: [], snapshotAt: DateTime.utc(2026, 1, 1));
+        container.read(readablePointsProvider);
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+
+        final before = container.read(readablePointsProvider);
+        container.read(readablePointsProvider.notifier).insertOptimistic(_point(id: 'new'));
+        final after = container.read(readablePointsProvider);
+
+        expect(after.lastFetchPosition, before.lastFetchPosition);
+        expect(after.isLoading, before.isLoading);
+      });
+
+      test('emits exactly once', () async {
+        final (:container, :api, :gps) = _setup();
+        addTearDown(container.dispose);
+
+        api.fullResult = (points: [], snapshotAt: DateTime.utc(2026, 1, 1));
+        container.read(readablePointsProvider);
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+
+        var emitCount = 0;
+        container.listen(readablePointsProvider, (_, _) => emitCount++, fireImmediately: false);
+        container.read(readablePointsProvider.notifier).insertOptimistic(_point(id: 'new'));
+
+        expect(emitCount, 1);
+      });
+
+      test('survives an immediately-following delta fetch that does not mention it', () async {
+        final (:container, :api, :gps) = _setup();
+        addTearDown(container.dispose);
+
+        api.fullResult = (points: [], snapshotAt: DateTime.utc(2026, 1, 1));
+        container.read(readablePointsProvider);
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+
+        container.read(readablePointsProvider.notifier).insertOptimistic(_point(id: 'created'));
+
+        // GPS moves past the threshold — triggers a delta that knows nothing
+        // about the just-created post (server hasn't been polled for it yet).
+        api.deltaResult = (upserts: [], removedIds: [], snapshotAt: DateTime.utc(2026, 1, 2));
+        gps.add(_pos(_nearLat, _nearLng));
+        await pumpEventQueue();
+
+        final ids = container.read(readablePointsProvider).points.map((p) => p.id);
+        expect(ids, contains('created'));
+      });
+    });
   });
 }

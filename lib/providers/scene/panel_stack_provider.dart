@@ -17,6 +17,20 @@ sealed class PanelEntry {
   /// Override to opt into additional heights (e.g. [small, large]).
   List<PanelHeight> get supportedHeights => const [PanelHeight.large];
 
+  /// The height to open at when there's no remembered detent to honour.
+  /// Defaults to the largest supported height; override when an entry must
+  /// always open small regardless of where the last panel settled (e.g. the
+  /// create-post peek — `panelHeightProvider` defaults to `large`, so without
+  /// this override a fresh create would skip the peek on a cold start).
+  PanelHeight get initialHeight => supportedHeights.last;
+
+  /// Whether a fresh push should reopen at the user's last-remembered detent
+  /// (if supported) rather than always starting at [initialHeight]. False
+  /// for flows where the open height is itself a meaningful step — e.g. the
+  /// create-post peek must show the pin-placement step first even if the
+  /// user last left some other panel at the compose-equivalent height.
+  bool get honoursRememberedHeight => true;
+
   /// When true the sheet cannot be dragged at all — used for entries whose
   /// internal gestures (e.g. card swipes) conflict with the sheet drag.
   /// Dismiss is via the entry's own close action only.
@@ -129,6 +143,32 @@ class ClusterEntry extends PanelEntry {
 
   @override
   int get hashCode => Object.hash(runtimeType, seedId);
+}
+
+/// The create-post compose panel. Always opens at the compose (large) detent —
+/// there is no compact peek since the pill handles the pre-compose stage.
+/// [draftId] null = fresh create (pin already placed via pill); non-null =
+/// draft edit (drafts.md wires the draft body/visibility).
+class CreatePostEntry extends PanelEntry {
+  const CreatePostEntry({this.draftId});
+
+  final String? draftId;
+
+  @override
+  List<PanelHeight> get supportedHeights => const [PanelHeight.large];
+
+  @override
+  PanelHeight get initialHeight => PanelHeight.large;
+
+  @override
+  bool get honoursRememberedHeight => false;
+
+  @override
+  bool operator ==(Object other) =>
+      other is CreatePostEntry && other.draftId == draftId;
+
+  @override
+  int get hashCode => Object.hash(runtimeType, draftId);
 }
 
 // ── PanelStackNotifier ──────────────────────────────────────────────────────

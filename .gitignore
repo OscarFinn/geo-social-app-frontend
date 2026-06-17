@@ -52,3 +52,7 @@ docs
 
 # Local environment variables
 .env
+
+ARCHITECTURE.md
+repomix-output.xml
+

@@ -111,6 +111,61 @@ void main() {
         [PanelHeight.large],
       );
     });
+
+    test('fresh CreatePostEntry only supports large (pill handles pre-compose stage)', () {
+      expect(
+        const CreatePostEntry().supportedHeights,
+        [PanelHeight.large],
+      );
+    });
+
+    test('draft-edit CreatePostEntry only supports large (no peek, no pin step)', () {
+      expect(
+        const CreatePostEntry(draftId: 'd1').supportedHeights,
+        [PanelHeight.large],
+      );
+    });
+  });
+
+  group('PanelEntry.initialHeight', () {
+    test('defaults to the last supported height', () {
+      expect(const FriendsEntry().initialHeight, PanelHeight.large);
+      expect(
+        const ClusterEntry(seedId: 's', memberIds: [], lat: 0, lng: 0)
+            .initialHeight,
+        PanelHeight.large,
+      );
+    });
+
+    test('fresh CreatePostEntry opens at compose (large)', () {
+      expect(const CreatePostEntry().initialHeight, PanelHeight.large);
+    });
+
+    test('draft-edit CreatePostEntry opens straight at compose', () {
+      expect(
+        const CreatePostEntry(draftId: 'd1').initialHeight,
+        PanelHeight.large,
+      );
+    });
+  });
+
+  group('PanelEntry.honoursRememberedHeight', () {
+    test('defaults to true', () {
+      expect(const FriendsEntry().honoursRememberedHeight, isTrue);
+      expect(
+        const ClusterEntry(seedId: 's', memberIds: [], lat: 0, lng: 0)
+            .honoursRememberedHeight,
+        isTrue,
+      );
+    });
+
+    test('fresh CreatePostEntry ignores remembered height (must peek first)', () {
+      expect(const CreatePostEntry().honoursRememberedHeight, isFalse);
+    });
+
+    test('draft-edit CreatePostEntry does not honour remembered height (always opens at large)', () {
+      expect(const CreatePostEntry(draftId: 'd1').honoursRememberedHeight, isFalse);
+    });
   });
 
   group('PanelEntry.heightLocked', () {
@@ -126,6 +181,7 @@ void main() {
       expect(const FriendsEntry().heightLocked, isFalse);
       expect(const DraftsEntry().heightLocked, isFalse);
       expect(const ProfileEntry().heightLocked, isFalse);
+      expect(const CreatePostEntry().heightLocked, isFalse);
     });
   });
 }

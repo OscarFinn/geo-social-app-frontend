@@ -4,3 +4,7 @@ const kDiscoverySource = 'discovery-source';
 const kDiscoveryLayer = 'discovery-layer';
 const kFeedSource = 'feed-source';
 const kFeedLayer = 'feed-layer';
+const kPinSource = 'pin-source';
+const kPinLayer = 'pin-layer';
+const kPinRadiusSource = 'pin-radius-source';
+const kPinRadiusLayer = 'pin-radius-layer';

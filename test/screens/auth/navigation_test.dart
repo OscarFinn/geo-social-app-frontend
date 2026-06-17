@@ -12,11 +12,26 @@ import 'package:geo_social/models/relationship.dart';
 import 'package:geo_social/models/user_card.dart';
 import 'package:geo_social/models/user_profile.dart';
 import 'package:geo_social/providers/sources/friend_graph_provider.dart';
+import 'package:geo_social/providers/sources/location_provider.dart';
 import 'package:geo_social/providers/sources/me_posts_provider.dart';
 import 'package:geo_social/providers/sources/me_profile_provider.dart';
 import 'package:geo_social/providers/sources/user_profile_provider.dart';
 import 'package:geo_social/router.dart';
 import 'package:geo_social/screens/profile/user_profile_screen.dart';
+import 'package:geolocator/geolocator.dart';
+
+Position _pos(double lat, double lng) => Position(
+      latitude: lat,
+      longitude: lng,
+      timestamp: DateTime.now(),
+      accuracy: 5,
+      altitude: 0,
+      altitudeAccuracy: 0,
+      heading: 0,
+      headingAccuracy: 0,
+      speed: 0,
+      speedAccuracy: 0,
+    );
 
 // ── Stubs (return immediately, no Dio timers) ─────────────────────────────────
 
@@ -152,12 +167,14 @@ void main() {
       );
 
       testWidgets(
-        'when the create FAB is tapped, then the create screen is shown',
+        'when the create FAB is tapped, the placed-pin options bar is shown',
         (tester) async {
           await tester.pumpWidget(
             ProviderScope(
               overrides: [
                 isAuthenticatedProvider.overrideWithValue(true),
+                locationProvider.overrideWith(
+                    (ref) => Stream.value(_pos(51.5, -0.1))),
               ],
               child: const GeoSocialApp(),
             ),
@@ -165,7 +182,7 @@ void main() {
           await tester.pumpAndSettle();
           await tester.tap(find.byKey(const Key('fab-create')));
           await tester.pumpAndSettle();
-          expect(find.byKey(const Key('create-post-screen')), findsOneWidget);
+          expect(find.byKey(const Key('pin-cancel')), findsOneWidget);
         },
       );
 

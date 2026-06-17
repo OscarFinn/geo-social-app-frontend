@@ -301,6 +301,17 @@ class ReadablePointsNotifier extends Notifier<ReadablePointsState> {
     }
   }
 
+  /// Inserts a just-created post directly into the readable disc — used by
+  /// the create-post landing flow. The create response is already
+  /// authoritative, so this does not trigger a fetch. Merges by id (never
+  /// wipe-and-replace) so a later natural fetch reconciles it instead of
+  /// transiently dropping it.
+  void insertOptimistic(PostPoint point) {
+    final byId = {for (final p in state.points) p.id: p};
+    byId[point.id] = point;
+    _set(state.copyWith(points: byId.values.toList()));
+  }
+
   void _set(ReadablePointsState next) {
     if (!_disposed) state = next;
   }

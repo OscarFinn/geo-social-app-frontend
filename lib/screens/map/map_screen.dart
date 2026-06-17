@@ -1,22 +1,24 @@
+import 'dart:async';
 import 'dart:math';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Visibility;
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
+import '../../api/posts_api.dart';
 import '../../clustering/zoom_radius.dart';
 import '../../map_render/map_scene_renderer.dart';
 import '../../map_render/radius_expression.dart';
 import '../../map_render/map_sources.dart';
 import '../../models/discovery_cell.dart';
 import '../../models/post.dart';
+import '../../models/visibility.dart';
 import '../../providers/derived/clusters_provider.dart';
 import '../../providers/derived/discovery_provider.dart';
 import '../../providers/sources/feed_provider.dart';
-import '../../providers/sources/filter_provider.dart';
 import '../../providers/sources/location_provider.dart';
+import '../../providers/sources/pin_capture_provider.dart';
 import '../../providers/scene/map_mode_provider.dart';
 import '../../providers/scene/map_scene_provider.dart';
 import '../../providers/sources/auth_provider.dart';
@@ -27,6 +29,7 @@ import '../../providers/scene/focus_channel_provider.dart';
 import '../../providers/scene/panel_height_provider.dart';
 import '../../providers/scene/panel_stack_provider.dart';
 import '../../widgets/panel/cluster_panel.dart';
+import '../../widgets/panel/create_post_panel.dart';
 import '../../widgets/panel/panel_region.dart';
 import '../../widgets/posts/post_panel.dart';
 import '../filter/filter_sheet.dart';
@@ -38,6 +41,11 @@ import '../profile/user_search_screen.dart';
 import '../profile/user_profile_screen.dart';
 
 const _panelHeightFraction = 0.75;
+// Margin between the pin-placement ring and the shorter screen edge, so the
+// 50 m circle fills most of the view with a little breathing room.
+const _pinRingMarginPx = 24.0;
+// How long the invalid-drop "X" lingers on the map after a release outside the ring.
+const _invalidDropFlash = Duration(milliseconds: 800);
 
 class MapScreen extends ConsumerStatefulWidget {
   const MapScreen({super.key});
@@ -53,6 +61,25 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   final _zoomNotifier = ValueNotifier<double>(0.0);
   bool _hasCentredOnUser = false;
+
+  // True while a create-post request (draft or publish) is in flight.
+  bool _createPostSubmitting = false;
+  // True while the pill's save-draft request is in flight.
+  bool _pillSubmitting = false;
+
+  // ── Pin placement (pixel space) ──────────────────────────────────────────────
+  // The pin, ring and invalid-drop marker are pixel overlays during placement:
+  // smooth, with no platform round-trip. lat/lng is derived from the pin's pixel
+  // offset (via the frozen anchor + placement zoom) only when a post is saved or
+  // created — never per drag frame.
+  final _pinOffset = ValueNotifier<Offset>(Offset.zero);
+  final _invalidDrop = ValueNotifier<Offset?>(null);
+  Timer? _invalidDropTimer;
+  double _ringRadiusPx = 0;
+  double _placementZoom = kInitialZoom;
+  Offset _lastValidOffset = Offset.zero;
+  bool _dragging = false;
+  CameraPosition? _preCaptureCamera;
 
   // ── Panel sheet ────────────────────────────────────────────────────────────
 
@@ -74,6 +101,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   void dispose() {
     _sheetController.dispose();
     _zoomNotifier.dispose();
+    _pinOffset.dispose();
+    _invalidDrop.dispose();
+    _invalidDropTimer?.cancel();
     super.dispose();
   }
 
@@ -117,9 +147,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final remembered = ref.read(panelHeightProvider);
     final initialHeight = top.heightLocked
         ? PanelHeight.large
-        : (top.supportedHeights.contains(remembered)
+        : (top.honoursRememberedHeight && top.supportedHeights.contains(remembered)
             ? remembered
-            : top.supportedHeights.last);
+            : top.initialHeight);
 
     // Intermediate snap points — everything in supportedHeights except the
     // largest (which is implicitly maxChildSize).
@@ -155,6 +185,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     String layerId,
     dynamic annotation,
   ) {
+    // Block feature taps during pin placement so cluster/discovery taps can't
+    // interrupt the drag-and-place flow.
+    if (ref.read(pinCaptureProvider).active) return;
+
     if (layerId == kDiscoveryLayer) {
       final match = ref
           .read(discoveryProvider)
@@ -218,10 +252,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       );
 
       // Cluster markers on top of discovery.
-      // circleColor keys on the 'hl' feature property:
-      //   2 = primary (current card) → accent
-      //   1 = in-list              → mid-grey
-      //   0 = default              → near-black
       await c.addGeoJsonSource(kClustersSource, empty);
       await c.addCircleLayer(
         kClustersSource,
@@ -271,12 +301,41 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         enableInteraction: false,
       );
 
-      // Feed pins on top of everything.
+      // Feed pins on top of clusters.
       await c.addGeoJsonSource(kFeedSource, empty);
       await c.addCircleLayer(
         kFeedSource,
         kFeedLayer,
         const CircleLayerProperties(circleRadius: 10, circleColor: '#111111'),
+      );
+
+      // Pin radius ring — translucent circle centred on anchor, sized in
+      // ground metres. Added before pin marker so marker renders on top.
+      await c.addGeoJsonSource(kPinRadiusSource, empty);
+      await c.addCircleLayer(
+        kPinRadiusSource,
+        kPinRadiusLayer,
+        CircleLayerProperties(
+          circleRadius: pinRadiusExpression(),
+          circleColor: '#4A90E2',
+          circleOpacity: 0.15,
+          circleStrokeWidth: 1.5,
+          circleStrokeColor: '#4A90E2',
+          circleStrokeOpacity: 0.6,
+        ),
+        enableInteraction: false,
+      );
+
+      // Pin marker — accent dot on top of the radius ring.
+      await c.addGeoJsonSource(kPinSource, empty);
+      await c.addCircleLayer(
+        kPinSource,
+        kPinLayer,
+        const CircleLayerProperties(
+          circleRadius: 8,
+          circleColor: '#E05C5C',
+        ),
+        enableInteraction: false,
       );
 
       if (mounted) {
@@ -305,37 +364,186 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     );
   }
 
-  // ── Panel actions ──────────────────────────────────────────────────────────
+  // ── Pin placement ────────────────────────────────────────────────────────────
 
-  Future<void> _onCreatePost() async {
-    final resolution = resolutionForZoom(_controller?.cameraPosition?.zoom ?? 12.0);
-    final created = await context.push<Post>('/create');
-    if (created == null || !mounted) return;
-    _openCreatedPost(created, resolution);
+  Offset get _screenCentre {
+    final size = MediaQuery.of(context).size;
+    return Offset(size.width / 2, size.height / 2);
   }
 
-  void _openCreatedPost(Post post, int resolution) {
-    final position = ref.read(locationProvider).value;
-    if (position == null) return;
-
-    final feedKey = (
-      cell: cellForPoint(post.lat, post.lng, resolution),
-      resolution: resolution,
-      lat: position.latitude,
-      lng: position.longitude,
-      filter: ref.read(filterProvider),
+  // Enters pin mode anchored on [lat]/[lng]: freezes the anchor, frames the ring
+  // to the screen, snapshots the camera, and recentres + zooms the map onto the
+  // spot. Shared by tap-to-place and (future) drag-from-FAB.
+  void _beginPlacement(double lat, double lng) {
+    final size = MediaQuery.of(context).size;
+    _ringRadiusPx = min(size.width, size.height) / 2 - _pinRingMarginPx;
+    _placementZoom = zoomForPixelRadius(kMaxPinDistanceMetres, _ringRadiusPx, lat)
+        .clamp(kMinZoom, kMaxZoom);
+    _preCaptureCamera = _controller?.cameraPosition;
+    _pinOffset.value = _screenCentre;
+    _lastValidOffset = _screenCentre;
+    ref.read(pinCaptureProvider.notifier).enter(anchorLat: lat, anchorLng: lng);
+    _controller?.animateCamera(
+      CameraUpdate.newLatLngZoom(LatLng(lat, lng), _placementZoom),
     );
+  }
 
-    ref.read(feedProvider(feedKey).notifier).prepend(post);
-    ref.read(mapModeProvider.notifier).toCell(
-          feedKey: feedKey,
-          activePostId: post.id,
-          openInCardMode: true,
+  // Tap the pin button: drop the pin on the user's location, placed and ready to
+  // nudge. The near-instant path.
+  void _onPinFabTap() {
+    final position = ref.read(locationProvider).value;
+    if (position == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Waiting for your location…')),
+      );
+      return;
+    }
+    _beginPlacement(position.latitude, position.longitude);
+    ref.read(pinCaptureProvider.notifier).place();
+  }
+
+  // Nudge the pin by the drag delta — grab anywhere, the pin moves relative to
+  // your finger (never jumps under it). Pure pixel; no map round-trip.
+  void _onNudgeStart(DragStartDetails _) {
+    if (!ref.read(pinCaptureProvider).active) return;
+    setState(() => _dragging = true);
+  }
+
+  void _onNudgeUpdate(DragUpdateDetails d) {
+    if (!ref.read(pinCaptureProvider).active) return;
+    _pinOffset.value += d.delta;
+  }
+
+  // Fast pixel check (no trig) on release: inside the ring ⇒ planted; outside ⇒
+  // flash an X at the attempted spot and snap back to the last valid position.
+  void _onNudgeEnd(DragEndDetails _) {
+    if (!ref.read(pinCaptureProvider).active) return;
+    setState(() => _dragging = false);
+    final delta = _pinOffset.value - _screenCentre;
+    final inRange = delta.distanceSquared <= _ringRadiusPx * _ringRadiusPx;
+    if (inRange) {
+      _lastValidOffset = _pinOffset.value;
+      ref.read(pinCaptureProvider.notifier).place();
+    } else {
+      _flashInvalidDrop(_pinOffset.value);
+      if (ref.read(pinCaptureProvider).placed) {
+        _pinOffset.value = _lastValidOffset;
+      } else {
+        _exitPinCapture();
+      }
+    }
+  }
+
+  void _flashInvalidDrop(Offset at) {
+    _invalidDrop.value = at;
+    _invalidDropTimer?.cancel();
+    _invalidDropTimer = Timer(_invalidDropFlash, () {
+      if (mounted) _invalidDrop.value = null;
+    });
+  }
+
+  // The dropped coordinate, computed once (at save/create) from the frozen
+  // anchor + placement zoom + the pin's pixel offset from the ring centre.
+  ({double lat, double lng}) _pinLatLng() {
+    final cap = ref.read(pinCaptureProvider);
+    final centre = _screenCentre;
+    return latLngFromScreenOffset(
+      anchorLat: cap.anchorLat!,
+      anchorLng: cap.anchorLng!,
+      zoom: _placementZoom,
+      dxPx: _pinOffset.value.dx - centre.dx,
+      dyPx: _pinOffset.value.dy - centre.dy,
+    );
+  }
+
+  // ── Create-post actions ────────────────────────────────────────────────────
+
+  // Options-bar Save-draft: an empty location-only draft at the placed pin.
+  Future<void> _saveDraftFromPin() async {
+    if (!ref.read(pinCaptureProvider).placed) return;
+    final ll = _pinLatLng();
+    setState(() => _pillSubmitting = true);
+    try {
+      await createPost(
+        body: '',
+        lat: ll.lat,
+        lng: ll.lng,
+        visibility: Visibility.public,
+        publish: false,
+      );
+      _exitPinCapture();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Saved to drafts')),
         );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to save: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _pillSubmitting = false);
+    }
+  }
 
-    final stackHeight = MediaQuery.of(context).size.height * _panelHeightFraction;
-    _controller?.updateContentInsets(EdgeInsets.only(bottom: stackHeight));
-    _controller?.animateCamera(CameraUpdate.newLatLng(LatLng(post.lat, post.lng)));
+  // Options-bar Create-post: lock in the dropped coordinate, then open the
+  // compose panel (which reads it back from pinCapture).
+  void _openComposePanel() {
+    if (!ref.read(pinCaptureProvider).placed) return;
+    final ll = _pinLatLng();
+    ref.read(pinCaptureProvider.notifier).setLatLng(ll.lat, ll.lng);
+    ref.read(panelStackProvider.notifier).push(const CreatePostEntry());
+  }
+
+  // Called from compose panel via callbacks.
+  Future<void> _submitCreatePost({
+    required String body,
+    required Visibility visibility,
+    required bool publish,
+  }) async {
+    final capture = ref.read(pinCaptureProvider);
+    if (capture.lat == null || capture.lng == null) return;
+    setState(() => _createPostSubmitting = true);
+    try {
+      await createPost(
+        body: body,
+        lat: capture.lat!,
+        lng: capture.lng!,
+        visibility: visibility,
+        publish: publish,
+      );
+      // Publish stays on the post location; draft returns to browse.
+      _exitPinCapture(restoreCamera: !publish);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to post: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _createPostSubmitting = false);
+    }
+  }
+
+  // Tears down pin capture and pops the panel (no-op if empty). [restoreCamera]
+  // returns the camera to where it was before placement — wanted when leaving
+  // *without* publishing (cancel / discard / save-draft). On publish we leave it
+  // on the post location (the proper post-create landing is a later task), so
+  // callers pass restoreCamera: false there.
+  void _exitPinCapture({bool restoreCamera = true}) {
+    ref.read(pinCaptureProvider.notifier).exit();
+    ref.read(panelStackProvider.notifier).pop();
+    setState(() => _dragging = false);
+    _invalidDrop.value = null;
+    final cam = _preCaptureCamera;
+    _preCaptureCamera = null;
+    if (restoreCamera && cam != null) {
+      _controller?.animateCamera(
+        CameraUpdate.newLatLngZoom(cam.target, cam.zoom),
+      );
+    }
   }
 
   void _openProfile() {
@@ -345,16 +553,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   void _closePanel() {
     ref.read(mapModeProvider.notifier).toBrowse();
     _controller?.updateContentInsets(EdgeInsets.zero);
-  }
-
-  void _recentreOnUser() {
-    final position = ref.read(locationProvider).value;
-    if (position != null) {
-      _controller?.animateCamera(
-        CameraUpdate.newLatLng(LatLng(position.latitude, position.longitude)),
-      );
-    }
-    ref.read(mapModeProvider.notifier).setActivePost(null);
   }
 
   void _onCentreOnPost(Post post) {
@@ -399,10 +597,13 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final mode = ref.watch(mapModeProvider);
     final panelStack = ref.watch(panelStackProvider);
     final currentZoomBin = ref.watch(zoomBinProvider);
+    final pinActive = ref.watch(pinCaptureProvider.select((p) => p.active));
+    final pinPlaced = ref.watch(pinCaptureProvider.select((p) => p.placed));
 
-    // A panel is open if the legacy MapMode switch shows one, or the new
-    // provider-driven panel stack has an entry. Both lock the map + hide FABs.
-    final panelOpen = mode is! BrowseMode || panelStack.isNotEmpty;
+    // A panel is open if the legacy MapMode switch shows one, the provider-
+    // driven panel stack has an entry, or pin placement is active.
+    // All three lock map gestures and hide the default FABs.
+    final panelOpen = mode is! BrowseMode || panelStack.isNotEmpty || pinActive;
 
     // One-shot first-fix camera centring.
     ref.listen(locationProvider, (_, next) {
@@ -433,25 +634,26 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     // Memory: when a new entry is pushed, open at the remembered height if
     // supported; otherwise fall back to the entry's largest supported height.
     ref.listen(panelStackProvider.select((s) => s.length), (prev, curr) {
-      if (curr <= (prev ?? 0)) return; // pop or collapse, not a push
+      if (curr <= (prev ?? 0)) return;
       final stack = ref.read(panelStackProvider);
-      if (stack.isEmpty || !_sheetController.isAttached) return;
+      if (stack.isEmpty) return;
       final top = stack.last;
       if (top.heightLocked) return;
       final remembered = ref.read(panelHeightProvider);
-      final target = top.supportedHeights.contains(remembered)
+      final target = top.honoursRememberedHeight && top.supportedHeights.contains(remembered)
           ? remembered
-          : top.supportedHeights.last;
-      _sheetController.animateTo(
-        target.fraction,
-        duration: const Duration(milliseconds: 250),
-        curve: Curves.easeOut,
-      );
+          : top.initialHeight;
+      if (_sheetController.isAttached) {
+        _sheetController.animateTo(
+          target.fraction,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOut,
+        );
+      }
       ref.read(panelHeightProvider.notifier).settle(target);
     });
 
     // Zero panel insets when the stack empties (sheet dismissed or collapsed).
-    // Also applies the notch top-inset fix (Task 07d) in the same code path.
     ref.listen(panelStackProvider.select((s) => s.isEmpty), (_, isEmpty) {
       if (!isEmpty) return;
       _lastAppliedInsetBottom = 0;
@@ -544,8 +746,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                   FloatingActionButton(
                     key: const Key('fab-create'),
                     heroTag: 'create',
-                    onPressed: _onCreatePost,
-                    child: const Icon(Icons.add),
+                    onPressed: _onPinFabTap,
+                    child: const Icon(Icons.push_pin),
                   ),
                   const SizedBox(width: 16),
                   FloatingActionButton.small(
@@ -566,6 +768,83 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               height: stackHeight,
               child: _buildCellPanel(mode.feedKey, mode.openInCardMode),
             ),
+          // ── Pin placement overlays (pixel space) ──────────────────────────
+          // Hidden once the compose panel is up (panelStack not empty) — the
+          // panel covers the map.
+          if (pinActive && panelStack.isEmpty) ...[
+            // 50 m placement ring — screen-centred, fixed pixel radius.
+            IgnorePointer(
+              child: Center(
+                child: Container(
+                  width: _ringRadiusPx * 2,
+                  height: _ringRadiusPx * 2,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: const Color(0x224A90E2),
+                    border:
+                        Border.all(color: const Color(0x994A90E2), width: 1.5),
+                  ),
+                ),
+              ),
+            ),
+            // Nudge catcher — translucent, captures drags to move the pin.
+            Positioned.fill(
+              child: GestureDetector(
+                key: const Key('pin-overlay'),
+                behavior: HitTestBehavior.translucent,
+                onPanStart: _onNudgeStart,
+                onPanUpdate: _onNudgeUpdate,
+                onPanEnd: _onNudgeEnd,
+              ),
+            ),
+            // The pin — tip planted at _pinOffset; reddens while lifted (dragging).
+            Positioned.fill(
+              child: IgnorePointer(
+                child: ValueListenableBuilder<Offset>(
+                  valueListenable: _pinOffset,
+                  builder: (_, off, _) => Transform.translate(
+                    offset: off - const Offset(20, 40),
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: Icon(
+                        Icons.location_on,
+                        size: 40,
+                        color: _dragging
+                            ? const Color(0xFFE05C5C)
+                            : const Color(0xFFC0392B),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            // Invalid-drop X — brief marker where an out-of-range release landed.
+            Positioned.fill(
+              child: IgnorePointer(
+                child: ValueListenableBuilder<Offset?>(
+                  valueListenable: _invalidDrop,
+                  builder: (_, at, _) => at == null
+                      ? const SizedBox.shrink()
+                      : Transform.translate(
+                          offset: at - const Offset(16, 16),
+                          child: const Align(
+                            alignment: Alignment.topLeft,
+                            child: Icon(Icons.close,
+                                size: 32, color: Color(0xFFC0392B)),
+                          ),
+                        ),
+                ),
+              ),
+            ),
+            // Contextual options — only once a pin is down and not mid-drag.
+            if (pinPlaced && !_dragging)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 24 + MediaQuery.of(context).padding.bottom,
+                child: Center(child: _buildOptionsBar()),
+              ),
+          ],
           // Provider-driven panel surface — DraggableScrollableSheet so each
           // panel controls its own snap heights and swipe-to-dismiss steps
           // through them before exiting. Self-hides when the stack is empty.
@@ -574,6 +853,45 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               child: _buildDraggablePanel(panelStack.last),
             ),
         ],
+      ),
+    );
+  }
+
+  // Contextual options once a pin is down — icons so the row never overflows.
+  Widget _buildOptionsBar() {
+    return Material(
+      elevation: 4,
+      borderRadius: BorderRadius.circular(28),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              key: const Key('pin-cancel'),
+              tooltip: 'Cancel',
+              icon: const Icon(Icons.close),
+              onPressed: _exitPinCapture,
+            ),
+            const IconButton(
+              tooltip: 'Add photo',
+              icon: Icon(Icons.add_a_photo_outlined),
+              onPressed: null, // blocked on image storage
+            ),
+            IconButton(
+              key: const Key('pin-save-draft'),
+              tooltip: 'Save draft',
+              icon: const Icon(Icons.bookmark_add_outlined),
+              onPressed: _pillSubmitting ? null : _saveDraftFromPin,
+            ),
+            const SizedBox(width: 4),
+            FilledButton(
+              key: const Key('pin-create-post'),
+              onPressed: _openComposePanel,
+              child: const Icon(Icons.edit_note),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -590,6 +908,15 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       UserProfileEntry(:final userId) => UserProfileScreen(userId: userId, scrollController: scrollController),
       ClusterEntry(:final memberIds, :final lat, :final lng) =>
         ClusterPanel(memberIds: memberIds, lat: lat, lng: lng),
+      CreatePostEntry() => CreatePostPanel(
+          onSaveDraft: (body, vis) =>
+              _submitCreatePost(body: body, visibility: vis, publish: false),
+          onPublish: (body, vis) =>
+              _submitCreatePost(body: body, visibility: vis, publish: true),
+          onDiscard: _exitPinCapture,
+          isSubmitting: _createPostSubmitting,
+          scrollController: scrollController,
+        ),
     };
   }
 
@@ -627,7 +954,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           ref.read(panelStackProvider.notifier).push(UserProfileEntry(userId)),
     );
   }
-
 }
 
 // ── Production GeoJsonSink adapter ────────────────────────────────────────────
@@ -641,4 +967,3 @@ class _ControllerGeoJsonSink implements GeoJsonSink {
   Future<void> setGeoJson(String sourceId, Map<String, dynamic> fc) =>
       _controller.setGeoJsonSource(sourceId, fc);
 }
-

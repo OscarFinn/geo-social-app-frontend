@@ -13,6 +13,7 @@ import 'package:geo_social/providers/derived/discovery_provider.dart';
 import 'package:geo_social/providers/sources/feed_provider.dart';
 import 'package:geo_social/providers/scene/map_mode_provider.dart';
 import 'package:geo_social/providers/scene/map_scene_provider.dart';
+import 'package:geo_social/providers/sources/pin_capture_provider.dart';
 import 'package:geo_social/providers/sources/readable_points_provider.dart';
 
 // ── Fakes ─────────────────────────────────────────────────────────────────────
@@ -169,6 +170,36 @@ void main() {
         expect(scene.activePostId, 'p1');
         expect(scene.clusters, isEmpty);
         expect(scene.discovery, isEmpty);
+      });
+    });
+
+    group('pin capture', () {
+      test('active → scene goes empty, clusters + discovery hidden', () {
+        final (:container, :clusters) = _setup(discovery: [_cell('d1')]);
+        clusters.set([_cluster('p1')]);
+        // Browse-mode scene shows clusters/discovery before the interaction.
+        expect(container.read(mapSceneProvider).clusters, hasLength(1));
+
+        container
+            .read(pinCaptureProvider.notifier)
+            .enter(anchorLat: 51.5, anchorLng: -0.1);
+
+        final scene = container.read(mapSceneProvider);
+        expect(scene.clusters, isEmpty);
+        expect(scene.discovery, isEmpty);
+      });
+
+      test('exit restores clusters + discovery', () {
+        final (:container, :clusters) = _setup(discovery: [_cell('d1')]);
+        clusters.set([_cluster('p1')]);
+        final notifier = container.read(pinCaptureProvider.notifier);
+        notifier.enter(anchorLat: 51.5, anchorLng: -0.1);
+        expect(container.read(mapSceneProvider).clusters, isEmpty);
+
+        notifier.exit();
+        final scene = container.read(mapSceneProvider);
+        expect(scene.clusters, hasLength(1));
+        expect(scene.discovery, hasLength(1));
       });
     });
 

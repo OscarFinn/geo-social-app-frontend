@@ -63,6 +63,26 @@ Map<String, dynamic> feedPinFeature(Post p, {required bool isActive}) => {
       },
     };
 
+Map<String, dynamic> pinFeature(double lat, double lng) => {
+      'type': 'Feature',
+      'geometry': {
+        'type': 'Point',
+        'coordinates': [lng, lat],
+      },
+      'properties': const {},
+    };
+
+Map<String, dynamic> pinRadiusFeature(double anchorLat, double anchorLng) => {
+      'type': 'Feature',
+      'geometry': {
+        'type': 'Point',
+        'coordinates': [anchorLng, anchorLat],
+      },
+      'properties': {
+        'coverPx': coverPxFromMetres(kMaxPinDistanceMetres, anchorLat),
+      },
+    };
+
 Map<String, dynamic> featureCollection(List<Map<String, dynamic>> features) => {
       'type': 'FeatureCollection',
       'features': features,
