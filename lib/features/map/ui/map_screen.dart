@@ -22,7 +22,7 @@ import '../zoom_bin_provider.dart';
 import 'package:geo_social/core/auth/auth_provider.dart';
 import '../detail_points_provider.dart';
 import 'package:geo_social/core/utils/geo_utils.dart';
-import '../map_focus_provider.dart';
+import '../map_director_provider.dart';
 import 'package:geo_social/core/navigation/panel_height_provider.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import './cluster_panel.dart';
@@ -501,8 +501,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         visibility: visibility,
         publish: publish,
       );
-      // Publish stays on the post location; draft returns to browse.
-      _exitPinCapture(restoreCamera: !publish);
+      // Publish stays on the post location (the post-create landing is a later
+      // task), so drop the snapshot before exiting; the director would otherwise
+      // return the camera. Draft/cancel keep it and the director returns to browse.
+      if (publish) _preCaptureCamera = null;
+      _exitPinCapture();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -514,23 +517,15 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     }
   }
 
-  // Tears down pin capture and pops the panel (no-op if empty). [restoreCamera]
-  // returns the camera to where it was before placement — wanted when leaving
-  // *without* publishing (cancel / discard / save-draft). On publish we leave it
-  // on the post location (the proper post-create landing is a later task), so
-  // callers pass restoreCamera: false there.
-  void _exitPinCapture({bool restoreCamera = true}) {
+  /// Tears down pin capture and pops the panel (no-op if empty). The camera
+  /// return is the director's job: clearing pin state flips `returnOnClose`
+  /// false and the director listener animates back to the snapshot taken in
+  /// `_beginPlacement` — unless a caller (publish) dropped the snapshot first.
+  void _exitPinCapture() {
     ref.read(pinCaptureProvider.notifier).exit();
     ref.read(panelStackProvider.notifier).pop();
     setState(() => _dragging = false);
     _invalidDrop.value = null;
-    final cam = _preCaptureCamera;
-    _preCaptureCamera = null;
-    if (restoreCamera && cam != null) {
-      _controller?.animateCamera(
-        CameraUpdate.newLatLngZoom(cam.target, cam.zoom),
-      );
-    }
   }
 
   void _openProfile() {
@@ -568,8 +563,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final currentZoomBin = ref.watch(zoomBinProvider);
     final pinActive = ref.watch(pinCaptureProvider.select((p) => p.active));
     final pinPlaced = ref.watch(pinCaptureProvider.select((p) => p.placed));
-
-    final panelOpen = panelStack.isNotEmpty || pinActive;
+    final director = ref.watch(mapDirectorProvider);
 
     // One-shot first-fix camera centring.
     ref.listen(locationProvider, (_, next) {
@@ -588,11 +582,26 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       if (_styleLoaded) _renderer?.apply(scene);
     });
 
-    // Focus channel: animate camera when a panel entry centres on a post.
-    ref.listen(mapFocusProvider, (_, focus) {
-      if (focus.lat != null && focus.lng != null) {
+    // The director drives the camera: centre when the active surface's focal
+    // point changes, and return to the pre-open camera when a return-on-close
+    // surface (pin placement) is dismissed.
+    ref.listen(mapDirectorProvider, (prev, director) {
+      if ((prev?.returnOnClose ?? false) && !director.returnOnClose) {
+        final cam = _preCaptureCamera;
+        _preCaptureCamera = null;
+        if (cam != null) {
+          _controller?.animateCamera(
+            CameraUpdate.newLatLngZoom(cam.target, cam.zoom),
+          );
+        }
+      }
+      if (director.focalLat != null &&
+          director.focalLng != null &&
+          (director.focalLat != prev?.focalLat ||
+              director.focalLng != prev?.focalLng)) {
         _controller?.animateCamera(
-          CameraUpdate.newLatLng(LatLng(focus.lat!, focus.lng!)),
+          CameraUpdate.newLatLng(
+              LatLng(director.focalLat!, director.focalLng!)),
         );
       }
     });
@@ -643,11 +652,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             myLocationEnabled: true,
             myLocationTrackingMode: MyLocationTrackingMode.none,
             trackCameraPosition: true,
-            scrollGesturesEnabled: !panelOpen,
-            zoomGesturesEnabled: !panelOpen,
-            rotateGesturesEnabled: !panelOpen,
-            tiltGesturesEnabled: !panelOpen,
-            doubleClickZoomEnabled: !panelOpen,
+            scrollGesturesEnabled: !director.locked,
+            zoomGesturesEnabled: !director.locked,
+            rotateGesturesEnabled: !director.locked,
+            tiltGesturesEnabled: !director.locked,
+            doubleClickZoomEnabled: !director.locked,
             onMapCreated: _onMapCreated,
             onStyleLoadedCallback: _onStyleLoaded,
             onCameraIdle: _onCameraIdle,
@@ -678,7 +687,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               ),
             ),
           ),
-          if (!panelOpen) ...[
+          if (!director.locked) ...[
             Positioned(
               right: 16,
               bottom: 100 + MediaQuery.of(context).padding.bottom,
