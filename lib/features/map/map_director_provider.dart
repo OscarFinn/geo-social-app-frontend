@@ -1,5 +1,8 @@
+import 'dart:math';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/features/posts/pin_capture_provider.dart';
 import './map_focus_provider.dart';
@@ -18,6 +21,7 @@ class MapDirector {
     this.primaryId,
     this.highlightIds = const {},
     this.returnOnClose = false,
+    this.clusterRenderBin,
   });
 
   /// Map gestures are disabled — any panel open, or a pin being placed.
@@ -36,6 +40,10 @@ class MapDirector {
   /// True for pin placement (cancel/save-draft); other surfaces stay put.
   final bool returnOnClose;
 
+  /// When a cluster panel is open, the scene renders clusters at this bin
+  /// (openBin + 1) instead of the live camera bin. Null otherwise.
+  final int? clusterRenderBin;
+
   @override
   bool operator ==(Object other) =>
       other is MapDirector &&
@@ -45,11 +53,13 @@ class MapDirector {
       other.focalLng == focalLng &&
       other.primaryId == primaryId &&
       other.returnOnClose == returnOnClose &&
+      other.clusterRenderBin == clusterRenderBin &&
       _setsEqual(other.highlightIds, highlightIds);
 
   @override
   int get hashCode => Object.hash(locked, contentVisible, focalLat, focalLng,
-      primaryId, returnOnClose, Object.hashAllUnordered(highlightIds));
+      primaryId, returnOnClose, clusterRenderBin,
+      Object.hashAllUnordered(highlightIds));
 
   static bool _setsEqual(Set<String> a, Set<String> b) =>
       a.length == b.length && a.containsAll(b);
@@ -58,8 +68,9 @@ class MapDirector {
 final mapDirectorProvider = Provider<MapDirector>(
   (ref) {
     final pinActive = ref.watch(pinCaptureProvider.select((p) => p.active));
-    final panelOpen =
-        ref.watch(panelStackProvider.select((stack) => stack.isNotEmpty));
+    final top = ref.watch(
+        panelStackProvider.select((s) => s.isEmpty ? null : s.last));
+    final panelOpen = top != null;
     final focus = ref.watch(mapFocusProvider);
 
     return MapDirector(
@@ -70,6 +81,9 @@ final mapDirectorProvider = Provider<MapDirector>(
       primaryId: pinActive ? null : focus.primaryId,
       highlightIds: pinActive ? const {} : focus.highlightIds,
       returnOnClose: pinActive,
+      clusterRenderBin: top is ClusterEntry
+          ? min(top.openBin + 1, kMaxZoomBin)
+          : null,
     );
   },
   name: 'mapDirector',

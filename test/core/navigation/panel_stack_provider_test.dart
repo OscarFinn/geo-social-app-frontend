@@ -106,7 +106,7 @@ void main() {
 
     test('ClusterEntry only supports large (card gestures conflict with drag)', () {
       expect(
-        const ClusterEntry(seedId: 's', memberIds: [], lat: 0, lng: 0)
+        const ClusterEntry(seedId: 's', memberIds: [], lat: 0, lng: 0, seedLat: 0, seedLng: 0, openBin: 13)
             .supportedHeights,
         [PanelHeight.large],
       );
@@ -131,7 +131,7 @@ void main() {
     test('defaults to the last supported height', () {
       expect(const FriendsEntry().initialHeight, PanelHeight.large);
       expect(
-        const ClusterEntry(seedId: 's', memberIds: [], lat: 0, lng: 0)
+        const ClusterEntry(seedId: 's', memberIds: [], lat: 0, lng: 0, seedLat: 0, seedLng: 0, openBin: 13)
             .initialHeight,
         PanelHeight.large,
       );
@@ -153,7 +153,7 @@ void main() {
     test('defaults to true', () {
       expect(const FriendsEntry().honoursRememberedHeight, isTrue);
       expect(
-        const ClusterEntry(seedId: 's', memberIds: [], lat: 0, lng: 0)
+        const ClusterEntry(seedId: 's', memberIds: [], lat: 0, lng: 0, seedLat: 0, seedLng: 0, openBin: 13)
             .honoursRememberedHeight,
         isTrue,
       );
@@ -171,7 +171,7 @@ void main() {
   group('PanelEntry.heightLocked', () {
     test('ClusterEntry is height-locked', () {
       expect(
-        const ClusterEntry(seedId: 's', memberIds: [], lat: 0, lng: 0)
+        const ClusterEntry(seedId: 's', memberIds: [], lat: 0, lng: 0, seedLat: 0, seedLng: 0, openBin: 13)
             .heightLocked,
         isTrue,
       );

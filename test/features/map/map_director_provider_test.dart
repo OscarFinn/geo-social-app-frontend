@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/features/map/map_director_provider.dart';
 import 'package:geo_social/features/map/map_focus_provider.dart';
@@ -94,6 +95,54 @@ void main() {
         expect(director.focalLat, isNull);
         expect(director.primaryId, isNull);
         expect(director.highlightIds, isEmpty);
+      });
+    });
+
+    group('clusterRenderBin', () {
+      ClusterEntry clusterEntry({required int openBin}) => ClusterEntry(
+            seedId: 's1',
+            memberIds: const ['p1'],
+            lat: 51.5,
+            lng: -0.1,
+            seedLat: 51.5,
+            seedLng: -0.1,
+            openBin: openBin,
+          );
+
+      test('null when no panel is open', () {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+
+        expect(container.read(mapDirectorProvider).clusterRenderBin, isNull);
+      });
+
+      test('null for non-cluster panels', () {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+
+        container.read(panelStackProvider.notifier).push(const ProfileEntry());
+
+        expect(container.read(mapDirectorProvider).clusterRenderBin, isNull);
+      });
+
+      test('openBin + 1 when a cluster panel is open', () {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+
+        container.read(panelStackProvider.notifier).push(clusterEntry(openBin: 5));
+
+        expect(container.read(mapDirectorProvider).clusterRenderBin, 6);
+      });
+
+      test('clamps to kMaxZoomBin', () {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+
+        container
+            .read(panelStackProvider.notifier)
+            .push(clusterEntry(openBin: kMaxZoomBin));
+
+        expect(container.read(mapDirectorProvider).clusterRenderBin, kMaxZoomBin);
       });
     });
   });

@@ -86,6 +86,9 @@ void main() {
               memberIds: ['p1'],
               lat: 51.5,
               lng: -0.1,
+              seedLat: 51.5,
+              seedLng: -0.1,
+              openBin: 13,
             ),
           );
       await tester.pumpAndSettle();

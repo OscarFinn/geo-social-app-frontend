@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../friend_request_view.dart';
 import '../relationship.dart';
 import '../user_card.dart';
-import '../../map/map_focus_provider.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/core/auth/auth_provider.dart';
 import '../friend_graph_provider.dart';
@@ -31,14 +30,6 @@ class UserProfileScreen extends ConsumerStatefulWidget {
 }
 
 class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) ref.read(mapFocusProvider.notifier).clear();
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     final myId = ref.watch(authProvider)?.userId;

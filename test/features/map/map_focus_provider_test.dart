@@ -61,6 +61,19 @@ void main() {
       expect(state.highlightIds, isEmpty);
     });
 
+    test('centreOnPosition sets lat/lng, no zoom, no primaryId', () {
+      final container = _container();
+      addTearDown(container.dispose);
+
+      container.read(mapFocusProvider.notifier).centreOnPosition(51.5, -0.1);
+
+      final state = container.read(mapFocusProvider);
+      expect(state.lat, 51.5);
+      expect(state.lng, -0.1);
+      expect(state.primaryId, isNull);
+      expect(state.highlightIds, isEmpty);
+    });
+
     test('clear does not emit when already empty', () {
       final container = _container();
       addTearDown(container.dispose);

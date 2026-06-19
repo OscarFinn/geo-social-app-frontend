@@ -23,6 +23,7 @@ import 'package:geo_social/core/auth/auth_provider.dart';
 import '../detail_points_provider.dart';
 import 'package:geo_social/core/utils/geo_utils.dart';
 import '../map_director_provider.dart';
+import '../map_focus_provider.dart';
 import 'package:geo_social/core/navigation/panel_height_provider.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import './cluster_panel.dart';
@@ -206,6 +207,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               memberIds: cluster.memberIds,
               lat: pos.latitude,
               lng: pos.longitude,
+              seedLat: cluster.seed.lat,
+              seedLng: cluster.seed.lng,
+              openBin: bin,
             ),
           );
     }
@@ -599,6 +603,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           director.focalLng != null &&
           (director.focalLat != prev?.focalLat ||
               director.focalLng != prev?.focalLng)) {
+        // Apply insets first so the focal point lands in the visible band
+        // above the panel, not hidden behind it.
+        _applyPanelInsets(ref.read(panelHeightProvider).fraction);
         _controller?.animateCamera(
           CameraUpdate.newLatLng(
               LatLng(director.focalLat!, director.focalLng!)),
@@ -606,13 +613,31 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       }
     });
 
-    // Memory: when a new entry is pushed, open at the remembered height if
-    // supported; otherwise fall back to the entry's largest supported height.
+    // When a new entry is pushed: set the appropriate map focus and open the
+    // sheet at the correct height.
     ref.listen(panelStackProvider.select((s) => s.length), (prev, curr) {
       if (curr <= (prev ?? 0)) return;
       final stack = ref.read(panelStackProvider);
       if (stack.isEmpty) return;
       final top = stack.last;
+
+      // Per-surface map focus.
+      switch (top) {
+        case ClusterEntry(:final seedLat, :final seedLng):
+          ref.read(mapFocusProvider.notifier).centreOnPosition(seedLat, seedLng);
+        case ProfileEntry() || UserProfileEntry():
+          final pos = ref.read(locationProvider).value;
+          if (pos != null) {
+            ref.read(mapFocusProvider.notifier)
+                .centreOnPosition(pos.latitude, pos.longitude);
+          }
+        case FriendsEntry() || DraftsEntry() || RecentlyDeletedEntry() ||
+              EditProfileEntry() || UserSearchEntry():
+          ref.read(mapFocusProvider.notifier).clear();
+        case CreatePostEntry():
+          break; // pin placement owns the camera
+      }
+
       if (top.heightLocked) return;
       final remembered = ref.read(panelHeightProvider);
       final target = top.honoursRememberedHeight && top.supportedHeights.contains(remembered)

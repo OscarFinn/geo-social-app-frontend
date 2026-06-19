@@ -25,7 +25,7 @@ final mapSceneProvider = Provider<MapScene>(
       return const MapScene();
     }
 
-    final bin = ref.watch(zoomBinProvider);
+    final int bin = director.clusterRenderBin ?? ref.watch(zoomBinProvider);
     final centerLat =
         ref.watch(clusterIndexProvider.select((idx) => idx?.centerLat)) ?? 0.0;
     final previews = ref.watch(clusterSnippetsProvider).value ?? const {};

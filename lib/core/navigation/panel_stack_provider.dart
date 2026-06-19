@@ -130,13 +130,25 @@ class ClusterEntry extends PanelEntry {
     required this.memberIds,
     required this.lat,
     required this.lng,
+    required this.seedLat,
+    required this.seedLng,
+    required this.openBin,
   });
 
   final String seedId;
   final List<String> memberIds;
+  /// User's position — passed to [pagedPostsProvider] for distance ordering.
   final double lat;
   final double lng;
+  /// Geographic centre of the cluster (the seed's lat/lng) — used for camera focus.
+  final double seedLat;
+  final double seedLng;
+  /// Zoom bin the map was at when this cluster was tapped. The scene renders
+  /// [openBin + 1] clusters while this entry is active.
+  final int openBin;
 
+  // Identity is seedId-only: re-tapping the same cluster stays a no-op and
+  // preserves the original openBin.
   @override
   bool operator ==(Object other) =>
       other is ClusterEntry && other.seedId == seedId;

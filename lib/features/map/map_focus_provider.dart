@@ -63,6 +63,12 @@ class MapFocusNotifier extends Notifier<MapFocus> {
     );
   }
 
+  /// Pan-only: move camera to [lat]/[lng] without changing highlight state.
+  /// Used by profile and cluster panels.
+  void centreOnPosition(double lat, double lng) {
+    state = MapFocus(lat: lat, lng: lng);
+  }
+
   /// List mode: record which post ids are visible in the viewport.
   void setHighlight(Set<String> visible) {
     state = MapFocus(highlightIds: visible);
