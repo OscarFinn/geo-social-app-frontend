@@ -1,0 +1,304 @@
+import 'dart:math';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:geo_social/core/engines/clustering/greedy_clusterer.dart';
+import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
+import 'package:geo_social/core/engines/clustering/projection.dart';
+import 'package:geo_social/core/models/post_point.dart';
+import 'package:geo_social/core/models/post_type.dart';
+import 'package:geo_social/core/models/visibility.dart';
+
+// All fixtures are placed relative to this centre, and the clusterer is given
+// the same centre, so a point built at (east, north) metres projects back to
+// ~(east, north) — letting tests reason in plain metres.
+const _baseLat = 51.5;
+const _baseLng = -0.12;
+final double _mPerDegLat = 6378137.0 * pi / 180;
+final double _mPerDegLng = _mPerDegLat * cos(_baseLat * pi / 180);
+
+PostPoint _pt(
+  String id, {
+  required double east,
+  required double north,
+  int score = 0,
+  DateTime? published,
+}) {
+  return PostPoint(
+    id: id,
+    lat: _baseLat + north / _mPerDegLat,
+    lng: _baseLng + east / _mPerDegLng,
+    cell: 'cell-$id',
+    score: score,
+    publishedAt: published ?? DateTime(2026, 1, 1),
+    visibility: Visibility.public,
+    isFriend: false,
+    isOwn: false,
+    postType: PostType.textOnly,
+  );
+}
+
+List<MarkerCluster> _cluster(
+  List<PostPoint> points, {
+  required double radiusMetres,
+  ClusterSort sort = ClusterSort.score,
+}) {
+  return clusterPoints(
+    points: points,
+    centerLat: _baseLat,
+    centerLng: _baseLng,
+    radiusMetres: radiusMetres,
+    sort: sort,
+  );
+}
+
+MarkerCluster _seededBy(List<MarkerCluster> clusters, String id) =>
+    clusters.firstWhere((c) => c.seed.id == id);
+
+void main() {
+  group('clusterPoints — behaviour', () {
+    test('the highest-ranked post seeds and claims unclaimed points within R', () {
+      final points = [
+        _pt('a', east: 0, north: 0, score: 10),
+        _pt('b', east: 20, north: 0, score: 1),
+        _pt('c', east: 0, north: 20, score: 1),
+      ];
+      final clusters = _cluster(points, radiusMetres: 50);
+      expect(clusters, hasLength(1));
+      expect(clusters.single.seed.id, 'a');
+      expect(clusters.single.count, 3);
+      expect(clusters.single.memberIds, ['a', 'b', 'c']);
+    });
+
+    test('a contested point goes to the higher-ranked seed', () {
+      // p sits within R of both a (score 10) and b (score 5).
+      final points = [
+        _pt('a', east: 0, north: 0, score: 10),
+        _pt('b', east: 80, north: 0, score: 5),
+        _pt('p', east: 40, north: 0, score: 1),
+      ];
+      final clusters = _cluster(points, radiusMetres: 50);
+      expect(_seededBy(clusters, 'a').memberIds, contains('p'));
+      expect(_seededBy(clusters, 'b').memberIds, isNot(contains('p')));
+    });
+
+    test('an already-claimed point is not stolen by a later, closer seed', () {
+      // p is closer to b but a (higher rank) is also in range and claims first.
+      final points = [
+        _pt('a', east: 0, north: 0, score: 10),
+        _pt('b', east: 60, north: 0, score: 5),
+        _pt('p', east: 45, north: 0, score: 1),
+      ];
+      final clusters = _cluster(points, radiusMetres: 50);
+      expect(_seededBy(clusters, 'a').memberIds, contains('p'));
+    });
+
+    test('equal scores → the more-recent published_at seeds first', () {
+      final points = [
+        _pt('old', east: 0, north: 0, score: 5, published: DateTime(2026, 1, 1)),
+        _pt('new', east: 20, north: 0, score: 5, published: DateTime(2026, 3, 1)),
+      ];
+      final clusters = _cluster(points, radiusMetres: 50);
+      expect(clusters.single.seed.id, 'new');
+    });
+
+    test('score vs new restructures membership, not just order', () {
+      // Line of three, 40 m apart, R = 50 (only adjacent points reach).
+      // Score sort: middle 'm' (score 9) seeds, grabs both ends → 1 cluster.
+      // New sort: 'l' (newest) seeds + grabs 'm'; 'r' then stands alone → 2.
+      final points = [
+        _pt('l', east: 0, north: 0, score: 1, published: DateTime(2026, 5, 1)),
+        _pt('m', east: 40, north: 0, score: 9, published: DateTime(2026, 1, 1)),
+        _pt('r', east: 80, north: 0, score: 1, published: DateTime(2026, 3, 1)),
+      ];
+      final byScore = _cluster(points, radiusMetres: 50, sort: ClusterSort.score);
+      expect(byScore, hasLength(1));
+      expect(byScore.single.seed.id, 'm');
+
+      final byNew = _cluster(points, radiusMetres: 50, sort: ClusterSort.recency);
+      expect(byNew, hasLength(2));
+      expect(_seededBy(byNew, 'l').memberIds, ['l', 'm']);
+      expect(_seededBy(byNew, 'r').count, 1);
+    });
+
+    test('an isolated point is a standalone marker with count 1', () {
+      final points = [
+        _pt('a', east: 0, north: 0, score: 5),
+        _pt('far', east: 1000, north: 0, score: 5),
+      ];
+      final clusters = _cluster(points, radiusMetres: 50);
+      expect(clusters, hasLength(2));
+      expect(_seededBy(clusters, 'far').count, 1);
+      expect(_seededBy(clusters, 'far').spread, 0);
+    });
+
+    test('a larger radius merges what a smaller one separates', () {
+      final points = [
+        _pt('a', east: 0, north: 0, score: 10),
+        _pt('b', east: 80, north: 0, score: 1),
+      ];
+      expect(_cluster(points, radiusMetres: 50), hasLength(2));
+      expect(_cluster(points, radiusMetres: 100), hasLength(1));
+    });
+  });
+
+  group('clusterPoints — edge cases', () {
+    test('empty input → no clusters', () {
+      expect(_cluster(const [], radiusMetres: 50), isEmpty);
+    });
+
+    test('single point → one standalone cluster', () {
+      final clusters = _cluster([_pt('a', east: 0, north: 0)], radiusMetres: 50);
+      expect(clusters, hasLength(1));
+      expect(clusters.single.count, 1);
+    });
+
+    test('every cluster carries the radius it was built with', () {
+      final points = [
+        _pt('a', east: 0, north: 0, score: 10),
+        _pt('b', east: 2000, north: 0, score: 5), // far enough to seed its own
+      ];
+      final clusters = _cluster(points, radiusMetres: 50);
+      expect(clusters, hasLength(2));
+      for (final c in clusters) {
+        expect(c.radiusMetres, 50);
+      }
+    });
+
+    test('two coincident points → one cluster of two with zero spread', () {
+      final points = [
+        _pt('a', east: 10, north: 10, score: 5),
+        _pt('b', east: 10, north: 10, score: 1),
+      ];
+      final clusters = _cluster(points, radiusMetres: 50);
+      expect(clusters, hasLength(1));
+      expect(clusters.single.count, 2);
+      expect(clusters.single.spread, closeTo(0, 1e-6));
+    });
+
+    test('a point at the radius boundary is absorbed', () {
+      // Exact-boundary inclusivity (distance == R) is proven with integer
+      // coords in kd_tree_test; here the lat/lng→metre round-trip carries
+      // sub-micron float error, so the point sits 1cm inside R to assert the
+      // behaviour without a floating-point knife-edge.
+      final points = [
+        _pt('a', east: 0, north: 0, score: 10),
+        _pt('edge', east: 49.99, north: 0, score: 1),
+      ];
+      final clusters = _cluster(points, radiusMetres: 50);
+      expect(clusters, hasLength(1));
+      expect(clusters.single.count, 2);
+    });
+
+    test('chain A–B–C: C past R of A seeds its own cluster (no chained absorption)', () {
+      // A–B = 40, B–C = 40, A–C = 80, R = 50. A grabs B; C is 80 from A so not
+      // pulled in via B. C must stand alone.
+      final points = [
+        _pt('a', east: 0, north: 0, score: 10),
+        _pt('b', east: 40, north: 0, score: 5),
+        _pt('c', east: 80, north: 0, score: 1),
+      ];
+      final clusters = _cluster(points, radiusMetres: 50);
+      expect(_seededBy(clusters, 'a').memberIds, ['a', 'b']);
+      expect(_seededBy(clusters, 'c').count, 1);
+    });
+
+    test('all points within R of the top seed → one cluster', () {
+      final points = [
+        _pt('a', east: 0, north: 0, score: 10),
+        for (var i = 1; i <= 5; i++) _pt('p$i', east: i * 5.0, north: 0, score: 1),
+      ];
+      final clusters = _cluster(points, radiusMetres: 50);
+      expect(clusters, hasLength(1));
+      expect(clusters.single.count, 6);
+    });
+  });
+
+  group('clusterPoints — invariants on random input', () {
+    test('output satisfies every clustering invariant', () {
+      final rng = Random(7);
+      final proj = LocalProjection(_baseLat, _baseLng);
+
+      double distById(String a, String b, List<PostPoint> pts) {
+        final pa = pts.firstWhere((p) => p.id == a);
+        final pb = pts.firstWhere((p) => p.id == b);
+        final ea = proj.project(pa.lat, pa.lng);
+        final eb = proj.project(pb.lat, pb.lng);
+        return sqrt(pow(ea.x - eb.x, 2) + pow(ea.y - eb.y, 2));
+      }
+
+      for (var trial = 0; trial < 30; trial++) {
+        final n = rng.nextInt(60);
+        final points = List<PostPoint>.generate(
+          n,
+          (i) => _pt(
+            'p$i',
+            east: rng.nextDouble() * 600 - 300,
+            north: rng.nextDouble() * 600 - 300,
+            score: rng.nextInt(10),
+          ),
+        );
+        const r = 80.0;
+        final clusters = _cluster(points, radiusMetres: r, sort: ClusterSort.score);
+
+        // Every point belongs to exactly one cluster.
+        final claimed = clusters.expand((c) => c.memberIds).toList();
+        expect(claimed.toSet(), points.map((p) => p.id).toSet());
+        expect(claimed.length, points.length, reason: 'no point in two clusters');
+
+        final seedIds = clusters.map((c) => c.seed.id).toList();
+        for (final c in clusters) {
+          // The seed is a member, and is listed first (highest-ranked member).
+          expect(c.memberIds, contains(c.seed.id));
+          expect(c.memberIds.first, c.seed.id);
+          expect(c.count, c.memberIds.length);
+
+          for (final m in c.memberIds) {
+            if (m == c.seed.id) continue;
+            // Every non-seed member is within R of its seed.
+            expect(distById(c.seed.id, m, points), lessThanOrEqualTo(r + 1e-6));
+          }
+          // Spread is the farthest member distance.
+          final maxMember = c.memberIds
+              .map((m) => distById(c.seed.id, m, points))
+              .fold<double>(0, max);
+          expect(c.spread, closeTo(maxMember, 1e-6));
+        }
+
+        // No two seeds are within R of each other → R/2-capped markers can't overlap.
+        for (var i = 0; i < seedIds.length; i++) {
+          for (var j = i + 1; j < seedIds.length; j++) {
+            expect(distById(seedIds[i], seedIds[j], points),
+                greaterThan(r - 1e-6),
+                reason: 'seeds ${seedIds[i]} and ${seedIds[j]} too close');
+          }
+        }
+      }
+    });
+  });
+
+  group('clusterPoints — determinism', () {
+    test('same input produces identical output on repeated calls', () {
+      final rng = Random(99);
+      final points = List<PostPoint>.generate(
+        50,
+        (i) => _pt(
+          'p$i',
+          east: rng.nextDouble() * 400 - 200,
+          north: rng.nextDouble() * 400 - 200,
+          score: rng.nextInt(20),
+        ),
+      );
+
+      final first = _cluster(points, radiusMetres: 60);
+      final second = _cluster(points, radiusMetres: 60);
+
+      expect(first.length, second.length);
+      for (var i = 0; i < first.length; i++) {
+        expect(first[i].seed.id, second[i].seed.id, reason: 'cluster $i seed');
+        expect(first[i].count, second[i].count, reason: 'cluster $i count');
+        expect(first[i].spread, closeTo(second[i].spread, 1e-9), reason: 'cluster $i spread');
+        expect(first[i].memberIds, second[i].memberIds, reason: 'cluster $i memberIds');
+      }
+    });
+  });
+}
