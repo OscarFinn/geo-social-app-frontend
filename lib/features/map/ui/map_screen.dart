@@ -28,6 +28,7 @@ import 'package:geo_social/core/navigation/panel_height_provider.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import './cluster_panel.dart';
 import '../../posts/ui/create_post_panel.dart';
+import '../../posts/ui/edit_draft_panel.dart';
 import 'package:geo_social/core/navigation/panel_region.dart';
 import './filter_sheet.dart';
 import '../../profile/ui/drafts_screen.dart';
@@ -898,6 +899,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       UserProfileEntry(:final userId) => UserProfileScreen(userId: userId, scrollController: scrollController),
       ClusterEntry(:final memberIds, :final lat, :final lng) =>
         ClusterPanel(memberIds: memberIds, lat: lat, lng: lng),
+      CreatePostEntry(:final draft) when draft != null => EditDraftPanel(
+          draft: draft,
+          scrollController: scrollController,
+        ),
       CreatePostEntry() => CreatePostPanel(
           onSaveDraft: (body, vis) =>
               _submitCreatePost(body: body, visibility: vis, publish: false),

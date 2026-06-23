@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/navigation/panel_height_provider.dart';
 
 // ── PanelEntry ──────────────────────────────────────────────────────────────
@@ -159,12 +160,12 @@ class ClusterEntry extends PanelEntry {
 
 /// The create-post compose panel. Always opens at the compose (large) detent —
 /// there is no compact peek since the pill handles the pre-compose stage.
-/// [draftId] null = fresh create (pin already placed via pill); non-null =
-/// draft edit (drafts.md wires the draft body/visibility).
+/// [draft] null = fresh create (pin already placed via pill); non-null =
+/// edit the supplied draft in the same compose UI.
 class CreatePostEntry extends PanelEntry {
-  const CreatePostEntry({this.draftId});
+  const CreatePostEntry({this.draft});
 
-  final String? draftId;
+  final Post? draft;
 
   @override
   List<PanelHeight> get supportedHeights => const [PanelHeight.large];
@@ -177,10 +178,10 @@ class CreatePostEntry extends PanelEntry {
 
   @override
   bool operator ==(Object other) =>
-      other is CreatePostEntry && other.draftId == draftId;
+      other is CreatePostEntry && other.draft?.id == draft?.id;
 
   @override
-  int get hashCode => Object.hash(runtimeType, draftId);
+  int get hashCode => Object.hash(runtimeType, draft?.id);
 }
 
 // ── PanelStackNotifier ──────────────────────────────────────────────────────

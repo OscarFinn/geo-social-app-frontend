@@ -7,7 +7,6 @@ import '../drafts_provider.dart';
 import 'package:geo_social/core/utils/time_utils.dart';
 import 'package:geo_social/core/navigation/panel_header.dart';
 import 'package:geo_social/core/navigation/panel_scaffold.dart';
-import '../../posts/ui/edit_post_sheet.dart';
 
 class DraftsScreen extends ConsumerWidget {
   const DraftsScreen({super.key, this.scrollController});
@@ -48,8 +47,9 @@ class DraftsScreen extends ConsumerWidget {
                         ref.read(draftsProvider.notifier).publish(drafts[i].id),
                     onDelete: () =>
                         ref.read(draftsProvider.notifier).delete(drafts[i].id),
-                    onEdited: (updated) =>
-                        ref.read(draftsProvider.notifier).updateDraft(updated),
+                    onEdit: () => ref
+                        .read(panelStackProvider.notifier)
+                        .push(CreatePostEntry(draft: drafts[i])),
                   ),
                 ),
         ),
@@ -63,13 +63,13 @@ class _DraftItem extends StatelessWidget {
     required this.post,
     required this.onPublish,
     required this.onDelete,
-    required this.onEdited,
+    required this.onEdit,
   });
 
   final Post post;
   final VoidCallback onPublish;
   final VoidCallback onDelete;
-  final void Function(Post updated) onEdited;
+  final VoidCallback onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -96,15 +96,7 @@ class _DraftItem extends StatelessWidget {
                 child: const Text('Publish'),
               ),
               TextButton(
-                onPressed: () {
-                  final height = MediaQuery.of(context).size.height * 0.75;
-                  showModalBottomSheet<void>(
-                    context: context,
-                    isScrollControlled: true,
-                    constraints: BoxConstraints(maxHeight: height),
-                    builder: (_) => EditPostSheet(post: post, onEdited: onEdited),
-                  );
-                },
+                onPressed: onEdit,
                 child: const Text('Edit'),
               ),
               TextButton(

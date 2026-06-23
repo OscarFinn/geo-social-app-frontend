@@ -1,0 +1,200 @@
+import 'package:flutter/material.dart' hide Visibility;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:geo_social/core/models/visibility.dart';
+import 'package:geo_social/features/posts/ui/post_compose_form.dart';
+import 'package:geo_social/features/posts/ui/visibility_selector.dart';
+
+const _mediaKey = Key('test-media-slot');
+
+Future<void> _pump(
+  WidgetTester tester, {
+  String initialBody = '',
+  Visibility initialVisibility = Visibility.public,
+  void Function(String body, Visibility visibility)? onSaveDraft,
+  void Function(String body, Visibility visibility)? onPublish,
+  VoidCallback? onDiscard,
+  bool isSubmitting = false,
+}) =>
+    tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PostComposeForm(
+            media: const SizedBox(key: _mediaKey, height: 80),
+            initialBody: initialBody,
+            initialVisibility: initialVisibility,
+            onSaveDraft: onSaveDraft ?? (_, _) {},
+            onPublish: onPublish ?? (_, _) {},
+            onDiscard: onDiscard ?? () {},
+            isSubmitting: isSubmitting,
+          ),
+        ),
+      ),
+    );
+
+void main() {
+  group('PostComposeForm', () {
+    testWidgets('renders the media slot', (tester) async {
+      await _pump(tester);
+      expect(find.byKey(_mediaKey), findsOneWidget);
+    });
+
+    testWidgets('renders body field, visibility selector, Save draft and Publish', (tester) async {
+      await _pump(tester);
+      expect(find.byType(TextField), findsOneWidget);
+      expect(find.byType(VisibilitySelector), findsOneWidget);
+      expect(find.text('Save draft'), findsOneWidget);
+      expect(find.text('Publish'), findsOneWidget);
+    });
+
+    testWidgets('seeds initial body in the text field', (tester) async {
+      await _pump(tester, initialBody: 'Existing text');
+      expect(find.text('Existing text'), findsOneWidget);
+    });
+
+    testWidgets('seeds initial visibility in the selector', (tester) async {
+      await _pump(tester, initialVisibility: Visibility.friends);
+      final selector = tester.widget<VisibilitySelector>(find.byType(VisibilitySelector));
+      expect(selector.value, Visibility.friends);
+    });
+
+    testWidgets('Publish is disabled when body is empty', (tester) async {
+      await _pump(tester);
+      final button = tester.widget<ElevatedButton>(find.widgetWithText(ElevatedButton, 'Publish'));
+      expect(button.onPressed, isNull);
+    });
+
+    testWidgets('Publish is enabled when body is non-empty and fires onPublish', (tester) async {
+      String? capturedBody;
+      Visibility? capturedVis;
+      await _pump(
+        tester,
+        onPublish: (body, vis) {
+          capturedBody = body;
+          capturedVis = vis;
+        },
+      );
+      await tester.enterText(find.byType(TextField), 'Hello world');
+      await tester.pump();
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Publish'));
+      expect(capturedBody, 'Hello world');
+      expect(capturedVis, Visibility.public);
+    });
+
+    testWidgets('Save draft is always enabled and fires onSaveDraft', (tester) async {
+      String? capturedBody;
+      Visibility? capturedVis;
+      await _pump(
+        tester,
+        onSaveDraft: (body, vis) {
+          capturedBody = body;
+          capturedVis = vis;
+        },
+      );
+      await tester.tap(find.text('Save draft'));
+      expect(capturedBody, '');
+      expect(capturedVis, Visibility.public);
+    });
+
+    testWidgets('while isSubmitting both buttons are disabled', (tester) async {
+      await _pump(tester, isSubmitting: true);
+      await tester.enterText(find.byType(TextField), 'Hello');
+      await tester.pump();
+
+      final draftBtn = tester.widget<TextButton>(find.widgetWithText(TextButton, 'Save draft'));
+      final publishBtn = tester.widgetList<ElevatedButton>(find.byType(ElevatedButton)).first;
+      expect(draftBtn.onPressed, isNull);
+      expect(publishBtn.onPressed, isNull);
+    });
+
+    testWidgets('while isSubmitting Publish shows a spinner', (tester) async {
+      await _pump(tester, isSubmitting: true);
+      await tester.enterText(find.byType(TextField), 'Hello');
+      await tester.pump();
+
+      expect(find.text('Publish'), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    });
+
+    // ── Discard guard ──────────────────────────────────────────────────────────
+
+    testWidgets('close with no changes calls onDiscard directly', (tester) async {
+      var discarded = false;
+      await _pump(tester, onDiscard: () => discarded = true);
+
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pumpAndSettle();
+
+      expect(discarded, isTrue);
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+
+    testWidgets('close after body change shows confirm dialog', (tester) async {
+      var discarded = false;
+      await _pump(tester, onDiscard: () => discarded = true);
+
+      await tester.enterText(find.byType(TextField), 'Something');
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pumpAndSettle();
+
+      expect(discarded, isFalse);
+      expect(find.byType(AlertDialog), findsOneWidget);
+    });
+
+    testWidgets('close after visibility change shows confirm dialog', (tester) async {
+      var discarded = false;
+      await _pump(tester, onDiscard: () => discarded = true);
+
+      // Change visibility via VisibilitySelector — tap the widget to cycle.
+      final selector = find.byType(VisibilitySelector);
+      await tester.tap(selector);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pumpAndSettle();
+
+      expect(discarded, isFalse);
+      expect(find.byType(AlertDialog), findsOneWidget);
+    });
+
+    testWidgets('confirming discard calls onDiscard', (tester) async {
+      var discarded = false;
+      await _pump(tester, onDiscard: () => discarded = true);
+
+      await tester.enterText(find.byType(TextField), 'Something');
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Discard'));
+      await tester.pumpAndSettle();
+
+      expect(discarded, isTrue);
+    });
+
+    testWidgets('cancelling discard keeps dialog closed without calling onDiscard', (tester) async {
+      var discarded = false;
+      await _pump(tester, onDiscard: () => discarded = true);
+
+      await tester.enterText(find.byType(TextField), 'Something');
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      expect(discarded, isFalse);
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+
+    testWidgets('close with body matching initialBody calls onDiscard directly', (tester) async {
+      var discarded = false;
+      await _pump(tester, initialBody: 'Hello', onDiscard: () => discarded = true);
+
+      // The body already matches initialBody — no change — should close directly.
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pumpAndSettle();
+
+      expect(discarded, isTrue);
+    });
+  });
+}

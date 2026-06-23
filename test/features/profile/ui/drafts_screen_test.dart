@@ -4,6 +4,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_stats.dart';
+import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/features/profile/drafts_provider.dart';
 import 'package:geo_social/features/profile/ui/drafts_screen.dart';
 
@@ -106,6 +107,19 @@ void main() {
       expect(api.lastDeletedId, 'd1');
       expect(find.text('Draft one'), findsNothing);
       expect(find.text('Draft two'), findsOneWidget);
+    });
+
+    testWidgets('edit button pushes CreatePostEntry with the draft post', (tester) async {
+      final draft = buildPost(id: 'd1', body: 'My draft');
+      final container = await _pump(tester, _FakeDraftsApi(drafts: [draft]));
+
+      await tester.tap(find.text('Edit'));
+      await tester.pumpAndSettle();
+
+      final stack = container.read(panelStackProvider);
+      expect(stack, hasLength(1));
+      expect(stack.first, isA<CreatePostEntry>());
+      expect((stack.first as CreatePostEntry).draft, draft);
     });
   });
 }
