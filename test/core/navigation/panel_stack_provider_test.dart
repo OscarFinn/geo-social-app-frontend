@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/navigation/panel_height_provider.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 
+import '../../support/fixtures.dart';
+
 
 ProviderContainer _setup() {
   final c = ProviderContainer();
@@ -121,7 +123,7 @@ void main() {
 
     test('draft-edit CreatePostEntry only supports large (no peek, no pin step)', () {
       expect(
-        const CreatePostEntry(draftId: 'd1').supportedHeights,
+        CreatePostEntry(draft: buildPost(id: 'd1')).supportedHeights,
         [PanelHeight.large],
       );
     });
@@ -143,7 +145,7 @@ void main() {
 
     test('draft-edit CreatePostEntry opens straight at compose', () {
       expect(
-        const CreatePostEntry(draftId: 'd1').initialHeight,
+        CreatePostEntry(draft: buildPost(id: 'd1')).initialHeight,
         PanelHeight.large,
       );
     });
@@ -164,7 +166,7 @@ void main() {
     });
 
     test('draft-edit CreatePostEntry does not honour remembered height (always opens at large)', () {
-      expect(const CreatePostEntry(draftId: 'd1').honoursRememberedHeight, isFalse);
+      expect(CreatePostEntry(draft: buildPost(id: 'd1')).honoursRememberedHeight, isFalse);
     });
   });
 

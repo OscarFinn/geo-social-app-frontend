@@ -17,12 +17,13 @@ final mapSceneProvider = Provider<MapScene>(
   (ref) {
     final director = ref.watch(mapDirectorProvider);
 
-    // During pin placement the pin, its 50 m ring, and the invalid-drop marker
-    // are pixel overlays on the map screen (not map features), so the director
-    // hides map content and the scene goes empty — clearing the clusters and
-    // discovery dots to cut visual noise while placing.
+    // During the create-post surface the director hides clusters/discovery to
+    // cut visual noise. During placement the pin is a pixel overlay, so the
+    // scene is fully empty. During compose the committed pin is a map feature
+    // (pinLat/pinLng are non-null) so the renderer shows it above the cleared
+    // cluster layer without the form needing a grey location header.
     if (!director.contentVisible) {
-      return const MapScene();
+      return MapScene(pinLat: director.pinLat, pinLng: director.pinLng);
     }
 
     final int bin = director.clusterRenderBin ?? ref.watch(zoomBinProvider);

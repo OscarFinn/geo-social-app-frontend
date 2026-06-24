@@ -4,47 +4,19 @@ import 'package:flutter/material.dart';
 
 const double _kEarthCircumferenceMetres = 40075016.686;
 
-// Web Mercator ground resolution: metres per screen pixel at [zoom]/[latDeg].
-double _metresPerPixel(double zoom, double latDeg) =>
-    _kEarthCircumferenceMetres * cos(latDeg * pi / 180) / (256 * pow(2, zoom));
-
-// Converts a geographic radius in metres to pixels at a given zoom and latitude.
-// Uses the standard Web Mercator ground resolution formula.
-double geoPixelRadius(double metres, double zoom, double latDeg) =>
-    metres / _metresPerPixel(zoom, latDeg);
-
-/// The map zoom at which [metres] on the ground spans [pixelRadius] screen
-/// pixels at [latDeg] — the inverse of [geoPixelRadius]. Used to frame the
-/// create-post pin ring to a target on-screen size (≈ screen radius) so the
-/// 50 m placement circle fills the view rather than sitting tiny in the middle.
+/// The map zoom at which [metres] on the ground spans [pixelRadius] logical
+/// pixels at [latDeg]. Frames the create-post pin ring to a target on-screen
+/// size (≈ screen radius) so the 50 m placement circle fills the view rather
+/// than sitting tiny in the middle. MapLibre Native uses 512-point tiles
+/// (world = 512·2^zoom logical points), hence the 512 divisor. The placed
+/// coordinate itself comes from the map's own projection (`toLatLng`), not this
+/// formula — this only sizes the framing.
 double zoomForPixelRadius(double metres, double pixelRadius, double latDeg) {
   final twoPowZoom = pixelRadius *
       _kEarthCircumferenceMetres *
       cos(latDeg * pi / 180) /
-      (metres * 256);
+      (metres * 512);
   return log(twoPowZoom) / ln2;
-}
-
-/// Converts a pixel offset from the placement-ring centre into a lat/lng,
-/// using the frozen GPS [anchorLat]/[anchorLng] and the fixed placement [zoom].
-/// Pure math (equirectangular, accurate at this scale) so a pin drop computes
-/// its coordinate from known values rather than querying the moving map mid-
-/// animation. Screen-down ([dyPx] positive) is south; [dxPx] positive is east.
-({double lat, double lng}) latLngFromScreenOffset({
-  required double anchorLat,
-  required double anchorLng,
-  required double zoom,
-  required double dxPx,
-  required double dyPx,
-}) {
-  final mpp = _metresPerPixel(zoom, anchorLat);
-  final dxMetres = dxPx * mpp;
-  final dyMetres = dyPx * mpp;
-  return (
-    lat: anchorLat - dyMetres / (_kDegToRad * _kEarthRadiusMetres),
-    lng: anchorLng +
-        dxMetres / (_kDegToRad * _kEarthRadiusMetres * cos(anchorLat * _kDegToRad)),
-  );
 }
 
 /// Formats a discovery cell post count as a 10x logarithmic range label.

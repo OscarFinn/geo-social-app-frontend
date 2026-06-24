@@ -34,6 +34,23 @@ class Post {
   final String? avatarUrl;
   final String? displayName;
 
+  Post copyWith({String? body, Visibility? visibility}) => Post(
+        id: id,
+        userId: userId,
+        username: username,
+        body: body ?? this.body,
+        lat: lat,
+        lng: lng,
+        postType: postType,
+        visibility: visibility ?? this.visibility,
+        pinnedAt: pinnedAt,
+        isFriend: isFriend,
+        publishedAt: publishedAt,
+        imageUrl: imageUrl,
+        avatarUrl: avatarUrl,
+        displayName: displayName,
+      );
+
   factory Post.fromJson(Map<String, dynamic> json) => Post(
         id: json['id'] as String,
         userId: json['user_id'] as String,

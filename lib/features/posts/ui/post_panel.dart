@@ -163,7 +163,9 @@ class _PanelHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        if (mode == _PanelMode.card)
+        // No list to return to when there's a single post (e.g. a lone post or
+        // the post-publish landing), so the list button and counter are hidden.
+        if (mode == _PanelMode.card && total > 1)
           IconButton(
             icon: const Icon(Icons.list),
             onPressed: onBackToList,
@@ -171,7 +173,7 @@ class _PanelHeader extends StatelessWidget {
         else
           const SizedBox(width: 48),
         const Spacer(),
-        if (mode == _PanelMode.card)
+        if (mode == _PanelMode.card && total > 1)
           Text('${cardIndex + 1} / $total'),
         const Spacer(),
         IconButton(

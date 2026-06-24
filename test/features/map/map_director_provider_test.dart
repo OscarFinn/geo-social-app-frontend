@@ -4,13 +4,13 @@ import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/features/map/map_director_provider.dart';
 import 'package:geo_social/features/map/map_focus_provider.dart';
-import 'package:geo_social/features/posts/pin_capture_provider.dart';
+import 'package:geo_social/features/posts/create_post_provider.dart';
 
 import '../../support/fixtures.dart';
 
 void main() {
   group('mapDirectorProvider', () {
-    group('lock + content (from pin + stack)', () {
+    group('lock + content (from createPost active + stack)', () {
       test('browse → unlocked, content visible, no focal', () {
         final container = ProviderContainer();
         addTearDown(container.dispose);
@@ -27,9 +27,7 @@ void main() {
         final container = ProviderContainer();
         addTearDown(container.dispose);
 
-        container
-            .read(pinCaptureProvider.notifier)
-            .enter(anchorLat: 51.5, anchorLng: -0.1);
+        container.read(createPostProvider.notifier).beginCreate();
 
         final director = container.read(mapDirectorProvider);
 
@@ -79,22 +77,51 @@ void main() {
         expect(director.highlightIds, {'p1', 'p2'});
       });
 
-      test('pin placement overrides any stale focus', () {
+      test('active (placing) suppresses any stale focus', () {
         final container = ProviderContainer();
         addTearDown(container.dispose);
         container
             .read(mapFocusProvider.notifier)
             .centreOnPost(buildPost(id: 'p1', lat: 51.6, lng: -0.2));
 
-        container
-            .read(pinCaptureProvider.notifier)
-            .enter(anchorLat: 51.5, anchorLng: -0.1);
+        container.read(createPostProvider.notifier).beginCreate();
 
         final director = container.read(mapDirectorProvider);
 
         expect(director.focalLat, isNull);
         expect(director.primaryId, isNull);
         expect(director.highlightIds, isEmpty);
+      });
+
+      test('active composing (panel open) uses committed pin as focal', () {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+
+        container.read(createPostProvider.notifier).beginCreate();
+        container.read(createPostProvider.notifier).commitPin(51.5, -0.1);
+        container.read(panelStackProvider.notifier).push(const CreatePostEntry());
+
+        final director = container.read(mapDirectorProvider);
+
+        expect(director.focalLat, 51.5);
+        expect(director.focalLng, -0.1);
+        expect(director.pinLat, 51.5);
+        expect(director.pinLng, -0.1);
+      });
+
+      test('pin shown in director only while composing, not placing', () {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+
+        container.read(createPostProvider.notifier).beginCreate();
+        container.read(createPostProvider.notifier).commitPin(51.5, -0.1);
+
+        // Placing: panel stack empty.
+        expect(container.read(mapDirectorProvider).pinLat, isNull);
+
+        // Composing: panel open.
+        container.read(panelStackProvider.notifier).push(const CreatePostEntry());
+        expect(container.read(mapDirectorProvider).pinLat, 51.5);
       });
     });
 

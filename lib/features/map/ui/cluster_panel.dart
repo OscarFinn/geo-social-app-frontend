@@ -83,6 +83,9 @@ class _ClusterPanelState extends ConsumerState<ClusterPanel> {
             onDismiss: _dismiss,
             onReturnToDefault: _returnToDefault,
             onCentreOnPost: _centreOnPost,
+            // A lone post (single-member cluster, and the post-publish landing)
+            // opens straight into the card/detail view, not the list.
+            startInCardView: widget.memberIds.length == 1,
             sectionHeader: showHeader
                 ? _CountHeader(loaded: s.posts.length, total: s.totalCount)
                 : null,

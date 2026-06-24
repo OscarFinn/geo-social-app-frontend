@@ -6,10 +6,11 @@ import 'package:geo_social/core/models/discovery_cell.dart';
 import 'package:geo_social/core/models/post_point.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
+import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/features/map/clusters_provider.dart';
 import 'package:geo_social/features/map/discovery_provider.dart';
 import 'package:geo_social/features/map/map_scene_provider.dart';
-import 'package:geo_social/features/posts/pin_capture_provider.dart';
+import 'package:geo_social/features/posts/create_post_provider.dart';
 import 'package:geo_social/features/map/detail_points_provider.dart';
 
 // ── Fakes ─────────────────────────────────────────────────────────────────────
@@ -105,29 +106,44 @@ void main() {
       expect(count, greaterThan(0));
     });
 
-    group('pin capture', () {
-      test('active → scene goes empty, clusters + discovery hidden', () {
+    group('create-post surface active', () {
+      test('placing (no panel) → clusters and discovery cleared, no pin in scene', () {
         final (:container, :clusters) = _setup(discovery: [_cell('d1')]);
         clusters.set([_cluster('p1')]);
         expect(container.read(mapSceneProvider).clusters, hasLength(1));
 
-        container
-            .read(pinCaptureProvider.notifier)
-            .enter(anchorLat: 51.5, anchorLng: -0.1);
+        container.read(createPostProvider.notifier).beginCreate();
 
         final scene = container.read(mapSceneProvider);
         expect(scene.clusters, isEmpty);
         expect(scene.discovery, isEmpty);
+        expect(scene.pinLat, isNull);
+        expect(scene.pinLng, isNull);
       });
 
-      test('exit restores clusters + discovery', () {
+      test('composing (panel open, pin committed) → pin shown, clusters still cleared', () {
         final (:container, :clusters) = _setup(discovery: [_cell('d1')]);
         clusters.set([_cluster('p1')]);
-        final notifier = container.read(pinCaptureProvider.notifier);
-        notifier.enter(anchorLat: 51.5, anchorLng: -0.1);
+
+        container.read(createPostProvider.notifier).beginCreate();
+        container.read(createPostProvider.notifier).commitPin(51.5, -0.1);
+        container.read(panelStackProvider.notifier).push(const CreatePostEntry());
+
+        final scene = container.read(mapSceneProvider);
+        expect(scene.clusters, isEmpty);
+        expect(scene.discovery, isEmpty);
+        expect(scene.pinLat, 51.5);
+        expect(scene.pinLng, -0.1);
+      });
+
+      test('cancel restores clusters + discovery', () {
+        final (:container, :clusters) = _setup(discovery: [_cell('d1')]);
+        clusters.set([_cluster('p1')]);
+        final notifier = container.read(createPostProvider.notifier);
+        notifier.beginCreate();
         expect(container.read(mapSceneProvider).clusters, isEmpty);
 
-        notifier.exit();
+        notifier.cancel();
         final scene = container.read(mapSceneProvider);
         expect(scene.clusters, hasLength(1));
         expect(scene.discovery, hasLength(1));

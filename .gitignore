@@ -49,6 +49,7 @@ app.*.map.json
 /memory
 CLAUDE.md
 docs
+context.md
 
 # Local environment variables
 .env

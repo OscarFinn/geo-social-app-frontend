@@ -11,12 +11,12 @@ import 'package:geo_social/core/navigation/panel_height_provider.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/features/map/discovery_fetch_provider.dart';
 import 'package:geo_social/core/location/location_provider.dart';
-import 'package:geo_social/features/posts/pin_capture_provider.dart';
+import 'package:geo_social/features/posts/create_post_provider.dart';
 import 'package:geo_social/features/map/detail_points_provider.dart';
 import 'package:geo_social/features/map/ui/map_screen.dart';
 
-// Fake API implementations that return immediately with empty data so tests
-// that provide a live location stream don't leave Dio HTTP timers pending.
+import '../../../support/fixtures.dart';
+
 class _NullDetailPointsApi implements DetailPointsApi {
   static final _now = DateTime.utc(2026);
   @override
@@ -60,7 +60,6 @@ class _NullDiscoveryApi implements DiscoveryApi {
           (changed: <DiscoveryCell>[], removedCellIds: <String>[], snapshotAt: _now);
 }
 
-// Builds a Position at the given lat/lng with neutral sensor values.
 Position _pos(double lat, double lng) => Position(
       latitude: lat,
       longitude: lng,
@@ -73,6 +72,18 @@ Position _pos(double lat, double lng) => Position(
       speed: 0,
       speedAccuracy: 0,
     );
+
+// Returns a container with a fixed GPS position via the FAB seam and the stream.
+ProviderContainer _containerWithLocation(double lat, double lng) {
+  final c = ProviderContainer(overrides: [
+    getCurrentPositionProvider.overrideWithValue(() async => _pos(lat, lng)),
+    locationProvider.overrideWith((ref) => Stream.value(_pos(lat, lng))),
+    detailPointsApiProvider.overrideWithValue(_NullDetailPointsApi()),
+    discoveryApiProvider.overrideWithValue(_NullDiscoveryApi()),
+  ]);
+  addTearDown(c.dispose);
+  return c;
+}
 
 void main() {
   setUpAll(() async {
@@ -144,7 +155,7 @@ void main() {
       );
 
       testWidgets(
-        'when a fresh CreatePostEntry is pushed, then the sheet settles at compose',
+        'when a fresh CreatePostEntry is pushed, then the sheet settles at large',
         (tester) async {
           final container = ProviderContainer();
           addTearDown(container.dispose);
@@ -166,7 +177,7 @@ void main() {
       );
 
       testWidgets(
-        'when a draft-edit CreatePostEntry is pushed, then the sheet settles at compose',
+        'when a draft-edit CreatePostEntry is pushed, then the sheet settles at large',
         (tester) async {
           final container = ProviderContainer();
           addTearDown(container.dispose);
@@ -178,9 +189,9 @@ void main() {
           );
           await tester.pump();
 
-          container
-              .read(panelStackProvider.notifier)
-              .push(const CreatePostEntry(draftId: 'd1'));
+          container.read(panelStackProvider.notifier).push(
+            CreatePostEntry(draft: buildPost(id: 'd1', lat: 51.5, lng: -0.1)),
+          );
           await tester.pumpAndSettle();
 
           expect(container.read(panelHeightProvider), PanelHeight.large);
@@ -190,14 +201,9 @@ void main() {
 
     group('create-post pin capture', () {
       testWidgets(
-        'tapping the pin FAB enters placement at the GPS fix and marks it placed — no panel',
+        'tapping the pin FAB activates the surface and shows options bar',
         (tester) async {
-          final container = ProviderContainer(overrides: [
-            locationProvider.overrideWith((ref) => Stream.value(_pos(51.5, -0.1))),
-            detailPointsApiProvider.overrideWithValue(_NullDetailPointsApi()),
-            discoveryApiProvider.overrideWithValue(_NullDiscoveryApi()),
-          ]);
-          addTearDown(container.dispose);
+          final container = _containerWithLocation(51.5, -0.1);
           await tester.pumpWidget(
             UncontrolledProviderScope(
               container: container,
@@ -205,24 +211,28 @@ void main() {
             ),
           );
           await tester.pump();
-          await tester.pump(); // let the location stream emit
 
           await tester.tap(find.byKey(const Key('fab-create')));
-          await tester.pump();
+          await tester.pumpAndSettle();
 
-          final capture = container.read(pinCaptureProvider);
-          expect(capture.active, isTrue);
-          expect(capture.placed, isTrue);
-          expect(capture.anchorLat, 51.5);
-          expect(capture.anchorLng, -0.1);
+          expect(container.read(createPostProvider).active, isTrue);
           expect(container.read(panelStackProvider), isEmpty);
+          // FAB places the pin immediately, so the options bar is visible.
+          expect(find.byKey(const Key('pin-cancel')), findsOneWidget);
+          expect(find.byKey(const Key('pin-save-draft')), findsOneWidget);
+          expect(find.byKey(const Key('pin-create-post')), findsOneWidget);
         },
       );
 
       testWidgets(
-        'when location has no fix yet, tapping create does not enter pin capture',
+        'when location has no fix, tapping FAB does not activate the surface',
         (tester) async {
           final container = ProviderContainer(overrides: [
+            // One-shot seam throws (e.g. plugin not available).
+            getCurrentPositionProvider.overrideWithValue(
+              () async => throw Exception('no gps'),
+            ),
+            // Ambient stream empty → no last-known fallback.
             locationProvider.overrideWith((ref) => const Stream.empty()),
           ]);
           addTearDown(container.dispose);
@@ -235,15 +245,15 @@ void main() {
           await tester.pump();
 
           await tester.tap(find.byKey(const Key('fab-create')));
-          await tester.pump();
+          await tester.pumpAndSettle();
 
-          expect(container.read(pinCaptureProvider).active, isFalse);
+          expect(container.read(createPostProvider).active, isFalse);
           expect(container.read(panelStackProvider), isEmpty);
         },
       );
 
       testWidgets(
-        'FABs are hidden during pin placement',
+        'FABs are hidden while the create-post surface is active',
         (tester) async {
           final container = ProviderContainer();
           addTearDown(container.dispose);
@@ -256,9 +266,7 @@ void main() {
           await tester.pump();
           expect(find.byKey(const Key('fab-create')), findsOneWidget);
 
-          container
-              .read(pinCaptureProvider.notifier)
-              .enter(anchorLat: 51.5, anchorLng: -0.1);
+          container.read(createPostProvider.notifier).beginCreate();
           await tester.pump();
 
           expect(find.byKey(const Key('fab-create')), findsNothing);
@@ -266,80 +274,7 @@ void main() {
       );
 
       testWidgets(
-        'options bar appears only once the pin is placed',
-        (tester) async {
-          final container = ProviderContainer();
-          addTearDown(container.dispose);
-          await tester.pumpWidget(
-            UncontrolledProviderScope(
-              container: container,
-              child: const MaterialApp(home: MapScreen()),
-            ),
-          );
-          final notifier = container.read(pinCaptureProvider.notifier);
-
-          notifier.enter(anchorLat: 51.5, anchorLng: -0.1);
-          await tester.pump();
-          // Active but not placed: the pin overlay is up, options bar is not.
-          expect(find.byKey(const Key('pin-overlay')), findsOneWidget);
-          expect(find.byKey(const Key('pin-cancel')), findsNothing);
-
-          notifier.place();
-          await tester.pump();
-          expect(find.byKey(const Key('pin-cancel')), findsOneWidget);
-          expect(find.byKey(const Key('pin-save-draft')), findsOneWidget);
-          expect(find.byKey(const Key('pin-create-post')), findsOneWidget);
-        },
-      );
-
-      testWidgets(
-        'Cancel exits pin capture',
-        (tester) async {
-          final container = ProviderContainer();
-          addTearDown(container.dispose);
-          await tester.pumpWidget(
-            UncontrolledProviderScope(
-              container: container,
-              child: const MaterialApp(home: MapScreen()),
-            ),
-          );
-          final notifier = container.read(pinCaptureProvider.notifier);
-          notifier.enter(anchorLat: 51.5, anchorLng: -0.1);
-          notifier.place();
-          await tester.pump();
-
-          await tester.tap(find.byKey(const Key('pin-cancel')));
-          await tester.pump();
-
-          expect(container.read(pinCaptureProvider).active, isFalse);
-        },
-      );
-
-      testWidgets(
-        'Create post opens the compose panel',
-        (tester) async {
-          final container = ProviderContainer();
-          addTearDown(container.dispose);
-          await tester.pumpWidget(
-            UncontrolledProviderScope(
-              container: container,
-              child: const MaterialApp(home: MapScreen()),
-            ),
-          );
-          final notifier = container.read(pinCaptureProvider.notifier);
-          notifier.enter(anchorLat: 51.5, anchorLng: -0.1);
-          notifier.place();
-          await tester.pump();
-
-          await tester.tap(find.byKey(const Key('pin-create-post')));
-          await tester.pump();
-
-          expect(container.read(panelStackProvider), const [CreatePostEntry()]);
-        },
-      );
-
-      testWidgets(
-        'pin overlay is shown while active and draggable',
+        'pin overlay is shown while active (before placed)',
         (tester) async {
           final container = ProviderContainer();
           addTearDown(container.dispose);
@@ -352,19 +287,65 @@ void main() {
           await tester.pump();
           expect(find.byKey(const Key('pin-overlay')), findsNothing);
 
-          container
-              .read(pinCaptureProvider.notifier)
-              .enter(anchorLat: 51.5, anchorLng: -0.1);
+          container.read(createPostProvider.notifier).beginCreate();
           await tester.pump();
 
           final gd =
               tester.widget<GestureDetector>(find.byKey(const Key('pin-overlay')));
           expect(gd.onPanUpdate, isNotNull);
+          // Options bar hidden — not yet placed.
+          expect(find.byKey(const Key('pin-cancel')), findsNothing);
         },
       );
 
       testWidgets(
-        'pin overlay is gone once CreatePostEntry is pushed',
+        'Cancel exits the surface and hides the overlay',
+        (tester) async {
+          final container = _containerWithLocation(51.5, -0.1);
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const MaterialApp(home: MapScreen()),
+            ),
+          );
+          await tester.pump();
+
+          await tester.tap(find.byKey(const Key('fab-create')));
+          await tester.pumpAndSettle();
+          expect(find.byKey(const Key('pin-cancel')), findsOneWidget);
+
+          await tester.tap(find.byKey(const Key('pin-cancel')));
+          await tester.pump();
+
+          expect(container.read(createPostProvider).active, isFalse);
+          expect(find.byKey(const Key('pin-overlay')), findsNothing);
+        },
+      );
+
+      testWidgets(
+        'Create post button opens the compose panel',
+        (tester) async {
+          final container = _containerWithLocation(51.5, -0.1);
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const MaterialApp(home: MapScreen()),
+            ),
+          );
+          await tester.pump();
+
+          await tester.tap(find.byKey(const Key('fab-create')));
+          await tester.pumpAndSettle();
+
+          await tester.tap(find.byKey(const Key('pin-create-post')));
+          await tester.pump();
+
+          expect(container.read(panelStackProvider), const [CreatePostEntry()]);
+        },
+      );
+
+      testWidgets(
+        'pin overlay is gone once the compose panel is open',
         (tester) async {
           final container = ProviderContainer();
           addTearDown(container.dispose);
@@ -374,9 +355,7 @@ void main() {
               child: const MaterialApp(home: MapScreen()),
             ),
           );
-          final notifier = container.read(pinCaptureProvider.notifier);
-          notifier.enter(anchorLat: 51.5, anchorLng: -0.1);
-          notifier.place();
+          container.read(createPostProvider.notifier).beginCreate();
           container.read(panelStackProvider.notifier).push(const CreatePostEntry());
           await tester.pump();
 

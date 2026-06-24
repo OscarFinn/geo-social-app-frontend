@@ -9,14 +9,18 @@ const _maxBodyLength = 500;
 
 /// Shared compose form used by both create-post and edit-draft flows.
 ///
-/// The [media] slot is the only part that differs between the two: create
-/// supplies a live-capture header; edit-draft supplies a read-only location
-/// header. Everything else — body field, visibility selector, button row, and
-/// the discard-confirm guard — lives here.
+/// The [media] slot is the only part that differs between the two: callers
+/// pass [SizedBox.shrink] while there is no media to show. Everything else —
+/// body field, visibility selector, button row, and the discard-confirm guard —
+/// lives here.
 ///
-/// The discard guard fires when body or visibility has changed from the
-/// [initialBody]/[initialVisibility] seeds, so it works correctly for both
-/// a fresh compose (initial = empty) and an edit (initial = saved draft values).
+/// [onDeactivate] is called with the current body/visibility whenever the form
+/// deactivates (back-button pop) so callers can flush content to a provider
+/// without watching every keystroke. The adjust-pin flow also calls it
+/// explicitly before popping, making back-button deactivation a safe fallback.
+///
+/// [onAdjustPin] shows an "Adjust pin" button when non-null; callers pass null
+/// to hide it (e.g. when editing an existing draft whose location is locked).
 class PostComposeForm extends StatefulWidget {
   const PostComposeForm({
     super.key,
@@ -26,6 +30,8 @@ class PostComposeForm extends StatefulWidget {
     required this.onSaveDraft,
     required this.onPublish,
     required this.onDiscard,
+    this.onAdjustPin,
+    this.onDeactivate,
     this.isSubmitting = false,
     this.scrollController,
   });
@@ -36,6 +42,8 @@ class PostComposeForm extends StatefulWidget {
   final void Function(String body, model.Visibility visibility) onSaveDraft;
   final void Function(String body, model.Visibility visibility) onPublish;
   final VoidCallback onDiscard;
+  final VoidCallback? onAdjustPin;
+  final void Function(String body, model.Visibility visibility)? onDeactivate;
   final bool isSubmitting;
   final ScrollController? scrollController;
 
@@ -52,6 +60,22 @@ class _PostComposeFormState extends State<PostComposeForm> {
     super.initState();
     _bodyController = TextEditingController(text: widget.initialBody);
     _visibility = widget.initialVisibility;
+  }
+
+  @override
+  void deactivate() {
+    // deactivate() runs inside the build/teardown phase, where modifying a
+    // provider is disallowed. Intentional exits (save / publish / adjust-pin)
+    // already flush from their button handlers; this deferred call is the
+    // safety net for involuntary removal (e.g. system back) and must run after
+    // the frame so it doesn't mutate state mid-build.
+    final flush = widget.onDeactivate;
+    if (flush != null) {
+      final body = _bodyController.text;
+      final visibility = _visibility;
+      Future(() => flush(body, visibility));
+    }
+    super.deactivate();
   }
 
   @override
@@ -88,6 +112,14 @@ class _PostComposeFormState extends State<PostComposeForm> {
     if (confirmed == true) widget.onDiscard();
   }
 
+  // Flush the typed content before stepping back to pin placement, so it's
+  // restored when the compose form reopens. No-op while submitting.
+  void _handleAdjustPin() {
+    if (widget.isSubmitting) return;
+    widget.onDeactivate?.call(_bodyController.text, _visibility);
+    widget.onAdjustPin!();
+  }
+
   @override
   Widget build(BuildContext context) {
     final body = _bodyController.text;
@@ -95,7 +127,12 @@ class _PostComposeFormState extends State<PostComposeForm> {
 
     return PanelScaffold(
       scrollController: widget.scrollController,
-      header: PanelHeader(onClose: _confirmDiscard),
+      header: PanelHeader(
+        onClose: _confirmDiscard,
+        // Back returns to pin placement (create only); a draft's location is
+        // locked, so it has no adjust action and no leading button.
+        onBack: widget.onAdjustPin == null ? null : _handleAdjustPin,
+      ),
       slivers: [
         SliverToBoxAdapter(
           child: Column(
