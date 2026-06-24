@@ -7,6 +7,34 @@ import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/features/posts/create_post_provider.dart';
 import './map_focus_provider.dart';
 
+/// What tapping bare map (not a rendered feature) does for the active surface.
+enum EmptyMapTap {
+  /// Default — bare-map taps are ignored.
+  none,
+
+  /// Compose surface — a bare-map tap returns to pin placement.
+  adjustPin,
+}
+
+/// How the active surface handles map taps. Defaults to today's behaviour
+/// (feature taps keep their built-in routing; bare-map taps do nothing); a
+/// surface overrides only what differs. Deliberately a class, not an enum, so it
+/// can grow per-layer rules later (e.g. a cluster view: drill clusters, select
+/// posts, ignore discovery) as additive fields, without reshaping callers.
+class MapTapPolicy {
+  const MapTapPolicy({this.onEmptyMap = EmptyMapTap.none});
+
+  /// What a tap on bare map (not a feature) triggers.
+  final EmptyMapTap onEmptyMap;
+
+  @override
+  bool operator ==(Object other) =>
+      other is MapTapPolicy && other.onEmptyMap == onEmptyMap;
+
+  @override
+  int get hashCode => onEmptyMap.hashCode;
+}
+
 /// Resolves how the map should behave for whatever surface is active — derived
 /// from the pin state, the panel stack, and the active panel's focus. Pure: it
 /// decides and never touches the controller, the gestures, or the scene. The
@@ -24,6 +52,7 @@ class MapDirector {
     this.highlightIds = const {},
     this.returnOnClose = false,
     this.clusterRenderBin,
+    this.tapPolicy = const MapTapPolicy(),
   });
 
   /// Map gestures are disabled — any panel open, or the create-post surface active.
@@ -53,6 +82,10 @@ class MapDirector {
   /// (openBin + 1) instead of the live camera bin. Null otherwise.
   final int? clusterRenderBin;
 
+  /// How the active surface handles map taps. Default is today's behaviour;
+  /// only specific surfaces override it (currently: compose → adjust pin).
+  final MapTapPolicy tapPolicy;
+
   @override
   bool operator ==(Object other) =>
       other is MapDirector &&
@@ -65,11 +98,12 @@ class MapDirector {
       other.primaryId == primaryId &&
       other.returnOnClose == returnOnClose &&
       other.clusterRenderBin == clusterRenderBin &&
+      other.tapPolicy == tapPolicy &&
       _setsEqual(other.highlightIds, highlightIds);
 
   @override
   int get hashCode => Object.hash(locked, contentVisible, focalLat, focalLng,
-      pinLat, pinLng, primaryId, returnOnClose, clusterRenderBin,
+      pinLat, pinLng, primaryId, returnOnClose, clusterRenderBin, tapPolicy,
       Object.hashAllUnordered(highlightIds));
 
   static bool _setsEqual(Set<String> a, Set<String> b) =>
@@ -105,6 +139,12 @@ final mapDirectorProvider = Provider<MapDirector>(
       clusterRenderBin: top is ClusterEntry
           ? min(top.openBin + 1, kMaxZoomBin)
           : null,
+      // Only fresh-create compose overrides tap behaviour (tap map → adjust
+      // pin). Edit-draft (locked location) and every other surface get the
+      // default no-op policy, so nothing else changes.
+      tapPolicy: (composing && createPost.draftId == null)
+          ? const MapTapPolicy(onEmptyMap: EmptyMapTap.adjustPin)
+          : const MapTapPolicy(),
     );
   },
   name: 'mapDirector',

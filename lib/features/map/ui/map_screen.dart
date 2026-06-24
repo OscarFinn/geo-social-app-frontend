@@ -214,6 +214,16 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     }
   }
 
+  // A tap on bare map; the director's tap policy decides what it means. Only the
+  // compose surface overrides it (→ return to pin placement); everywhere else
+  // the policy is the default no-op, so this changes nothing.
+  void _onMapTap(Point<double> point, LatLng coords) {
+    if (ref.read(mapDirectorProvider).tapPolicy.onEmptyMap ==
+        EmptyMapTap.adjustPin) {
+      _onAdjustPin();
+    }
+  }
+
   Future<void> _onStyleLoaded() async {
     final c = _controller;
     if (c == null) return;
@@ -765,6 +775,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             onMapCreated: _onMapCreated,
             onStyleLoadedCallback: _onStyleLoaded,
             onCameraIdle: _onCameraIdle,
+            onMapClick: _onMapTap,
           ),
           // TODO: remove before release
           Positioned(

@@ -125,6 +125,53 @@ void main() {
       });
     });
 
+    group('tapPolicy', () {
+      test('default is the no-op policy', () {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+
+        expect(container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
+            EmptyMapTap.none);
+      });
+
+      test('fresh-create compose → bare-map tap adjusts the pin', () {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+
+        final pin = container.read(createPostProvider.notifier);
+        pin.beginCreate();
+        pin.commitPin(51.5, -0.1);
+        container.read(panelStackProvider.notifier).push(const CreatePostEntry());
+
+        expect(container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
+            EmptyMapTap.adjustPin);
+      });
+
+      test('edit-draft compose → no map-tap adjust (location locked)', () {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+
+        final draft = buildPost(id: 'd1', lat: 51.7, lng: -0.3);
+        container.read(createPostProvider.notifier).beginEdit(draft);
+        container
+            .read(panelStackProvider.notifier)
+            .push(CreatePostEntry(draft: draft));
+
+        expect(container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
+            EmptyMapTap.none);
+      });
+
+      test('placement (no panel) → no map-tap adjust', () {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+
+        container.read(createPostProvider.notifier).beginCreate();
+
+        expect(container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
+            EmptyMapTap.none);
+      });
+    });
+
     group('clusterRenderBin', () {
       ClusterEntry clusterEntry({required int openBin}) => ClusterEntry(
             seedId: 's1',
