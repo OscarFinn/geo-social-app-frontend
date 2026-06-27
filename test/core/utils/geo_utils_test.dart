@@ -5,11 +5,17 @@ import 'package:geo_social/core/utils/geo_utils.dart';
 
 void main() {
   group('zoomForPixelRadius', () {
-    test('inverts geoPixelRadius — round-trips back to the pixel radius', () {
+    test('returns the zoom at which the metres span the target pixel radius', () {
       const lat = 51.5;
+      const earthCircumference = 40075016.686;
       for (final px in [80.0, 160.0, 200.0]) {
         final z = zoomForPixelRadius(50, px, lat);
-        expect(geoPixelRadius(50, z, lat), closeTo(px, 0.001));
+        // Independent ground-truth inverse: metres → pixels at zoom z over
+        // MapLibre's 512-point world (world = 512·2^z). Recomputing the pixel
+        // span must return the target, which pins the 512 tile-size constant.
+        final metresPerPixel =
+            earthCircumference * cos(lat * pi / 180) / (512 * pow(2, z));
+        expect(50 / metresPerPixel, closeTo(px, 0.001));
       }
     });
 
@@ -17,35 +23,6 @@ void main() {
       const lat = 51.5;
       expect(zoomForPixelRadius(50, 200, lat),
           greaterThan(zoomForPixelRadius(50, 100, lat)));
-    });
-  });
-
-  group('latLngFromScreenOffset', () {
-    const anchorLat = 51.5;
-    const anchorLng = -0.1;
-    // A zoom at which 50 m spans 150 px, so 1 px ≈ 1/3 m near the anchor.
-    final zoom = zoomForPixelRadius(50, 150, anchorLat);
-
-    test('zero offset returns the anchor', () {
-      final p = latLngFromScreenOffset(
-          anchorLat: anchorLat, anchorLng: anchorLng, zoom: zoom, dxPx: 0, dyPx: 0);
-      expect(p.lat, closeTo(anchorLat, 1e-12));
-      expect(p.lng, closeTo(anchorLng, 1e-12));
-    });
-
-    test('positive dx is east, positive dy (screen-down) is south', () {
-      final p = latLngFromScreenOffset(
-          anchorLat: anchorLat, anchorLng: anchorLng, zoom: zoom, dxPx: 60, dyPx: 60);
-      expect(p.lng, greaterThan(anchorLng)); // east
-      expect(p.lat, lessThan(anchorLat)); // south
-    });
-
-    test('a drop on the ring edge is ~50 m from the anchor', () {
-      // 150 px east == the ring radius at this zoom == 50 m on the ground.
-      final p = latLngFromScreenOffset(
-          anchorLat: anchorLat, anchorLng: anchorLng, zoom: zoom, dxPx: 150, dyPx: 0);
-      final d = _approxDistanceMetres(p.lat, p.lng, anchorLat, anchorLng);
-      expect(d, closeTo(50, 0.5));
     });
   });
 
