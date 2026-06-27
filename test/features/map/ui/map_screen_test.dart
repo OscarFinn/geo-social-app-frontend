@@ -85,6 +85,14 @@ ProviderContainer _containerWithLocation(double lat, double lng) {
   return c;
 }
 
+/// Disposes the widget tree and pumps so the compose form's deferred body-save
+/// fires, leaving no zero-duration timer pending past the test. Call at the end
+/// of any test that leaves a [PostComposeForm] mounted.
+Future<void> _drainComposeForm(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox());
+  await tester.pump(const Duration(milliseconds: 1));
+}
+
 void main() {
   setUpAll(() async {
     await dotenv.load(fileName: '.env');
@@ -173,6 +181,7 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(container.read(panelHeightProvider), PanelHeight.large);
+          await _drainComposeForm(tester);
         },
       );
 
@@ -195,6 +204,7 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(container.read(panelHeightProvider), PanelHeight.large);
+          await _drainComposeForm(tester);
         },
       );
     });
@@ -341,6 +351,7 @@ void main() {
           await tester.pump();
 
           expect(container.read(panelStackProvider), const [CreatePostEntry()]);
+          await _drainComposeForm(tester);
         },
       );
 
@@ -360,6 +371,7 @@ void main() {
           await tester.pump();
 
           expect(find.byKey(const Key('pin-overlay')), findsNothing);
+          await _drainComposeForm(tester);
         },
       );
     });
