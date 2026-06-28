@@ -1,7 +1,13 @@
+import 'dart:typed_data';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 
 import 'package:geo_social/core/models/post.dart';
+import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
+import 'package:geo_social/core/media/media_api.dart' as media_api;
+import 'package:geo_social/core/media/image_resize.dart';
 import 'package:geo_social/features/profile/drafts_provider.dart';
 import 'posts_api.dart' as posts_api;
 
@@ -15,20 +21,53 @@ typedef CreatePostFn = Future<String> Function({
   required double lng,
   required Visibility visibility,
   required bool publish,
+  PostType postType,
+  String? imageUrl,
 });
 
 typedef EditPostFn = Future<void> Function(
   String id, {
   String? body,
   Visibility? visibility,
+  bool clearImage,
 });
 
 typedef PublishPostFn = Future<String> Function(String id);
 
+/// Resizes a photo file (by path) to the upload master and returns WebP bytes.
+typedef ResizeImageFn = Future<Uint8List> Function(String filePath);
+
+/// Requests a presigned upload URL from the backend.
+typedef RequestUploadUrlFn = Future<({String uploadUrl, String publicUrl})>
+    Function({
+  required String kind,
+  required String contentType,
+  required int contentLength,
+});
+
+/// PUTs bytes to a presigned R2 upload URL.
+typedef PutBytesFn = Future<void> Function(
+    String uploadUrl, Uint8List bytes, String contentType);
+
 final createPostFnProvider = Provider<CreatePostFn>(
-  (ref) => ({required body, required lat, required lng, required visibility, required publish}) =>
+  (ref) => ({
+        required body,
+        required lat,
+        required lng,
+        required visibility,
+        required publish,
+        postType = PostType.textOnly,
+        imageUrl,
+      }) =>
       posts_api.createPost(
-          body: body, lat: lat, lng: lng, visibility: visibility, publish: publish),
+        body: body,
+        lat: lat,
+        lng: lng,
+        visibility: visibility,
+        publish: publish,
+        postType: postType,
+        imageUrl: imageUrl,
+      ),
   name: 'createPostFn',
 );
 
@@ -40,6 +79,21 @@ final editPostFnProvider = Provider<EditPostFn>(
 final publishPostFnProvider = Provider<PublishPostFn>(
   (ref) => posts_api.publishPost,
   name: 'publishPostFn',
+);
+
+final resizeImageProvider = Provider<ResizeImageFn>(
+  (_) => resizeForUpload,
+  name: 'resizeImage',
+);
+
+final requestUploadUrlProvider = Provider<RequestUploadUrlFn>(
+  (_) => media_api.requestUploadUrl,
+  name: 'requestUploadUrl',
+);
+
+final putBytesProvider = Provider<PutBytesFn>(
+  (_) => media_api.putBytes,
+  name: 'putBytes',
 );
 
 // ── State ─────────────────────────────────────────────────────────────────────
@@ -61,6 +115,8 @@ class CreatePostState {
     this.originalBody = '',
     this.originalVisibility = Visibility.public,
     this.submitting = false,
+    this.photo,
+    this.photoCleared = false,
   });
 
   /// True while the surface is open (placement or compose).
@@ -86,8 +142,23 @@ class CreatePostState {
 
   final bool submitting;
 
+  /// Locally captured photo for a fresh compose. Always null in edit-draft
+  /// (the existing image is on [originalDraft.imageUrl]; only [photoCleared]
+  /// tracks whether the user removed it).
+  final XFile? photo;
+
+  /// True when the user removed the existing image while editing a draft.
+  /// Needed at save time to distinguish "never had a photo" from "had one and
+  /// removed it" — only the latter PATCHes to clear image_url.
+  final bool photoCleared;
+
   /// Non-null only while editing a draft.
   String? get draftId => originalDraft?.id;
+
+  PostType get postType => photo != null ? PostType.camera : PostType.textOnly;
+
+  // Sentinel lets copyWith distinguish "pass null" from "omit photo".
+  static const _absent = Object();
 
   CreatePostState copyWith({
     bool? active,
@@ -99,6 +170,9 @@ class CreatePostState {
     String? originalBody,
     Visibility? originalVisibility,
     bool? submitting,
+    Object? photo = _absent,
+    bool? photoCleared,
+    bool clearPhoto = false,
   }) =>
       CreatePostState(
         active: active ?? this.active,
@@ -110,6 +184,10 @@ class CreatePostState {
         originalBody: originalBody ?? this.originalBody,
         originalVisibility: originalVisibility ?? this.originalVisibility,
         submitting: submitting ?? this.submitting,
+        photo: clearPhoto
+            ? null
+            : (identical(photo, _absent) ? this.photo : photo as XFile?),
+        photoCleared: photoCleared ?? this.photoCleared,
       );
 
   @override
@@ -123,7 +201,9 @@ class CreatePostState {
       other.visibility == visibility &&
       other.originalBody == originalBody &&
       other.originalVisibility == originalVisibility &&
-      other.submitting == submitting;
+      other.submitting == submitting &&
+      other.photo?.path == photo?.path &&
+      other.photoCleared == photoCleared;
 
   @override
   int get hashCode => Object.hash(
@@ -136,6 +216,8 @@ class CreatePostState {
         originalBody,
         originalVisibility,
         submitting,
+        photo?.path,
+        photoCleared,
       );
 }
 
@@ -171,6 +253,25 @@ class CreatePostNotifier extends Notifier<CreatePostState> {
     state = state.copyWith(lat: lat, lng: lng);
   }
 
+  /// Attaches or swaps the locally captured photo. No-op when inactive or
+  /// when editing a draft (photo is locked to the original).
+  void setPhoto(XFile file) {
+    if (!state.active || state.draftId != null) return;
+    state = state.copyWith(photo: file);
+  }
+
+  /// Removes the current photo. In a fresh compose, clears the local file. In
+  /// edit-draft, sets [photoCleared] so save time knows to PATCH away the image.
+  /// No-op when inactive.
+  void clearPhoto() {
+    if (!state.active) return;
+    if (state.draftId != null) {
+      state = state.copyWith(photoCleared: true);
+    } else {
+      state = state.copyWith(clearPhoto: true);
+    }
+  }
+
   /// Writes the current form body to the provider.
   /// No-op when the surface is inactive (e.g. called from deactivate after cancel).
   void setBody(String body) {
@@ -187,9 +288,10 @@ class CreatePostNotifier extends Notifier<CreatePostState> {
 
   /// Saves the current content as a draft, then clears the surface state.
   ///
-  /// Fresh create: calls [createPost] with `publish: false`.
-  /// Edit: diffs against [originalBody]/[originalVisibility], patches only
-  /// changed fields, then updates [draftsProvider] with the new values.
+  /// Fresh create: calls [createPost] with `publish: false`. If a photo is
+  /// attached, resizes and uploads it first, passing the resulting URL.
+  /// Edit: diffs against [originalBody]/[originalVisibility]/[photoCleared],
+  /// patches only changed fields, then updates [draftsProvider].
   ///
   /// Throws on API error (caller shows snackbar). Clears state on success.
   Future<void> saveDraft() async {
@@ -197,6 +299,7 @@ class CreatePostNotifier extends Notifier<CreatePostState> {
     state = state.copyWith(submitting: true);
     try {
       if (state.draftId == null) {
+        final imageUrl = await _uploadPhotoIfPresent();
         final fn = ref.read(createPostFnProvider);
         await fn(
           body: state.body,
@@ -204,16 +307,19 @@ class CreatePostNotifier extends Notifier<CreatePostState> {
           lng: state.lng!,
           visibility: state.visibility,
           publish: false,
+          postType: state.postType,
+          imageUrl: imageUrl,
         );
       } else {
         final bodyChanged = state.body.trim() != state.originalBody.trim();
         final visChanged = state.visibility != state.originalVisibility;
-        if (bodyChanged || visChanged) {
+        if (bodyChanged || visChanged || state.photoCleared) {
           final fn = ref.read(editPostFnProvider);
           await fn(
             state.draftId!,
             body: bodyChanged ? state.body.trim() : null,
             visibility: visChanged ? state.visibility : null,
+            clearImage: state.photoCleared,
           );
           final orig = state.originalDraft!;
           final updated = orig.copyWith(
@@ -230,6 +336,23 @@ class CreatePostNotifier extends Notifier<CreatePostState> {
     }
   }
 
+  /// Resizes and uploads [state.photo] if present; returns the public URL or null.
+  Future<String?> _uploadPhotoIfPresent() async {
+    final photo = state.photo;
+    if (photo == null) return null;
+    final resize = ref.read(resizeImageProvider);
+    final requestUrl = ref.read(requestUploadUrlProvider);
+    final put = ref.read(putBytesProvider);
+    final bytes = await resize(photo.path);
+    final (:uploadUrl, :publicUrl) = await requestUrl(
+      kind: 'post',
+      contentType: 'image/webp',
+      contentLength: bytes.length,
+    );
+    await put(uploadUrl, bytes, 'image/webp');
+    return publicUrl;
+  }
+
   /// Publishes the current content, then clears the surface state.
   ///
   /// Fresh create: calls [createPost] with `publish: true`.
@@ -244,6 +367,7 @@ class CreatePostNotifier extends Notifier<CreatePostState> {
     try {
       final String id;
       if (state.draftId == null) {
+        final imageUrl = await _uploadPhotoIfPresent();
         final fn = ref.read(createPostFnProvider);
         id = await fn(
           body: state.body,
@@ -251,6 +375,8 @@ class CreatePostNotifier extends Notifier<CreatePostState> {
           lng: state.lng!,
           visibility: state.visibility,
           publish: true,
+          postType: state.postType,
+          imageUrl: imageUrl,
         );
       } else {
         final bodyChanged = state.body.trim() != state.originalBody.trim();

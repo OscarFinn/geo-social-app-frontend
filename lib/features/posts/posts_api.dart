@@ -128,10 +128,17 @@ Future<(List<Post>, Map<String, PostStats>)> getPostsByIds(
       (response.data as Map<String, dynamic>)['posts'] as List);
 }
 
-Future<void> editPost(String id, {String? body, Visibility? visibility}) =>
+Future<void> editPost(
+  String id, {
+  String? body,
+  Visibility? visibility,
+  bool clearImage = false,
+}) =>
     dio.patch('/posts/$id', data: {
       if (body != null) 'body': body,
       if (visibility != null) 'visibility': visibility.toJson(),
+      if (clearImage) 'image_url': null,
+      if (clearImage) 'post_type': PostType.textOnly.toJson(),
     });
 
 Future<void> deletePost(String id) =>

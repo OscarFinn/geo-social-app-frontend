@@ -1,4 +1,7 @@
+import 'dart:typed_data';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_stats.dart';
@@ -15,6 +18,7 @@ Post _post({
   double lat = 51.5,
   double lng = -0.1,
   Visibility visibility = Visibility.public,
+  String? imageUrl,
 }) =>
     Post(
       id: id,
@@ -23,10 +27,11 @@ Post _post({
       body: body,
       lat: lat,
       lng: lng,
-      postType: PostType.textOnly,
+      postType: imageUrl != null ? PostType.camera : PostType.textOnly,
       visibility: visibility,
       pinnedAt: DateTime(2024, 1, 1),
       isFriend: false,
+      imageUrl: imageUrl,
     );
 
 class _FakeDraftsApi implements DraftsApi {
@@ -43,18 +48,32 @@ ProviderContainer _setup({
   CreatePostFn? createFn,
   EditPostFn? editFn,
   PublishPostFn? pubFn,
+  ResizeImageFn? resizeFn,
+  RequestUploadUrlFn? requestUrlFn,
+  PutBytesFn? putBytesFn,
 }) {
   final c = ProviderContainer(overrides: [
     createPostFnProvider.overrideWithValue(
       createFn ??
-          ({required body, required lat, required lng, required visibility, required publish}) async =>
+          ({required body, required lat, required lng, required visibility, required publish, postType = PostType.textOnly, imageUrl}) async =>
               'new-id',
     ),
     editPostFnProvider.overrideWithValue(
-      editFn ?? (id, {body, visibility}) async {},
+      editFn ?? (id, {body, visibility, clearImage = false}) async {},
     ),
     publishPostFnProvider.overrideWithValue(
       pubFn ?? (id) async => id,
+    ),
+    resizeImageProvider.overrideWithValue(
+      resizeFn ?? (_) async => Uint8List(0),
+    ),
+    requestUploadUrlProvider.overrideWithValue(
+      requestUrlFn ??
+          ({required kind, required contentType, required contentLength}) async =>
+              (uploadUrl: 'https://r2.example.com/upload', publicUrl: 'https://media.joinpatina.app/key.webp'),
+    ),
+    putBytesProvider.overrideWithValue(
+      putBytesFn ?? (url, bytes, contentType) async {},
     ),
     draftsApiProvider.overrideWith((ref) => _FakeDraftsApi()),
   ]);
@@ -219,7 +238,7 @@ void main() {
     test('calls createPostFn with publish:false and correct args, then clears', () async {
       Map<String, dynamic>? captured;
       final c = _setup(
-        createFn: ({required body, required lat, required lng, required visibility, required publish}) async {
+        createFn: ({required body, required lat, required lng, required visibility, required publish, postType = PostType.textOnly, imageUrl}) async {
           captured = {
             'body': body,
             'lat': lat,
@@ -250,7 +269,7 @@ void main() {
     test('location-only save (empty body) still calls createPostFn', () async {
       var called = false;
       final c = _setup(
-        createFn: ({required body, required lat, required lng, required visibility, required publish}) async {
+        createFn: ({required body, required lat, required lng, required visibility, required publish, postType = PostType.textOnly, imageUrl}) async {
           called = true;
           return 'new-id';
         },
@@ -266,7 +285,7 @@ void main() {
 
     test('resets submitting and rethrows on API error', () async {
       final c = _setup(
-        createFn: ({required body, required lat, required lng, required visibility, required publish}) async =>
+        createFn: ({required body, required lat, required lng, required visibility, required publish, postType = PostType.textOnly, imageUrl}) async =>
             throw Exception('network'),
       );
       final n = c.read(createPostProvider.notifier);
@@ -285,7 +304,7 @@ void main() {
       var editCalled = false;
       final draft = _post(body: 'original', visibility: Visibility.public);
       final c = _setup(
-        editFn: (id, {body, visibility}) async { editCalled = true; },
+        editFn: (id, {body, visibility, clearImage = false}) async { editCalled = true; },
       );
       final n = c.read(createPostProvider.notifier);
       n.beginEdit(draft);
@@ -299,7 +318,7 @@ void main() {
       Map<String, dynamic>? editArgs;
       final draft = _post(body: 'old', visibility: Visibility.public);
       final c = _setup(
-        editFn: (id, {body, visibility}) async {
+        editFn: (id, {body, visibility, clearImage = false}) async {
           editArgs = {'id': id, 'body': body, 'visibility': visibility};
         },
       );
@@ -317,7 +336,7 @@ void main() {
       Map<String, dynamic>? editArgs;
       final draft = _post(body: 'same', visibility: Visibility.public);
       final c = _setup(
-        editFn: (id, {body, visibility}) async {
+        editFn: (id, {body, visibility, clearImage = false}) async {
           editArgs = {'id': id, 'body': body, 'visibility': visibility};
         },
       );
@@ -335,7 +354,7 @@ void main() {
       Map<String, dynamic>? editArgs;
       final draft = _post(body: 'trimmed');
       final c = _setup(
-        editFn: (id, {body, visibility}) async {
+        editFn: (id, {body, visibility, clearImage = false}) async {
           editArgs = {'body': body};
         },
       );
@@ -350,7 +369,7 @@ void main() {
     test('resets submitting and rethrows on API error', () async {
       final draft = _post();
       final c = _setup(
-        editFn: (id, {body, visibility}) async => throw Exception('server error'),
+        editFn: (id, {body, visibility, clearImage = false}) async => throw Exception('server error'),
       );
       final n = c.read(createPostProvider.notifier);
       n.beginEdit(draft);
@@ -365,7 +384,7 @@ void main() {
     test('calls createPostFn with publish:true then clears', () async {
       bool? publishFlag;
       final c = _setup(
-        createFn: ({required body, required lat, required lng, required visibility, required publish}) async {
+        createFn: ({required body, required lat, required lng, required visibility, required publish, postType = PostType.textOnly, imageUrl}) async {
           publishFlag = publish;
           return 'new-id';
         },
@@ -382,7 +401,7 @@ void main() {
 
     test('resets submitting and rethrows on error', () async {
       final c = _setup(
-        createFn: ({required body, required lat, required lng, required visibility, required publish}) async =>
+        createFn: ({required body, required lat, required lng, required visibility, required publish, postType = PostType.textOnly, imageUrl}) async =>
             throw Exception('fail'),
       );
       final n = c.read(createPostProvider.notifier);
@@ -394,12 +413,290 @@ void main() {
     });
   });
 
+  // ── Photo state ───────────────────────────────────────────────────────────
+
+  group('CreatePostState — photo defaults', () {
+    test('photo is null and photoCleared is false in default state', () {
+      const s = CreatePostState();
+      expect(s.photo, isNull);
+      expect(s.photoCleared, false);
+      expect(s.postType, PostType.textOnly);
+    });
+  });
+
+  group('CreatePostState — equality and copyWith with photo', () {
+    test('equality holds when photo paths match', () {
+      final file = XFile('path.jpg');
+      final a = CreatePostState(active: true, photo: file);
+      final b = CreatePostState(active: true, photo: XFile('path.jpg'));
+      expect(a, b);
+      expect(a.hashCode, b.hashCode);
+    });
+
+    test('differs when photo paths differ', () {
+      final a = CreatePostState(active: true, photo: XFile('a.jpg'));
+      final b = CreatePostState(active: true, photo: XFile('b.jpg'));
+      expect(a == b, false);
+    });
+
+    test('copyWith can set a photo', () {
+      const s = CreatePostState(active: true);
+      final file = XFile('photo.jpg');
+      final s2 = s.copyWith(photo: file);
+      expect(s2.photo?.path, 'photo.jpg');
+    });
+
+    test('copyWith can clear a photo by passing clearPhoto: true', () {
+      final s = CreatePostState(active: true, photo: XFile('photo.jpg'));
+      final s2 = s.copyWith(clearPhoto: true);
+      expect(s2.photo, isNull);
+    });
+
+    test('copyWith without clearPhoto preserves existing photo', () {
+      final file = XFile('photo.jpg');
+      final s = CreatePostState(active: true, photo: file);
+      final s2 = s.copyWith(body: 'hi');
+      expect(s2.photo?.path, 'photo.jpg');
+    });
+
+    test('photoCleared true vs false differs in equality', () {
+      const a = CreatePostState(active: true, photoCleared: false);
+      const b = CreatePostState(active: true, photoCleared: true);
+      expect(a == b, false);
+    });
+  });
+
+  group('CreatePostState — postType derived from photo', () {
+    test('no photo → textOnly', () {
+      expect(const CreatePostState().postType, PostType.textOnly);
+    });
+
+    test('photo set → camera', () {
+      final s = CreatePostState(active: true, photo: XFile('x.jpg'));
+      expect(s.postType, PostType.camera);
+    });
+  });
+
+  group('setPhoto', () {
+    test('sets photo while active on fresh create', () {
+      final c = _setup();
+      c.read(createPostProvider.notifier).beginCreate();
+      c.read(createPostProvider.notifier).setPhoto(XFile('img.jpg'));
+      expect(c.read(createPostProvider).photo?.path, 'img.jpg');
+    });
+
+    test('is a no-op when inactive', () {
+      final c = _setup();
+      c.read(createPostProvider.notifier).setPhoto(XFile('img.jpg'));
+      expect(c.read(createPostProvider).photo, isNull);
+    });
+
+    test('is a no-op when editing a draft (location + photo locked)', () {
+      final draft = _post();
+      final c = _setup();
+      c.read(createPostProvider.notifier).beginEdit(draft);
+      c.read(createPostProvider.notifier).setPhoto(XFile('img.jpg'));
+      expect(c.read(createPostProvider).photo, isNull);
+    });
+
+    test('allows swapping photo on fresh create', () {
+      final c = _setup();
+      c.read(createPostProvider.notifier).beginCreate();
+      c.read(createPostProvider.notifier).setPhoto(XFile('first.jpg'));
+      c.read(createPostProvider.notifier).setPhoto(XFile('second.jpg'));
+      expect(c.read(createPostProvider).photo?.path, 'second.jpg');
+    });
+  });
+
+  group('clearPhoto', () {
+    test('clears local photo on fresh compose', () {
+      final c = _setup();
+      c.read(createPostProvider.notifier).beginCreate();
+      c.read(createPostProvider.notifier).setPhoto(XFile('img.jpg'));
+      c.read(createPostProvider.notifier).clearPhoto();
+      final s = c.read(createPostProvider);
+      expect(s.photo, isNull);
+      expect(s.photoCleared, false);
+    });
+
+    test('sets photoCleared when editing a draft with an existing imageUrl', () {
+      final draft = _post(imageUrl: 'https://media.joinpatina.app/key.webp');
+      final c = _setup();
+      c.read(createPostProvider.notifier).beginEdit(draft);
+      c.read(createPostProvider.notifier).clearPhoto();
+      final s = c.read(createPostProvider);
+      expect(s.photo, isNull);
+      expect(s.photoCleared, true);
+    });
+
+    test('is a no-op when inactive', () {
+      final c = _setup();
+      c.read(createPostProvider.notifier).clearPhoto();
+      final s = c.read(createPostProvider);
+      expect(s.photo, isNull);
+      expect(s.photoCleared, false);
+    });
+  });
+
+  group('cancel clears photo state', () {
+    test('clears photo and photoCleared on cancel', () {
+      final c = _setup();
+      c.read(createPostProvider.notifier).beginCreate();
+      c.read(createPostProvider.notifier).setPhoto(XFile('img.jpg'));
+      c.read(createPostProvider.notifier).cancel();
+      final s = c.read(createPostProvider);
+      expect(s.photo, isNull);
+      expect(s.photoCleared, false);
+    });
+  });
+
+  group('beginEdit does not set photo from draft', () {
+    test('photo is null after beginEdit even if draft has imageUrl', () {
+      final draft = _post(imageUrl: 'https://media.joinpatina.app/key.webp');
+      final c = _setup();
+      c.read(createPostProvider.notifier).beginEdit(draft);
+      expect(c.read(createPostProvider).photo, isNull);
+      expect(c.read(createPostProvider).photoCleared, false);
+    });
+  });
+
+  // ── Upload pipeline ───────────────────────────────────────────────────────
+
+  group('saveDraft — fresh create with photo', () {
+    test('resizes, uploads, then calls createPostFn with imageUrl and postType: camera', () async {
+      final resizedBytes = Uint8List.fromList([1, 2, 3]);
+      String? capturedResizePath;
+      String? capturedPutUrl;
+      Map<String, dynamic>? capturedCreate;
+
+      final c = _setup(
+        resizeFn: (path) async {
+          capturedResizePath = path;
+          return resizedBytes;
+        },
+        requestUrlFn: ({required kind, required contentType, required contentLength}) async {
+          return (uploadUrl: 'https://r2.upload', publicUrl: 'https://media.joinpatina.app/abc.webp');
+        },
+        putBytesFn: (url, bytes, ct) async {
+          capturedPutUrl = url;
+        },
+        createFn: ({required body, required lat, required lng, required visibility, required publish, postType = PostType.textOnly, imageUrl}) async {
+          capturedCreate = {
+            'body': body,
+            'postType': postType,
+            'imageUrl': imageUrl,
+            'publish': publish,
+          };
+          return 'new-id';
+        },
+      );
+
+      final n = c.read(createPostProvider.notifier);
+      n.beginCreate();
+      n.commitPin(51.5, -0.1);
+      n.setBody('photo post');
+      n.setPhoto(XFile('captured.jpg'));
+      await n.saveDraft();
+
+      expect(capturedResizePath, 'captured.jpg');
+      expect(capturedPutUrl, 'https://r2.upload');
+      expect(capturedCreate!['postType'], PostType.camera);
+      expect(capturedCreate!['imageUrl'], 'https://media.joinpatina.app/abc.webp');
+      expect(capturedCreate!['publish'], false);
+      expect(c.read(createPostProvider).active, false);
+    });
+
+    test('no resize or upload when there is no photo', () async {
+      var resizeCalled = false;
+      final c = _setup(
+        resizeFn: (_) async {
+          resizeCalled = true;
+          return Uint8List(0);
+        },
+      );
+      final n = c.read(createPostProvider.notifier);
+      n.beginCreate();
+      n.commitPin(51.5, -0.1);
+      await n.saveDraft();
+      expect(resizeCalled, false);
+    });
+
+    test('rethrows and resets submitting when resize fails', () async {
+      final c = _setup(
+        resizeFn: (_) async => throw Exception('compress error'),
+      );
+      final n = c.read(createPostProvider.notifier);
+      n.beginCreate();
+      n.commitPin(51.5, -0.1);
+      n.setPhoto(XFile('img.jpg'));
+      await expectLater(n.saveDraft(), throwsException);
+      expect(c.read(createPostProvider).submitting, false);
+      expect(c.read(createPostProvider).active, true);
+    });
+  });
+
+  group('publish — fresh create with photo', () {
+    test('resizes, uploads, then calls createPostFn with publish:true', () async {
+      bool? publishFlag;
+      PostType? capturedType;
+
+      final c = _setup(
+        createFn: ({required body, required lat, required lng, required visibility, required publish, postType = PostType.textOnly, imageUrl}) async {
+          publishFlag = publish;
+          capturedType = postType;
+          return 'new-id';
+        },
+      );
+      final n = c.read(createPostProvider.notifier);
+      n.beginCreate();
+      n.commitPin(51.5, -0.1);
+      n.setBody('hello');
+      n.setPhoto(XFile('img.jpg'));
+      await n.publish();
+
+      expect(publishFlag, true);
+      expect(capturedType, PostType.camera);
+    });
+  });
+
+  group('saveDraft — edit draft with photoCleared', () {
+    test('calls editPostFn with clearImage:true when photo was removed', () async {
+      Map<String, dynamic>? editArgs;
+      final draft = _post(imageUrl: 'https://media.joinpatina.app/old.webp');
+      final c = _setup(
+        editFn: (id, {body, visibility, clearImage = false}) async {
+          editArgs = {'id': id, 'clearImage': clearImage, 'body': body, 'visibility': visibility};
+        },
+      );
+      final n = c.read(createPostProvider.notifier);
+      n.beginEdit(draft);
+      n.clearPhoto();
+      await n.saveDraft();
+
+      expect(editArgs, isNotNull);
+      expect(editArgs!['clearImage'], true);
+    });
+
+    test('does not call editPostFn when photo not cleared and no other changes', () async {
+      var editCalled = false;
+      final draft = _post(imageUrl: 'https://media.joinpatina.app/old.webp');
+      final c = _setup(
+        editFn: (id, {body, visibility, clearImage = false}) async { editCalled = true; },
+      );
+      final n = c.read(createPostProvider.notifier);
+      n.beginEdit(draft);
+      // No changes at all.
+      await n.saveDraft();
+      expect(editCalled, false);
+    });
+  });
+
   group('publish — edit draft', () {
     test('diffs, then calls publishPostFn, then clears', () async {
       final calls = <String>[];
       final draft = _post(body: 'old');
       final c = _setup(
-        editFn: (id, {body, visibility}) async => calls.add('edit'),
+        editFn: (id, {body, visibility, clearImage = false}) async => calls.add('edit'),
         pubFn: (id) async { calls.add('publish'); return id; },
       );
       final n = c.read(createPostProvider.notifier);
@@ -415,7 +712,7 @@ void main() {
       final calls = <String>[];
       final draft = _post(body: 'same');
       final c = _setup(
-        editFn: (id, {body, visibility}) async => calls.add('edit'),
+        editFn: (id, {body, visibility, clearImage = false}) async => calls.add('edit'),
         pubFn: (id) async { calls.add('publish'); return id; },
       );
       final n = c.read(createPostProvider.notifier);
