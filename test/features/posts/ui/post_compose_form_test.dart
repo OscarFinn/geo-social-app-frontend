@@ -14,6 +14,9 @@ Future<void> _pump(
   void Function(String body, Visibility visibility)? onPublish,
   VoidCallback? onDiscard,
   bool isSubmitting = false,
+  Future<void> Function()? onCapturePhoto,
+  bool hasPhoto = false,
+  VoidCallback? onRemovePhoto,
 }) =>
     tester.pumpWidget(
       MaterialApp(
@@ -26,6 +29,9 @@ Future<void> _pump(
             onPublish: onPublish ?? (_, _) {},
             onDiscard: onDiscard ?? () {},
             isSubmitting: isSubmitting,
+            onCapturePhoto: onCapturePhoto,
+            hasPhoto: hasPhoto,
+            onRemovePhoto: onRemovePhoto,
           ),
         ),
       ),
@@ -195,6 +201,98 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(discarded, isTrue);
+    });
+
+    // ── Photo controls ─────────────────────────────────────────────────────────
+
+    testWidgets('shows Add photo button when onCapturePhoto provided and hasPhoto is false',
+        (tester) async {
+      await _pump(tester, onCapturePhoto: () async {});
+      expect(find.text('Add photo'), findsOneWidget);
+      expect(find.text('Retake'), findsNothing);
+      expect(find.text('Remove photo'), findsNothing);
+    });
+
+    testWidgets('shows Retake and Remove photo buttons when onCapturePhoto provided and hasPhoto is true',
+        (tester) async {
+      await _pump(
+        tester,
+        onCapturePhoto: () async {},
+        hasPhoto: true,
+        onRemovePhoto: () {},
+      );
+      expect(find.text('Retake'), findsOneWidget);
+      expect(find.text('Remove photo'), findsOneWidget);
+      expect(find.text('Add photo'), findsNothing);
+    });
+
+    testWidgets('shows only Remove photo when onCapturePhoto is null and onRemovePhoto provided',
+        (tester) async {
+      await _pump(tester, onRemovePhoto: () {});
+      expect(find.text('Remove photo'), findsOneWidget);
+      expect(find.text('Add photo'), findsNothing);
+      expect(find.text('Retake'), findsNothing);
+    });
+
+    testWidgets('no photo controls shown when both onCapturePhoto and onRemovePhoto are null',
+        (tester) async {
+      await _pump(tester);
+      expect(find.text('Add photo'), findsNothing);
+      expect(find.text('Retake'), findsNothing);
+      expect(find.text('Remove photo'), findsNothing);
+    });
+
+    testWidgets('tapping Add photo calls onCapturePhoto', (tester) async {
+      var called = false;
+      await _pump(tester, onCapturePhoto: () async { called = true; });
+      await tester.tap(find.text('Add photo'));
+      await tester.pump();
+      expect(called, isTrue);
+    });
+
+    testWidgets('tapping Retake calls onCapturePhoto', (tester) async {
+      var called = false;
+      await _pump(
+        tester,
+        onCapturePhoto: () async { called = true; },
+        hasPhoto: true,
+        onRemovePhoto: () {},
+      );
+      await tester.tap(find.text('Retake'));
+      await tester.pump();
+      expect(called, isTrue);
+    });
+
+    testWidgets('tapping Remove photo calls onRemovePhoto', (tester) async {
+      var called = false;
+      await _pump(
+        tester,
+        onCapturePhoto: () async {},
+        hasPhoto: true,
+        onRemovePhoto: () { called = true; },
+      );
+      await tester.tap(find.text('Remove photo'));
+      await tester.pump();
+      expect(called, isTrue);
+    });
+
+    testWidgets('attaching a photo (hasPhoto flips to true) triggers discard dialog on close',
+        (tester) async {
+      var discarded = false;
+      // initialHasPhoto defaults to false; hasPhoto: true simulates a photo
+      // being captured after the form opened — the baseline differs, so the
+      // discard guard must fire.
+      await _pump(
+        tester,
+        onCapturePhoto: () async {},
+        hasPhoto: true,
+        onRemovePhoto: () {},
+        onDiscard: () => discarded = true,
+      );
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(discarded, isFalse);
     });
   });
 }

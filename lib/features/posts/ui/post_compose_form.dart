@@ -9,10 +9,15 @@ const _maxBodyLength = 500;
 
 /// Shared compose form used by both create-post and edit-draft flows.
 ///
-/// The [media] slot is the only part that differs between the two: callers
-/// pass [SizedBox.shrink] while there is no media to show. Everything else —
-/// body field, visibility selector, button row, and the discard-confirm guard —
-/// lives here.
+/// The [media] slot renders the photo preview (local file or network image);
+/// callers pass [SizedBox.shrink] when there is no photo.
+///
+/// Photo controls are driven by three props:
+/// - [onCapturePhoto]: non-null on fresh compose; shows "Add photo" (no photo)
+///   or "Retake" (photo present). Null on edit-draft, hiding capture controls.
+/// - [hasPhoto]: whether a photo is currently attached (drives button labels
+///   and the discard-changed guard).
+/// - [onRemovePhoto]: non-null when a photo exists; shows "Remove photo".
 ///
 /// [onDeactivate] is called with the current body/visibility whenever the form
 /// deactivates (back-button pop) so callers can flush content to a provider
@@ -27,6 +32,7 @@ class PostComposeForm extends StatefulWidget {
     required this.media,
     this.initialBody = '',
     this.initialVisibility = model.Visibility.public,
+    this.initialHasPhoto = false,
     required this.onSaveDraft,
     required this.onPublish,
     required this.onDiscard,
@@ -34,11 +40,15 @@ class PostComposeForm extends StatefulWidget {
     this.onDeactivate,
     this.isSubmitting = false,
     this.scrollController,
+    this.onCapturePhoto,
+    this.hasPhoto = false,
+    this.onRemovePhoto,
   });
 
   final Widget media;
   final String initialBody;
   final model.Visibility initialVisibility;
+  final bool initialHasPhoto;
   final void Function(String body, model.Visibility visibility) onSaveDraft;
   final void Function(String body, model.Visibility visibility) onPublish;
   final VoidCallback onDiscard;
@@ -47,6 +57,16 @@ class PostComposeForm extends StatefulWidget {
   final bool isSubmitting;
   final ScrollController? scrollController;
 
+  /// Triggers camera capture. Non-null on fresh compose; null on edit-draft.
+  final Future<void> Function()? onCapturePhoto;
+
+  /// Whether a photo is currently attached. Controls button labels and the
+  /// discard-changed guard.
+  final bool hasPhoto;
+
+  /// Removes the current photo. Non-null only when a photo is present.
+  final VoidCallback? onRemovePhoto;
+
   @override
   State<PostComposeForm> createState() => _PostComposeFormState();
 }
@@ -54,12 +74,15 @@ class PostComposeForm extends StatefulWidget {
 class _PostComposeFormState extends State<PostComposeForm> {
   late final TextEditingController _bodyController;
   late model.Visibility _visibility;
+  // Snapshot taken at mount — used by the discard guard to detect photo changes.
+  late bool _initialHasPhoto;
 
   @override
   void initState() {
     super.initState();
     _bodyController = TextEditingController(text: widget.initialBody);
     _visibility = widget.initialVisibility;
+    _initialHasPhoto = widget.initialHasPhoto;
   }
 
   @override
@@ -86,7 +109,8 @@ class _PostComposeFormState extends State<PostComposeForm> {
 
   bool get _hasChanged =>
       _bodyController.text.trim() != widget.initialBody.trim() ||
-      _visibility != widget.initialVisibility;
+      _visibility != widget.initialVisibility ||
+      widget.hasPhoto != _initialHasPhoto;
 
   Future<void> _confirmDiscard() async {
     if (!_hasChanged) {
@@ -139,6 +163,26 @@ class _PostComposeFormState extends State<PostComposeForm> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               widget.media,
+              if (widget.onCapturePhoto != null || widget.onRemovePhoto != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  child: Row(
+                    children: [
+                      if (widget.onCapturePhoto != null)
+                        TextButton.icon(
+                          onPressed: widget.isSubmitting ? null : widget.onCapturePhoto,
+                          icon: const Icon(Icons.camera_alt_outlined, size: 18),
+                          label: Text(widget.hasPhoto ? 'Retake' : 'Add photo'),
+                        ),
+                      if (widget.onRemovePhoto != null)
+                        TextButton.icon(
+                          onPressed: widget.isSubmitting ? null : widget.onRemovePhoto,
+                          icon: const Icon(Icons.delete_outline, size: 18),
+                          label: const Text('Remove photo'),
+                        ),
+                    ],
+                  ),
+                ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                 child: TextField(
