@@ -26,6 +26,15 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Patina uses the camera so you can attach a photo to your post.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Patina requires microphone access as part of the camera framework.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>Your location is used to show nearby posts and pin your own posts to where you are.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

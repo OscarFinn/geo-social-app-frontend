@@ -33,8 +33,14 @@ dependencies:
   # GPS
   geolocator: ^14.0.2
 
-  # Image picker
+  # Image picker (gallery — camera capture uses camerawesome)
   image_picker: ^1.2.2
+
+  # In-app camera capture
+  camerawesome: ^2.5.0
+
+  # Image resize before upload
+  flutter_image_compress: ^2.4.0
 
   # Secure token storage
   flutter_secure_storage: ^10.2.0
