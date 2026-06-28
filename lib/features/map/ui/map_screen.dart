@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/material.dart' hide Visibility;
@@ -22,6 +23,8 @@ import 'package:geo_social/core/utils/geo_utils.dart';
 import 'package:geo_social/core/navigation/panel_height_provider.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/core/navigation/panel_region.dart';
+import 'package:geo_social/core/media/image_urls.dart';
+import '../../camera/photo_capture.dart';
 import '../../posts/create_post_provider.dart';
 import '../../posts/ui/post_compose_form.dart';
 import '../clusters_provider.dart';
@@ -336,6 +339,16 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       if (mounted) {
         setState(() => _styleLoaded = true);
         _renderer?.apply(ref.read(mapSceneProvider));
+        // Centre on the user if location arrived before the style finished loading.
+        if (!_hasCentredOnUser) {
+          final pos = ref.read(locationProvider).value;
+          if (pos != null) {
+            _hasCentredOnUser = true;
+            _controller?.animateCamera(
+              CameraUpdate.newLatLngZoom(LatLng(pos.latitude, pos.longitude), 14),
+            );
+          }
+        }
       }
     } catch (e, st) {
       debugPrint('[STYLE] ERROR: $e\n$st');
@@ -646,7 +659,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
     ref.listen(locationProvider, (_, next) {
       next.whenData((pos) {
-        if (!_hasCentredOnUser && _controller != null) {
+        if (!_hasCentredOnUser && _controller != null && _styleLoaded) {
           _hasCentredOnUser = true;
           _controller!.animateCamera(
             CameraUpdate.newLatLngZoom(LatLng(pos.latitude, pos.longitude), 14),
@@ -1002,10 +1015,38 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     // direct reference. Calling notifier methods doesn't traverse the Flutter
     // ancestor chain, which would fail if the callback fires during tree teardown.
     final notifier = ref.read(createPostProvider.notifier);
+
+    // Watch only the photo slice so the form rebuilds when the camera returns
+    // or the user removes a photo, without triggering on unrelated state changes.
+    final (photo: photo, photoCleared: photoCleared) =
+        ref.watch(createPostProvider.select((s) => (photo: s.photo, photoCleared: s.photoCleared)));
+    final existingImageUrl = draft?.imageUrl;
+    final hasPhoto =
+        photo != null || (!photoCleared && existingImageUrl != null);
+
+    Widget media = const SizedBox.shrink();
+    if (photo != null) {
+      media = Image.file(File(photo.path), fit: BoxFit.contain, width: double.infinity);
+    } else if (!photoCleared && existingImageUrl != null) {
+      media = Image.network(
+        postFullUrl(existingImageUrl)!,
+        fit: BoxFit.contain,
+        width: double.infinity,
+      );
+    }
+
+    Future<void> capturePhoto() async {
+      final capture = ref.read(capturePhotoProvider);
+      final file = await capture(context);
+      if (file != null) notifier.setPhoto(file);
+    }
+
     return PostComposeForm(
-      media: const SizedBox.shrink(),
+      media: media,
       initialBody: cp.body,
       initialVisibility: cp.visibility,
+      // Baseline: had a photo at the moment the surface opened.
+      initialHasPhoto: existingImageUrl != null,
       onSaveDraft: _onSaveDraftFromCompose,
       onPublish: _onPublishFromCompose,
       onDiscard: _cancelCreate,
@@ -1017,6 +1058,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       onAdjustPin: draft == null ? _onAdjustPin : null,
       isSubmitting: ref.watch(createPostProvider.select((s) => s.submitting)),
       scrollController: scrollController,
+      // Camera controls: capture only available on fresh compose, not edit-draft.
+      onCapturePhoto: draft == null ? capturePhoto : null,
+      hasPhoto: hasPhoto,
+      onRemovePhoto: hasPhoto ? notifier.clearPhoto : null,
     );
   }
 }
