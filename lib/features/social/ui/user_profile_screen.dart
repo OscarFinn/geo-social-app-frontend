@@ -6,6 +6,7 @@ import '../relationship.dart';
 import '../user_card.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/core/auth/auth_provider.dart';
+import 'package:geo_social/core/auth/guest_gate_helper.dart';
 import '../friend_graph_provider.dart';
 import '../../profile/me_posts_provider.dart';
 import '../../profile/me_profile_provider.dart';
@@ -129,6 +130,15 @@ class _SelfProfileView extends ConsumerWidget {
                       child: IconButton(
                         icon: const Icon(Icons.delete_outline),
                         onPressed: () => stack.push(const RecentlyDeletedEntry()),
+                      ),
+                    ),
+                    Tooltip(
+                      message: 'Log out',
+                      child: IconButton(
+                        key: const Key('logout-button'),
+                        icon: const Icon(Icons.logout),
+                        onPressed: () =>
+                            ref.read(authProvider.notifier).logout(),
                       ),
                     ),
                   ],
@@ -347,8 +357,12 @@ class _FriendActionBar extends ConsumerWidget {
             message: 'Add friend',
             child: IconButton(
               icon: const Icon(Icons.person_add_outlined),
-              onPressed: () => notifier
-                  .sendRequest(UserCard(id: userId, username: username)),
+              onPressed: () async {
+                final ok = await requireAuth(ref, reason: 'add friends');
+                if (ok) {
+                  notifier.sendRequest(UserCard(id: userId, username: username));
+                }
+              },
             ),
           ),
         ],
@@ -369,7 +383,10 @@ class _FriendActionBar extends ConsumerWidget {
             child: IconButton(
               icon: const Icon(Icons.check_circle_outline),
               onPressed: incomingRequest != null
-                  ? () => notifier.acceptRequest(incomingRequest!)
+                  ? () async {
+                      final ok = await requireAuth(ref, reason: 'add friends');
+                      if (ok) notifier.acceptRequest(incomingRequest!);
+                    }
                   : null,
             ),
           ),
@@ -388,7 +405,10 @@ class _FriendActionBar extends ConsumerWidget {
             message: 'Remove friend',
             child: IconButton(
               icon: const Icon(Icons.person_remove_outlined),
-              onPressed: () => notifier.removeFriend(userId),
+              onPressed: () async {
+                final ok = await requireAuth(ref, reason: 'add friends');
+                if (ok) notifier.removeFriend(userId);
+              },
             ),
           ),
         ],

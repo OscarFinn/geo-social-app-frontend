@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/features/social/friend_request_view.dart';
 import 'package:geo_social/core/models/post.dart';
@@ -8,6 +7,7 @@ import 'package:geo_social/core/models/post_stats.dart';
 import 'package:geo_social/features/social/relationship.dart';
 import 'package:geo_social/features/social/user_card.dart';
 import 'package:geo_social/features/social/user_profile.dart';
+import 'package:geo_social/core/auth/auth_provider.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/features/social/friend_graph_provider.dart';
 import 'package:geo_social/features/social/user_profile_provider.dart';
@@ -83,6 +83,13 @@ class _FakeFriendsApi implements FriendsApi {
   Future<void> removeFriend(String userId) async {}
 }
 
+// ── Auth double ───────────────────────────────────────────────────────────────
+
+class _AuthNotifier extends AuthNotifier {
+  @override
+  AuthState? build() => const AuthState(accessToken: 'fake', userId: 'me');
+}
+
 // ── Pump helper ───────────────────────────────────────────────────────────────
 
 Future<ProviderContainer> _pump(
@@ -91,6 +98,7 @@ Future<ProviderContainer> _pump(
   _FakeFriendsApi? friendsApi,
 }) async {
   final container = ProviderContainer(overrides: [
+    authProvider.overrideWith(_AuthNotifier.new),
     usersApiProvider.overrideWithValue(usersApi),
     friendsApiProvider.overrideWithValue(friendsApi ?? _FakeFriendsApi()),
   ]);
@@ -108,8 +116,6 @@ Future<ProviderContainer> _pump(
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 void main() {
-  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
-
   group('UserSearchScreen', () {
     testWidgets('shows prompt text before any query is entered',
         (tester) async {
@@ -197,6 +203,7 @@ void main() {
       // Seed the graph with alice as an incoming request via a fake that
       // overrides getIncoming.
       final container = ProviderContainer(overrides: [
+        authProvider.overrideWith(_AuthNotifier.new),
         usersApiProvider.overrideWithValue(_FakeUsersApi(results: [alice])),
         friendsApiProvider.overrideWithValue(_IncomingFakeFriendsApi(alice)),
       ]);

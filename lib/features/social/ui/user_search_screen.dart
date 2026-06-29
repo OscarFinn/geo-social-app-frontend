@@ -5,6 +5,7 @@ import '../relationship.dart';
 import '../user_card.dart';
 import '../relationship_provider.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
+import 'package:geo_social/core/auth/guest_gate_helper.dart';
 import '../friend_graph_provider.dart';
 import '../user_search_provider.dart';
 import 'package:geo_social/core/navigation/panel_header.dart';
@@ -126,7 +127,9 @@ class _RelationshipButton extends ConsumerWidget {
       Relationship.requestReceived => IconButton(
           icon: const Icon(Icons.person_add_alt_1),
           tooltip: 'Accept request',
-          onPressed: () {
+          onPressed: () async {
+            final ok = await requireAuth(ref, reason: 'add friends');
+            if (!ok) return;
             final graph = ref.read(friendGraphProvider).value;
             final request = graph?.incoming
                 .where((r) => r.user.id == user.id)
@@ -139,8 +142,10 @@ class _RelationshipButton extends ConsumerWidget {
       Relationship.none => IconButton(
           icon: const Icon(Icons.person_add),
           tooltip: 'Add friend',
-          onPressed: () =>
-              ref.read(friendGraphProvider.notifier).sendRequest(user),
+          onPressed: () async {
+            final ok = await requireAuth(ref, reason: 'add friends');
+            if (ok) ref.read(friendGraphProvider.notifier).sendRequest(user);
+          },
         ),
     };
   }

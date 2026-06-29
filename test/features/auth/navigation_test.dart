@@ -1,7 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/app/main.dart';
 import 'package:geo_social/features/social/friend_request_view.dart';
@@ -16,7 +15,7 @@ import 'package:geo_social/core/location/location_provider.dart';
 import 'package:geo_social/features/profile/me_posts_provider.dart';
 import 'package:geo_social/features/profile/me_profile_provider.dart';
 import 'package:geo_social/features/social/user_profile_provider.dart';
-import 'package:geo_social/app/router.dart';
+import 'package:geo_social/core/auth/auth_provider.dart';
 import 'package:geo_social/features/social/ui/user_profile_screen.dart';
 import 'package:geolocator/geolocator.dart';
 
@@ -33,7 +32,22 @@ Position _pos(double lat, double lng) => Position(
       speedAccuracy: 0,
     );
 
-// ── Stubs (return immediately, no Dio timers) ─────────────────────────────────
+// ── Auth doubles ──────────────────────────────────────────────────────────────
+
+/// Immediately guest (null) — no storage restore, no HTTP.
+class _GuestNotifier extends AuthNotifier {
+  @override
+  AuthState? build() => null;
+}
+
+/// Immediately authenticated — no storage restore, no HTTP.
+class _AuthenticatedNotifier extends AuthNotifier {
+  @override
+  AuthState? build() =>
+      const AuthState(accessToken: 'test-token', userId: 'test_user');
+}
+
+// ── API stubs ─────────────────────────────────────────────────────────────────
 
 class _StubMeApi implements MeApi {
   @override
@@ -107,44 +121,20 @@ void main() {
   });
 
   group('Navigation', () {
-    // TODO: unskip when auth bypass is removed from router.dart
-    group('given an unauthenticated user', skip: true, () {
+    group('given a guest (unauthenticated) user', () {
       testWidgets(
-        'when the app launches, then the login screen is shown',
+        'when the app launches, then the map screen is shown',
         (tester) async {
           await tester.pumpWidget(
-            const ProviderScope(child: GeoSocialApp()),
+            ProviderScope(
+              overrides: [
+                authProvider.overrideWith(_GuestNotifier.new),
+              ],
+              child: const GeoSocialApp(),
+            ),
           );
           await tester.pumpAndSettle();
-          expect(find.byKey(const Key('login-screen')), findsOneWidget);
-        },
-      );
-
-      testWidgets(
-        'when the register link is tapped, then the register screen is shown',
-        (tester) async {
-          await tester.pumpWidget(
-            const ProviderScope(child: GeoSocialApp()),
-          );
-          await tester.pumpAndSettle();
-          await tester.tap(find.byKey(const Key('register-link')));
-          await tester.pumpAndSettle();
-          expect(find.byKey(const Key('register-screen')), findsOneWidget);
-        },
-      );
-
-      testWidgets(
-        'when on the register screen and the login link is tapped, then the login screen is shown',
-        (tester) async {
-          await tester.pumpWidget(
-            const ProviderScope(child: GeoSocialApp()),
-          );
-          await tester.pumpAndSettle();
-          await tester.tap(find.byKey(const Key('register-link')));
-          await tester.pumpAndSettle();
-          await tester.tap(find.byKey(const Key('login-link')));
-          await tester.pumpAndSettle();
-          expect(find.byKey(const Key('login-screen')), findsOneWidget);
+          expect(find.byKey(const Key('map-screen')), findsOneWidget);
         },
       );
     });
@@ -156,7 +146,7 @@ void main() {
           await tester.pumpWidget(
             ProviderScope(
               overrides: [
-                isAuthenticatedProvider.overrideWithValue(true),
+                authProvider.overrideWith(_AuthenticatedNotifier.new),
               ],
               child: const GeoSocialApp(),
             ),
@@ -172,7 +162,7 @@ void main() {
           await tester.pumpWidget(
             ProviderScope(
               overrides: [
-                isAuthenticatedProvider.overrideWithValue(true),
+                authProvider.overrideWith(_AuthenticatedNotifier.new),
                 locationProvider.overrideWith(
                     (ref) => Stream.value(_pos(51.5, -0.1))),
               ],
@@ -189,12 +179,10 @@ void main() {
       testWidgets(
         'when the profile FAB is tapped, then the profile panel is shown',
         (tester) async {
-          FlutterSecureStorage.setMockInitialValues(
-              {'jwt': 'token', 'user_id': 'test_user'});
           await tester.pumpWidget(
             ProviderScope(
               overrides: [
-                isAuthenticatedProvider.overrideWithValue(true),
+                authProvider.overrideWith(_AuthenticatedNotifier.new),
                 meApiProvider.overrideWithValue(_StubMeApi()),
                 mePostsApiProvider.overrideWithValue(_StubMePostsApi()),
                 friendsApiProvider.overrideWithValue(_StubFriendsApi()),

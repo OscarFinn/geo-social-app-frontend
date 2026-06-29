@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/features/social/friend_request_view.dart';
 import 'package:geo_social/features/profile/me_profile.dart';
@@ -9,6 +8,7 @@ import 'package:geo_social/core/models/post_stats.dart';
 import 'package:geo_social/features/social/relationship.dart';
 import 'package:geo_social/features/social/user_card.dart';
 import 'package:geo_social/features/social/user_profile.dart';
+import 'package:geo_social/core/auth/auth_provider.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/features/social/friend_graph_provider.dart';
 import 'package:geo_social/features/profile/me_posts_provider.dart';
@@ -146,17 +146,19 @@ class _FakeFriendsApi implements FriendsApi {
 
 // ── Pump helpers ──────────────────────────────────────────────────────────────
 
+class _AuthNotifier extends AuthNotifier {
+  @override
+  AuthState? build() => const AuthState(accessToken: 'fake', userId: _kMyId);
+}
+
 Future<ProviderContainer> _pumpSelf(
   WidgetTester tester, {
   MeProfile? meProfile,
   List<Post> ownPosts = const [],
 }) async {
-  FlutterSecureStorage.setMockInitialValues({
-    'jwt': 'token',
-    'user_id': _kMyId,
-  });
   final container = ProviderContainer(
     overrides: [
+      authProvider.overrideWith(_AuthNotifier.new),
       meApiProvider.overrideWithValue(_FakeMeApi(meProfile ?? _meProfile())),
       mePostsApiProvider
           .overrideWithValue(_FakeMePostsApi(ownPosts)),
@@ -180,12 +182,9 @@ Future<ProviderContainer> _pumpOther(
   UserProfile? profile,
   _FakeFriendsApi? friendsApi,
 }) async {
-  FlutterSecureStorage.setMockInitialValues({
-    'jwt': 'token',
-    'user_id': _kMyId,
-  });
   final container = ProviderContainer(
     overrides: [
+      authProvider.overrideWith(_AuthNotifier.new),
       meApiProvider.overrideWithValue(_FakeMeApi(_meProfile())),
       usersApiProvider.overrideWithValue(
           _FakeUsersApi(profile: profile ?? _otherProfile())),

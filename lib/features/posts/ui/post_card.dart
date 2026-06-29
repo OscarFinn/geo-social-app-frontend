@@ -5,6 +5,7 @@ import 'package:geo_social/core/models/comment.dart';
 import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/visibility.dart' as post_visibility;
 import 'package:geo_social/core/auth/auth_provider.dart';
+import 'package:geo_social/core/auth/guest_gate_helper.dart';
 import 'package:geo_social/core/media/image_urls.dart';
 import '../comments_provider.dart';
 import 'package:geo_social/core/utils/time_utils.dart';
@@ -93,8 +94,10 @@ class PostCard extends ConsumerWidget {
         Padding(
           padding: EdgeInsets.only(bottom: MediaQuery.of(context).padding.bottom),
           child: _CommentInput(
-            onSubmit: (body) =>
-                ref.read(commentsProvider(post.id).notifier).addComment(body),
+            onSubmit: (body) async {
+              final ok = await requireAuth(ref, reason: 'comment on posts');
+              if (ok) await ref.read(commentsProvider(post.id).notifier).addComment(body);
+            },
           ),
         ),
       ],

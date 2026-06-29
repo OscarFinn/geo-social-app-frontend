@@ -42,6 +42,8 @@ import '../../social/ui/friends_screen.dart';
 import '../../profile/ui/recently_deleted_screen.dart';
 import '../../social/ui/user_search_screen.dart';
 import '../../social/ui/user_profile_screen.dart';
+import 'package:geo_social/core/auth/guest_gate_helper.dart';
+import 'package:geo_social/core/auth/ui/guest_gate.dart';
 
 // Margin between the pin-placement ring and the shorter screen edge, so the
 // 50 m circle fills most of the view with a little breathing room.
@@ -491,6 +493,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   // Options-bar Save-draft: location-only draft at the placed pin.
   Future<void> _onSaveDraftFromPin() async {
     if (!_placed) return;
+    final ok = await requireAuth(ref, reason: 'save drafts');
+    if (!ok) return;
     final ll = await _pinLatLng();
     ref.read(createPostProvider.notifier).commitPin(ll.lat, ll.lng);
     try {
@@ -521,6 +525,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   // Form's onSaveDraft callback — flushes body/vis then delegates to provider.
   Future<void> _onSaveDraftFromCompose(String body, Visibility visibility) async {
+    final ok = await requireAuth(ref, reason: 'save drafts');
+    if (!ok) return;
     final n = ref.read(createPostProvider.notifier);
     n.setBody(body);
     n.setVisibility(visibility);
@@ -545,6 +551,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   // Form's onPublish callback.
   Future<void> _onPublishFromCompose(String body, Visibility visibility) async {
+    final ok = await requireAuth(ref, reason: 'publish posts');
+    if (!ok) return;
     final n = ref.read(createPostProvider.notifier);
     n.setBody(body);
     n.setVisibility(visibility);
@@ -620,8 +628,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _invalidDrop.value = null;
   }
 
-  void _openProfile() {
-    ref.read(panelStackProvider.notifier).push(const ProfileEntry());
+  Future<void> _openProfile() async {
+    final ok = await requireAuth(ref, reason: 'view your profile');
+    if (ok && mounted) ref.read(panelStackProvider.notifier).push(const ProfileEntry());
   }
 
   // ── Sheets ─────────────────────────────────────────────────────────────────
@@ -656,6 +665,15 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final createPost = ref.watch(createPostProvider);
     final active = createPost.active;
     final director = ref.watch(mapDirectorProvider);
+
+    ref.listen(sessionExpiredProvider, (_, expired) {
+      if (expired && mounted) {
+        ref.read(panelStackProvider.notifier).push(
+          const AuthGateEntry(reason: 'continue', isSessionExpired: true),
+        );
+        Future.microtask(() => ref.read(sessionExpiredProvider.notifier).reset());
+      }
+    });
 
     ref.listen(locationProvider, (_, next) {
       next.whenData((pos) {
@@ -726,6 +744,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             ref.read(mapFocusProvider.notifier)
                 .centreOnPosition(pos.latitude, pos.longitude);
           }
+        case AuthGateEntry():
+          ref.read(mapFocusProvider.notifier).clear();
         case FriendsEntry() || DraftsEntry() || RecentlyDeletedEntry() ||
               EditProfileEntry() || UserSearchEntry():
           ref.read(mapFocusProvider.notifier).clear();
@@ -939,8 +959,20 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                 child: Center(child: _buildOptionsBar()),
               ),
           ],
+          if (panelStack.isNotEmpty && panelStack.last is AuthGateEntry)
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => ref.read(panelStackProvider.notifier).pop(),
+                child: const ColoredBox(color: Color(0x80000000)),
+              ),
+            ),
           if (panelStack.isNotEmpty)
             Positioned.fill(
+              // Stable key so the sheet stays one element when the gate's scrim
+              // sibling toggles — otherwise the index shift rebuilds the sheet
+              // and double-attaches the shared _sheetController.
+              key: const ValueKey('panel-sheet'),
               child: _buildDraggablePanel(panelStack.last),
             ),
         ],
@@ -990,6 +1022,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   Widget _panelEntry(BuildContext context, PanelEntry entry, ScrollController? scrollController) {
     final myId = ref.read(authProvider)?.userId ?? '';
     return switch (entry) {
+      AuthGateEntry(:final reason, :final isSessionExpired) => GuestGate(
+          reason: reason,
+          isSessionExpired: isSessionExpired,
+          scrollController: scrollController,
+        ),
       FriendsEntry() => FriendsScreen(scrollController: scrollController),
       UserSearchEntry() => UserSearchScreen(scrollController: scrollController),
       DraftsEntry() => DraftsScreen(scrollController: scrollController),

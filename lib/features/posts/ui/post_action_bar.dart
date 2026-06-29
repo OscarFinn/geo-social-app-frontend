@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../posts_api.dart' as posts_api;
 import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/auth/auth_provider.dart';
+import 'package:geo_social/core/auth/guest_gate_helper.dart';
 import 'package:geo_social/core/stats/post_stats_provider.dart';
 import 'edit_post_sheet.dart';
 
@@ -85,8 +86,10 @@ class PostActionBar extends ConsumerWidget {
             Icons.arrow_upward,
             color: vote == 'up' ? Colors.orange : null,
           ),
-          onPressed: () =>
-              ref.read(postStatsProvider(post.id).notifier).vote('up'),
+          onPressed: () async {
+            final ok = await requireAuth(ref, reason: 'vote on posts');
+            if (ok) ref.read(postStatsProvider(post.id).notifier).vote('up');
+          },
         ),
         Text('$score'),
         IconButton(
@@ -98,8 +101,10 @@ class PostActionBar extends ConsumerWidget {
             Icons.arrow_downward,
             color: vote == 'down' ? Colors.orange : null,
           ),
-          onPressed: () =>
-              ref.read(postStatsProvider(post.id).notifier).vote('down'),
+          onPressed: () async {
+            final ok = await requireAuth(ref, reason: 'vote on posts');
+            if (ok) ref.read(postStatsProvider(post.id).notifier).vote('down');
+          },
         ),
       ],
     );

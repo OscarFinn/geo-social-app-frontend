@@ -158,6 +158,38 @@ class ClusterEntry extends PanelEntry {
   int get hashCode => Object.hash(runtimeType, seedId);
 }
 
+/// Auth gate — shown over the current surface when a guest triggers a
+/// write action or tries to reach an auth-only destination. Opens at the
+/// small detent; the host draws a scrim behind it to hold focus. Dismiss
+/// is `panelStackProvider.pop()` and leaves whatever was underneath intact.
+///
+/// All [AuthGateEntry] instances are equal so re-raising the gate while it's
+/// already on top is a no-op (panelStackProvider.push guards this).
+class AuthGateEntry extends PanelEntry {
+  const AuthGateEntry({required this.reason, this.isSessionExpired = false});
+
+  final String reason;
+
+  /// When true the gate's copy changes to "session expired" and the primary
+  /// action goes to the log-in tab rather than sign-up.
+  final bool isSessionExpired;
+
+  @override
+  List<PanelHeight> get supportedHeights => const [PanelHeight.small];
+
+  @override
+  PanelHeight get initialHeight => PanelHeight.small;
+
+  @override
+  bool get honoursRememberedHeight => false;
+
+  @override
+  bool operator ==(Object other) => other is AuthGateEntry;
+
+  @override
+  int get hashCode => runtimeType.hashCode;
+}
+
 /// The create-post compose panel. Always opens at the compose (large) detent —
 /// there is no compact peek since the pill handles the pre-compose stage.
 /// [draft] null = fresh create (pin already placed via pill); non-null =
