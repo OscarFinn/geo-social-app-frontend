@@ -74,6 +74,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   MapSceneRenderer? _renderer;
 
   final _zoomNotifier = ValueNotifier<double>(0.0);
+  final _pitchNotifier = ValueNotifier<double>(0.0);
   bool _hasCentredOnUser = false;
 
   // True while the FAB is awaiting a one-shot location fix.
@@ -112,6 +113,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   void dispose() {
     _sheetController.dispose();
     _zoomNotifier.dispose();
+    _pitchNotifier.dispose();
     _pinOffset.dispose();
     _invalidDrop.dispose();
     _invalidDropTimer?.cancel();
@@ -363,6 +365,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     if (_controller == null || !_styleLoaded) return;
     final zoom = _controller!.cameraPosition?.zoom ?? kInitialZoom;
     _zoomNotifier.value = zoom;
+    _pitchNotifier.value = _controller!.cameraPosition?.tilt ?? 0.0;
     ref.read(zoomBinProvider.notifier).update(zoomBin(zoom));
   }
 
@@ -824,10 +827,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                   ),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    child: ValueListenableBuilder<double>(
-                      valueListenable: _zoomNotifier,
-                      builder: (_, zoom, _) => Text(
-                        'z${zoom.toStringAsFixed(1)}  bin$currentZoomBin',
+                    child: ListenableBuilder(
+                      listenable: Listenable.merge([_zoomNotifier, _pitchNotifier]),
+                      builder: (_, _) => Text(
+                        'z${_zoomNotifier.value.toStringAsFixed(1)}  '
+                        'bin$currentZoomBin  '
+                        'pitch${_pitchNotifier.value.toStringAsFixed(0)}°',
                         style: const TextStyle(color: Colors.white, fontSize: 12),
                       ),
                     ),
