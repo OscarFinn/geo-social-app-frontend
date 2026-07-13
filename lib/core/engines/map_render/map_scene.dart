@@ -1,10 +1,10 @@
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
-import 'package:geo_social/core/models/discovery_cell.dart';
+import 'package:geo_social/core/models/far_cell.dart';
 
 class MapScene {
   const MapScene({
     this.clusters = const [],
-    this.discovery = const [],
+    this.far = const [],
     this.centerLat = 0,
     this.highlightIds = const {},
     this.primaryId,
@@ -16,7 +16,7 @@ class MapScene {
   });
 
   final List<MarkerCluster> clusters;
-  final List<DiscoveryCell> discovery;
+  final List<FarCell> far;
 
   // Create-post pin capture — the draggable pin and the fixed-anchor radius
   // circle it can't leave. Both null when pin capture is inactive.

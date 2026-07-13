@@ -53,8 +53,11 @@ const _invalidDropFlash = Duration(milliseconds: 800);
 typedef GetCurrentPositionFn = Future<Position> Function();
 
 final getCurrentPositionProvider = Provider<GetCurrentPositionFn>(
-  (ref) => () => Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
+  (ref) =>
+      () => Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+        ),
       ),
   name: 'getCurrentPosition',
 );
@@ -141,19 +144,19 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final bottom = MediaQuery.of(context).size.height * fraction;
     if ((bottom - _lastAppliedInsetBottom).abs() < 1.0) return;
     _lastAppliedInsetBottom = bottom;
-    _controller?.updateContentInsets(EdgeInsets.only(
-      top: MediaQuery.of(context).padding.top,
-      bottom: bottom,
-    ));
+    _controller?.updateContentInsets(
+      EdgeInsets.only(top: MediaQuery.of(context).padding.top, bottom: bottom),
+    );
   }
 
   Widget _buildDraggablePanel(PanelEntry top) {
     final remembered = ref.read(panelHeightProvider);
     final initialHeight = top.heightLocked
         ? PanelHeight.large
-        : (top.honoursRememberedHeight && top.supportedHeights.contains(remembered)
-            ? remembered
-            : top.initialHeight);
+        : (top.honoursRememberedHeight &&
+                  top.supportedHeights.contains(remembered)
+              ? remembered
+              : top.initialHeight);
 
     final midSnaps = top.supportedHeights
         .where((h) => h != top.supportedHeights.last)
@@ -167,10 +170,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       maxChildSize: PanelHeight.large.fraction,
       snap: !top.heightLocked,
       snapSizes: midSnaps,
-      builder: (_, scrollController) => PanelRegion(
-        scrollController: scrollController,
-        builder: _panelEntry,
-      ),
+      builder: (_, scrollController) =>
+          PanelRegion(scrollController: scrollController, builder: _panelEntry),
     );
   }
 
@@ -197,7 +198,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           .firstOrNull;
       final pos = ref.read(locationProvider).value;
       if (cluster == null || pos == null) return;
-      ref.read(panelStackProvider.notifier).push(
+      ref
+          .read(panelStackProvider.notifier)
+          .push(
             ClusterEntry(
               seedId: cluster.seed.id,
               memberIds: cluster.memberIds,
@@ -231,18 +234,15 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         'features': <Map<String, dynamic>>[],
       };
 
-      await c.addGeoJsonSource(kDiscoverySource, empty);
+      await c.addGeoJsonSource(kFarSource, empty);
       await c.addCircleLayer(
-        kDiscoverySource,
-        kDiscoveryLayer,
-        const CircleLayerProperties(
-          circleRadius: 16,
-          circleColor: '#888888',
-        ),
+        kFarSource,
+        kFarLayer,
+        const CircleLayerProperties(circleRadius: 16, circleColor: '#888888'),
       );
       await c.addSymbolLayer(
-        kDiscoverySource,
-        'discovery-count-layer',
+        kFarSource,
+        'far-count-layer',
         const SymbolLayerProperties(
           textField: [Expressions.get, 'range'],
           textSize: 10,
@@ -264,8 +264,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           circleColor: [
             Expressions.match,
             [Expressions.get, 'hl'],
-            2, '#E05C5C',
-            1, '#666666',
+            2,
+            '#E05C5C',
+            1,
+            '#666666',
             '#111111',
           ],
         ),
@@ -290,9 +292,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           textField: [
             Expressions.match,
             [Expressions.get, 'postType'],
-            'text_only', 'T',
-            'camera', 'C',
-            'album', 'A',
+            'text_only',
+            'T',
+            'camera',
+            'C',
+            'album',
+            'A',
             '',
           ],
           textSize: 12,
@@ -300,7 +305,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           textIgnorePlacement: true,
           textAllowOverlap: true,
         ),
-        filter: ['!', ['has', 'count']],
+        filter: [
+          '!',
+          ['has', 'count'],
+        ],
         enableInteraction: false,
       );
 
@@ -323,10 +331,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       await c.addCircleLayer(
         kPinSource,
         kPinLayer,
-        const CircleLayerProperties(
-          circleRadius: 8,
-          circleColor: '#E05C5C',
-        ),
+        const CircleLayerProperties(circleRadius: 8, circleColor: '#E05C5C'),
         enableInteraction: false,
       );
 
@@ -339,7 +344,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           if (pos != null) {
             _hasCentredOnUser = true;
             _controller?.animateCamera(
-              CameraUpdate.newLatLngZoom(LatLng(pos.latitude, pos.longitude), 14),
+              CameraUpdate.newLatLngZoom(
+                LatLng(pos.latitude, pos.longitude),
+                14,
+              ),
             );
           }
         }
@@ -377,8 +385,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   void _beginPlacement(double lat, double lng) {
     final size = MediaQuery.of(context).size;
     _ringRadiusPx = min(size.width, size.height) / 2 - _pinRingMarginPx;
-    _placementZoom = zoomForPixelRadius(kMaxPinDistanceMetres, _ringRadiusPx, lat)
-        .clamp(kMinZoom, kMaxZoom);
+    _placementZoom = zoomForPixelRadius(
+      kMaxPinDistanceMetres,
+      _ringRadiusPx,
+      lat,
+    ).clamp(kMinZoom, kMaxZoom);
     _preCaptureCamera = _controller?.cameraPosition;
     _anchorLat = lat;
     _anchorLng = lng;
@@ -493,17 +504,20 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     try {
       await ref.read(createPostProvider.notifier).saveDraft();
       if (mounted) {
-        setState(() { _placed = false; _dragging = false; });
+        setState(() {
+          _placed = false;
+          _dragging = false;
+        });
         _invalidDrop.value = null;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Saved to drafts')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Saved to drafts')));
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to save: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Failed to save: $e')));
       }
     }
   }
@@ -517,7 +531,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   }
 
   // Form's onSaveDraft callback — flushes body/vis then delegates to provider.
-  Future<void> _onSaveDraftFromCompose(String body, Visibility visibility) async {
+  Future<void> _onSaveDraftFromCompose(
+    String body,
+    Visibility visibility,
+  ) async {
     final ok = await requireAuth(ref, reason: 'save drafts');
     if (!ok) return;
     final n = ref.read(createPostProvider.notifier);
@@ -526,18 +543,21 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     try {
       await n.saveDraft();
       ref.read(panelStackProvider.notifier).pop();
-      setState(() { _placed = false; _dragging = false; });
+      setState(() {
+        _placed = false;
+        _dragging = false;
+      });
       _invalidDrop.value = null;
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Saved to drafts')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Saved to drafts')));
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to save: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Failed to save: $e')));
       }
     }
   }
@@ -560,12 +580,17 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     try {
       final id = await n.publish();
       ref.read(panelStackProvider.notifier).pop();
-      setState(() { _placed = false; _dragging = false; });
+      setState(() {
+        _placed = false;
+        _dragging = false;
+      });
       _invalidDrop.value = null;
       // Optimistically render the new post on the map (reconciled by the next
       // delta fetch), then open it — the same panel tapping its marker shows.
       if (id != null && lat != null && lng != null) {
-        ref.read(mapDataProvider.notifier).insertOptimistic(
+        ref
+            .read(mapDataProvider.notifier)
+            .insertOptimistic(
               NearPoint(
                 id: id,
                 lat: lat,
@@ -580,7 +605,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             );
         final pos = ref.read(locationProvider).value;
         if (pos != null) {
-          ref.read(panelStackProvider.notifier).push(
+          ref
+              .read(panelStackProvider.notifier)
+              .push(
                 ClusterEntry(
                   seedId: id,
                   memberIds: [id],
@@ -597,9 +624,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       // Restore snapshot so the user can retry and cancel restores the camera.
       if (isFreshCreate) _preCaptureCamera = snapshot;
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to publish: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Failed to publish: $e')));
       }
     }
   }
@@ -616,13 +643,17 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   void _cancelCreate() {
     ref.read(createPostProvider.notifier).cancel();
     ref.read(panelStackProvider.notifier).pop();
-    setState(() { _placed = false; _dragging = false; });
+    setState(() {
+      _placed = false;
+      _dragging = false;
+    });
     _invalidDrop.value = null;
   }
 
   Future<void> _openProfile() async {
     final ok = await requireAuth(ref, reason: 'view your profile');
-    if (ok && mounted) ref.read(panelStackProvider.notifier).push(const ProfileEntry());
+    if (ok && mounted)
+      ref.read(panelStackProvider.notifier).push(const ProfileEntry());
   }
 
   // ── Build ──────────────────────────────────────────────────────────────────
@@ -630,7 +661,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   @override
   Widget build(BuildContext context) {
     final apiKey = dotenv.env['MAPTILER_API_KEY']!;
-    final styleUrl = 'https://api.maptiler.com/maps/streets-v2/style.json?key=$apiKey';
+    final styleUrl =
+        'https://api.maptiler.com/maps/streets-v2/style.json?key=$apiKey';
     final panelStack = ref.watch(panelStackProvider);
     final currentZoomBin = ref.watch(zoomBinProvider);
     final createPost = ref.watch(createPostProvider);
@@ -639,10 +671,14 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
     ref.listen(sessionExpiredProvider, (_, expired) {
       if (expired && mounted) {
-        ref.read(panelStackProvider.notifier).push(
-          const AuthGateEntry(reason: 'continue', isSessionExpired: true),
+        ref
+            .read(panelStackProvider.notifier)
+            .push(
+              const AuthGateEntry(reason: 'continue', isSessionExpired: true),
+            );
+        Future.microtask(
+          () => ref.read(sessionExpiredProvider.notifier).reset(),
         );
-        Future.microtask(() => ref.read(sessionExpiredProvider.notifier).reset());
       }
     });
 
@@ -664,14 +700,18 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     ref.listen(mapDirectorProvider, (prev, director) {
       // Transition: composing → placing (user tapped "Adjust pin"). Restore the
       // placement framing; the pixel overlay resumes on the preserved _pinOffset.
-      final wasComposing = prev != null && !prev.contentVisible && prev.pinLat != null;
+      final wasComposing =
+          prev != null && !prev.contentVisible && prev.pinLat != null;
       final nowPlacing = !director.contentVisible && director.pinLat == null;
       if (wasComposing && nowPlacing) {
         // Zero insets before the isEmpty listener fires to avoid a redundant call.
         _lastAppliedInsetBottom = 0;
         _controller?.updateContentInsets(EdgeInsets.zero);
         _controller?.animateCamera(
-          CameraUpdate.newLatLngZoom(LatLng(_anchorLat, _anchorLng), _placementZoom),
+          CameraUpdate.newLatLngZoom(
+            LatLng(_anchorLat, _anchorLng),
+            _placementZoom,
+          ),
         );
         return;
       }
@@ -695,7 +735,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         _applyPanelInsets(ref.read(panelHeightProvider).fraction);
         _controller?.animateCamera(
           CameraUpdate.newLatLng(
-              LatLng(director.focalLat!, director.focalLng!)),
+            LatLng(director.focalLat!, director.focalLng!),
+          ),
         );
       }
     });
@@ -708,17 +749,23 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
       switch (top) {
         case ClusterEntry(:final seedLat, :final seedLng):
-          ref.read(mapFocusProvider.notifier).centreOnPosition(seedLat, seedLng);
+          ref
+              .read(mapFocusProvider.notifier)
+              .centreOnPosition(seedLat, seedLng);
         case ProfileEntry() || UserProfileEntry():
           final pos = ref.read(locationProvider).value;
           if (pos != null) {
-            ref.read(mapFocusProvider.notifier)
+            ref
+                .read(mapFocusProvider.notifier)
                 .centreOnPosition(pos.latitude, pos.longitude);
           }
         case AuthGateEntry():
           ref.read(mapFocusProvider.notifier).clear();
-        case FriendsEntry() || DraftsEntry() || RecentlyDeletedEntry() ||
-              EditProfileEntry() || UserSearchEntry():
+        case FriendsEntry() ||
+            DraftsEntry() ||
+            RecentlyDeletedEntry() ||
+            EditProfileEntry() ||
+            UserSearchEntry():
           ref.read(mapFocusProvider.notifier).clear();
         case CreatePostEntry(:final draft) when draft != null:
           // Edit-draft: seed provider; director picks up focal from createPost coords.
@@ -729,7 +776,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
       if (top.heightLocked) return;
       final remembered = ref.read(panelHeightProvider);
-      final target = top.honoursRememberedHeight && top.supportedHeights.contains(remembered)
+      final target =
+          top.honoursRememberedHeight &&
+              top.supportedHeights.contains(remembered)
           ? remembered
           : top.initialHeight;
       if (_sheetController.isAttached) {
@@ -762,8 +811,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         children: [
           MapLibreMap(
             styleString: styleUrl,
-            minMaxZoomPreference:
-                const MinMaxZoomPreference(kMinZoom, kMaxZoom),
+            minMaxZoomPreference: const MinMaxZoomPreference(
+              kMinZoom,
+              kMaxZoom,
+            ),
             initialCameraPosition: const CameraPosition(
               target: LatLng(51.5074, -0.1278),
               zoom: kInitialZoom,
@@ -794,14 +845,23 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
                     child: ListenableBuilder(
-                      listenable: Listenable.merge([_zoomNotifier, _pitchNotifier]),
+                      listenable: Listenable.merge([
+                        _zoomNotifier,
+                        _pitchNotifier,
+                      ]),
                       builder: (_, _) => Text(
                         'z${_zoomNotifier.value.toStringAsFixed(1)}  '
                         'bin$currentZoomBin  '
                         'pitch${_pitchNotifier.value.toStringAsFixed(0)}°',
-                        style: const TextStyle(color: Colors.white, fontSize: 12),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                        ),
                       ),
                     ),
                   ),
@@ -872,8 +932,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: const Color(0x224A90E2),
-                    border:
-                        Border.all(color: const Color(0x994A90E2), width: 1.5),
+                    border: Border.all(
+                      color: const Color(0x994A90E2),
+                      width: 1.5,
+                    ),
                   ),
                 ),
               ),
@@ -917,8 +979,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                           offset: at - const Offset(16, 16),
                           child: const Align(
                             alignment: Alignment.topLeft,
-                            child: Icon(Icons.close,
-                                size: 32, color: Color(0xFFC0392B)),
+                            child: Icon(
+                              Icons.close,
+                              size: 32,
+                              color: Color(0xFFC0392B),
+                            ),
                           ),
                         ),
                 ),
@@ -954,7 +1019,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   }
 
   Widget _buildOptionsBar() {
-    final submitting = ref.watch(createPostProvider.select((s) => s.submitting));
+    final submitting = ref.watch(
+      createPostProvider.select((s) => s.submitting),
+    );
     return Material(
       elevation: 4,
       borderRadius: BorderRadius.circular(28),
@@ -992,27 +1059,44 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     );
   }
 
-  Widget _panelEntry(BuildContext context, PanelEntry entry, ScrollController? scrollController) {
+  Widget _panelEntry(
+    BuildContext context,
+    PanelEntry entry,
+    ScrollController? scrollController,
+  ) {
     final myId = ref.read(authProvider)?.userId ?? '';
     return switch (entry) {
       AuthGateEntry(:final reason, :final isSessionExpired) => GuestGate(
-          reason: reason,
-          isSessionExpired: isSessionExpired,
-          scrollController: scrollController,
-        ),
+        reason: reason,
+        isSessionExpired: isSessionExpired,
+        scrollController: scrollController,
+      ),
       FriendsEntry() => FriendsScreen(scrollController: scrollController),
       UserSearchEntry() => UserSearchScreen(scrollController: scrollController),
       DraftsEntry() => DraftsScreen(scrollController: scrollController),
-      RecentlyDeletedEntry() => RecentlyDeletedScreen(scrollController: scrollController),
-      EditProfileEntry() => EditProfileScreen(scrollController: scrollController),
-      ProfileEntry() => UserProfileScreen(userId: myId, scrollController: scrollController),
-      UserProfileEntry(:final userId) => UserProfileScreen(userId: userId, scrollController: scrollController),
-      ClusterEntry(:final memberIds, :final lat, :final lng) =>
-        ClusterPanel(memberIds: memberIds, lat: lat, lng: lng),
+      RecentlyDeletedEntry() => RecentlyDeletedScreen(
+        scrollController: scrollController,
+      ),
+      EditProfileEntry() => EditProfileScreen(
+        scrollController: scrollController,
+      ),
+      ProfileEntry() => UserProfileScreen(
+        userId: myId,
+        scrollController: scrollController,
+      ),
+      UserProfileEntry(:final userId) => UserProfileScreen(
+        userId: userId,
+        scrollController: scrollController,
+      ),
+      ClusterEntry(:final memberIds, :final lat, :final lng) => ClusterPanel(
+        memberIds: memberIds,
+        lat: lat,
+        lng: lng,
+      ),
       CreatePostEntry(:final draft) => _buildComposeForm(
-          draft: draft,
-          scrollController: scrollController,
-        ),
+        draft: draft,
+        scrollController: scrollController,
+      ),
     };
   }
 
@@ -1028,15 +1112,22 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
     // Watch only the photo slice so the form rebuilds when the camera returns
     // or the user removes a photo, without triggering on unrelated state changes.
-    final (photo: photo, photoCleared: photoCleared) =
-        ref.watch(createPostProvider.select((s) => (photo: s.photo, photoCleared: s.photoCleared)));
+    final (photo: photo, photoCleared: photoCleared) = ref.watch(
+      createPostProvider.select(
+        (s) => (photo: s.photo, photoCleared: s.photoCleared),
+      ),
+    );
     final existingImageUrl = draft?.imageUrl;
     final hasPhoto =
         photo != null || (!photoCleared && existingImageUrl != null);
 
     Widget media = const SizedBox.shrink();
     if (photo != null) {
-      media = Image.file(File(photo.path), fit: BoxFit.contain, width: double.infinity);
+      media = Image.file(
+        File(photo.path),
+        fit: BoxFit.contain,
+        width: double.infinity,
+      );
     } else if (!photoCleared && existingImageUrl != null) {
       media = Image.network(
         postFullUrl(existingImageUrl)!,

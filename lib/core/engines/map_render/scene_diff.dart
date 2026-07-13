@@ -1,5 +1,5 @@
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
-import 'package:geo_social/core/models/discovery_cell.dart';
+import 'package:geo_social/core/models/far_cell.dart';
 
 bool clustersSame(List<MarkerCluster> a, List<MarkerCluster>? b) {
   if (b == null || a.length != b.length) return false;
@@ -15,12 +15,16 @@ bool clustersSame(List<MarkerCluster> a, List<MarkerCluster>? b) {
   return true;
 }
 
-bool discoverySame(List<DiscoveryCell> a, List<DiscoveryCell>? b) {
+bool farSame(List<FarCell> a, List<FarCell>? b) {
   if (b == null || a.length != b.length) return false;
   if (identical(a, b)) return true;
   for (var i = 0; i < a.length; i++) {
     final ca = a[i], cb = b[i];
-    if (ca.cellId != cb.cellId || ca.postCount != cb.postCount) return false;
+    if (ca.cellId != cb.cellId ||
+        ca.patina != cb.patina ||
+        ca.pulse != cb.pulse) {
+      return false;
+    }
   }
   return true;
 }

@@ -1,5 +1,5 @@
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
-import 'package:geo_social/core/models/discovery_cell.dart';
+import 'package:geo_social/core/models/far_cell.dart';
 import 'package:geo_social/core/engines/map_render/feature_builders.dart';
 import 'package:geo_social/core/engines/map_render/map_scene.dart';
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
@@ -21,7 +21,7 @@ class MapSceneRenderer {
   // Per-source applied state — updated after each successful send so a
   // partial failure leaves the next diff correct for the sources that did land.
   List<MarkerCluster> _appliedClusters = const [];
-  List<DiscoveryCell> _appliedDiscovery = const [];
+  List<FarCell> _appliedFar = const [];
   String? _appliedPrimaryId;
   Set<String> _appliedHighlightIds = const {};
   double? _appliedPinLat;
@@ -78,16 +78,14 @@ class MapSceneRenderer {
       _appliedHighlightIds = scene.highlightIds;
     }
 
-    if (!discoverySame(scene.discovery, _appliedDiscovery)) {
+    if (!farSame(scene.far, _appliedFar)) {
       await _sink.setGeoJson(
-        kDiscoverySource,
-        scene.discovery.isEmpty
+        kFarSource,
+        scene.far.isEmpty
             ? emptyFc()
-            : featureCollection([
-                for (final c in scene.discovery) discoveryFeature(c),
-              ]),
+            : featureCollection([for (final c in scene.far) farFeature(c)]),
       );
-      _appliedDiscovery = scene.discovery;
+      _appliedFar = scene.far;
     }
 
     if (scene.pinLat != _appliedPinLat || scene.pinLng != _appliedPinLng) {
@@ -107,8 +105,9 @@ class MapSceneRenderer {
         kPinRadiusSource,
         scene.pinAnchorLat == null || scene.pinAnchorLng == null
             ? emptyFc()
-            : featureCollection(
-                [pinRadiusFeature(scene.pinAnchorLat!, scene.pinAnchorLng!)]),
+            : featureCollection([
+                pinRadiusFeature(scene.pinAnchorLat!, scene.pinAnchorLng!),
+              ]),
       );
       _appliedPinAnchorLat = scene.pinAnchorLat;
       _appliedPinAnchorLng = scene.pinAnchorLng;
