@@ -1,21 +1,22 @@
+import 'dart:typed_data';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
-import 'package:geo_social/core/models/post_point.dart';
-import 'package:geo_social/core/models/post_type.dart';
-import 'package:geo_social/core/models/visibility.dart';
+import 'package:geo_social/core/models/near_point_columns.dart';
+import 'package:geo_social/core/models/far_cell.dart';
 import 'package:geo_social/features/map/cluster_index_provider.dart';
 import 'package:geo_social/features/map/clusters_provider.dart';
 import 'package:geo_social/core/filter/filter_provider.dart';
-import 'package:geo_social/features/map/detail_points_provider.dart';
+import 'package:geo_social/features/map/map_fetch_provider.dart';
 
 // ── Fake notifier ─────────────────────────────────────────────────────────────
 
-class FakeDetailPointsNotifier extends DetailPointsNotifier {
+class FakeMapNotifier extends MapNotifier {
   @override
-  DetailPointsState build() => DetailPointsState.initial();
-  void set(DetailPointsState s) => state = s;
+  MapState build() => MapState.initial();
+  void set(MapState s) => state = s;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -33,34 +34,53 @@ Position _pos(double lat, double lng) => Position(
       speedAccuracy: 0,
     );
 
-PostPoint _point({
+typedef _Row = ({String id, double lat, double lng, int score});
+
+_Row _point({
   required String id,
   double lat = 51.5,
   double lng = -0.1,
   int score = 0,
-}) =>
-    PostPoint(
-      id: id,
-      lat: lat,
-      lng: lng,
-      cell: 'cell1',
-      score: score,
-      publishedAt: DateTime.utc(2026, 1, 1),
-      visibility: Visibility.public,
-      isFriend: false,
-      isOwn: false,
-      postType: PostType.textOnly,
-    );
+}) => (id: id, lat: lat, lng: lng, score: score);
+
+/// Builds a [NearPointColumns] from test rows. Each call allocates fresh
+/// typed-data arrays, so two lists built from the same rows are equal in
+/// value but never `identical` — this is what makes the "score refresh
+/// reuses the identity fast path" test meaningful: it must reuse the same
+/// underlying arrays, not merely equal ones.
+NearPointColumns _columns(List<_Row> rows) {
+  final n = rows.length;
+  return NearPointColumns(
+    ids: [for (final r in rows) r.id],
+    lats: Float64List.fromList([for (final r in rows) r.lat]),
+    lngs: Float64List.fromList([for (final r in rows) r.lng]),
+    scores: Int32List.fromList([for (final r in rows) r.score]),
+    publishedAtTimestamps: Int64List(n),
+    flags: Uint8List(n),
+  );
+}
+
+MapState _state({
+  required List<_Row> points,
+  required Position lastFetchPosition,
+  NearPointColumns? near,
+}) => MapState(
+  near: near ?? _columns(points),
+  far: const <FarCell>[],
+  isLoading: false,
+  isSweeping: false,
+  lastFetchPosition: lastFetchPosition,
+);
 
 const _testBin = kMinZoomBin;
 
-({ProviderContainer container, FakeDetailPointsNotifier points}) _setup() {
-  final fake = FakeDetailPointsNotifier();
+({ProviderContainer container, FakeMapNotifier points}) _setup() {
+  final fake = FakeMapNotifier();
   final container = ProviderContainer(
-    overrides: [detailPointsProvider.overrideWith(() => fake)],
+    overrides: [mapDataProvider.overrideWith(() => fake)],
   );
   addTearDown(container.dispose);
-  container.read(detailPointsProvider); // initialise
+  container.read(mapDataProvider); // initialise
   return (container: container, points: fake);
 }
 
@@ -72,10 +92,9 @@ void main() {
       final (:container, :points) = _setup();
       container.listen(clustersProvider(_testBin), (_, _) {}, fireImmediately: true);
 
-      points.set(DetailPointsState(
+      points.set(_state(
         points: [_point(id: 'p1')],
         lastFetchPosition: _pos(51.5, -0.1),
-        isLoading: false,
       ));
 
       var clusterFires = 0;
@@ -90,48 +109,49 @@ void main() {
       expect(clusterFires, 0);
     });
 
-    test('score refresh with same positions returns the identical index instance', () {
+    test('score refresh with same coordinate arrays returns the identical index instance', () {
       final (:container, :points) = _setup();
       container.listen(clusterIndexProvider, (_, _) {}, fireImmediately: true);
 
-      points.set(DetailPointsState(
-        points: [_point(id: 'p1', score: 1), _point(id: 'p2', score: 2)],
-        lastFetchPosition: _pos(51.5, -0.1),
-        isLoading: false,
-      ));
+      final cols = _columns([_point(id: 'p1', score: 1), _point(id: 'p2', score: 2)]);
+      points.set(_state(points: const [], near: cols, lastFetchPosition: _pos(51.5, -0.1)));
 
       // Assert identity on .tree, not the record: record identity is
       // unspecified by the Dart spec (boxing), while KdTree is a class with
       // stable identity — and tree reuse is the contract being proven.
       final treeBefore = container.read(clusterIndexProvider)!.tree;
 
-      // Same ids, same lat/lng — only scores differ (simulated refreshScores).
-      points.set(DetailPointsState(
-        points: [_point(id: 'p1', score: 99), _point(id: 'p2', score: 2)],
-        lastFetchPosition: _pos(51.5, -0.1),
-        isLoading: false,
-      ));
+      // Same coordinate arrays (identity, not just value) — only scores
+      // differ, exactly the shape a refreshScores emission produces via
+      // MapNotifier._applyScores.
+      final rescored = NearPointColumns(
+        ids: cols.ids,
+        lats: cols.lats,
+        lngs: cols.lngs,
+        scores: Int32List.fromList([99, 2]),
+        publishedAtTimestamps: cols.publishedAtTimestamps,
+        flags: cols.flags,
+      );
+      points.set(_state(points: const [], near: rescored, lastFetchPosition: _pos(51.5, -0.1)));
 
       final treeAfter = container.read(clusterIndexProvider)!.tree;
       expect(identical(treeBefore, treeAfter), isTrue);
     });
 
-    test('new list with a moved point rebuilds the index', () {
+    test('new columns with a moved point rebuilds the index', () {
       final (:container, :points) = _setup();
       container.listen(clusterIndexProvider, (_, _) {}, fireImmediately: true);
 
-      points.set(DetailPointsState(
+      points.set(_state(
         points: [_point(id: 'p1', lat: 51.5, lng: -0.1)],
         lastFetchPosition: _pos(51.5, -0.1),
-        isLoading: false,
       ));
 
       final treeBefore = container.read(clusterIndexProvider)!.tree;
 
-      points.set(DetailPointsState(
+      points.set(_state(
         points: [_point(id: 'p1', lat: 51.501, lng: -0.1)], // position changed
         lastFetchPosition: _pos(51.501, -0.1),
-        isLoading: false,
       ));
 
       final treeAfter = container.read(clusterIndexProvider)!.tree;
@@ -150,10 +170,9 @@ void main() {
         fireImmediately: false,
       );
 
-      points.set(DetailPointsState(
+      points.set(_state(
         points: [_point(id: 'p1')],
         lastFetchPosition: _pos(51.5, -0.1),
-        isLoading: false,
       ));
 
       // Read both bins — neither should trigger an additional index build.

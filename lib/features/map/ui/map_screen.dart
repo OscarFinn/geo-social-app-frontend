@@ -12,9 +12,8 @@ import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
 import 'package:geo_social/core/engines/map_render/map_scene_renderer.dart';
 import 'package:geo_social/core/engines/map_render/radius_expression.dart';
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
-import 'package:geo_social/core/models/discovery_cell.dart';
+import 'package:geo_social/core/models/near_point.dart';
 import 'package:geo_social/core/models/post.dart';
-import 'package:geo_social/core/models/post_point.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/core/location/location_provider.dart';
@@ -28,10 +27,9 @@ import '../../camera/photo_capture.dart';
 import '../../posts/create_post_provider.dart';
 import '../../posts/ui/post_compose_form.dart';
 import '../clusters_provider.dart';
-import '../discovery_provider.dart';
+import '../map_fetch_provider.dart';
 import '../map_scene_provider.dart';
 import '../zoom_bin_provider.dart';
-import '../detail_points_provider.dart';
 import '../map_director_provider.dart';
 import '../map_focus_provider.dart';
 import './cluster_panel.dart';
@@ -191,14 +189,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   ) {
     if (ref.read(createPostProvider).active) return;
 
-    if (layerId == kDiscoveryLayer) {
-      final match = ref
-          .read(discoveryProvider)
-          .value
-          ?.where((c) => c.cellId == id)
-          .firstOrNull;
-      if (match != null) _showOutOfRangeSheet(match);
-    }
     if (layerId == kClustersLayer) {
       final bin = ref.read(zoomBinProvider);
       final cluster = ref
@@ -575,12 +565,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       // Optimistically render the new post on the map (reconciled by the next
       // delta fetch), then open it — the same panel tapping its marker shows.
       if (id != null && lat != null && lng != null) {
-        ref.read(detailPointsProvider.notifier).insertOptimistic(
-              PostPoint(
+        ref.read(mapDataProvider.notifier).insertOptimistic(
+              NearPoint(
                 id: id,
                 lat: lat,
                 lng: lng,
-                cell: '',
                 score: 0,
                 publishedAt: DateTime.now().toUtc(),
                 visibility: visibility,
@@ -634,27 +623,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   Future<void> _openProfile() async {
     final ok = await requireAuth(ref, reason: 'view your profile');
     if (ok && mounted) ref.read(panelStackProvider.notifier).push(const ProfileEntry());
-  }
-
-  // ── Sheets ─────────────────────────────────────────────────────────────────
-
-  void _showOutOfRangeSheet(DiscoveryCell cluster) {
-    showModalBottomSheet(
-      context: context,
-      builder: (_) => Padding(
-        padding: const EdgeInsets.fromLTRB(24, 24, 24, 48),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('${discoveryCountRange(cluster.postCount)} posts here',
-                style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 8),
-            Text('Get within ${kDetailRadiusMetres.toStringAsFixed(0)}m to read them.'),
-          ],
-        ),
-      ),
-    );
   }
 
   // ── Build ──────────────────────────────────────────────────────────────────

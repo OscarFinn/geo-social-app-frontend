@@ -5,7 +5,7 @@ import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_stats.dart';
 import 'package:geo_social/core/models/post_type.dart';
-import 'package:geo_social/core/models/post_point.dart';
+import 'package:geo_social/core/models/near_point.dart';
 import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/features/map/clusters_provider.dart';
 import 'package:geo_social/features/map/zoom_bin_provider.dart';
@@ -34,11 +34,10 @@ class _FakeClusterSnippetsApi implements ClusterSnippetsApi {
 }
 
 MarkerCluster _cluster(String seedId) => MarkerCluster(
-      seed: PostPoint(
+      seed: NearPoint(
         id: seedId,
         lat: 51.5,
         lng: -0.1,
-        cell: 'cell',
         score: 0,
         publishedAt: DateTime(2026, 1, 1),
         visibility: Visibility.public,

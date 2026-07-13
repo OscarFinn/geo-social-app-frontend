@@ -1,4 +1,4 @@
-import 'package:geo_social/core/models/post_point.dart';
+import 'package:geo_social/core/models/near_point.dart';
 
 /// One rendered cluster marker emitted by the greedy pass.
 ///
@@ -19,7 +19,7 @@ class MarkerCluster {
   });
 
   /// Highest-ranked member; the marker is drawn at its location.
-  final PostPoint seed;
+  final NearPoint seed;
 
   /// Number of members, including the seed.
   final int count;

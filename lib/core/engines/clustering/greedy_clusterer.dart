@@ -2,7 +2,8 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:geo_social/core/observability/instrumentation.dart';
-import 'package:geo_social/core/models/post_point.dart';
+import 'package:geo_social/core/models/near_point.dart';
+import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/engines/clustering/kd_tree.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/clustering/projection.dart';
@@ -34,7 +35,7 @@ extension ClusterIndexGeometry on ClusterIndex {
 /// Traversal order and reverse-lookup for rank-seeded greedy.
 typedef RankOrder = ({
   List<int> order, // rank position → point index (highest-ranked first)
-  List<int> rank,  // point index → rank position
+  List<int> rank, // point index → rank position
 });
 
 // ── Split functions ───────────────────────────────────────────────────────────
@@ -42,16 +43,16 @@ typedef RankOrder = ({
 /// Builds a [ClusterIndex] from [points] projected about ([centerLat],
 /// [centerLng]). Callers must ensure [points] is non-empty.
 ClusterIndex buildClusterIndex(
-  List<PostPoint> points,
+  NearPointColumns points,
   double centerLat,
   double centerLng,
 ) {
   final proj = LocalProjection(centerLat, centerLng);
-  final n = points.length;
+  final n = points.ids.length;
   final coords = span('cluster.project', () {
     final buf = Float64List(n * 2);
     for (var i = 0; i < n; i++) {
-      final p = proj.project(points[i].lat, points[i].lng);
+      final p = proj.project(points.lats[i], points.lngs[i]);
       buf[2 * i] = p.x;
       buf[2 * i + 1] = p.y;
     }
@@ -63,16 +64,16 @@ ClusterIndex buildClusterIndex(
 
 /// Builds rank traversal order for [points] under [sort].
 /// Callers must ensure [points] is non-empty.
-RankOrder buildRankOrder(List<PostPoint> points, ClusterSort sort) {
+RankOrder buildRankOrder(NearPointColumns points, ClusterSort sort) {
   return span('cluster.sort', () {
-    final n = points.length;
+    final n = points.ids.length;
     // Pre-extract sort keys into typed arrays to avoid per-comparison
     // DateTime method dispatch over the full list.
     final epochs = Int64List(n);
     final scores = Int32List(n);
     for (var i = 0; i < n; i++) {
-      epochs[i] = points[i].publishedAt.microsecondsSinceEpoch;
-      scores[i] = points[i].score;
+      epochs[i] = points.publishedAtTimestamps[i];
+      scores[i] = points.scores[i];
     }
     final o = List<int>.generate(n, (i) => i)
       ..sort((a, b) {
@@ -86,7 +87,7 @@ RankOrder buildRankOrder(List<PostPoint> points, ClusterSort sort) {
             final byEpoch = epochs[b].compareTo(epochs[a]);
             if (byEpoch != 0) return byEpoch;
         }
-        return points[a].id.compareTo(points[b].id);
+        return points.ids[a].compareTo(points.ids[b]);
       });
     final r = List<int>.filled(n, 0);
     for (var pos = 0; pos < n; pos++) {
@@ -99,13 +100,13 @@ RankOrder buildRankOrder(List<PostPoint> points, ClusterSort sort) {
 /// Greedy pass over a pre-built [index] and [rankOrder].
 /// Callers must ensure [points] is non-empty and consistent with [index].
 List<MarkerCluster> greedyCluster({
-  required List<PostPoint> points,
+  required NearPointColumns points,
   required ClusterIndex index,
   required RankOrder rankOrder,
   required double radiusMetres,
 }) {
   return span('cluster.greedy', () {
-    final n = points.length;
+    final n = points.ids.length;
     final claimed = List<bool>.filled(n, false);
     final clusters = <MarkerCluster>[];
 
@@ -128,13 +129,15 @@ List<MarkerCluster> greedyCluster({
         if (dSq > maxSq) maxSq = dSq;
       }
 
-      clusters.add(MarkerCluster(
-        seed: points[seedIdx],
-        count: members.length,
-        radiusMetres: radiusMetres,
-        spread: maxSq == 0 ? 0 : sqrt(maxSq),
-        memberIds: [for (final idx in members) points[idx].id],
-      ));
+      clusters.add(
+        MarkerCluster(
+          seed: NearPoint.fromColumns(points, seedIdx),
+          count: members.length,
+          radiusMetres: radiusMetres,
+          spread: maxSq == 0 ? 0 : sqrt(maxSq),
+          memberIds: [for (final idx in members) points.ids[idx]],
+        ),
+      );
     }
     return clusters;
   });
@@ -155,14 +158,19 @@ List<MarkerCluster> greedyCluster({
 /// Pure and deterministic: the sort is a total order (id tiebreak), so identical
 /// input yields identical clusters.
 List<MarkerCluster> clusterPoints({
-  required List<PostPoint> points,
+  required NearPointColumns points,
   required double centerLat,
   required double centerLng,
   required double radiusMetres,
   required ClusterSort sort,
 }) {
-  if (points.isEmpty) return const [];
+  if (points.ids.isEmpty) return const [];
   final index = buildClusterIndex(points, centerLat, centerLng);
   final order = buildRankOrder(points, sort);
-  return greedyCluster(points: points, index: index, rankOrder: order, radiusMetres: radiusMetres);
+  return greedyCluster(
+    points: points,
+    index: index,
+    rankOrder: order,
+    radiusMetres: radiusMetres,
+  );
 }

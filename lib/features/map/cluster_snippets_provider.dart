@@ -25,8 +25,7 @@ class _HttpClusterSnippetsApi implements ClusterSnippetsApi {
     List<String> ids, {
     required double lat,
     required double lng,
-  }) =>
-      posts_api.getPostsByIds(ids, lat: lat, lng: lng);
+  }) => posts_api.getPostsByIds(ids, lat: lat, lng: lng);
 }
 
 final clusterSnippetsApiProvider = Provider<ClusterSnippetsApi>(
@@ -77,9 +76,9 @@ class ClusterSnippetsNotifier extends AsyncNotifier<Map<String, Post>> {
 
 final clusterSnippetsProvider =
     AsyncNotifierProvider<ClusterSnippetsNotifier, Map<String, Post>>(
-  ClusterSnippetsNotifier.new,
-  name: 'seedPreviews',
-);
+      ClusterSnippetsNotifier.new,
+      name: 'seedPreviews',
+    );
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 

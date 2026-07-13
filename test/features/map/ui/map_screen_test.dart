@@ -1,63 +1,70 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
-import 'package:geo_social/core/models/discovery_cell.dart';
-import 'package:geo_social/core/filter/filter_state.dart';
-import 'package:geo_social/core/models/post_point.dart';
+import 'package:geo_social/core/codec/wire_types.dart';
+import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/navigation/panel_height_provider.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
-import 'package:geo_social/features/map/discovery_fetch_provider.dart';
 import 'package:geo_social/core/location/location_provider.dart';
 import 'package:geo_social/features/posts/create_post_provider.dart';
-import 'package:geo_social/features/map/detail_points_provider.dart';
+import 'package:geo_social/features/map/map_api.dart';
+import 'package:geo_social/features/map/map_fetch_provider.dart';
 import 'package:geo_social/features/map/ui/map_screen.dart';
 
 import '../../../support/fixtures.dart';
 
-class _NullDetailPointsApi implements DetailPointsApi {
-  static final _now = DateTime.utc(2026);
-  @override
-  Future<({List<PostPoint> points, DateTime snapshotAt})> getPoints(
-          {required double lat, required double lng, required FilterState filter}) async =>
-      (points: <PostPoint>[], snapshotAt: _now);
-  @override
-  Future<({List<PostPoint> upserts, List<String> removedIds, DateTime snapshotAt})>
-      getPointsChanged(
-              {required double lat,
-              required double lng,
-              required double prevLat,
-              required double prevLng,
-              required DateTime since,
-              required FilterState filter}) async =>
-          (upserts: <PostPoint>[], removedIds: <String>[], snapshotAt: _now);
-  @override
-  Future<({List<({String id, int score})> stats, DateTime snapshotAt})> getPointsStats(
-          {required double lat,
-          required double lng,
-          required DateTime since,
-          required FilterState filter}) async =>
-      (stats: <({String id, int score})>[], snapshotAt: _now);
-}
+/// Resolves every call immediately with an empty payload — the widget tests
+/// below only need the sweep to settle without touching the network.
+class _NullMapApi implements MapApi {
+  static final _header = MapWireHeader(
+    version: 4,
+    baseLat: 0,
+    baseLng: 0,
+    baseTime: 0,
+    latScale: 1,
+    lngScale: 1,
+  );
 
-class _NullDiscoveryApi implements DiscoveryApi {
-  static final _now = DateTime.utc(2026);
   @override
-  Future<({List<DiscoveryCell> clusters, DateTime snapshotAt})> getDiscovery(
-          {required double lat, required double lng, required FilterState filter}) async =>
-      (clusters: <DiscoveryCell>[], snapshotAt: _now);
+  Future<MapResult> getMap({
+    required double lat,
+    required double lng,
+    double? inner,
+    double? outer,
+    CancelToken? cancelToken,
+  }) async => MapResult(
+    header: _header,
+    near: NearPointColumns.empty,
+    far: const [],
+    payloadBytes: 0,
+  );
+
   @override
-  Future<({List<DiscoveryCell> changed, List<String> removedCellIds, DateTime snapshotAt})>
-      getDiscoveryChanged(
-              {required double lat,
-              required double lng,
-              required double prevLat,
-              required double prevLng,
-              required DateTime since,
-              required FilterState filter}) async =>
-          (changed: <DiscoveryCell>[], removedCellIds: <String>[], snapshotAt: _now);
+  Future<MapDeltaResult> getMapDelta({
+    required double lat,
+    required double lng,
+    required double prevLat,
+    required double prevLng,
+    required DateTime since,
+    double? inner,
+    double? outer,
+    CancelToken? cancelToken,
+  }) async => MapDeltaResult(
+    header: _header,
+    near: NearPointColumns.empty,
+    payloadBytes: 0,
+  );
+
+  @override
+  Future<MapStatsResult> getMapStats({
+    required double lat,
+    required double lng,
+    required DateTime since,
+  }) async => const MapStatsResult(baseTime: 0, payloadBytes: 0);
 }
 
 Position _pos(double lat, double lng) => Position(
@@ -78,8 +85,7 @@ ProviderContainer _containerWithLocation(double lat, double lng) {
   final c = ProviderContainer(overrides: [
     getCurrentPositionProvider.overrideWithValue(() async => _pos(lat, lng)),
     locationProvider.overrideWith((ref) => Stream.value(_pos(lat, lng))),
-    detailPointsApiProvider.overrideWithValue(_NullDetailPointsApi()),
-    discoveryApiProvider.overrideWithValue(_NullDiscoveryApi()),
+    mapApiProvider.overrideWithValue(_NullMapApi()),
   ]);
   addTearDown(c.dispose);
   return c;

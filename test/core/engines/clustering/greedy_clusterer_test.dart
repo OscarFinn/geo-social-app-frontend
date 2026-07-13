@@ -1,12 +1,11 @@
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/clustering/greedy_clusterer.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/clustering/projection.dart';
-import 'package:geo_social/core/models/post_point.dart';
-import 'package:geo_social/core/models/post_type.dart';
-import 'package:geo_social/core/models/visibility.dart';
+import 'package:geo_social/core/models/near_point_columns.dart';
 
 // All fixtures are placed relative to this centre, and the clusterer is given
 // the same centre, so a point built at (east, north) metres projects back to
@@ -16,34 +15,54 @@ const _baseLng = -0.12;
 final double _mPerDegLat = 6378137.0 * pi / 180;
 final double _mPerDegLng = _mPerDegLat * cos(_baseLat * pi / 180);
 
-PostPoint _pt(
+typedef _Row = ({String id, double lat, double lng, int score, int publishedAtUnix});
+
+_Row _pt(
   String id, {
   required double east,
   required double north,
   int score = 0,
   DateTime? published,
 }) {
-  return PostPoint(
+  return (
     id: id,
     lat: _baseLat + north / _mPerDegLat,
     lng: _baseLng + east / _mPerDegLng,
-    cell: 'cell-$id',
     score: score,
-    publishedAt: published ?? DateTime(2026, 1, 1),
-    visibility: Visibility.public,
-    isFriend: false,
-    isOwn: false,
-    postType: PostType.textOnly,
+    publishedAtUnix:
+        (published ?? DateTime(2026, 1, 1)).millisecondsSinceEpoch ~/ 1000,
+  );
+}
+
+/// Builds a [NearPointColumns] from test rows; every row is public,
+/// not-friend, not-own, text-only (all-zero flags) — irrelevant to these
+/// geometry/ranking tests.
+NearPointColumns _columns(List<_Row> rows) {
+  final n = rows.length;
+  final ids = [for (final r in rows) r.id];
+  final lats = Float64List.fromList([for (final r in rows) r.lat]);
+  final lngs = Float64List.fromList([for (final r in rows) r.lng]);
+  final scores = Int32List.fromList([for (final r in rows) r.score]);
+  final published = Int64List.fromList([
+    for (final r in rows) r.publishedAtUnix,
+  ]);
+  return NearPointColumns(
+    ids: ids,
+    lats: lats,
+    lngs: lngs,
+    scores: scores,
+    publishedAtTimestamps: published,
+    flags: Uint8List(n),
   );
 }
 
 List<MarkerCluster> _cluster(
-  List<PostPoint> points, {
+  List<_Row> points, {
   required double radiusMetres,
   ClusterSort sort = ClusterSort.score,
 }) {
   return clusterPoints(
-    points: points,
+    points: _columns(points),
     centerLat: _baseLat,
     centerLng: _baseLng,
     radiusMetres: radiusMetres,
@@ -218,7 +237,7 @@ void main() {
       final rng = Random(7);
       final proj = LocalProjection(_baseLat, _baseLng);
 
-      double distById(String a, String b, List<PostPoint> pts) {
+      double distById(String a, String b, List<_Row> pts) {
         final pa = pts.firstWhere((p) => p.id == a);
         final pb = pts.firstWhere((p) => p.id == b);
         final ea = proj.project(pa.lat, pa.lng);
@@ -228,7 +247,7 @@ void main() {
 
       for (var trial = 0; trial < 30; trial++) {
         final n = rng.nextInt(60);
-        final points = List<PostPoint>.generate(
+        final points = List<_Row>.generate(
           n,
           (i) => _pt(
             'p$i',
@@ -279,7 +298,7 @@ void main() {
   group('clusterPoints — determinism', () {
     test('same input produces identical output on repeated calls', () {
       final rng = Random(99);
-      final points = List<PostPoint>.generate(
+      final points = List<_Row>.generate(
         50,
         (i) => _pt(
           'p$i',

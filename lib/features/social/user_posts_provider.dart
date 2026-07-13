@@ -4,7 +4,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/location/location_provider.dart';
 import 'package:geo_social/core/stats/post_stats_provider.dart';
-import '../map/detail_points_provider.dart' show kDetailRadiusMetres;
+import '../map/map_fetch_provider.dart' show kNearRadius;
 import './user_profile_provider.dart';
 
 class UserPostsNotifier extends AsyncNotifier<List<Post>> {
@@ -29,8 +29,8 @@ class UserPostsNotifier extends AsyncNotifier<List<Post>> {
             pos.latitude, pos.longitude, a.lat, a.lng);
         final bDist = Geolocator.distanceBetween(
             pos.latitude, pos.longitude, b.lat, b.lng);
-        final aIn = aDist <= kDetailRadiusMetres;
-        final bIn = bDist <= kDetailRadiusMetres;
+        final aIn = aDist <= kNearRadius;
+        final bIn = bDist <= kNearRadius;
         if (aIn == bIn) return 0;
         return aIn ? -1 : 1;
       });

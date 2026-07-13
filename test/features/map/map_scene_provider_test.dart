@@ -2,22 +2,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
-import 'package:geo_social/core/models/discovery_cell.dart';
-import 'package:geo_social/core/models/post_point.dart';
+import 'package:geo_social/core/models/near_point.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/features/map/clusters_provider.dart';
-import 'package:geo_social/features/map/discovery_provider.dart';
 import 'package:geo_social/features/map/map_scene_provider.dart';
 import 'package:geo_social/features/posts/create_post_provider.dart';
-import 'package:geo_social/features/map/detail_points_provider.dart';
+import 'package:geo_social/features/map/map_fetch_provider.dart';
 
 // ── Fakes ─────────────────────────────────────────────────────────────────────
 
-class _FakeDetailPointsNotifier extends DetailPointsNotifier {
+class _FakeMapNotifier extends MapNotifier {
   @override
-  DetailPointsState build() => DetailPointsState.initial();
+  MapState build() => MapState.initial();
 }
 
 class _MutableClusters extends Notifier<List<MarkerCluster>> {
@@ -31,11 +29,10 @@ final _mutableClustersProvider =
 
 // ── Data helpers ──────────────────────────────────────────────────────────────
 
-PostPoint _point(String id) => PostPoint(
+NearPoint _point(String id) => NearPoint(
       id: id,
       lat: 51.5,
       lng: -0.1,
-      cell: 'c1',
       score: 0,
       publishedAt: DateTime.utc(2026, 1, 1),
       visibility: Visibility.public,
@@ -52,21 +49,15 @@ MarkerCluster _cluster(String id) => MarkerCluster(
       memberIds: [id],
     );
 
-DiscoveryCell _cell(String cellId) =>
-    DiscoveryCell(cellId: cellId, postCount: 3, friendCount: 0, lat: 51.5, lng: -0.1);
-
 // ── Container factory ─────────────────────────────────────────────────────────
 
-({ProviderContainer container, _MutableClusters clusters}) _setup({
-  List<DiscoveryCell> discovery = const [],
-}) {
+({ProviderContainer container, _MutableClusters clusters}) _setup() {
   final fakeClusters = _MutableClusters();
 
   final container = ProviderContainer(overrides: [
     _mutableClustersProvider.overrideWith(() => fakeClusters),
     clustersProvider.overrideWith((ref, bin) => ref.watch(_mutableClustersProvider)),
-    discoveryProvider.overrideWithValue(AsyncData(discovery)),
-    detailPointsProvider.overrideWith(() => _FakeDetailPointsNotifier()),
+    mapDataProvider.overrideWith(() => _FakeMapNotifier()),
   ]);
 
   addTearDown(container.dispose);
@@ -80,17 +71,14 @@ void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
   group('mapSceneProvider', () {
-    test('scene contains clusters and discovery', () async {
-      final (:container, :clusters) = _setup(
-        discovery: [_cell('d1')],
-      );
+    test('scene contains clusters', () async {
+      final (:container, :clusters) = _setup();
 
       clusters.set([_cluster('p1'), _cluster('p2')]);
       await pumpEventQueue();
 
       final scene = container.read(mapSceneProvider);
       expect(scene.clusters, hasLength(2));
-      expect(scene.discovery, hasLength(1));
     });
 
     test('cluster update notifies mapSceneProvider', () async {
@@ -107,8 +95,8 @@ void main() {
     });
 
     group('create-post surface active', () {
-      test('placing (no panel) → clusters and discovery cleared, no pin in scene', () {
-        final (:container, :clusters) = _setup(discovery: [_cell('d1')]);
+      test('placing (no panel) → clusters cleared, no pin in scene', () {
+        final (:container, :clusters) = _setup();
         clusters.set([_cluster('p1')]);
         expect(container.read(mapSceneProvider).clusters, hasLength(1));
 
@@ -116,13 +104,12 @@ void main() {
 
         final scene = container.read(mapSceneProvider);
         expect(scene.clusters, isEmpty);
-        expect(scene.discovery, isEmpty);
         expect(scene.pinLat, isNull);
         expect(scene.pinLng, isNull);
       });
 
       test('composing (panel open, pin committed) → pin shown, clusters still cleared', () {
-        final (:container, :clusters) = _setup(discovery: [_cell('d1')]);
+        final (:container, :clusters) = _setup();
         clusters.set([_cluster('p1')]);
 
         container.read(createPostProvider.notifier).beginCreate();
@@ -131,13 +118,12 @@ void main() {
 
         final scene = container.read(mapSceneProvider);
         expect(scene.clusters, isEmpty);
-        expect(scene.discovery, isEmpty);
         expect(scene.pinLat, 51.5);
         expect(scene.pinLng, -0.1);
       });
 
-      test('cancel restores clusters + discovery', () {
-        final (:container, :clusters) = _setup(discovery: [_cell('d1')]);
+      test('cancel restores clusters', () {
+        final (:container, :clusters) = _setup();
         clusters.set([_cluster('p1')]);
         final notifier = container.read(createPostProvider.notifier);
         notifier.beginCreate();
@@ -146,7 +132,6 @@ void main() {
         notifier.cancel();
         final scene = container.read(mapSceneProvider);
         expect(scene.clusters, hasLength(1));
-        expect(scene.discovery, hasLength(1));
       });
     });
   });

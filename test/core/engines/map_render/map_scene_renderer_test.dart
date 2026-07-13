@@ -4,7 +4,7 @@ import 'package:geo_social/core/engines/map_render/map_scene.dart';
 import 'package:geo_social/core/engines/map_render/map_scene_renderer.dart';
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
 import 'package:geo_social/core/models/discovery_cell.dart';
-import 'package:geo_social/core/models/post_point.dart';
+import 'package:geo_social/core/models/near_point.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
 
@@ -21,11 +21,10 @@ class _RecordingGeoJsonSink implements GeoJsonSink {
 
 // ── Data helpers ──────────────────────────────────────────────────────────────
 
-PostPoint _pp(String id) => PostPoint(
+NearPoint _pp(String id) => NearPoint(
       id: id,
       lat: 51.5,
       lng: -0.1,
-      cell: 'c',
       score: 0,
       publishedAt: DateTime.utc(2026),
       visibility: Visibility.public,

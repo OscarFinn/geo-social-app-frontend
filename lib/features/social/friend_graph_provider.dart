@@ -6,7 +6,7 @@ import './friend_request_view.dart';
 import './relationship.dart';
 import './user_card.dart';
 import '../profile/me_profile_provider.dart';
-import '../map/detail_points_provider.dart';
+import '../map/map_fetch_provider.dart';
 
 abstract class FriendsApi {
   Future<List<UserCard>> getFriends();
@@ -161,7 +161,7 @@ class FriendGraphNotifier extends AsyncNotifier<FriendGraph> {
   // to the client and can't be derived locally.
   void _invalidateAfterFriendshipChange() {
     ref.invalidate(meProfileProvider);
-    ref.invalidate(detailPointsProvider);
+    ref.invalidate(mapDataProvider);
   }
 }
 

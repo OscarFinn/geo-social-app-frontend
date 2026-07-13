@@ -4,7 +4,6 @@ import 'package:geo_social/core/engines/clustering/greedy_clusterer.dart';
 import 'package:geo_social/core/engines/map_render/map_scene.dart';
 import './cluster_index_provider.dart';
 import './clusters_provider.dart';
-import './discovery_provider.dart';
 import './map_director_provider.dart';
 import './zoom_bin_provider.dart';
 import './cluster_snippets_provider.dart';
@@ -17,8 +16,8 @@ final mapSceneProvider = Provider<MapScene>(
   (ref) {
     final director = ref.watch(mapDirectorProvider);
 
-    // During the create-post surface the director hides clusters/discovery to
-    // cut visual noise. During placement the pin is a pixel overlay, so the
+    // During the create-post surface the director hides clusters to cut
+    // visual noise. During placement the pin is a pixel overlay, so the
     // scene is fully empty. During compose the committed pin is a map feature
     // (pinLat/pinLng are non-null) so the renderer shows it above the cleared
     // cluster layer without the form needing a grey location header.
@@ -38,7 +37,6 @@ final mapSceneProvider = Provider<MapScene>(
     };
     return MapScene(
       clusters: ref.watch(clustersProvider(bin)),
-      discovery: ref.watch(discoveryProvider).value ?? const [],
       centerLat: centerLat,
       highlightIds: director.highlightIds,
       primaryId: director.primaryId,
