@@ -1,4 +1,4 @@
-import 'package:geo_social/core/codec/wire_types.dart';
+import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
 
@@ -34,7 +34,10 @@ class NearPoint {
     lat: cols.lats[i],
     lng: cols.lngs[i],
     score: cols.scores[i],
-    publishedAt: DateTime(cols.publishedAtTimestamps[i]),
+    publishedAt: DateTime.fromMillisecondsSinceEpoch(
+      cols.publishedAtTimestamps[i] * 1000,
+      isUtc: true,
+    ),
     postType: cols.postType(i),
     visibility: cols.visibility(i),
     isFriend: cols.isFriend(i),

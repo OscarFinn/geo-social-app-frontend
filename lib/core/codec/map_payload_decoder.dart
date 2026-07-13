@@ -10,6 +10,7 @@ import 'byte_reader.dart';
 import 'wire_types.dart';
 import 'codec_error.dart';
 import 'dart:typed_data';
+import 'package:geo_social/core/models/near_point_columns.dart';
 
 const int sectionNearPoints = 1;
 const int sectionFarCells = 2;

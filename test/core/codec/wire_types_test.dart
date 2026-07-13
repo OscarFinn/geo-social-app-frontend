@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geo_social/core/codec/wire_types.dart';
+import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
 

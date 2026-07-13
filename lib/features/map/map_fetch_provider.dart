@@ -19,6 +19,7 @@ import 'package:geo_social/core/codec/wire_types.dart';
 import 'package:geo_social/core/location/location_provider.dart';
 import 'package:geo_social/core/models/far_cell.dart';
 import 'package:geo_social/core/models/near_point.dart';
+import 'package:geo_social/core/models/near_point_columns.dart';
 import './band_planner.dart';
 import './map_api.dart';
 

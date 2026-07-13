@@ -9,6 +9,7 @@ import 'package:geo_social/core/codec/wire_types.dart';
 import 'package:geo_social/core/location/location_provider.dart';
 import 'package:geo_social/core/models/far_cell.dart';
 import 'package:geo_social/core/models/near_point.dart';
+import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/features/map/band_planner.dart';

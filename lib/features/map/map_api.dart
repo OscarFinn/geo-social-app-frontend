@@ -12,6 +12,7 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:geo_social/core/codec/map_payload_decoder.dart';
 import 'package:geo_social/core/codec/wire_types.dart';
 import 'package:geo_social/core/models/far_cell.dart';
+import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/network/client.dart';
 import 'package:geo_social/core/utils/h3_utils.dart' as h3_utils;
 
