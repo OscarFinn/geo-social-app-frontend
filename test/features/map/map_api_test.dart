@@ -15,8 +15,9 @@ import '../../support/codec_fixtures.dart';
 /// receives, and records the request so a test can assert on the exact
 /// query-param names sent.
 class _FixtureAdapter implements HttpClientAdapter {
-  _FixtureAdapter(this.bytes);
+  _FixtureAdapter(this.bytes, {this.serverTiming});
   final Uint8List bytes;
+  final String? serverTiming;
   RequestOptions? lastRequest;
 
   @override
@@ -26,9 +27,14 @@ class _FixtureAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     lastRequest = options;
-    return ResponseBody.fromBytes(bytes, 200, headers: {
-      Headers.contentTypeHeader: ['application/octet-stream'],
-    });
+    return ResponseBody.fromBytes(
+      bytes,
+      200,
+      headers: {
+        Headers.contentTypeHeader: ['application/octet-stream'],
+        if (serverTiming != null) 'server-timing': [serverTiming!],
+      },
+    );
   }
 
   @override
@@ -75,13 +81,20 @@ void main() {
   final api = HttpMapApi(cellCenter: _fakeCellCenter);
 
   group('HttpMapApi.getMap decodes /map (v4) golden fixtures', () {
-    for (final name in listCodecFixtureNames().where((n) => n.startsWith('map_v4_'))) {
+    for (final name in listCodecFixtureNames().where(
+      (n) => n.startsWith('map_v4_'),
+    )) {
       test(name, () async {
         final fixture = loadCodecFixture(name);
         final adapter = _FixtureAdapter(fixture.bytes);
         dio.httpClientAdapter = adapter;
 
-        final result = await api.getMap(lat: 51.5, lng: -0.1, inner: 10, outer: 500);
+        final result = await api.getMap(
+          lat: 51.5,
+          lng: -0.1,
+          inner: 10,
+          outer: 500,
+        );
 
         expect(adapter.lastRequest!.path, '/map');
         expect(adapter.lastRequest!.queryParameters, {
@@ -110,7 +123,9 @@ void main() {
   });
 
   group('HttpMapApi.getMapDelta decodes /map/delta (v5) golden fixtures', () {
-    for (final name in listCodecFixtureNames().where((n) => n.startsWith('delta_v5_'))) {
+    for (final name in listCodecFixtureNames().where(
+      (n) => n.startsWith('delta_v5_'),
+    )) {
       test(name, () async {
         final fixture = loadCodecFixture(name);
         final adapter = _FixtureAdapter(fixture.bytes);
@@ -151,14 +166,20 @@ void main() {
   });
 
   group('HttpMapApi.getMapStats decodes /map/stats (v6) golden fixtures', () {
-    for (final name in listCodecFixtureNames().where((n) => n.startsWith('stats_v6_'))) {
+    for (final name in listCodecFixtureNames().where(
+      (n) => n.startsWith('stats_v6_'),
+    )) {
       test(name, () async {
         final fixture = loadCodecFixture(name);
         final adapter = _FixtureAdapter(fixture.bytes);
         dio.httpClientAdapter = adapter;
 
         final since = DateTime.utc(2026, 1, 1, 12);
-        final result = await api.getMapStats(lat: 51.5, lng: -0.1, since: since);
+        final result = await api.getMapStats(
+          lat: 51.5,
+          lng: -0.1,
+          since: since,
+        );
 
         expect(adapter.lastRequest!.path, '/map/stats');
         expect(adapter.lastRequest!.queryParameters, {
@@ -195,5 +216,32 @@ void main() {
 
     expect(adapter.lastRequest!.responseType, ResponseType.bytes);
     expect(adapter.lastRequest!.cancelToken, cancelToken);
+  });
+
+  test(
+    'getMap reports payload size and parses the server-timing header',
+    () async {
+      final fixture = loadCodecFixture('map_v4_empty');
+      final adapter = _FixtureAdapter(
+        fixture.bytes,
+        serverTiming: 'total;dur=293.0',
+      );
+      dio.httpClientAdapter = adapter;
+
+      final result = await api.getMap(lat: 51.5, lng: -0.1);
+
+      expect(result.payloadBytes, fixture.bytes.length);
+      expect(result.serverTimeMs, 293.0);
+    },
+  );
+
+  test('getMap leaves serverTimeMs null when the header is absent', () async {
+    final fixture = loadCodecFixture('map_v4_empty');
+    final adapter = _FixtureAdapter(fixture.bytes);
+    dio.httpClientAdapter = adapter;
+
+    final result = await api.getMap(lat: 51.5, lng: -0.1);
+
+    expect(result.serverTimeMs, isNull);
   });
 }
