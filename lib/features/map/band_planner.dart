@@ -1,11 +1,16 @@
 /// Picks the outer radius of the next band in a concentric-ring map fetch
 /// sweep, aiming each fetch at a caller-supplied target round-trip time.
 ///
-/// One instance is scoped to a single sweep job (a full load or a
-/// teleport/full-refetch). [throughput] and [serverTime] describe the
-/// network/server and are safe to carry across jobs if an instance is
-/// reused; [density] and the band walk ([resetDensity]) describe the place
-/// being swept and must be dropped when the sweep restarts somewhere new.
+/// [record] ingests one band's measurements into the estimators; [planNext]
+/// reads current estimator state to size the next band — the two are
+/// separate so a sweep can ask "what's next?" before a fetch has happened
+/// (the very first band of a sweep) as well as after one lands.
+///
+/// One instance is scoped to a single place: [throughput], [serverTime] and
+/// [healthRtt] describe the network/server and are safe to carry across
+/// sweeps at the same place ([startSweep]); [density] and the band walk
+/// describe the place itself and must be dropped on a teleport
+/// ([resetDensity]).
 library;
 
 import 'dart:math';
@@ -13,11 +18,15 @@ import 'dart:math';
 import 'package:geo_social/core/models/smoothed.dart';
 
 class BandPlanner {
-  BandPlanner({this.minOuter = 80.0, this.maxOuter = 500.0})
-    : throughput = Smoothed(0.25),
-      density = Smoothed(0.3),
-      serverTime = Smoothed(0.3),
-      healthRtt = Smoothed(0.3) {
+  BandPlanner({
+    this.minOuter = 80.0,
+    this.maxOuter = 500.0,
+    double? coldStartOuter,
+  }) : coldStartOuter = coldStartOuter ?? maxOuter,
+       throughput = Smoothed(0.25),
+       density = Smoothed(0.3),
+       serverTime = Smoothed(0.3),
+       healthRtt = Smoothed(0.3) {
     healthRtt.add(_defaultHealthRttMs);
   }
 
@@ -53,6 +62,13 @@ class BandPlanner {
   double minOuter;
   double maxOuter;
 
+  /// [planNext]'s answer before [density] has a single sample to budget
+  /// from — an optimistic guess rather than the shrink-to-[minOuter]
+  /// fallback a missing estimator would otherwise produce. Defaults to
+  /// [maxOuter] (production: try the whole disc in one call); a dense test
+  /// rig can lower it to force banding deterministically.
+  double coldStartOuter;
+
   double _prevOuter = 0.0;
   double? _prevArea;
 
@@ -62,19 +78,15 @@ class BandPlanner {
 
   void feedHealthRttSample(double sampleMs) => healthRtt.add(sampleMs);
 
-  /// Computes the outer radius of the next band from the just-completed
-  /// band's measurements. Per-band targets (first band tight, later bands
-  /// looser) are the caller's concern via [targetRttMs] — this method holds
-  /// no band-index logic of its own.
-  double nextOuter({
+  /// Feeds one just-completed band's measurements into the estimators.
+  /// Does not itself decide a radius — see [planNext].
+  void record({
     required int rttMs,
     required int serverTimeMs,
     required int payloadBytes,
     required double areaFetchedM2,
-    required int targetRttMs,
   }) {
     final health = healthRtt.value ?? _defaultHealthRttMs;
-
     final payloadTime = max(1.0, rttMs - serverTimeMs - health);
     throughput.add(payloadBytes / payloadTime);
 
@@ -83,6 +95,27 @@ class BandPlanner {
     }
 
     serverTime.add(serverTimeMs.toDouble());
+  }
+
+  /// Computes the outer radius of the next band from current estimator
+  /// state, targeting [targetRttMs] for that band's fetch. Per-band targets
+  /// (first band tight, later bands looser) are the caller's concern — this
+  /// method holds no band-index logic of its own.
+  ///
+  /// Before [density] has a sample (a cold start, or right after
+  /// [resetDensity]) this skips the budget formula entirely and returns
+  /// [coldStartOuter], since there is nothing yet to budget from.
+  double planNext(int targetRttMs) {
+    final currentDensity = density.value;
+
+    if (currentDensity == null || currentDensity <= 0) {
+      final outer = min(maxOuter, max(minOuter, coldStartOuter));
+      _prevArea = pi * (outer * outer - _prevOuter * _prevOuter);
+      _prevOuter = outer;
+      return outer;
+    }
+
+    final health = healthRtt.value ?? _defaultHealthRttMs;
     final predictedServerTime = serverTime.value!;
 
     final timeBudget = max(
@@ -91,10 +124,7 @@ class BandPlanner {
     );
     final byteBudget = timeBudget * throughput.value!;
 
-    final currentDensity = density.value;
-    var nextArea = (currentDensity == null || currentDensity <= 0)
-        ? 0.0
-        : byteBudget / currentDensity;
+    var nextArea = byteBudget / currentDensity;
 
     final growthCap = _prevArea;
     if (growthCap != null) {
@@ -109,6 +139,16 @@ class BandPlanner {
     _prevOuter = outer;
 
     return outer;
+  }
+
+  /// Restarts the band walk ([currentOuter] and the growth-cap area) for a
+  /// new sweep at the same place. Every estimator — including [density] —
+  /// survives, since they all still describe this location and network.
+  /// Call at the start of every sweep; call [resetDensity] as well first
+  /// when the sweep is also a teleport to a different place.
+  void startSweep() {
+    _prevOuter = 0.0;
+    _prevArea = null;
   }
 
   /// Drops the place-scoped state — [density] and the band walk — for a
