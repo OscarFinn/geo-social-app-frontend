@@ -151,6 +151,30 @@ void main() {
       expect(props.containsKey('count'), isFalse);
     });
 
+    test(
+      'features are emitted in scene order untouched — paint order is the '
+      'array order (near first), not a sort key',
+      () async {
+        final sink = _RecordingGeoJsonSink();
+        final renderer = MapSceneRenderer(sink);
+
+        await renderer.apply(
+          MapScene(
+            clusters: [_mc('near'), _mc('far')],
+            centerLat: 51.5,
+          ),
+        );
+
+        final features = (sink.calls.first.$2['features'] as List)
+            .cast<Map<String, dynamic>>();
+        expect([for (final f in features) f['id']], ['near', 'far']);
+        expect(
+          features.every((f) => !(f['properties'] as Map).containsKey('sk')),
+          isTrue,
+        );
+      },
+    );
+
     test('cluster feature contains coverPx but not radius', () async {
       final sink = _RecordingGeoJsonSink();
       final renderer = MapSceneRenderer(sink);

@@ -5,7 +5,6 @@ import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_stats.dart';
 import './clusters_provider.dart';
 import './last_known_position_provider.dart';
-import './zoom_bin_provider.dart';
 
 // ── API abstraction ───────────────────────────────────────────────────────────
 // Separate from ClusterPostsApi so drill-in and preview fetches are injectable
@@ -39,8 +38,8 @@ final clusterSnippetsApiProvider = Provider<ClusterSnippetsApi>(
 // Post objects for any seeds not yet in the cache. Cache is additive —
 // entries are never evicted mid-session.
 //
-// Not autoDispose — the cache must survive zoom-bin changes so high-ranked
-// seeds (stable across bins) are never re-fetched.
+// Not autoDispose — the cache must survive reclusters (zoom/tilt changes) so
+// high-ranked seeds (stable across bands) are never re-fetched.
 
 const int _kBatchSize = 50; // mirrors kPostsByIdsLimit
 
@@ -50,8 +49,7 @@ class ClusterSnippetsNotifier extends AsyncNotifier<Map<String, Post>> {
 
   @override
   Future<Map<String, Post>> build() async {
-    final bin = ref.watch(zoomBinProvider);
-    final clusters = ref.watch(clustersProvider(bin));
+    final clusters = ref.watch(clustersProvider);
     final pos = ref.watch(lastKnownPositionProvider);
 
     if (pos == null || clusters.isEmpty) return _result;

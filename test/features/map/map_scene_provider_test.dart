@@ -18,6 +18,8 @@ class _FakeMapNotifier extends MapNotifier {
   MapState build() => MapState.initial();
 }
 
+// Drives clustersProvider's value directly (mapSceneProvider sorts by radius,
+// so give distinct radii where order matters).
 class _MutableClusters extends Notifier<List<MarkerCluster>> {
   @override
   List<MarkerCluster> build() => [];
@@ -56,7 +58,7 @@ MarkerCluster _cluster(String id) => MarkerCluster(
 
   final container = ProviderContainer(overrides: [
     _mutableClustersProvider.overrideWith(() => fakeClusters),
-    clustersProvider.overrideWith((ref, bin) => ref.watch(_mutableClustersProvider)),
+    clustersProvider.overrideWith((ref) => ref.watch(_mutableClustersProvider)),
     mapDataProvider.overrideWith(() => _FakeMapNotifier()),
   ]);
 

@@ -1,11 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:geo_social/core/engines/clustering/greedy_clusterer.dart';
+import 'package:geo_social/core/engines/clustering/greedy_clusterer.dart'
+    show ClusterIndexGeometry;
 import 'package:geo_social/core/engines/map_render/map_scene.dart';
 import './cluster_index_provider.dart';
 import './clusters_provider.dart';
 import './map_director_provider.dart';
-import './zoom_bin_provider.dart';
 import './cluster_snippets_provider.dart';
 
 export 'package:geo_social/core/engines/map_render/map_scene.dart' show MapScene;
@@ -25,7 +25,6 @@ final mapSceneProvider = Provider<MapScene>(
       return MapScene(pinLat: director.pinLat, pinLng: director.pinLng);
     }
 
-    final int bin = director.clusterRenderBin ?? ref.watch(zoomBinProvider);
     final centerLat =
         ref.watch(clusterIndexProvider.select((idx) => idx?.centerLat)) ?? 0.0;
     final previews = ref.watch(clusterSnippetsProvider).value ?? const {};
@@ -35,8 +34,13 @@ final mapSceneProvider = Provider<MapScene>(
             ? '${e.value.body.substring(0, 50)}…'
             : e.value.body,
     };
+    // This renderer paints the first feature on top and ignores circleSortKey,
+    // so order nearer clusters first — radius grows with depth, so a smaller
+    // radius means nearer. Nearer, tighter clusters then occlude farther ones.
+    final clusters = ref.watch(clustersProvider).toList()
+      ..sort((a, b) => a.radiusMetres.compareTo(b.radiusMetres));
     return MapScene(
-      clusters: ref.watch(clustersProvider(bin)),
+      clusters: clusters,
       centerLat: centerLat,
       highlightIds: director.highlightIds,
       primaryId: director.primaryId,

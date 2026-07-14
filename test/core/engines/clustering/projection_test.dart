@@ -47,6 +47,16 @@ void main() {
         expect(planar, closeTo(haversine, haversine * 0.001));
       });
     });
+
+    group('given a projected point', () {
+      test('when unprojected, then it round-trips to the original lat/lng', () {
+        final proj = LocalProjection(centerLat, centerLng);
+        final p = proj.project(51.5031, -0.1147);
+        final back = proj.unproject(p.x, p.y);
+        expect(back.lat, closeTo(51.5031, 1e-9));
+        expect(back.lng, closeTo(-0.1147, 1e-9));
+      });
+    });
   });
 }
 

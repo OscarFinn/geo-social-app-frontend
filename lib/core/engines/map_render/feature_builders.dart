@@ -9,6 +9,13 @@ const int hlDefault = 0;
 const int hlInList = 1;
 const int hlPrimary = 2;
 
+int _hlFor(String id, Set<String> highlightIds, String? primaryId) =>
+    id == primaryId
+    ? hlPrimary
+    : highlightIds.contains(id)
+    ? hlInList
+    : hlDefault;
+
 Map<String, dynamic> clusterFeature(
   MarkerCluster c,
   double centerLat, {
@@ -16,11 +23,7 @@ Map<String, dynamic> clusterFeature(
   String? primaryId,
 }) {
   final id = c.seed.id;
-  final hl = id == primaryId
-      ? hlPrimary
-      : highlightIds.contains(id)
-      ? hlInList
-      : hlDefault;
+  final hl = _hlFor(id, highlightIds, primaryId);
   return {
     'type': 'Feature',
     'id': id,

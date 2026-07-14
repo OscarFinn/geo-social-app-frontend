@@ -26,4 +26,10 @@ class LocalProjection {
     final y = (lat - centerLat) * _kDegToRad * _kEarthRadiusMetres;
     return Point<double>(x, y);
   }
+
+  /// Inverse of [project]: metres east ([x]) / north ([y]) back to lat/lng.
+  ({double lat, double lng}) unproject(double x, double y) => (
+        lat: centerLat + y / (_kDegToRad * _kEarthRadiusMetres),
+        lng: centerLng + x / (_kDegToRad * _kEarthRadiusMetres * _cosLat),
+      );
 }

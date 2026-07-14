@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geo_social/core/engines/clustering/greedy_clusterer.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_stats.dart';
@@ -8,7 +9,6 @@ import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/near_point.dart';
 import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/features/map/clusters_provider.dart';
-import 'package:geo_social/features/map/zoom_bin_provider.dart';
 import 'package:geo_social/features/map/cluster_snippets_provider.dart';
 import 'package:geo_social/features/map/last_known_position_provider.dart';
 
@@ -51,26 +51,39 @@ MarkerCluster _cluster(String seedId) => MarkerCluster(
       memberIds: [seedId],
     );
 
-ProviderContainer _container({
+// Riverpod only re-evaluates a plain Provider when something it watches
+// changes, so tests drive clustersProvider's fake value through this mutable
+// notifier rather than a fresh override per read.
+class _MutableBands extends Notifier<List<MarkerCluster>> {
+  @override
+  List<MarkerCluster> build() => [];
+  void set(List<MarkerCluster> clusters) => state = clusters;
+}
+
+final _mutableBandsProvider =
+    NotifierProvider<_MutableBands, List<MarkerCluster>>(_MutableBands.new);
+
+({ProviderContainer container, _MutableBands bands}) _container({
   required List<MarkerCluster> clusters,
-  required List<Post> posts,
-  int bin = 3,
+  required ClusterSnippetsApi api,
+  double? lat = 51.5,
+  double? lng = -0.1,
 }) {
-  final api = _FakeClusterSnippetsApi(posts);
+  final fakeBands = _MutableBands();
   final container = ProviderContainer(
     overrides: [
       clusterSnippetsApiProvider.overrideWithValue(api),
-      lastKnownPositionProvider.overrideWithValue((lat: 51.5, lng: -0.1)),
-      zoomBinProvider.overrideWith(_FixedBin.new),
-      clustersProvider.overrideWith((ref, _) => clusters),
+      lastKnownPositionProvider.overrideWithValue(
+        lat == null || lng == null ? null : (lat: lat, lng: lng),
+      ),
+      _mutableBandsProvider.overrideWith(() => fakeBands),
+      clustersProvider.overrideWith((ref) => ref.watch(_mutableBandsProvider)),
     ],
   );
-  // Set the fixed bin value AFTER construction so the notifier exists.
-  container.read(zoomBinProvider.notifier).update(bin);
-  return container;
+  container.listen(_mutableBandsProvider, (_, _) {}, fireImmediately: true);
+  fakeBands.set(clusters);
+  return (container: container, bands: fakeBands);
 }
-
-class _FixedBin extends ZoomBinNotifier {}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -80,10 +93,11 @@ void main() {
     test('fetches seed ids from current clusters', () async {
       final c1 = _cluster('s1');
       final c2 = _cluster('s2');
-      final container = _container(
-        clusters: [c1, c2],
-        posts: [buildPost(id: 's1'), buildPost(id: 's2')],
-      );
+      final api = _FakeClusterSnippetsApi([
+        buildPost(id: 's1'),
+        buildPost(id: 's2'),
+      ]);
+      final (:container, :bands) = _container(clusters: [c1, c2], api: api);
       addTearDown(container.dispose);
 
       final result = await container.read(clusterSnippetsProvider.future);
@@ -93,9 +107,10 @@ void main() {
 
     test('returns Post objects keyed by seed id', () async {
       final post = buildPost(id: 'seed1', body: 'hello world');
-      final container = _container(
+      final api = _FakeClusterSnippetsApi([post]);
+      final (:container, :bands) = _container(
         clusters: [_cluster('seed1')],
-        posts: [post],
+        api: api,
       );
       addTearDown(container.dispose);
 
@@ -104,56 +119,46 @@ void main() {
       expect(result['seed1']?.body, 'hello world');
     });
 
-    test('does not re-fetch already cached seeds when bin changes', () async {
-      final api = _FakeClusterSnippetsApi([buildPost(id: 's1')]);
-      final container = ProviderContainer(
-        overrides: [
-          clusterSnippetsApiProvider.overrideWithValue(api),
-          lastKnownPositionProvider.overrideWithValue((lat: 51.5, lng: -0.1)),
-          zoomBinProvider.overrideWith(_FixedBin.new),
-          clustersProvider.overrideWith((ref, _) => [_cluster('s1')]),
-        ],
-      );
-      addTearDown(container.dispose);
-      container.read(zoomBinProvider.notifier).update(3);
+    test(
+      'does not re-fetch already cached seeds when the band set recomputes',
+      () async {
+        final api = _FakeClusterSnippetsApi([buildPost(id: 's1')]);
+        final (:container, :bands) = _container(
+          clusters: [_cluster('s1')],
+          api: api,
+        );
+        addTearDown(container.dispose);
 
-      // First fetch
-      await container.read(clusterSnippetsProvider.future);
-      expect(api.calls, hasLength(1));
+        // First fetch
+        await container.read(clusterSnippetsProvider.future);
+        expect(api.calls, hasLength(1));
 
-      // Simulate zoom change that yields the same seeds
-      container.read(zoomBinProvider.notifier).update(4);
-      await container.read(clusterSnippetsProvider.future);
+        // Simulate a recluster (e.g. a tilt change) that yields the same seeds.
+        bands.set([_cluster('s1')]);
+        await container.read(clusterSnippetsProvider.future);
 
-      // No second API call because s1 is already cached
-      expect(api.calls, hasLength(1));
-    });
+        // No second API call because s1 is already cached
+        expect(api.calls, hasLength(1));
+      },
+    );
 
     test('delta-fetches only unseen ids when new seeds appear', () async {
-      // First bin has s1; second bin adds s2.
-      var currentClusters = [_cluster('s1')];
       final api = _FakeClusterSnippetsApi([
         buildPost(id: 's1'),
         buildPost(id: 's2'),
       ]);
-      final container = ProviderContainer(
-        overrides: [
-          clusterSnippetsApiProvider.overrideWithValue(api),
-          lastKnownPositionProvider.overrideWithValue((lat: 51.5, lng: -0.1)),
-          zoomBinProvider.overrideWith(_FixedBin.new),
-          clustersProvider.overrideWith((ref, _) => currentClusters),
-        ],
+      final (:container, :bands) = _container(
+        clusters: [_cluster('s1')],
+        api: api,
       );
       addTearDown(container.dispose);
-      container.read(zoomBinProvider.notifier).update(3);
 
       // First fetch: only s1
       await container.read(clusterSnippetsProvider.future);
       expect(api.calls.last, ['s1']);
 
       // Update clusters to include s2
-      currentClusters = [_cluster('s1'), _cluster('s2')];
-      container.read(zoomBinProvider.notifier).update(4);
+      bands.set([_cluster('s1'), _cluster('s2')]);
       await container.read(clusterSnippetsProvider.future);
 
       // Only s2 should be fetched; s1 is cached
@@ -162,13 +167,11 @@ void main() {
 
     test('skips fetch when no position is available', () async {
       final api = _FakeClusterSnippetsApi([buildPost(id: 's1')]);
-      final container = ProviderContainer(
-        overrides: [
-          clusterSnippetsApiProvider.overrideWithValue(api),
-          lastKnownPositionProvider.overrideWithValue(null),
-          zoomBinProvider.overrideWith(_FixedBin.new),
-          clustersProvider.overrideWith((ref, _) => [_cluster('s1')]),
-        ],
+      final (:container, :bands) = _container(
+        clusters: [_cluster('s1')],
+        api: api,
+        lat: null,
+        lng: null,
       );
       addTearDown(container.dispose);
 
@@ -182,14 +185,7 @@ void main() {
       final posts = seedIds.map((id) => buildPost(id: id)).toList();
       final api = _FakeClusterSnippetsApi(posts);
       final clusters = seedIds.map(_cluster).toList();
-      final container = ProviderContainer(
-        overrides: [
-          clusterSnippetsApiProvider.overrideWithValue(api),
-          lastKnownPositionProvider.overrideWithValue((lat: 51.5, lng: -0.1)),
-          zoomBinProvider.overrideWith(_FixedBin.new),
-          clustersProvider.overrideWith((ref, _) => clusters),
-        ],
-      );
+      final (:container, :bands) = _container(clusters: clusters, api: api);
       addTearDown(container.dispose);
 
       await container.read(clusterSnippetsProvider.future);

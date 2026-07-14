@@ -26,6 +26,8 @@ import 'package:geo_social/core/media/image_urls.dart';
 import '../../camera/photo_capture.dart';
 import '../../posts/create_post_provider.dart';
 import '../../posts/ui/post_compose_form.dart';
+import '../camera_pose_provider.dart';
+import '../shell_plan_provider.dart';
 import '../clusters_provider.dart';
 import '../map_fetch_provider.dart';
 import '../map_scene_provider.dart';
@@ -74,7 +76,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   bool _styleLoaded = false;
   MapSceneRenderer? _renderer;
 
-  final _zoomNotifier = ValueNotifier<double>(0.0);
   final _pitchNotifier = ValueNotifier<double>(0.0);
   bool _hasCentredOnUser = false;
 
@@ -96,6 +97,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   double _anchorLat = 0;
   double _anchorLng = 0;
   CameraPosition? _preCaptureCamera;
+  // Pitch/bearing snapshotted when a cluster panel opens (drill-in is always
+  // birdseye), restored on close. Position/zoom are left as the panel leaves
+  // them — cluster panels "stay" on close, only the viewing angle reverts.
+  CameraPosition? _preClusterCamera;
 
   // ── Panel sheet ────────────────────────────────────────────────────────────
 
@@ -113,7 +118,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   @override
   void dispose() {
     _sheetController.dispose();
-    _zoomNotifier.dispose();
     _pitchNotifier.dispose();
     _pinOffset.dispose();
     _invalidDrop.dispose();
@@ -193,7 +197,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     if (layerId == kClustersLayer) {
       final bin = ref.read(zoomBinProvider);
       final cluster = ref
-          .read(clustersProvider(bin))
+          .read(clustersProvider)
           .where((c) => c.seed.id == id)
           .firstOrNull;
       final pos = ref.read(locationProvider).value;
@@ -256,6 +260,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       );
 
       await c.addGeoJsonSource(kClustersSource, empty);
+      // Smooth GPU circles laid flat on the map plane (pitch-alignment: map),
+      // so they foreshorten with tilt instead of billboarding at the camera.
       await c.addCircleLayer(
         kClustersSource,
         kClustersLayer,
@@ -270,6 +276,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             '#666666',
             '#111111',
           ],
+          circlePitchAlignment: 'map',
+          circlePitchScale: 'map',
         ),
       );
       await c.addSymbolLayer(
@@ -361,10 +369,20 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   Future<void> _onCameraIdle() async {
     if (_controller == null || !_styleLoaded) return;
-    final zoom = _controller!.cameraPosition?.zoom ?? kInitialZoom;
-    _zoomNotifier.value = zoom;
-    _pitchNotifier.value = _controller!.cameraPosition?.tilt ?? 0.0;
+    final pos = _controller!.cameraPosition;
+    final zoom = pos?.zoom ?? kInitialZoom;
+    _pitchNotifier.value = pos?.tilt ?? 0.0;
     ref.read(zoomBinProvider.notifier).update(zoomBin(zoom));
+    ref.read(cameraPoseProvider.notifier).update(
+      CameraReading(
+        zoom: zoom,
+        pitchDeg: pos?.tilt ?? 0.0,
+        bearingDeg: pos?.bearing ?? 0.0,
+        targetLat: pos?.target.latitude ?? 0.0,
+        targetLng: pos?.target.longitude ?? 0.0,
+        viewportHeightPx: MediaQuery.of(context).size.height,
+      ),
+    );
   }
 
   void _recentre() {
@@ -372,6 +390,16 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     if (position == null) return;
     _controller?.animateCamera(
       CameraUpdate.newLatLng(LatLng(position.latitude, position.longitude)),
+    );
+  }
+
+  void _resetTilt() {
+    final cam = _controller?.cameraPosition;
+    if (cam == null) return;
+    _controller?.animateCamera(
+      CameraUpdate.newCameraPosition(
+        CameraPosition(target: cam.target, zoom: cam.zoom, tilt: 0, bearing: 0),
+      ),
     );
   }
 
@@ -400,8 +428,18 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _lastAppliedInsetBottom = 0;
     _controller?.updateContentInsets(EdgeInsets.zero);
     ref.read(createPostProvider.notifier).beginCreate();
+    // Flatten tilt so the ring stays a true radius — a pitched view foreshortens
+    // ground distance, letting the pin land past the intended 50 m circle.
+    final bearing = _controller?.cameraPosition?.bearing ?? 0.0;
     _controller?.animateCamera(
-      CameraUpdate.newLatLngZoom(LatLng(lat, lng), _placementZoom),
+      CameraUpdate.newCameraPosition(
+        CameraPosition(
+          target: LatLng(lat, lng),
+          zoom: _placementZoom,
+          tilt: 0,
+          bearing: bearing,
+        ),
+      ),
     );
   }
 
@@ -664,7 +702,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final styleUrl =
         'https://api.maptiler.com/maps/streets-v2/style.json?key=$apiKey';
     final panelStack = ref.watch(panelStackProvider);
-    final currentZoomBin = ref.watch(zoomBinProvider);
+    // Debug HUD: clustering is keyed off camera-to-map distance, so that (not
+    // zoom/bin) is what the readout shows — used to calibrate
+    // kCameraToCenterFactor against the real render on-device.
+    final plan = ref.watch(shellPlanProvider);
+    final clusterCount = ref.watch(clustersProvider).length;
     final createPost = ref.watch(createPostProvider);
     final active = createPost.active;
     final director = ref.watch(mapDirectorProvider);
@@ -738,6 +780,52 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             LatLng(director.focalLat!, director.focalLng!),
           ),
         );
+      }
+    });
+
+    // Drill-in is unified onto shells as a top-down pose (see clustersProvider),
+    // so the camera itself goes birdseye while a cluster panel is open — snapshot
+    // pitch/bearing on open, restore on close. Position/zoom are left wherever
+    // the panel leaves them (cluster panels "stay" on close); only the viewing
+    // angle reverts. Self-contained to this panel type — doesn't reach into the
+    // separate drill-stack rework.
+    ref.listen(panelStackProvider.select((s) => s.isEmpty ? null : s.last), (
+      prev,
+      curr,
+    ) {
+      final wasCluster = prev is ClusterEntry;
+      final isCluster = curr is ClusterEntry;
+      if (!wasCluster && isCluster) {
+        final cam = _controller?.cameraPosition;
+        _preClusterCamera = cam;
+        if (cam != null) {
+          _controller?.animateCamera(
+            CameraUpdate.newCameraPosition(
+              CameraPosition(
+                target: cam.target,
+                zoom: cam.zoom,
+                tilt: 0,
+                bearing: 0,
+              ),
+            ),
+          );
+        }
+      } else if (wasCluster && !isCluster) {
+        final snap = _preClusterCamera;
+        _preClusterCamera = null;
+        final current = _controller?.cameraPosition;
+        if (snap != null && current != null) {
+          _controller?.animateCamera(
+            CameraUpdate.newCameraPosition(
+              CameraPosition(
+                target: current.target,
+                zoom: current.zoom,
+                tilt: snap.tilt,
+                bearing: snap.bearing,
+              ),
+            ),
+          );
+        }
       }
     });
 
@@ -850,14 +938,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                       vertical: 4,
                     ),
                     child: ListenableBuilder(
-                      listenable: Listenable.merge([
-                        _zoomNotifier,
-                        _pitchNotifier,
-                      ]),
+                      listenable: _pitchNotifier,
                       builder: (_, _) => Text(
-                        'z${_zoomNotifier.value.toStringAsFixed(1)}  '
-                        'bin$currentZoomBin  '
-                        'pitch${_pitchNotifier.value.toStringAsFixed(0)}°',
+                        'dist ${plan == null ? '—' : '${plan.d.toStringAsFixed(0)} m'}  '
+                        'pitch${_pitchNotifier.value.toStringAsFixed(0)}°  '
+                        'clusters$clusterCount',
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 12,
@@ -870,6 +955,16 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             ),
           ),
           if (!director.locked) ...[
+            Positioned(
+              right: 16,
+              bottom: 152 + MediaQuery.of(context).padding.bottom,
+              child: FloatingActionButton.small(
+                heroTag: 'reset-tilt',
+                tooltip: 'Reset tilt',
+                onPressed: _resetTilt,
+                child: const Icon(Icons.threed_rotation),
+              ),
+            ),
             Positioned(
               right: 16,
               bottom: 100 + MediaQuery.of(context).padding.bottom,

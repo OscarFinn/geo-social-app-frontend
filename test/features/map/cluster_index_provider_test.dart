@@ -6,6 +6,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
 import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/models/far_cell.dart';
+import 'package:geo_social/features/map/camera_pose_provider.dart';
 import 'package:geo_social/features/map/cluster_index_provider.dart';
 import 'package:geo_social/features/map/clusters_provider.dart';
 import 'package:geo_social/core/filter/filter_provider.dart';
@@ -72,7 +73,15 @@ MapState _state({
   lastFetchPosition: lastFetchPosition,
 );
 
-const _testBin = kMinZoomBin;
+// A flat (top-down) reading at [zoom] over the fixed test centre.
+CameraReading _reading(double zoom) => CameraReading(
+      zoom: zoom,
+      pitchDeg: 0,
+      bearingDeg: 0,
+      targetLat: 51.5,
+      targetLng: -0.1,
+      viewportHeightPx: 800,
+    );
 
 ({ProviderContainer container, FakeMapNotifier points}) _setup() {
   final fake = FakeMapNotifier();
@@ -90,7 +99,10 @@ void main() {
   group('clusterIndexProvider', () {
     test('months filter change does not rebuild the index or recompute clusters', () {
       final (:container, :points) = _setup();
-      container.listen(clustersProvider(_testBin), (_, _) {}, fireImmediately: true);
+      container
+          .read(cameraPoseProvider.notifier)
+          .update(_reading(kMinZoomBin + 0.5));
+      container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
 
       points.set(_state(
         points: [_point(id: 'p1')],
@@ -99,7 +111,7 @@ void main() {
 
       var clusterFires = 0;
       container.listen(
-        clustersProvider(_testBin),
+        clustersProvider,
         (_, _) => clusterFires++,
         fireImmediately: false,
       );
@@ -158,28 +170,37 @@ void main() {
       expect(identical(treeBefore, treeAfter), isFalse);
     });
 
-    test('two different bins share the same index (built once per point-set change)', () {
-      final (:container, :points) = _setup();
-      container.listen(clustersProvider(kMinZoomBin), (_, _) {}, fireImmediately: true);
-      container.listen(clustersProvider(kMinZoomBin + 1), (_, _) {}, fireImmediately: true);
+    test(
+      'two different camera readings share the same index (built once per point-set change)',
+      () {
+        final (:container, :points) = _setup();
+        container
+            .read(cameraPoseProvider.notifier)
+            .update(_reading(kMinZoomBin + 0.5));
+        container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
 
-      var indexFires = 0;
-      container.listen(
-        clusterIndexProvider,
-        (_, _) => indexFires++,
-        fireImmediately: false,
-      );
+        var indexFires = 0;
+        container.listen(
+          clusterIndexProvider,
+          (_, _) => indexFires++,
+          fireImmediately: false,
+        );
 
-      points.set(_state(
-        points: [_point(id: 'p1')],
-        lastFetchPosition: _pos(51.5, -0.1),
-      ));
+        points.set(_state(
+          points: [_point(id: 'p1')],
+          lastFetchPosition: _pos(51.5, -0.1),
+        ));
 
-      // Read both bins — neither should trigger an additional index build.
-      container.read(clustersProvider(kMinZoomBin));
-      container.read(clustersProvider(kMinZoomBin + 1));
+        // Read at one zoom, then again at another — neither should trigger an
+        // additional index build.
+        container.read(clustersProvider);
+        container
+            .read(cameraPoseProvider.notifier)
+            .update(_reading(kMinZoomBin + 1.5));
+        container.read(clustersProvider);
 
-      expect(indexFires, 1); // one build for the point-set change, shared by both bins
-    });
+        expect(indexFires, 1); // one build for the point-set change, shared by both readings
+      },
+    );
   });
 }
