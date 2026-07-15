@@ -65,7 +65,23 @@ final getCurrentPositionProvider = Provider<GetCurrentPositionFn>(
 );
 
 class MapScreen extends ConsumerStatefulWidget {
-  const MapScreen({super.key});
+  const MapScreen({
+    super.key,
+    this.onMapReadyForTest,
+    this.showUserLocation = true,
+  });
+
+  /// Test seam: called with the native controller the moment the map is
+  /// created, so an integration test can drive the camera to fixed poses.
+  /// Never set in production.
+  @visibleForTesting
+  final void Function(MapLibreMapController controller)? onMapReadyForTest;
+
+  /// Test seam: set false to suppress the user-location layer and its native
+  /// permission request, so a screenshot run needs no location grant and no
+  /// system dialog appears over the map. Always true in production.
+  @visibleForTesting
+  final bool showUserLocation;
 
   @override
   ConsumerState<MapScreen> createState() => _MapScreenState();
@@ -183,6 +199,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _controller = controller;
     _renderer = MapSceneRenderer(_ControllerGeoJsonSink(controller));
     controller.onFeatureTapped.add(_onFeatureTapped);
+    widget.onMapReadyForTest?.call(controller);
   }
 
   void _onFeatureTapped(
@@ -907,7 +924,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               target: LatLng(51.5074, -0.1278),
               zoom: kInitialZoom,
             ),
-            myLocationEnabled: true,
+            myLocationEnabled: widget.showUserLocation,
             myLocationTrackingMode: MyLocationTrackingMode.none,
             trackCameraPosition: true,
             scrollGesturesEnabled: !director.locked,
