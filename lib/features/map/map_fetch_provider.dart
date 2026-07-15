@@ -11,7 +11,6 @@ library;
 
 import 'dart:math';
 import 'dart:typed_data';
-import 'dart:developer' as dev;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
@@ -45,7 +44,7 @@ const kNonOverlapDistanceMetres = kNearRadius * 1.1;
 /// paints fast; every band after it relaxes the target since something is
 /// already on screen.
 const _kFirstBandTargetRttMs = 500;
-const _kLaterBandTargetRttMs = 1000;
+const _kLaterBandTargetRttMs = 2000;
 
 // ── State ─────────────────────────────────────────────────────────────────────
 
@@ -261,13 +260,8 @@ class MapNotifier extends Notifier<MapState> {
           final rawOuter = _planner.planNext(
             targetRttMs,
             healthRttMs: healthRttMs,
+            isFirstBand: bandIndex == 0,
           );
-          dev.log('''
-          Code Line: final rawOuter = _planner.planNext(targetRttMs, healthRttMs);
-          Band Index: $bandIndex
-          healthRttMs: $healthRttMs
-          inner: $inner, outer: $rawOuter
-          ''', name: 'bandplanner');
           final omitOuter = rawOuter >= kNearRadius;
           final outer = min(rawOuter, kNearRadius);
 
@@ -313,19 +307,13 @@ class MapNotifier extends Notifier<MapState> {
             final annulusArea = pi * (outer * outer - inner * inner);
 
             _planner.record(
-              rttMs: stopwatch.elapsedMilliseconds,
-              serverTimeMs: band.serverTimeMs!.round(),
+              rttMs: stopwatch.elapsedMicroseconds / 1000,
+              serverTimeMs: band.serverTimeMs!,
               payloadBytes: band.payloadBytes,
               areaFetchedM2: annulusArea,
               healthRttMs: healthRttMs,
+              isFirstBand: bandIndex == 0,
             );
-            dev.log('''
-            Code Line: _planner.record(rttMs, serverTimeMs, payloadBytes, areaFetchedM2);
-            Band Index: $bandIndex
-            healthRttMs: $healthRttMs
-            inner: $inner, outer: $rawOuter
-            rttMs: ${stopwatch.elapsedMilliseconds}, serverTimeMs: ${band.serverTimeMs!.round()}, payloadBytes: ${band.payloadBytes}, areaFetched $annulusArea
-            ''', name: 'bandplanner');
           }
 
           if (isDelta) {
@@ -344,11 +332,6 @@ class MapNotifier extends Notifier<MapState> {
           }
 
           if (omitOuter) break;
-          dev.log('''
-            Code Line: if(omitOuter) break;
-            Band Index: $bandIndex
-            inner: $inner, outer: $rawOuter
-            ''', name: 'bandplanner');
           inner = outer;
           bandIndex++;
         }
