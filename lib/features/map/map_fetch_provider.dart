@@ -20,6 +20,8 @@ import 'package:geo_social/core/location/location_provider.dart';
 import 'package:geo_social/core/models/far_cell.dart';
 import 'package:geo_social/core/models/near_point.dart';
 import 'package:geo_social/core/models/near_point_columns.dart';
+import 'package:geo_social/core/network/app_failure.dart';
+import 'package:geo_social/core/observability/fault_log.dart';
 import './band_planner.dart';
 import './map_api.dart';
 
@@ -52,6 +54,7 @@ class MapState {
     required this.isLoading,
     required this.isSweeping,
     this.lastFetchPosition,
+    this.lastFailure,
   });
 
   MapState.initial()
@@ -59,7 +62,8 @@ class MapState {
       far = const <FarCell>[],
       isLoading = true,
       isSweeping = false,
-      lastFetchPosition = null;
+      lastFetchPosition = null,
+      lastFailure = null;
 
   /// Readable-disc posts, column-major.
   final NearPointColumns near;
@@ -78,20 +82,35 @@ class MapState {
 
   final Position? lastFetchPosition;
 
+  /// The most recently classified network/decode failure, if the last sweep
+  /// or score refresh hit one; null once a clean sweep has cleared it.
+  /// Display is a separate task — this only captures the typed condition.
+  final AppFailure? lastFailure;
+
+  /// [lastFailure] is the one field that must be settable *back* to null — a
+  /// transient blip that could never be cleared would strand the app
+  /// reporting a failure forever. `??` cannot express that, so an explicit
+  /// sentinel distinguishes "not passed" from "passed null".
   MapState copyWith({
     NearPointColumns? near,
     List<FarCell>? far,
     bool? isLoading,
     bool? isSweeping,
     Position? lastFetchPosition,
+    Object? lastFailure = _unchanged,
   }) => MapState(
     near: near ?? this.near,
     far: far ?? this.far,
     isLoading: isLoading ?? this.isLoading,
     isSweeping: isSweeping ?? this.isSweeping,
     lastFetchPosition: lastFetchPosition ?? this.lastFetchPosition,
+    lastFailure: identical(lastFailure, _unchanged)
+        ? this.lastFailure
+        : lastFailure as AppFailure?,
   );
 }
+
+const _unchanged = Object();
 
 // ── Providers ─────────────────────────────────────────────────────────────────
 
@@ -216,6 +235,7 @@ class MapNotifier extends Notifier<MapState> {
     var inner = 0.0;
     int? firstBaseTime;
     var aborted = false;
+    AppFailure? failure;
 
     try {
       var bandIndex = 0;
@@ -294,9 +314,11 @@ class MapNotifier extends Notifier<MapState> {
         inner = outer;
         bandIndex++;
       }
-    } catch (_) {
+    } catch (e, st) {
       // Network error mid-sweep: leave already-applied bands in place, no
       // cursor advance — same treatment as a cancellation.
+      failure = AppFailure.from(e);
+      faultLog.report(e, st, context: 'mapFetch.sweep');
       aborted = true;
     }
 
@@ -305,7 +327,7 @@ class MapNotifier extends Notifier<MapState> {
       // A newer sweep may already own `state` — only this generation may
       // touch it.
       if (_generation == myGeneration) {
-        _set(state.copyWith(isSweeping: false));
+        _set(state.copyWith(isSweeping: false, lastFailure: failure));
       }
       return;
     }
@@ -319,7 +341,13 @@ class MapNotifier extends Notifier<MapState> {
       _statsSince = firstBaseTime;
       _needsFullResync = false;
     }
-    _set(state.copyWith(isSweeping: false, lastFetchPosition: position));
+    _set(
+      state.copyWith(
+        isSweeping: false,
+        lastFetchPosition: position,
+        lastFailure: null,
+      ),
+    );
   }
 
   /// Ring-replace: drops held near points inside `[inner, outer]` of
@@ -429,8 +457,10 @@ class MapNotifier extends Notifier<MapState> {
       if (!identical(near, state.near) || !identical(far, state.far)) {
         _set(state.copyWith(near: near, far: far));
       }
-    } catch (_) {
+    } catch (e, st) {
       // Leave scores in place on network error.
+      faultLog.report(e, st, context: 'mapFetch.refreshScores');
+      _set(state.copyWith(lastFailure: AppFailure.from(e)));
     }
   }
 

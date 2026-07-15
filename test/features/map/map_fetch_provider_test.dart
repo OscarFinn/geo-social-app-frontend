@@ -12,6 +12,7 @@ import 'package:geo_social/core/models/near_point.dart';
 import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
+import 'package:geo_social/core/network/app_failure.dart';
 import 'package:geo_social/features/map/band_planner.dart';
 import 'package:geo_social/features/map/map_api.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
@@ -56,6 +57,11 @@ class FakeMapApi implements MapApi {
   /// Completes the oldest not-yet-completed `/map/stats` call.
   void completeNextStats(MapStatsResult result) =>
       statsCompleters[_statsDone++].complete(result);
+
+  /// Fails the oldest not-yet-completed `/map` call, standing in for a network
+  /// error mid-sweep.
+  void failNextMap(Object error) =>
+      mapCompleters[_mapDone++].completeError(error);
 
   @override
   Future<MapResult> getMap({
@@ -123,6 +129,39 @@ Future<void> _drainFullSweep(
     );
     await pumpEventQueue();
   }
+}
+
+/// Drives a cold start to a settled state and seeds [near]/[far] into it,
+/// independent of how many bands the cold start splits into. [near] rides
+/// every band and [far] the first (its `inner == 0` is what commits far), so
+/// a seeded point survives whichever band ends up covering its distance —
+/// each band drops then re-upserts it by id. Lets a test that only needs
+/// *some* committed initial state express that without pinning the cold-start
+/// band count, a tuning value rather than an invariant.
+Future<void> _seedInitialSweep(
+  ProviderContainer container,
+  FakeMapApi api, {
+  required int baseTime,
+  NearPointColumns? near,
+  List<FarCell>? far,
+}) async {
+  var first = true;
+  var guard = 0;
+  do {
+    if (++guard > 30) fail('cold sweep did not terminate within 30 bands');
+    expect(api.pendingMapCalls, greaterThan(0));
+    api.completeNextMap(
+      _mapResult(
+        baseTime: baseTime,
+        near: near,
+        far: first ? far : null,
+        serverTimeMs: 10000,
+        payloadBytes: 100000,
+      ),
+    );
+    first = false;
+    await pumpEventQueue();
+  } while (container.read(mapDataProvider).isSweeping);
 }
 
 // ── Fixture builders ─────────────────────────────────────────────────────────
@@ -285,26 +324,25 @@ void main() {
 
   group('first GPS fix', () {
     test(
-      'triggers a single-call full sweep when the planner is cold (default coldStartOuter = maxOuter)',
+      'a cold planner opens a full sweep at the origin and settles carrying its payload',
       () async {
         final (:container, :api, :gps) = _setup();
 
         gps.add(_pos(_baseLat, _baseLng));
         await pumpEventQueue();
 
-        expect(api.calls.length, 1);
-        expect(api.calls.single.endpoint, 'map');
-        expect(api.calls.single.inner, 0.0);
-        expect(api.calls.single.outer, isNull); // server clamps to 500m
+        // The first band always anchors at the centre; how far out it reaches
+        // (one band or several) is a tuning value, not asserted here.
+        expect(api.calls.first.endpoint, 'map');
+        expect(api.calls.first.inner, 0.0);
 
-        api.completeNextMap(
-          _mapResult(
-            baseTime: 1000,
-            near: _near([_P('p1'), _P('p2')]),
-            far: [_far('a')],
-          ),
+        await _seedInitialSweep(
+          container,
+          api,
+          baseTime: 1000,
+          near: _near([_P('p1'), _P('p2')]),
+          far: [_far('a')],
         );
-        await pumpEventQueue();
 
         final state = container.read(mapDataProvider);
         expect(state.near.ids, containsAll(['p1', 'p2']));
@@ -314,6 +352,50 @@ void main() {
         expect(state.lastFetchPosition, isNotNull);
       },
     );
+  });
+
+  group('failure capture', () {
+    test('a sweep that fails records the classified failure on state', () async {
+      final (:container, :api, :gps) = _setup();
+
+      gps.add(_pos(_baseLat, _baseLng));
+      await pumpEventQueue();
+
+      api.failNextMap(
+        DioException.connectionError(
+          requestOptions: RequestOptions(),
+          reason: 'down',
+        ),
+      );
+      await pumpEventQueue();
+
+      final state = container.read(mapDataProvider);
+      expect(state.lastFailure, isA<Offline>());
+      expect(state.isSweeping, isFalse);
+    });
+
+    test('a later successful sweep clears the recorded failure', () async {
+      final (:container, :api, :gps) = _setup();
+
+      gps.add(_pos(_baseLat, _baseLng));
+      await pumpEventQueue();
+      api.failNextMap(
+        DioException.connectionError(
+          requestOptions: RequestOptions(),
+          reason: 'down',
+        ),
+      );
+      await pumpEventQueue();
+      expect(container.read(mapDataProvider).lastFailure, isNotNull);
+
+      // A transient blip must not leave the app stuck reporting a failure
+      // forever — the next clean sweep has to clear it.
+      gps.add(_pos(_baseLat + 0.05, _baseLng));
+      await pumpEventQueue();
+      await _drainFullSweep(container, api, baseTime: 1000);
+
+      expect(container.read(mapDataProvider).lastFailure, isNull);
+    });
   });
 
   group('banding', () {
@@ -426,8 +508,7 @@ void main() {
 
       gps.add(_pos(_baseLat, _baseLng));
       await pumpEventQueue();
-      api.completeNextMap(_mapResult(baseTime: 4242));
-      await pumpEventQueue();
+      await _seedInitialSweep(container, api, baseTime: 4242);
 
       final next = _pos(_latAtMetresNorth(100), _baseLng); // > 50m move
       gps.add(next);
@@ -447,8 +528,7 @@ void main() {
 
       gps.add(_pos(_baseLat, _baseLng));
       await pumpEventQueue();
-      api.completeNextMap(_mapResult(baseTime: 1000));
-      await pumpEventQueue();
+      await _seedInitialSweep(container, api, baseTime: 1000);
       final callsAfterFirst = api.calls.length;
 
       gps.add(_pos(_latAtMetresNorth(10), _baseLng)); // ~10m
@@ -462,8 +542,7 @@ void main() {
 
       gps.add(_pos(_baseLat, _baseLng));
       await pumpEventQueue();
-      api.completeNextMap(_mapResult(baseTime: 1000));
-      await pumpEventQueue();
+      await _seedInitialSweep(container, api, baseTime: 1000);
 
       gps.add(_pos(_latAtMetresNorth(100), _baseLng)); // ~100m
       await pumpEventQueue();
@@ -476,8 +555,7 @@ void main() {
 
       gps.add(_pos(_baseLat, _baseLng));
       await pumpEventQueue();
-      api.completeNextMap(_mapResult(baseTime: 1000));
-      await pumpEventQueue();
+      await _seedInitialSweep(container, api, baseTime: 1000);
 
       // ~1500m — past kNonOverlapDistanceMetres.
       gps.add(_pos(_latAtMetresNorth(1500), _baseLng));
@@ -493,10 +571,12 @@ void main() {
 
       gps.add(_pos(_baseLat, _baseLng));
       await pumpEventQueue();
-      api.completeNextMap(
-        _mapResult(baseTime: 1000, near: _near([_P('kept', score: 1)])),
+      await _seedInitialSweep(
+        container,
+        api,
+        baseTime: 1000,
+        near: _near([_P('kept', score: 1)]),
       );
-      await pumpEventQueue();
 
       gps.add(_pos(_latAtMetresNorth(100), _baseLng));
       await pumpEventQueue();
@@ -519,10 +599,12 @@ void main() {
 
       gps.add(_pos(_baseLat, _baseLng));
       await pumpEventQueue();
-      api.completeNextMap(
-        _mapResult(baseTime: 1000, near: _near([_P('a'), _P('b')])),
+      await _seedInitialSweep(
+        container,
+        api,
+        baseTime: 1000,
+        near: _near([_P('a'), _P('b')]),
       );
-      await pumpEventQueue();
 
       gps.add(_pos(_latAtMetresNorth(100), _baseLng));
       await pumpEventQueue();
@@ -549,10 +631,12 @@ void main() {
 
       gps.add(_pos(_baseLat, _baseLng));
       await pumpEventQueue();
-      api.completeNextMap(
-        _mapResult(baseTime: 1000, far: [_far('a', pulse: 1)]),
+      await _seedInitialSweep(
+        container,
+        api,
+        baseTime: 1000,
+        far: [_far('a', pulse: 1)],
       );
-      await pumpEventQueue();
 
       gps.add(_pos(_latAtMetresNorth(100), _baseLng));
       await pumpEventQueue();
@@ -578,10 +662,12 @@ void main() {
 
       gps.add(_pos(_baseLat, _baseLng));
       await pumpEventQueue();
-      api.completeNextMap(
-        _mapResult(baseTime: 1000, far: [_far('a'), _far('b')]),
+      await _seedInitialSweep(
+        container,
+        api,
+        baseTime: 1000,
+        far: [_far('a'), _far('b')],
       );
-      await pumpEventQueue();
 
       gps.add(_pos(_latAtMetresNorth(100), _baseLng));
       await pumpEventQueue();
@@ -600,13 +686,12 @@ void main() {
       gps.add(_pos(_baseLat, _baseLng));
       await pumpEventQueue();
       // pFar sits just inside the disc from the first position, south of it.
-      api.completeNextMap(
-        _mapResult(
-          baseTime: 1000,
-          near: _near([_P('pFar', lat: _latAtMetresNorth(-450))]),
-        ),
+      await _seedInitialSweep(
+        container,
+        api,
+        baseTime: 1000,
+        near: _near([_P('pFar', lat: _latAtMetresNorth(-450))]),
       );
-      await pumpEventQueue();
 
       // Move 100m north — pFar, now ~550m away, exceeds 500m and is not
       // mentioned by the delta at all (no removedPoints), so only the local
@@ -672,8 +757,7 @@ void main() {
 
       gps.add(_pos(_baseLat, _baseLng));
       await pumpEventQueue();
-      api.completeNextMap(_mapResult(baseTime: 1000));
-      await pumpEventQueue();
+      await _seedInitialSweep(container, api, baseTime: 1000);
 
       // Delta A: pending.
       gps.add(_pos(_latAtMetresNorth(100), _baseLng));
@@ -712,13 +796,12 @@ void main() {
 
       gps.add(_pos(_baseLat, _baseLng));
       await pumpEventQueue();
-      api.completeNextMap(
-        _mapResult(
-          baseTime: 1000,
-          near: _near([_P('p1', score: 1), _P('p2', score: 2)]),
-        ),
+      await _seedInitialSweep(
+        container,
+        api,
+        baseTime: 1000,
+        near: _near([_P('p1', score: 1), _P('p2', score: 2)]),
       );
-      await pumpEventQueue();
 
       final future = container.read(mapDataProvider.notifier).refreshScores();
       api.completeNextStats(
@@ -739,10 +822,12 @@ void main() {
 
       gps.add(_pos(_baseLat, _baseLng));
       await pumpEventQueue();
-      api.completeNextMap(
-        _mapResult(baseTime: 1000, far: [_far('a'), _far('b')]),
+      await _seedInitialSweep(
+        container,
+        api,
+        baseTime: 1000,
+        far: [_far('a'), _far('b')],
       );
-      await pumpEventQueue();
 
       final future = container.read(mapDataProvider.notifier).refreshScores();
       api.completeNextStats(
@@ -772,8 +857,7 @@ void main() {
 
       gps.add(_pos(_baseLat, _baseLng));
       await pumpEventQueue();
-      api.completeNextMap(_mapResult(baseTime: 1000));
-      await pumpEventQueue();
+      await _seedInitialSweep(container, api, baseTime: 1000);
 
       final firstStats = container.read(mapDataProvider.notifier).refreshScores();
       api.completeNextStats(_statsResult(baseTime: 5000));
@@ -802,8 +886,12 @@ void main() {
 
       gps.add(_pos(_baseLat, _baseLng));
       await pumpEventQueue();
-      api.completeNextMap(_mapResult(baseTime: 1000, near: _near([_P('p1')])));
-      await pumpEventQueue();
+      await _seedInitialSweep(
+        container,
+        api,
+        baseTime: 1000,
+        near: _near([_P('p1')]),
+      );
 
       container.read(mapDataProvider.notifier).insertOptimistic(_nearPoint(id: 'new'));
 
@@ -815,10 +903,12 @@ void main() {
 
       gps.add(_pos(_baseLat, _baseLng));
       await pumpEventQueue();
-      api.completeNextMap(
-        _mapResult(baseTime: 1000, near: _near([_P('p1', score: 1)])),
+      await _seedInitialSweep(
+        container,
+        api,
+        baseTime: 1000,
+        near: _near([_P('p1', score: 1)]),
       );
-      await pumpEventQueue();
 
       container
           .read(mapDataProvider.notifier)
@@ -834,8 +924,7 @@ void main() {
 
       gps.add(_pos(_baseLat, _baseLng));
       await pumpEventQueue();
-      api.completeNextMap(_mapResult(baseTime: 1000));
-      await pumpEventQueue();
+      await _seedInitialSweep(container, api, baseTime: 1000);
 
       final before = container.read(mapDataProvider);
       container.read(mapDataProvider.notifier).insertOptimistic(_nearPoint(id: 'new'));
