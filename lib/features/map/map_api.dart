@@ -5,6 +5,7 @@
 library;
 
 import 'dart:typed_data';
+import 'dart:developer' as dev;
 
 import 'package:dio/dio.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
@@ -247,10 +248,19 @@ final _serverTimingDur = RegExp(r'dur=([\d.]+)');
 // every map response. Null when the header is missing (e.g. a test fixture
 // adapter that doesn't set it), so callers feeding BandPlanner fall back to
 // its own smoothed prediction.
+final _serverTimingMetric = RegExp(r'(\w+);dur=([\d.]+)');
 double? _parseServerTiming(Headers headers) {
   final values = headers['server-timing'];
   if (values == null || values.isEmpty) return null;
-  final match = _serverTimingDur.firstMatch(values.join(','));
-  if (match == null) return null;
-  return double.tryParse(match.group(1)!);
+
+  final metrics = <String, double>{};
+  for (final m in _serverTimingMetric.allMatches(values.join(','))) {
+    final v = double.tryParse(m.group(2)!);
+    if (v != null) metrics[m.group(1)!] = v;
+  }
+  dev.log('''
+  server-timing: $metrics
+  ''', name: 'server-timing');
+
+  return metrics['total'];
 }
