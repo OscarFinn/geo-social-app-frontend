@@ -538,6 +538,65 @@ void main() {
     });
   });
 
+  group('sweepPosition', () {
+    test('is set as soon as a sweep starts, before any band has completed', () async {
+      final (:container, :api, :gps) = _setup();
+
+      final position = _pos(_baseLat, _baseLng);
+      gps.add(position);
+      await pumpEventQueue();
+
+      // Nothing has resolved yet — the sweep is still gated on its first
+      // band — so lastFetchPosition proves nothing here, only sweepPosition
+      // does.
+      final state = container.read(mapDataProvider);
+      expect(state.isSweeping, isTrue);
+      expect(state.lastFetchPosition, isNull);
+      expect(state.sweepPosition, position);
+    });
+
+    test('an aborted sweep still leaves sweepPosition set', () async {
+      final (:container, :api, :gps) = _setup();
+
+      final position = _pos(_baseLat, _baseLng);
+      gps.add(position);
+      await pumpEventQueue();
+
+      api.failNextMap(
+        DioException.connectionError(
+          requestOptions: RequestOptions(),
+          reason: 'down',
+        ),
+      );
+      await pumpEventQueue();
+
+      final state = container.read(mapDataProvider);
+      expect(state.isSweeping, isFalse);
+      expect(state.lastFetchPosition, isNull); // never committed
+      expect(state.sweepPosition, position);
+    });
+
+    test('moves to the new position as soon as a later sweep starts, ahead of that sweep completing', () async {
+      final (:container, :api, :gps) = _setup();
+
+      final first = _pos(_baseLat, _baseLng);
+      gps.add(first);
+      await pumpEventQueue();
+      await _seedInitialSweep(container, api, baseTime: 1000);
+      expect(container.read(mapDataProvider).sweepPosition, first);
+
+      // Past kNonOverlapDistanceMetres — a full sweep, still in flight.
+      final second = _pos(_latAtMetresNorth(1500), _baseLng);
+      gps.add(second);
+      await pumpEventQueue();
+
+      final state = container.read(mapDataProvider);
+      expect(state.isSweeping, isTrue);
+      expect(state.lastFetchPosition, first); // old sweep's commit, untouched
+      expect(state.sweepPosition, second);
+    });
+  });
+
   group('full sweep cursor', () {
     test("the first band's baseTime becomes the next delta sweep's since", () async {
       final (:container, :api, :gps) = _setup();

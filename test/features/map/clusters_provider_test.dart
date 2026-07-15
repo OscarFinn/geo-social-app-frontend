@@ -81,6 +81,7 @@ MapState _state({
   isLoading: false,
   isSweeping: false,
   lastFetchPosition: lastFetchPosition,
+  sweepPosition: lastFetchPosition,
 );
 
 // A flat (top-down) reading at [zoom] over [centre] — the shape the live

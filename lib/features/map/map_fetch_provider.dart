@@ -55,6 +55,7 @@ class MapState {
     required this.isLoading,
     required this.isSweeping,
     this.lastFetchPosition,
+    this.sweepPosition,
     this.lastFailure,
   });
 
@@ -64,6 +65,7 @@ class MapState {
       isLoading = true,
       isSweeping = false,
       lastFetchPosition = null,
+      sweepPosition = null,
       lastFailure = null;
 
   /// Readable-disc posts, column-major.
@@ -83,6 +85,12 @@ class MapState {
 
   final Position? lastFetchPosition;
 
+  /// The centre of the in-flight or most recent sweep — set when a sweep
+  /// starts, with no completion guarantee. Exists so consumers that need a
+  /// data-centre origin (e.g. clustering) don't couple to
+  /// [lastFetchPosition]'s commit-on-success invariant.
+  final Position? sweepPosition;
+
   /// The most recently classified network/decode failure, if the last sweep
   /// or score refresh hit one; null once a clean sweep has cleared it.
   /// Display is a separate task — this only captures the typed condition.
@@ -98,6 +106,7 @@ class MapState {
     bool? isLoading,
     bool? isSweeping,
     Position? lastFetchPosition,
+    Position? sweepPosition,
     Object? lastFailure = _unchanged,
   }) => MapState(
     near: near ?? this.near,
@@ -105,6 +114,7 @@ class MapState {
     isLoading: isLoading ?? this.isLoading,
     isSweeping: isSweeping ?? this.isSweeping,
     lastFetchPosition: lastFetchPosition ?? this.lastFetchPosition,
+    sweepPosition: sweepPosition ?? this.sweepPosition,
     lastFailure: identical(lastFailure, _unchanged)
         ? this.lastFailure
         : lastFailure as AppFailure?,
@@ -233,7 +243,7 @@ class MapNotifier extends Notifier<MapState> {
     // triggered when lastFetchPosition is non-null — always has a cursor.
     final since = isDelta ? _since! : null;
 
-    _set(state.copyWith(isSweeping: true));
+    _set(state.copyWith(isSweeping: true, sweepPosition: position));
 
     var inner = 0.0;
     int? firstBaseTime;

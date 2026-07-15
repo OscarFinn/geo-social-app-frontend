@@ -65,12 +65,14 @@ MapState _state({
   required List<_Row> points,
   required Position lastFetchPosition,
   NearPointColumns? near,
+  Position? sweepPosition,
 }) => MapState(
   near: near ?? _columns(points),
   far: const <FarCell>[],
   isLoading: false,
   isSweeping: false,
   lastFetchPosition: lastFetchPosition,
+  sweepPosition: sweepPosition ?? lastFetchPosition,
 );
 
 // A flat (top-down) reading at [zoom] over the fixed test centre.
@@ -147,6 +149,84 @@ void main() {
       points.set(_state(points: const [], near: rescored, lastFetchPosition: _pos(51.5, -0.1)));
 
       final treeAfter = container.read(clusterIndexProvider)!.tree;
+      expect(identical(treeBefore, treeAfter), isTrue);
+    });
+
+    test('index is available before a completed sweep, keyed on sweepPosition', () {
+      final (:container, :points) = _setup();
+      container.listen(clusterIndexProvider, (_, _) {}, fireImmediately: true);
+
+      points.set(
+        MapState(
+          near: _columns([_point(id: 'p1')]),
+          far: const <FarCell>[],
+          isLoading: true,
+          isSweeping: true,
+          lastFetchPosition: null,
+          sweepPosition: _pos(51.5, -0.1),
+        ),
+      );
+
+      expect(container.read(clusterIndexProvider), isNotNull);
+    });
+
+    test('index rebuilds when sweepPosition moves even with identical point arrays', () {
+      final (:container, :points) = _setup();
+      container.listen(clusterIndexProvider, (_, _) {}, fireImmediately: true);
+
+      final cols = _columns([_point(id: 'p1')]);
+      points.set(
+        _state(
+          points: const [],
+          near: cols,
+          lastFetchPosition: _pos(51.5, -0.1),
+          sweepPosition: _pos(51.5, -0.1),
+        ),
+      );
+      final treeBefore = container.read(clusterIndexProvider)!.tree;
+
+      // Same points array (identity, not just value) — only the origin moved,
+      // simulating a teleport landing on an otherwise-unchanged cache.
+      points.set(
+        _state(
+          points: const [],
+          near: cols,
+          lastFetchPosition: _pos(51.5, -0.1),
+          sweepPosition: _pos(51.6, -0.1),
+        ),
+      );
+      final treeAfter = container.read(clusterIndexProvider)!.tree;
+
+      expect(identical(treeBefore, treeAfter), isFalse);
+    });
+
+    test('cache hits when points and origin are both unchanged, even across distinct Position instances', () {
+      final (:container, :points) = _setup();
+      container.listen(clusterIndexProvider, (_, _) {}, fireImmediately: true);
+
+      final cols = _columns([_point(id: 'p1')]);
+      points.set(
+        _state(
+          points: const [],
+          near: cols,
+          lastFetchPosition: _pos(51.5, -0.1),
+          sweepPosition: _pos(51.5, -0.1),
+        ),
+      );
+      final treeBefore = container.read(clusterIndexProvider)!.tree;
+
+      // A fresh Position instance with the same lat/lng — origin equality
+      // must compare value, not identity.
+      points.set(
+        _state(
+          points: const [],
+          near: cols,
+          lastFetchPosition: _pos(51.5, -0.1),
+          sweepPosition: _pos(51.5, -0.1),
+        ),
+      );
+      final treeAfter = container.read(clusterIndexProvider)!.tree;
+
       expect(identical(treeBefore, treeAfter), isTrue);
     });
 
