@@ -13,6 +13,7 @@ import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/core/network/app_failure.dart';
+import 'package:geo_social/core/network/health.dart';
 import 'package:geo_social/features/map/band_planner.dart';
 import 'package:geo_social/features/map/map_api.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
@@ -293,16 +294,29 @@ NearPoint _nearPoint({
   isOwn: false,
 );
 
+// ── Health probe fake ────────────────────────────────────────────────────────
+//
+// Every sweep now gates on a health-rtt burst before its first band, so
+// every test needs a probe. Defaults to an instantly-resolving fixed rtt;
+// tests that care about probe failure override it explicitly.
+
+Future<({int? statusCode, double? rttMs})> _fixedHealthProbe() async =>
+    (statusCode: 200, rttMs: 20.0);
+
 // ── Container factory ─────────────────────────────────────────────────────────
 
 ({ProviderContainer container, FakeMapApi api, StreamController<Position> gps})
-_setup({BandPlanner? planner}) {
+_setup({
+  BandPlanner? planner,
+  Future<({int? statusCode, double? rttMs})> Function()? healthProbe,
+}) {
   final api = FakeMapApi();
   final gps = StreamController<Position>.broadcast();
 
   final overrides = [
     mapApiProvider.overrideWithValue(api),
     locationProvider.overrideWith((ref) => gps.stream),
+    healthProbeProvider.overrideWithValue(healthProbe ?? _fixedHealthProbe),
     if (planner != null) bandPlannerProvider.overrideWithValue(planner),
   ];
 
@@ -396,6 +410,28 @@ void main() {
 
       expect(container.read(mapDataProvider).lastFailure, isNull);
     });
+  });
+
+  group('health gating', () {
+    test(
+      'a health probe failure on the first sweep makes no map API calls and records the failure',
+      () async {
+        final (:container, :api, :gps) = _setup(
+          healthProbe: () async => throw DioException.connectionError(
+            requestOptions: RequestOptions(),
+            reason: 'down',
+          ),
+        );
+
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+
+        expect(api.calls, isEmpty);
+        final state = container.read(mapDataProvider);
+        expect(state.lastFailure, isA<Offline>());
+        expect(state.isSweeping, isFalse);
+      },
+    );
   });
 
   group('banding', () {

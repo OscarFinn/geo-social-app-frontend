@@ -11,6 +11,7 @@ library;
 
 import 'dart:math';
 import 'dart:typed_data';
+import 'dart:developer' as dev;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
@@ -24,6 +25,7 @@ import 'package:geo_social/core/network/app_failure.dart';
 import 'package:geo_social/core/observability/fault_log.dart';
 import './band_planner.dart';
 import './map_api.dart';
+import 'package:geo_social/core/network/health.dart';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -114,7 +116,10 @@ const _unchanged = Object();
 
 // ── Providers ─────────────────────────────────────────────────────────────────
 
-final mapApiProvider = Provider<MapApi>((ref) => const HttpMapApi(), name: 'mapApi');
+final mapApiProvider = Provider<MapApi>(
+  (ref) => const HttpMapApi(),
+  name: 'mapApi',
+);
 
 /// Overridable so tests can force deterministic banding via a lowered
 /// [BandPlanner.coldStartOuter] instead of relying on emergent density
@@ -156,7 +161,6 @@ class MapNotifier extends Notifier<MapState> {
   MapState build() {
     ref.onDispose(() => _disposed = true);
     _planner = ref.read(bandPlannerProvider);
-
     ref.listen(locationProvider, (_, next) {
       next.whenData(_onPosition);
     });
@@ -238,81 +242,116 @@ class MapNotifier extends Notifier<MapState> {
     AppFailure? failure;
 
     try {
-      var bandIndex = 0;
-      while (true) {
-        final targetRttMs = bandIndex == 0
-            ? _kFirstBandTargetRttMs
-            : _kLaterBandTargetRttMs;
-        final rawOuter = _planner.planNext(targetRttMs);
-        final omitOuter = rawOuter >= kNearRadius;
-        final outer = min(rawOuter, kNearRadius);
+      // seam: a sweep with no working health probe has no realistic chance
+      // of landing anyway, so the first band waits on it rather than
+      // guessing an rtt baseline.
+      final healthRttMs = await ref
+          .read(networkHealthProvider.notifier)
+          .ensureFresh();
+      if (_generation != myGeneration) {
+        // A newer GPS trigger landed while the probe was in flight.
+        aborted = true;
+      } else {
+        var bandIndex = 0;
+        while (true) {
+          final targetRttMs = bandIndex == 0
+              ? _kFirstBandTargetRttMs
+              : _kLaterBandTargetRttMs;
 
-        final stopwatch = Stopwatch()..start();
-        final _BandResult band;
-        if (isDelta) {
-          final result = await api.getMapDelta(
-            lat: position.latitude,
-            lng: position.longitude,
-            prevLat: prevPosition.latitude,
-            prevLng: prevPosition.longitude,
-            since: DateTime.fromMillisecondsSinceEpoch(
-              since! * 1000,
-              isUtc: true,
-            ),
-            inner: inner,
-            outer: omitOuter ? null : outer,
+          final rawOuter = _planner.planNext(
+            targetRttMs,
+            healthRttMs: healthRttMs,
           );
-          stopwatch.stop();
-          if (_generation != myGeneration) {
-            aborted = true;
-            break;
+          dev.log('''
+          Code Line: final rawOuter = _planner.planNext(targetRttMs, healthRttMs);
+          Band Index: $bandIndex
+          healthRttMs: $healthRttMs
+          inner: $inner, outer: $rawOuter
+          ''', name: 'bandplanner');
+          final omitOuter = rawOuter >= kNearRadius;
+          final outer = min(rawOuter, kNearRadius);
+
+          final stopwatch = Stopwatch()..start();
+          final _BandResult band;
+          if (isDelta) {
+            final result = await api.getMapDelta(
+              lat: position.latitude,
+              lng: position.longitude,
+              prevLat: prevPosition.latitude,
+              prevLng: prevPosition.longitude,
+              since: DateTime.fromMillisecondsSinceEpoch(
+                since! * 1000,
+                isUtc: true,
+              ),
+              inner: inner,
+              outer: omitOuter ? null : outer,
+            );
+            stopwatch.stop();
+            if (_generation != myGeneration) {
+              aborted = true;
+              break;
+            }
+            band = _BandResult.fromDelta(result);
+          } else {
+            final result = await api.getMap(
+              lat: position.latitude,
+              lng: position.longitude,
+              inner: inner,
+              outer: omitOuter ? null : outer,
+            );
+            stopwatch.stop();
+            if (_generation != myGeneration) {
+              aborted = true;
+              break;
+            }
+            band = _BandResult.fromFull(result);
           }
-          band = _BandResult.fromDelta(result);
-        } else {
-          final result = await api.getMap(
-            lat: position.latitude,
-            lng: position.longitude,
-            inner: inner,
-            outer: omitOuter ? null : outer,
-          );
-          stopwatch.stop();
-          if (_generation != myGeneration) {
-            aborted = true;
-            break;
+
+          firstBaseTime ??= band.baseTime;
+
+          if (band.serverTimeMs != null) {
+            final annulusArea = pi * (outer * outer - inner * inner);
+
+            _planner.record(
+              rttMs: stopwatch.elapsedMilliseconds,
+              serverTimeMs: band.serverTimeMs!.round(),
+              payloadBytes: band.payloadBytes,
+              areaFetchedM2: annulusArea,
+              healthRttMs: healthRttMs,
+            );
+            dev.log('''
+            Code Line: _planner.record(rttMs, serverTimeMs, payloadBytes, areaFetchedM2);
+            Band Index: $bandIndex
+            healthRttMs: $healthRttMs
+            inner: $inner, outer: $rawOuter
+            rttMs: ${stopwatch.elapsedMilliseconds}, serverTimeMs: ${band.serverTimeMs!.round()}, payloadBytes: ${band.payloadBytes}, areaFetched $annulusArea
+            ''', name: 'bandplanner');
           }
-          band = _BandResult.fromFull(result);
-        }
 
-        firstBaseTime ??= band.baseTime;
-
-        if (band.serverTimeMs != null) {
-          final annulusArea = pi * (outer * outer - inner * inner);
-          _planner.record(
-            rttMs: stopwatch.elapsedMilliseconds,
-            serverTimeMs: band.serverTimeMs!.round(),
-            payloadBytes: band.payloadBytes,
-            areaFetchedM2: annulusArea,
-          );
-        }
-
-        if (isDelta) {
-          _applyDeltaBand(band);
-          if (bandIndex == 0) {
-            _set(state.copyWith(near: _filterToDisc(state.near, position)));
+          if (isDelta) {
+            _applyDeltaBand(band);
+            if (bandIndex == 0) {
+              _set(state.copyWith(near: _filterToDisc(state.near, position)));
+            }
+          } else {
+            _applyFullBand(
+              centre: position,
+              inner: inner,
+              outer: outer,
+              band: band,
+              isFirstBand: bandIndex == 0,
+            );
           }
-        } else {
-          _applyFullBand(
-            centre: position,
-            inner: inner,
-            outer: outer,
-            band: band,
-            isFirstBand: bandIndex == 0,
-          );
-        }
 
-        if (omitOuter) break;
-        inner = outer;
-        bandIndex++;
+          if (omitOuter) break;
+          dev.log('''
+            Code Line: if(omitOuter) break;
+            Band Index: $bandIndex
+            inner: $inner, outer: $rawOuter
+            ''', name: 'bandplanner');
+          inner = outer;
+          bandIndex++;
+        }
       }
     } catch (e, st) {
       // Network error mid-sweep: leave already-applied bands in place, no
@@ -464,7 +503,10 @@ class MapNotifier extends Notifier<MapState> {
     }
   }
 
-  NearPointColumns _applyScores(NearPointColumns near, List<PointStatRow> stats) {
+  NearPointColumns _applyScores(
+    NearPointColumns near,
+    List<PointStatRow> stats,
+  ) {
     final scoreById = {for (final s in stats) s.id: s.score};
     var changed = false;
     final newScores = Int32List.fromList(near.scores);

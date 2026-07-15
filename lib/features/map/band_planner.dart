@@ -4,16 +4,19 @@
 /// [record] ingests one band's measurements into the estimators; [planNext]
 /// reads current estimator state to size the next band — the two are
 /// separate so a sweep can ask "what's next?" before a fetch has happened
-/// (the very first band of a sweep) as well as after one lands.
+/// (the very first band of a sweep) as well as after one lands. Both take
+/// the current health-endpoint rtt as a parameter rather than owning it
+/// themselves — see `core/network/health.dart` — since it is a property of
+/// the network, not of this place's band walk.
 ///
-/// One instance is scoped to a single place: [throughput], [serverTime] and
-/// [healthRtt] describe the network/server and are safe to carry across
-/// sweeps at the same place ([startSweep]); [density] and the band walk
-/// describe the place itself and must be dropped on a teleport
-/// ([resetDensity]).
+/// One instance is scoped to a single place: [throughput] and [serverTime]
+/// describe the network/server and are safe to carry across sweeps at the
+/// same place ([startSweep]); [density] and the band walk describe the
+/// place itself and must be dropped on a teleport ([resetDensity]).
 library;
 
 import 'dart:math';
+import 'dart:developer' as dev;
 
 import 'package:geo_social/core/models/smoothed.dart';
 
@@ -22,16 +25,10 @@ class BandPlanner {
     this.minOuter = 80.0,
     this.maxOuter = 500.0,
     double? coldStartOuter,
-  }) : coldStartOuter = coldStartOuter ?? maxOuter,
+  }) : coldStartOuter = coldStartOuter ?? minOuter,
        throughput = Smoothed(0.25),
        density = Smoothed(0.3),
-       serverTime = Smoothed(0.3),
-       healthRtt = Smoothed(0.3) {
-    healthRtt.add(_defaultHealthRttMs);
-  }
-
-  /// Until a health endpoint exists to measure it directly.
-  static const double _defaultHealthRttMs = 20.0;
+       serverTime = Smoothed(0.3);
 
   /// A band may never grow past this multiple of the previous band's area —
   /// shrinking is uncapped, so a blown budget can correct in one step.
@@ -54,11 +51,6 @@ class BandPlanner {
   /// benchmark-derived curve.
   final Smoothed serverTime;
 
-  /// Smoothed health-endpoint round-trip time. Seeded to
-  /// [_defaultHealthRttMs] until opportunistic probes feed real samples via
-  /// [feedHealthRttSample].
-  final Smoothed healthRtt;
-
   double minOuter;
   double maxOuter;
 
@@ -76,20 +68,26 @@ class BandPlanner {
   /// before the first call.
   double get currentOuter => _prevOuter;
 
-  void feedHealthRttSample(double sampleMs) => healthRtt.add(sampleMs);
-
   /// Feeds one just-completed band's measurements into the estimators.
-  /// Does not itself decide a radius — see [planNext].
+  /// Does not itself decide a radius — see [planNext]. [healthRttMs] is the
+  /// current health-endpoint rtt (from `networkHealthProvider`), subtracted
+  /// out of [rttMs] alongside [serverTimeMs] to isolate payload transfer
+  /// time.
   void record({
     required int rttMs,
     required int serverTimeMs,
     required int payloadBytes,
     required double areaFetchedM2,
+    required double healthRttMs,
   }) {
-    final health = healthRtt.value ?? _defaultHealthRttMs;
-    final payloadTime = max(1.0, rttMs - serverTimeMs - health);
+    final payloadTime = max(1.0, rttMs - serverTimeMs - healthRttMs);
     throughput.add(payloadBytes / payloadTime);
-
+    dev.log('''
+    rttMs: $rttMs, serverTimeMs: $serverTimeMs, healthRttMs: $healthRttMs, calculated payloadTime: ${rttMs - serverTimeMs - healthRttMs}
+    Last Payload Time: $payloadTime, Last Payload Size: ${payloadBytes / 1000}KB
+    Last Throughput: ${payloadBytes / payloadTime}KB/s
+    Smoothed Throughput: ${throughput.value}KB/s
+    ''', name: 'bandplanner-record');
     if (areaFetchedM2 > 0) {
       density.add(payloadBytes / areaFetchedM2);
     }
@@ -98,14 +96,16 @@ class BandPlanner {
   }
 
   /// Computes the outer radius of the next band from current estimator
-  /// state, targeting [targetRttMs] for that band's fetch. Per-band targets
-  /// (first band tight, later bands looser) are the caller's concern — this
-  /// method holds no band-index logic of its own.
+  /// state, targeting [targetRttMs] for that band's fetch. [healthRttMs] is
+  /// the current health-endpoint rtt, subtracted out of the time budget
+  /// alongside the predicted server time. Per-band targets (first band
+  /// tight, later bands looser) are the caller's concern — this method
+  /// holds no band-index logic of its own.
   ///
   /// Before [density] has a sample (a cold start, or right after
   /// [resetDensity]) this skips the budget formula entirely and returns
   /// [coldStartOuter], since there is nothing yet to budget from.
-  double planNext(int targetRttMs) {
+  double planNext(int targetRttMs, {required double healthRttMs}) {
     final currentDensity = density.value;
 
     if (currentDensity == null || currentDensity <= 0) {
@@ -115,12 +115,11 @@ class BandPlanner {
       return outer;
     }
 
-    final health = healthRtt.value ?? _defaultHealthRttMs;
     final predictedServerTime = serverTime.value!;
 
     final timeBudget = max(
       _minTimeBudgetMs,
-      targetRttMs - health - predictedServerTime,
+      targetRttMs - healthRttMs - predictedServerTime,
     );
     final byteBudget = timeBudget * throughput.value!;
 
@@ -153,8 +152,8 @@ class BandPlanner {
 
   /// Drops the place-scoped state — [density] and the band walk — for a
   /// teleport or full refetch, since both describe the place just left, not
-  /// the network or server. [throughput], [serverTime] and [healthRtt]
-  /// carry over unchanged.
+  /// the network or server. [throughput] and [serverTime] carry over
+  /// unchanged.
   void resetDensity() {
     density.reset();
     _prevOuter = 0.0;
@@ -169,8 +168,6 @@ class BandPlanner {
     throughput.reset();
     density.reset();
     serverTime.reset();
-    healthRtt.reset();
-    healthRtt.add(_defaultHealthRttMs);
     _prevOuter = 0.0;
     _prevArea = null;
   }
