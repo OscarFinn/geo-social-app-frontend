@@ -19,15 +19,13 @@ class _FakeMapNotifier extends MapNotifier {
 }
 
 // Drives clustersProvider's value directly (mapSceneProvider sorts by radius,
-// so give distinct radii where order matters).
-class _MutableClusters extends Notifier<List<MarkerCluster>> {
+// so give distinct radii where order matters). Extends the real notifier type
+// so overrideWith type-checks, without any of its worker/memo machinery.
+class _FakeClusters extends ClustersNotifier {
   @override
   List<MarkerCluster> build() => [];
   void set(List<MarkerCluster> v) => state = v;
 }
-
-final _mutableClustersProvider =
-    NotifierProvider<_MutableClusters, List<MarkerCluster>>(_MutableClusters.new);
 
 // ── Data helpers ──────────────────────────────────────────────────────────────
 
@@ -53,17 +51,16 @@ MarkerCluster _cluster(String id) => MarkerCluster(
 
 // ── Container factory ─────────────────────────────────────────────────────────
 
-({ProviderContainer container, _MutableClusters clusters}) _setup() {
-  final fakeClusters = _MutableClusters();
+({ProviderContainer container, _FakeClusters clusters}) _setup() {
+  final fakeClusters = _FakeClusters();
 
   final container = ProviderContainer(overrides: [
-    _mutableClustersProvider.overrideWith(() => fakeClusters),
-    clustersProvider.overrideWith((ref) => ref.watch(_mutableClustersProvider)),
+    clustersProvider.overrideWith(() => fakeClusters),
     mapDataProvider.overrideWith(() => _FakeMapNotifier()),
   ]);
 
   addTearDown(container.dispose);
-  container.listen(_mutableClustersProvider, (_, _) {}, fireImmediately: true);
+  container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
   return (container: container, clusters: fakeClusters);
 }
 

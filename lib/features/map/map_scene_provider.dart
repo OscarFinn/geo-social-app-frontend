@@ -1,10 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:geo_social/core/engines/clustering/greedy_clusterer.dart'
-    show ClusterIndexGeometry;
 import 'package:geo_social/core/engines/map_render/map_scene.dart';
-import './cluster_index_provider.dart';
 import './clusters_provider.dart';
+import './last_known_position_provider.dart';
 import './map_director_provider.dart';
 import './cluster_snippets_provider.dart';
 
@@ -26,7 +24,7 @@ final mapSceneProvider = Provider<MapScene>(
     }
 
     final centerLat =
-        ref.watch(clusterIndexProvider.select((idx) => idx?.centerLat)) ?? 0.0;
+        ref.watch(lastKnownPositionProvider.select((p) => p?.lat)) ?? 0.0;
     final previews = ref.watch(clusterSnippetsProvider).value ?? const {};
     final snippets = {
       for (final e in previews.entries)

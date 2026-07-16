@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geo_social/core/engines/clustering/greedy_clusterer.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_stats.dart';
@@ -51,36 +50,31 @@ MarkerCluster _cluster(String seedId) => MarkerCluster(
       memberIds: [seedId],
     );
 
-// Riverpod only re-evaluates a plain Provider when something it watches
-// changes, so tests drive clustersProvider's fake value through this mutable
-// notifier rather than a fresh override per read.
-class _MutableBands extends Notifier<List<MarkerCluster>> {
+// Extends the real notifier type so overrideWith type-checks, but skips its
+// worker/memo machinery — tests drive clustersProvider's fake value directly.
+class _FakeClusters extends ClustersNotifier {
   @override
   List<MarkerCluster> build() => [];
   void set(List<MarkerCluster> clusters) => state = clusters;
 }
 
-final _mutableBandsProvider =
-    NotifierProvider<_MutableBands, List<MarkerCluster>>(_MutableBands.new);
-
-({ProviderContainer container, _MutableBands bands}) _container({
+({ProviderContainer container, _FakeClusters bands}) _container({
   required List<MarkerCluster> clusters,
   required ClusterSnippetsApi api,
   double? lat = 51.5,
   double? lng = -0.1,
 }) {
-  final fakeBands = _MutableBands();
+  final fakeBands = _FakeClusters();
   final container = ProviderContainer(
     overrides: [
       clusterSnippetsApiProvider.overrideWithValue(api),
       lastKnownPositionProvider.overrideWithValue(
         lat == null || lng == null ? null : (lat: lat, lng: lng),
       ),
-      _mutableBandsProvider.overrideWith(() => fakeBands),
-      clustersProvider.overrideWith((ref) => ref.watch(_mutableBandsProvider)),
+      clustersProvider.overrideWith(() => fakeBands),
     ],
   );
-  container.listen(_mutableBandsProvider, (_, _) {}, fireImmediately: true);
+  container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
   fakeBands.set(clusters);
   return (container: container, bands: fakeBands);
 }
