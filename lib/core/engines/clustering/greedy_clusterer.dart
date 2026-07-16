@@ -4,7 +4,6 @@ import 'dart:typed_data';
 import 'package:geo_social/core/observability/instrumentation.dart';
 import 'package:geo_social/core/models/near_point.dart';
 import 'package:geo_social/core/models/near_point_columns.dart';
-import 'package:geo_social/core/engines/clustering/depth_shells.dart';
 import 'package:geo_social/core/engines/clustering/kd_tree.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/clustering/projection.dart';
@@ -102,9 +101,9 @@ RankOrder buildRankOrder(NearPointColumns points, ClusterSort sort) {
 ///
 /// [scope] narrows the sweep to a subset of point indices — out-of-scope
 /// points can neither seed nor be absorbed, letting one shared [index]/tree
-/// serve multiple concurrent passes (depth-shell bands, drill-in) without a
-/// per-scope rebuild. `null` (the default) sweeps the whole set, unchanged
-/// from before scoping existed.
+/// serve multiple concurrent passes (e.g. drill-in) without a per-scope
+/// rebuild. `null` (the default) sweeps the whole set, unchanged from before
+/// scoping existed.
 ///
 /// Callers must ensure [points] is non-empty and consistent with [index].
 List<MarkerCluster> greedyCluster({
@@ -151,100 +150,6 @@ List<MarkerCluster> greedyCluster({
           seed: NearPoint.fromColumns(points, seedIdx),
           count: members.length,
           radiusMetres: radiusMetres,
-          spread: maxSq == 0 ? 0 : sqrt(maxSq),
-          memberIds: [for (final idx in members) points.ids[idx]],
-        ),
-      );
-    }
-    return clusters;
-  });
-}
-
-/// Which point's radius decides whether a seed absorbs a neighbour under
-/// [depthGreedyCluster].
-enum ClaimRule {
-  /// Absorb point P when it lies within P's *own* depth radius `R(Z_P)`. Keeps
-  /// clusters depth-local — a distant seed's large radius can't reach a near
-  /// point whose radius is tiny.
-  pointRadius,
-
-  /// Absorb every point within the *seed's* radius `R(Z_seed)`. Simpler, but a
-  /// far seed's large radius can swallow nearer points.
-  seedRadius,
-}
-
-/// Variable-radius greedy over the whole readable disc: every point's
-/// absorption radius grows with its camera-plane depth (`R(Z) =
-/// plan.radiusForDepth(Z)`), so clusters are tight near the camera and wide far
-/// away — one continuous field, no bands, no seams. Points nearer than
-/// `plan.cullDepth` (below the screen-bottom line / behind the camera) are
-/// dropped. A flat (top-down or drill-in) pose gives every point the same
-/// radius, reproducing a plain [greedyCluster] pass by identity.
-///
-/// [rule] selects whose radius governs a claim; [scope] narrows the sweep to a
-/// subset (drill-in) exactly as [greedyCluster]'s does.
-List<MarkerCluster> depthGreedyCluster({
-  required NearPointColumns points,
-  required ClusterIndex index,
-  required RankOrder rankOrder,
-  required DepthPlan plan,
-  ClaimRule rule = ClaimRule.pointRadius,
-  List<int>? scope,
-}) {
-  return span('cluster.depthGreedy', () {
-    final n = points.ids.length;
-    final radius = Float64List(n);
-    final claimed = List<bool>.filled(n, scope != null);
-    if (scope != null) {
-      for (final i in scope) {
-        claimed[i] = false;
-      }
-    }
-    for (var i = 0; i < n; i++) {
-      final z = plan.pose.depthOf(index.coords[2 * i], index.coords[2 * i + 1]);
-      radius[i] = plan.radiusForDepth(z);
-      // Cull below the screen-bottom line / behind the camera (degenerate z).
-      if (z < plan.cullDepth) claimed[i] = true;
-    }
-
-    // Point-radius claims can reach a farther point whose own (larger) radius
-    // extends back to the seed, so the query is inflated past the seed radius;
-    // z ≤ z_seed + dist bounds that reach at rSeed / (1 − radiusPerDepth).
-    final queryInflation = plan.radiusPerDepth < 1
-        ? 1 / (1 - plan.radiusPerDepth)
-        : 2.0;
-
-    final clusters = <MarkerCluster>[];
-    for (final seedIdx in rankOrder.order) {
-      if (claimed[seedIdx]) continue;
-      final sx = index.coords[2 * seedIdx];
-      final sy = index.coords[2 * seedIdx + 1];
-      final rSeed = radius[seedIdx];
-      final queryR = rule == ClaimRule.seedRadius
-          ? rSeed
-          : rSeed * queryInflation;
-
-      final candidates = index.tree.within(sx, sy, queryR, claimed);
-      final members = <int>[];
-      var maxSq = 0.0;
-      for (final idx in candidates) {
-        final dx = index.coords[2 * idx] - sx;
-        final dy = index.coords[2 * idx + 1] - sy;
-        final dSq = dx * dx + dy * dy;
-        final claimR = rule == ClaimRule.seedRadius ? rSeed : radius[idx];
-        if (dSq <= claimR * claimR) {
-          members.add(idx);
-          claimed[idx] = true;
-          if (dSq > maxSq) maxSq = dSq;
-        }
-      }
-      members.sort((a, b) => rankOrder.rank[a].compareTo(rankOrder.rank[b]));
-
-      clusters.add(
-        MarkerCluster(
-          seed: NearPoint.fromColumns(points, seedIdx),
-          count: members.length,
-          radiusMetres: rSeed,
           spread: maxSq == 0 ? 0 : sqrt(maxSq),
           memberIds: [for (final idx in members) points.ids[idx]],
         ),

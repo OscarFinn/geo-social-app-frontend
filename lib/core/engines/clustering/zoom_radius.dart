@@ -36,29 +36,176 @@ const double kMaxZoom = 22.0;
 /// the [MinMaxZoomPreference] clamp can't drift apart.
 const double kInitialZoom = kMinZoom;
 
-// ── Zoom bins ─────────────────────────────────────────────────────────────────
+// ── Camera distance ────────────────────────────────────────────────────────────
+
+/// MapLibre GL-JS's camera-to-centre-distance factor (`tan(fov/2) = 1/3`).
+/// Calibratable: native MapLibre's FOV may not match the JS renderer exactly,
+/// so this is tuned against the on-device HUD readout rather than derived.
+const double kCameraToCenterFactor = 1.5;
+
+/// Reference logical viewport height (px) the cluster bin model is pinned to
+/// (see [effectiveDistanceMetres]), so cluster grain is device-invariant: a
+/// taller phone screen shows more world at a given zoom, not coarser
+/// clusters. The reference device's own logical map height — chosen so
+/// [effectiveDistanceMetres] matches the calibrated on-device HUD readout
+/// (~975 m at z17/lat 51.5). Tunable.
+const double kReferenceViewportHeightPx = 874.0;
+
+/// Default latitude for [effectiveDistanceMetres] before a real camera
+/// latitude is available — e.g. seeding `ClusterBinNotifier`'s initial state,
+/// or the debug HUD before the first GPS fix. [kClusterBinBoundariesMetres]
+/// is generated from pure metre tunables now, so unlike its old hand-seeded
+/// form this constant no longer influences the table itself.
+const double kClusterBinReferenceLatDeg = 51.5;
+
+/// Physical camera-to-target distance in metres — how far MapLibre's 3D
+/// camera sits from the point the map is centred on, at [viewportHeightPx].
+/// The debug HUD's `dist` readout; the cluster bin model uses
+/// [effectiveDistanceMetres] instead, which is deliberately not this value.
+double cameraDistanceMetres({
+  required double zoom,
+  required double latDeg,
+  required double viewportHeightPx,
+}) => kCameraToCenterFactor * viewportHeightPx * metresPerPixel(zoom, latDeg);
+
+/// Effective camera distance in metres — what the cluster bin model keys on.
+/// Multiplies by the fixed [kReferenceViewportHeightPx] rather than the
+/// device's actual viewport height, so cluster grain is device-invariant,
+/// then scales by [viewportRatio]: how much of the device's own full map
+/// window is currently shown (1.0 for a fullscreen map; smaller for a
+/// compact view, e.g. a drill-in panel covering part of the screen).
+double effectiveDistanceMetres({
+  required double zoom,
+  required double latDeg,
+  required double viewportRatio,
+}) =>
+    kCameraToCenterFactor *
+    kReferenceViewportHeightPx *
+    metresPerPixel(zoom, latDeg) *
+    viewportRatio;
+
+// ── Cluster bins ─────────────────────────────────────────────────────────────
 //
-// The bin *is* the integer zoom value (bin 16 means z ∈ [16, 17)). Each bin uses
-// its midpoint zoom to compute a single fixed absorption radius in metres,
-// keeping merge-tightness error symmetric across the bin. Because every reachable
-// zoom falls in an interior bin and consecutive bins halve the metre radius,
-// post-recluster seeds stay 32–128 px apart at every zoom the camera can reach.
+// A bin buckets [effectiveDistanceMetres] rather than a raw zoom level, so the
+// boundaries are metres a human can read and hand-tune. The table itself is
+// generated, not hand-edited: [kClusterBinMaxMetres], [kClusterBinMinMetres],
+// and [kClusterBinRatio] are the only tunables — retuning cluster grain means
+// moving one or two numbers there, never touching the table.
+// binForDistance adds hysteresis so a camera wobbling near a boundary doesn't
+// chatter between bins. Once resolved to a bin, absorptionRadiusForBin turns
+// it into metres straight from the bin's own boundary — no zoom lookup — so
+// consecutive bins relate by exactly [kClusterBinRatio].
 
 /// Lowest bin: the integer floor of [kMinZoom].
 const int kMinZoomBin = 13;
 
-/// Highest bin. Spans [21, 22] so no zero-width bin exists at exactly [kMaxZoom].
-const int kMaxZoomBin = 21;
+/// Furthest (coarsest) boundary in metres. Together with
+/// [kClusterBinMinMetres] and [kClusterBinRatio], the sole tunables
+/// [kClusterBinBoundariesMetres] is generated from — retune cluster grain by
+/// changing these, never the generated table.
+const double kClusterBinMaxMetres = 8000.0;
 
-/// Maps a raw map zoom level to a bin, clamped to the camera's reachable range.
-/// The map screen passes this to [clustersProvider] as its family key.
-int zoomBin(double zoom) => zoom.floor().clamp(kMinZoomBin, kMaxZoomBin);
+/// Nearest (finest) boundary in metres — see [kClusterBinMaxMetres].
+const double kClusterBinMinMetres = 62.5;
 
-/// Absorption radius in metres for [bin] at [latDeg], using the bin's midpoint
-/// zoom so the radius is constant within the bin.
-double absorptionRadiusForBin(int bin, double latDeg) {
+/// Ratio between consecutive boundaries — see [kClusterBinMaxMetres].
+const double kClusterBinRatio = 2.0;
+
+/// Generates a descending boundary table from [maxMetres] down to and
+/// including [minMetres], each step dividing the previous by [ratio]. The
+/// stop condition tolerates floating-point drift accumulated over repeated
+/// division, so the [minMetres] endpoint is always included even when the
+/// last division lands a hair short of it.
+List<double> generateBinBoundaries({
+  required double maxMetres,
+  required double minMetres,
+  double ratio = kClusterBinRatio,
+}) {
+  const epsilon = 1e-9;
+  final boundaries = <double>[];
+  var boundary = maxMetres;
+  while (boundary >= minMetres * (1 - epsilon)) {
+    boundaries.add(boundary);
+    boundary /= ratio;
+  }
+  return boundaries;
+}
+
+/// Effective-distance boundaries in metres, descending from
+/// [kClusterBinMaxMetres] to [kClusterBinMinMetres] by [kClusterBinRatio] —
+/// see the "Cluster bins" note above. Generated, not hand-edited: retune by
+/// changing the three constants above, never this list directly.
+final List<double> kClusterBinBoundariesMetres = generateBinBoundaries(
+  maxMetres: kClusterBinMaxMetres,
+  minMetres: kClusterBinMinMetres,
+);
+
+/// Highest bin — derived from [kClusterBinBoundariesMetres]'s length so it
+/// always matches the generated grain count instead of needing to be kept in
+/// sync by hand.
+final int kMaxZoomBin = kMinZoomBin + kClusterBinBoundariesMetres.length;
+
+/// Fractional tolerance band around a boundary a crossing must clear before
+/// the bin flips — camera wobble within the band keeps the previous bin.
+/// Tunable.
+const double kClusterBinHysteresisTolerance = 0.05;
+
+/// Maps an effective distance [dEff] (see [effectiveDistanceMetres]) to a
+/// cluster bin. With [previousBin] null, returns the bin [dEff] falls into
+/// with no hysteresis — used to seed initial state. Otherwise applies
+/// hysteresis against [previousBin]: [dEff] must clear the boundary adjacent
+/// to [previousBin], in the direction of travel, by [hysteresisTolerance]
+/// before the bin flips — so a camera wobbling near a boundary doesn't
+/// chatter, and flipping back requires re-crossing that same boundary the
+/// other way. [boundariesMetres] defaults to null, resolving to the
+/// production table [kClusterBinBoundariesMetres] (now generated, so it can't
+/// be a compile-time default value); [hysteresisTolerance] defaults to
+/// [kClusterBinHysteresisTolerance]. Callers — tests included — can pass
+/// either explicitly to pin their own values instead of coupling to tuning
+/// changes.
+int binForDistance(
+  double dEff, {
+  required int? previousBin,
+  List<double>? boundariesMetres,
+  double hysteresisTolerance = kClusterBinHysteresisTolerance,
+}) {
+  final boundaries = boundariesMetres ?? kClusterBinBoundariesMetres;
+  var bare = kMinZoomBin;
+  for (var i = 0; i < boundaries.length; i++) {
+    if (dEff <= boundaries[i]) bare = kMinZoomBin + 1 + i;
+  }
+  if (previousBin == null || bare == previousBin) return bare;
+
+  final crossingUp = bare > previousBin;
+  final edgeBin = crossingUp ? previousBin + 1 : previousBin;
+  final edgeIndex = edgeBin - (kMinZoomBin + 1);
+  if (edgeIndex < 0 || edgeIndex >= boundaries.length) return bare;
+
+  final boundary = boundaries[edgeIndex];
+  final decisive = crossingUp
+      ? dEff < boundary * (1 - hysteresisTolerance)
+      : dEff > boundary * (1 + hysteresisTolerance);
+  return decisive ? bare : previousBin;
+}
+
+/// Absorption radius in metres for [bin] — a fixed pixel budget
+/// ([kClusterPx]) converted to metres via the bin's own geometric-midpoint
+/// distance rather than a zoom lookup, so consecutive bins relate by exactly
+/// [kClusterBinRatio]. Latitude no longer enters here: it already folds into
+/// bin selection through [effectiveDistanceMetres]'s `cos(lat)` term, so
+/// applying it again to the radius would double-count it.
+double absorptionRadiusForBin(int bin) {
   assert(bin >= kMinZoomBin && bin <= kMaxZoomBin);
-  return absorptionRadiusMetres(kClusterPx, bin + 0.5, latDeg);
+  final index = bin - (kMinZoomBin + 1);
+  final sqrtRatio = sqrt(kClusterBinRatio);
+  // The coarsest bin has no upper boundary in the table to take a midpoint
+  // of, so it extrapolates one step past boundaries.first instead.
+  final repDistance = index < 0
+      ? kClusterBinBoundariesMetres.first * sqrtRatio
+      : kClusterBinBoundariesMetres[index] / sqrtRatio;
+  return kClusterPx *
+      repDistance /
+      (kCameraToCenterFactor * kReferenceViewportHeightPx);
 }
 
 // ── Cluster marker sizing ─────────────────────────────────────────────────────

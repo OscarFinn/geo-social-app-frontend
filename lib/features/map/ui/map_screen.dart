@@ -26,12 +26,10 @@ import 'package:geo_social/core/media/image_urls.dart';
 import '../../camera/photo_capture.dart';
 import '../../posts/create_post_provider.dart';
 import '../../posts/ui/post_compose_form.dart';
-import '../camera_pose_provider.dart';
-import '../shell_plan_provider.dart';
+import '../cluster_bin_provider.dart';
 import '../clusters_provider.dart';
 import '../map_fetch_provider.dart';
 import '../map_scene_provider.dart';
-import '../zoom_bin_provider.dart';
 import '../map_director_provider.dart';
 import '../map_focus_provider.dart';
 import './cluster_panel.dart';
@@ -93,6 +91,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   MapSceneRenderer? _renderer;
 
   final _pitchNotifier = ValueNotifier<double>(0.0);
+  // Debug HUD only — the physical camera distance (cameraDistanceMetres),
+  // not the cluster bin model's effectiveDistanceMetres.
+  final _distNotifier = ValueNotifier<double>(0.0);
   bool _hasCentredOnUser = false;
 
   // True while the FAB is awaiting a one-shot location fix.
@@ -135,6 +136,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   void dispose() {
     _sheetController.dispose();
     _pitchNotifier.dispose();
+    _distNotifier.dispose();
     _pinOffset.dispose();
     _invalidDrop.dispose();
     _invalidDropTimer?.cancel();
@@ -212,7 +214,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     if (ref.read(createPostProvider).active) return;
 
     if (layerId == kClustersLayer) {
-      final bin = ref.read(zoomBinProvider);
+      final bin = ref.read(clusterBinProvider);
       final cluster = ref
           .read(clustersProvider)
           .where((c) => c.seed.id == id)
@@ -388,18 +390,24 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     if (_controller == null || !_styleLoaded) return;
     final pos = _controller!.cameraPosition;
     final zoom = pos?.zoom ?? kInitialZoom;
+    final latDeg = pos?.target.latitude ?? kClusterBinReferenceLatDeg;
     _pitchNotifier.value = pos?.tilt ?? 0.0;
-    ref.read(zoomBinProvider.notifier).update(zoomBin(zoom));
-    ref.read(cameraPoseProvider.notifier).update(
-      CameraReading(
-        zoom: zoom,
-        pitchDeg: pos?.tilt ?? 0.0,
-        bearingDeg: pos?.bearing ?? 0.0,
-        targetLat: pos?.target.latitude ?? 0.0,
-        targetLng: pos?.target.longitude ?? 0.0,
-        viewportHeightPx: MediaQuery.of(context).size.height,
-      ),
+    _distNotifier.value = cameraDistanceMetres(
+      zoom: zoom,
+      latDeg: latDeg,
+      viewportHeightPx: MediaQuery.of(context).size.height,
     );
+    // viewportRatio is always 1.0 this pass — no compact/drill-in view feeds
+    // a smaller window yet; see the map context.md Todo.
+    ref
+        .read(clusterBinProvider.notifier)
+        .update(
+          effectiveDistanceMetres(
+            zoom: zoom,
+            latDeg: latDeg,
+            viewportRatio: 1.0,
+          ),
+        );
   }
 
   void _recentre() {
@@ -670,7 +678,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                   lng: pos.longitude,
                   seedLat: lat,
                   seedLng: lng,
-                  openBin: ref.read(zoomBinProvider),
+                  openBin: ref.read(clusterBinProvider),
                 ),
               );
         }
@@ -719,10 +727,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final styleUrl =
         'https://api.maptiler.com/maps/streets-v2/style.json?key=$apiKey';
     final panelStack = ref.watch(panelStackProvider);
-    // Debug HUD: clustering is keyed off camera-to-map distance, so that (not
-    // zoom/bin) is what the readout shows — used to calibrate
-    // kCameraToCenterFactor against the real render on-device.
-    final plan = ref.watch(shellPlanProvider);
+    // Debug HUD readout — physical dist, cluster bin (the clustering key),
+    // pitch, cluster count.
+    final clusterBin = ref.watch(clusterBinProvider);
     final clusterCount = ref.watch(clustersProvider).length;
     final createPost = ref.watch(createPostProvider);
     final active = createPost.active;
@@ -955,9 +962,13 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                       vertical: 4,
                     ),
                     child: ListenableBuilder(
-                      listenable: _pitchNotifier,
+                      listenable: Listenable.merge([
+                        _pitchNotifier,
+                        _distNotifier,
+                      ]),
                       builder: (_, _) => Text(
-                        'dist ${plan == null ? '—' : '${plan.d.toStringAsFixed(0)} m'}  '
+                        'dist ${_distNotifier.value.toStringAsFixed(0)} m  '
+                        'bin $clusterBin  '
                         'pitch${_pitchNotifier.value.toStringAsFixed(0)}°  '
                         'clusters$clusterCount',
                         style: const TextStyle(
