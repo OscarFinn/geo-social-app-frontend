@@ -1,0 +1,92 @@
+{
+  "label": "post-split-250k",
+  "n": 250000,
+  "generatedAtUtc": "2026-07-16T15:15:27.176911Z",
+  "warmupIterations": 2,
+  "measuredIterations": 5,
+  "phases": {
+    "buildClusterIndex": {
+      "medianMs": 56.46,
+      "minMs": 55.996,
+      "samplesMs": [
+        55.996,
+        56.292,
+        56.46,
+        59.006,
+        56.627
+      ]
+    },
+    "buildRankOrder.score": {
+      "medianMs": 53.598,
+      "minMs": 52.607,
+      "samplesMs": [
+        54.433,
+        52.607,
+        55.379,
+        53.598,
+        52.707
+      ]
+    },
+    "buildRankOrder.recency": {
+      "medianMs": 58.149,
+      "minMs": 57.872,
+      "samplesMs": [
+        58.102,
+        59.306,
+        58.149,
+        57.872,
+        58.999
+      ]
+    },
+    "greedyCluster.bin15": {
+      "medianMs": 54.591,
+      "minMs": 53.93,
+      "samplesMs": [
+        56.044,
+        54.591,
+        53.967,
+        55.506,
+        53.93
+      ]
+    },
+    "greedyCluster.bin17": {
+      "medianMs": 48.987,
+      "minMs": 43.762,
+      "samplesMs": [
+        50.858,
+        50.055,
+        47.032,
+        43.762,
+        48.987
+      ]
+    },
+    "greedyCluster.bin19": {
+      "medianMs": 50.387,
+      "minMs": 43.96,
+      "samplesMs": [
+        50.387,
+        44.559,
+        58.818,
+        50.867,
+        43.96
+      ]
+    },
+    "clusterPoints.bin17": {
+      "medianMs": 152.984,
+      "minMs": 151.143,
+      "samplesMs": [
+        153.423,
+        154.399,
+        151.143,
+        152.796,
+        152.984
+      ]
+    }
+  },
+  "clusterCounts": {
+    "greedyCluster.bin15": 25,
+    "greedyCluster.bin17": 373,
+    "greedyCluster.bin19": 5365,
+    "clusterPoints.bin17": 373
+  }
+}
