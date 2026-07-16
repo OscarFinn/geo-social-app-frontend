@@ -1,8 +1,12 @@
+import 'dart:typed_data';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
+import 'package:geo_social/core/models/far_cell.dart';
 import 'package:geo_social/core/models/near_point.dart';
+import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
@@ -10,12 +14,14 @@ import 'package:geo_social/features/map/clusters_provider.dart';
 import 'package:geo_social/features/map/map_scene_provider.dart';
 import 'package:geo_social/features/posts/create_post_provider.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
+import 'package:geolocator/geolocator.dart';
 
 // ── Fakes ─────────────────────────────────────────────────────────────────────
 
 class _FakeMapNotifier extends MapNotifier {
   @override
   MapState build() => MapState.initial();
+  void set(MapState v) => state = v;
 }
 
 // Drives clustersProvider's value directly (mapSceneProvider sorts by radius,
@@ -49,19 +55,53 @@ MarkerCluster _cluster(String id) => MarkerCluster(
       memberIds: [id],
     );
 
+FarCell _farCell(String id, {double lat = 51.5, double lng = -0.1}) => FarCell(
+      cellId: id,
+      pulse: 3,
+      patina: 7,
+      friendIds: const [],
+      lat: lat,
+      lng: lng,
+    );
+
+NearPointColumns _nearOne() => NearPointColumns(
+      ids: const ['n1'],
+      lats: Float64List.fromList([51.5]),
+      lngs: Float64List.fromList([-0.1]),
+      scores: Int32List.fromList([0]),
+      publishedAtTimestamps: Int64List.fromList([0]),
+      flags: Uint8List.fromList([0]),
+    );
+
+Position _position(double lat, double lng) => Position(
+      latitude: lat,
+      longitude: lng,
+      timestamp: DateTime.now(),
+      accuracy: 5,
+      altitude: 0,
+      altitudeAccuracy: 0,
+      heading: 0,
+      headingAccuracy: 0,
+      speed: 0,
+      speedAccuracy: 0,
+    );
+
 // ── Container factory ─────────────────────────────────────────────────────────
 
-({ProviderContainer container, _FakeClusters clusters}) _setup() {
+({ProviderContainer container, _FakeClusters clusters, _FakeMapNotifier map})
+    _setup() {
   final fakeClusters = _FakeClusters();
+  final fakeMap = _FakeMapNotifier();
 
   final container = ProviderContainer(overrides: [
     clustersProvider.overrideWith(() => fakeClusters),
-    mapDataProvider.overrideWith(() => _FakeMapNotifier()),
+    mapDataProvider.overrideWith(() => fakeMap),
   ]);
 
   addTearDown(container.dispose);
   container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
-  return (container: container, clusters: fakeClusters);
+  container.listen(mapDataProvider, (_, _) {}, fireImmediately: true);
+  return (container: container, clusters: fakeClusters, map: fakeMap);
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -71,7 +111,7 @@ void main() {
 
   group('mapSceneProvider', () {
     test('scene contains clusters', () async {
-      final (:container, :clusters) = _setup();
+      final (:container, :clusters, map: _) = _setup();
 
       clusters.set([_cluster('p1'), _cluster('p2')]);
       await pumpEventQueue();
@@ -81,7 +121,7 @@ void main() {
     });
 
     test('cluster update notifies mapSceneProvider', () async {
-      final (:container, :clusters) = _setup();
+      final (:container, :clusters, map: _) = _setup();
       container.read(mapSceneProvider);
 
       var count = 0;
@@ -95,7 +135,7 @@ void main() {
 
     group('create-post surface active', () {
       test('placing (no panel) → clusters cleared, no pin in scene', () {
-        final (:container, :clusters) = _setup();
+        final (:container, :clusters, map: _) = _setup();
         clusters.set([_cluster('p1')]);
         expect(container.read(mapSceneProvider).clusters, hasLength(1));
 
@@ -108,7 +148,7 @@ void main() {
       });
 
       test('composing (panel open, pin committed) → pin shown, clusters still cleared', () {
-        final (:container, :clusters) = _setup();
+        final (:container, :clusters, map: _) = _setup();
         clusters.set([_cluster('p1')]);
 
         container.read(createPostProvider.notifier).beginCreate();
@@ -122,7 +162,7 @@ void main() {
       });
 
       test('cancel restores clusters', () {
-        final (:container, :clusters) = _setup();
+        final (:container, :clusters, map: _) = _setup();
         clusters.set([_cluster('p1')]);
         final notifier = container.read(createPostProvider.notifier);
         notifier.beginCreate();
@@ -132,6 +172,74 @@ void main() {
         final scene = container.read(mapSceneProvider);
         expect(scene.clusters, hasLength(1));
       });
+    });
+
+    group('far cells', () {
+      test('reach the scene unmasked while no sweep origin exists', () {
+        final (:container, clusters: _, :map) = _setup();
+
+        map.set(MapState.initial().copyWith(
+          far: [_farCell('a'), _farCell('b', lat: 51.6)],
+        ));
+
+        final scene = container.read(mapSceneProvider);
+        expect(scene.far.map((c) => c.cellId), ['a', 'b']);
+      });
+
+      test('cells with a centroid inside the readable disc are masked', () {
+        final (:container, clusters: _, :map) = _setup();
+
+        // Origin (51.5, -0.1); 'inside' sits on it, 'outside' ~5.5 km north.
+        map.set(MapState.initial().copyWith(
+          near: _nearOne(),
+          sweepPosition: _position(51.5, -0.1),
+          far: [_farCell('inside'), _farCell('outside', lat: 51.55)],
+        ));
+
+        final scene = container.read(mapSceneProvider);
+        expect(scene.far.map((c) => c.cellId), ['outside']);
+      });
+
+      test('create-post surface clears far cells with the rest of the scene',
+          () {
+        final (:container, clusters: _, :map) = _setup();
+        map.set(MapState.initial().copyWith(far: [_farCell('a')]));
+        expect(container.read(mapSceneProvider).far, hasLength(1));
+
+        container.read(createPostProvider.notifier).beginCreate();
+
+        expect(container.read(mapSceneProvider).far, isEmpty);
+      });
+    });
+  });
+
+  group('farBeyondDisc', () {
+    // Radius pinned explicitly — these tests must not depend on kNearRadius.
+    const radius = 500.0;
+
+    test('drops a cell inside the radius, keeps one beyond it', () {
+      // At 51.5° a degree of latitude ≈ 111.3 km: +0.0009° ≈ 100 m (inside),
+      // +0.0081° ≈ 900 m (outside).
+      final result = farBeyondDisc(
+        [_farCell('in', lat: 51.5009), _farCell('out', lat: 51.5081)],
+        originLat: 51.5,
+        originLng: -0.1,
+        radiusMetres: radius,
+      );
+      expect(result.map((c) => c.cellId), ['out']);
+    });
+
+    test('longitude distances shrink by cos(lat)', () {
+      // At 51.5° a degree of longitude ≈ 69.3 km: +0.005° ≈ 347 m (inside),
+      // +0.01° ≈ 693 m (outside). Without the cos(lat) correction both
+      // would measure ≥ 500 m and nothing would be masked.
+      final result = farBeyondDisc(
+        [_farCell('in', lng: -0.095), _farCell('out', lng: -0.09)],
+        originLat: 51.5,
+        originLng: -0.1,
+        radiusMetres: radius,
+      );
+      expect(result.map((c) => c.cellId), ['out']);
     });
   });
 }

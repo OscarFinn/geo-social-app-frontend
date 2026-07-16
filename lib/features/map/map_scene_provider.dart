@@ -1,12 +1,32 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:geo_social/core/engines/clustering/projection.dart';
 import 'package:geo_social/core/engines/map_render/map_scene.dart';
+import 'package:geo_social/core/models/far_cell.dart';
 import './clusters_provider.dart';
 import './last_known_position_provider.dart';
 import './map_director_provider.dart';
+import './map_fetch_provider.dart';
 import './cluster_snippets_provider.dart';
 
 export 'package:geo_social/core/engines/map_render/map_scene.dart' show MapScene;
+
+/// Far cells whose centroid falls outside the readable disc. Inside it the
+/// clusters already carry the story point-by-point, so the far aggregate
+/// would only compete with them.
+List<FarCell> farBeyondDisc(
+  List<FarCell> far, {
+  required double originLat,
+  required double originLng,
+  required double radiusMetres,
+}) {
+  final projection = LocalProjection(originLat, originLng);
+  final radiusSq = radiusMetres * radiusMetres;
+  return far.where((cell) {
+    final p = projection.project(cell.lat, cell.lng);
+    return p.x * p.x + p.y * p.y >= radiusSq;
+  }).toList();
+}
 
 // ── mapSceneProvider ──────────────────────────────────────────────────────────
 
@@ -23,8 +43,17 @@ final mapSceneProvider = Provider<MapScene>(
       return MapScene(pinLat: director.pinLat, pinLng: director.pinLng);
     }
 
-    final centerLat =
-        ref.watch(lastKnownPositionProvider.select((p) => p?.lat)) ?? 0.0;
+    final origin = ref.watch(lastKnownPositionProvider);
+    final far = ref.watch(mapDataProvider.select((s) => s.far));
+    // No origin means no disc on screen yet, hence nothing to mask.
+    final visibleFar = origin == null
+        ? far
+        : farBeyondDisc(
+            far,
+            originLat: origin.lat,
+            originLng: origin.lng,
+            radiusMetres: kNearRadius,
+          );
     final previews = ref.watch(clusterSnippetsProvider).value ?? const {};
     final snippets = {
       for (final e in previews.entries)
@@ -39,7 +68,8 @@ final mapSceneProvider = Provider<MapScene>(
       ..sort((a, b) => a.radiusMetres.compareTo(b.radiusMetres));
     return MapScene(
       clusters: clusters,
-      centerLat: centerLat,
+      far: visibleFar,
+      centerLat: origin?.lat ?? 0.0,
       highlightIds: director.highlightIds,
       primaryId: director.primaryId,
       seedSnippets: snippets,
