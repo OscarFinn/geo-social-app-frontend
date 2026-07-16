@@ -1,18 +1,18 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:geo_social/core/filter/filter_state.dart';
+import 'package:geo_social/core/models/post_type.dart';
 
 class FilterNotifier extends Notifier<FilterState> {
   @override
   FilterState build() => const FilterState();
 
-  void setSort(String sort) => state = state.copyWith(sort: sort);
+  void setLens(TimeLens? lens) => state = state.copyWith(lens: lens);
 
-  void setTimePreset(TimePreset preset) =>
-      state = state.copyWith(timePreset: preset);
+  void setPeople(PeopleScope people) => state = state.copyWith(people: people);
 
-  void setMonths(List<int>? months) =>
-      state = state.copyWith(months: months);
+  void setPostType(PostType? postType) =>
+      state = state.copyWith(postType: postType);
 
   void reset() => state = const FilterState();
 }

@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:geo_social/core/engines/clustering/greedy_clusterer.dart'
+    show ClusterSort;
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
 import 'package:geo_social/core/models/near_point_columns.dart';
@@ -13,7 +15,10 @@ import 'package:geo_social/features/map/cluster_worker.dart';
 import 'package:geo_social/features/map/cluster_worker_session.dart';
 import 'package:geo_social/features/map/clusters_provider.dart';
 import 'package:geo_social/features/map/map_director_provider.dart';
+import 'package:geo_social/features/map/map_sort_provider.dart';
+import 'package:geo_social/core/auth/auth_provider.dart';
 import 'package:geo_social/core/filter/filter_provider.dart';
+import 'package:geo_social/core/filter/filter_state.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
 import 'package:geo_social/features/map/cluster_bin_provider.dart';
 
@@ -37,6 +42,11 @@ class FakeClusterCompute implements ClusterCompute {
 
   int callCount = 0;
   final List<Completer<void>> gates = [];
+
+  /// Every [ClusterRequest] actually dispatched, in call order — lets tests
+  /// inspect what `_dispatch` computed (e.g. `scopeRows`) without reaching
+  /// into the notifier's private state.
+  final List<ClusterRequest> requests = [];
   Object? _nextError;
 
   /// The next [cluster] call throws [error] (after its gate is released)
@@ -61,6 +71,7 @@ class FakeClusterCompute implements ClusterCompute {
     ClusterRequest request,
   ) async {
     callCount++;
+    requests.add(request);
     final gate = Completer<void>();
     gates.add(gate);
     await gate.future;
@@ -100,6 +111,8 @@ typedef _Row = ({
   double lng,
   int score,
   int publishedAtUnix,
+  bool isOwn,
+  bool isFriend,
 });
 
 _Row _point({
@@ -108,6 +121,8 @@ _Row _point({
   double lng = -0.1,
   int score = 0,
   DateTime? publishedAt,
+  bool isOwn = false,
+  bool isFriend = false,
 }) => (
   id: id,
   lat: lat,
@@ -115,10 +130,19 @@ _Row _point({
   score: score,
   publishedAtUnix:
       (publishedAt ?? DateTime.utc(2026, 1, 1)).millisecondsSinceEpoch ~/ 1000,
+  isOwn: isOwn,
+  isFriend: isFriend,
 );
 
 NearPointColumns _columns(List<_Row> rows) {
   final n = rows.length;
+  final flags = Uint8List(n);
+  for (var i = 0; i < n; i++) {
+    var f = 0;
+    if (rows[i].isFriend) f |= 1 << 0;
+    if (rows[i].isOwn) f |= 1 << 1;
+    flags[i] = f;
+  }
   return NearPointColumns(
     ids: [for (final r in rows) r.id],
     lats: Float64List.fromList([for (final r in rows) r.lat]),
@@ -127,7 +151,7 @@ NearPointColumns _columns(List<_Row> rows) {
     publishedAtTimestamps: Int64List.fromList([
       for (final r in rows) r.publishedAtUnix,
     ]),
-    flags: Uint8List(n),
+    flags: flags,
   );
 }
 
@@ -161,7 +185,7 @@ final _centre = _pos(51.5, -0.1);
 // ── Container factory ─────────────────────────────────────────────────────────
 
 ({ProviderContainer container, FakeMapNotifier points, FakeClusterCompute compute})
-_setup({int? clusterRenderBin}) {
+_setup({int? clusterRenderBin, bool authenticated = true}) {
   final fakePoints = FakeMapNotifier();
   final compute = FakeClusterCompute();
 
@@ -169,6 +193,7 @@ _setup({int? clusterRenderBin}) {
     overrides: [
       mapDataProvider.overrideWith(() => fakePoints),
       clusterWorkerProvider.overrideWithValue(compute),
+      isAuthenticatedProvider.overrideWithValue(authenticated),
       if (clusterRenderBin != null)
         mapDirectorProvider.overrideWithValue(
           MapDirector(clusterRenderBin: clusterRenderBin),
@@ -299,14 +324,14 @@ void main() {
         await container.read(clustersProvider.notifier).whenSettled();
         expect(container.read(clustersProvider).first.seed.id, 'p1');
 
-        container.read(filterProvider.notifier).setSort('new');
+        container.read(mapSortProvider.notifier).setSort(ClusterSort.recency);
         container.read(clustersProvider); // recency sort, dispatch #2
         expect(compute.callCount, 2);
         compute.releaseLatest();
         await container.read(clustersProvider.notifier).whenSettled();
         expect(container.read(clustersProvider).first.seed.id, 'p2');
 
-        container.read(filterProvider.notifier).setSort('score');
+        container.read(mapSortProvider.notifier).setSort(ClusterSort.score);
         final flippedBack = container.read(clustersProvider); // memo hit
         expect(compute.callCount, 2, reason: 'flipping back to score hits the memo');
         expect(flippedBack.first.seed.id, 'p1');
@@ -339,26 +364,147 @@ void main() {
     });
   });
 
-  group('clustersProvider — input scoping', () {
-    test('a months-only filter change does not recompute clusters', () async {
+  group('clustersProvider — filter integration', () {
+    test('a filter change triggers a recompute', () async {
       final (:container, :points, :compute) = _setup();
       container
           .read(clusterBinProvider.notifier)
           .update(_dEffForBin(kMinZoomBin));
-      points.set(
-        _state(points: [_point(id: 'p1')], sweepPosition: _centre),
-      );
+      points.set(_state(points: [_point(id: 'p1')], sweepPosition: _centre));
       container.read(clustersProvider);
       compute.releaseLatest();
       await container.read(clustersProvider.notifier).whenSettled();
-      final before = container.read(clustersProvider);
-
-      container.read(filterProvider.notifier).setMonths([1, 2, 3]);
-      final after = container.read(clustersProvider);
-
-      expect(identical(before, after), isTrue);
       expect(compute.callCount, 1);
+
+      container.read(filterProvider.notifier).setPeople(PeopleScope.mine);
+      container.read(clustersProvider);
+
+      expect(compute.callCount, 2);
+      compute.releaseLatest();
+      await container.read(clustersProvider.notifier).whenSettled();
     });
+
+    test(
+      'reset() triggers a recompute rather than settling silently',
+      () async {
+        final (:container, :points, :compute) = _setup();
+        container
+            .read(clusterBinProvider.notifier)
+            .update(_dEffForBin(kMinZoomBin));
+        points.set(_state(points: [_point(id: 'p1')], sweepPosition: _centre));
+        container.read(filterProvider.notifier).setPeople(PeopleScope.mine);
+        container.read(clustersProvider);
+        compute.releaseLatest();
+        await container.read(clustersProvider.notifier).whenSettled();
+        expect(compute.callCount, 1);
+
+        container.read(filterProvider.notifier).reset();
+        container.read(clustersProvider);
+
+        expect(
+          compute.callCount,
+          2,
+          reason: 'reset must recluster, not just settle back quietly',
+        );
+        compute.releaseLatest();
+        await container.read(clustersProvider.notifier).whenSettled();
+      },
+    );
+
+    test(
+      'the dispatched ClusterRequest carries scopeRows for an active filter, '
+      'null for an inactive one',
+      () async {
+        final (:container, :points, :compute) = _setup();
+        container
+            .read(clusterBinProvider.notifier)
+            .update(_dEffForBin(kMinZoomBin));
+        points.set(
+          _state(
+            points: [_point(id: 'own', isOwn: true), _point(id: 'other')],
+            sweepPosition: _centre,
+          ),
+        );
+
+        container.read(clustersProvider); // inactive filter, dispatch #1
+        compute.releaseLatest();
+        await container.read(clustersProvider.notifier).whenSettled();
+        expect(compute.requests.last.scopeRows, isNull);
+
+        container.read(filterProvider.notifier).setPeople(PeopleScope.mine);
+        container.read(clustersProvider); // active filter, dispatch #2
+        compute.releaseLatest();
+        await container.read(clustersProvider.notifier).whenSettled();
+
+        expect(compute.requests.last.scopeRows, isNotNull);
+      },
+    );
+
+    test('a people scope is ignored at evaluation while logged out', () async {
+      final (:container, :points, :compute) = _setup(authenticated: false);
+      container
+          .read(clusterBinProvider.notifier)
+          .update(_dEffForBin(kMinZoomBin));
+      points.set(
+        _state(
+          points: [_point(id: 'own', isOwn: true), _point(id: 'other')],
+          sweepPosition: _centre,
+        ),
+      );
+
+      container.read(filterProvider.notifier).setPeople(PeopleScope.mine);
+      container.read(clustersProvider);
+      compute.releaseLatest();
+      await container.read(clustersProvider.notifier).whenSettled();
+
+      // People was the only active constraint, and a guest payload carries
+      // no own/friend flag bits — the effective filter must be inactive
+      // (scope every row), not "match nothing" (empty map).
+      expect(compute.requests.last.scopeRows, isNull);
+    });
+
+    test(
+      'the memo distinguishes two different filters at the same '
+      '(sort, bin, origin), and an empty scope yields an empty cluster list '
+      'without throwing',
+      () async {
+        final (:container, :points, :compute) = _setup();
+        container
+            .read(clusterBinProvider.notifier)
+            .update(_dEffForBin(kMinZoomBin));
+        points.set(
+          _state(
+            points: [_point(id: 'p1'), _point(id: 'p2', lat: 51.5009)],
+            sweepPosition: _centre,
+          ),
+        );
+
+        container.read(clustersProvider); // filter A (inactive), dispatch #1
+        compute.releaseLatest();
+        await container.read(clustersProvider.notifier).whenSettled();
+        final resultA = container.read(clustersProvider);
+        expect(compute.callCount, 1);
+        expect(resultA, isNotEmpty);
+
+        // Neither point is flagged own — "mine" scopes to nothing.
+        container.read(filterProvider.notifier).setPeople(PeopleScope.mine);
+        container.read(clustersProvider); // filter B, dispatch #2
+        compute.releaseLatest();
+        await container.read(clustersProvider.notifier).whenSettled();
+        expect(compute.callCount, 2);
+        expect(container.read(clustersProvider), isEmpty);
+
+        container.read(filterProvider.notifier).reset(); // back to filter A
+        final thirdVisit = container.read(clustersProvider); // memo hit
+
+        expect(
+          compute.callCount,
+          2,
+          reason: 'no third call — memo hit on the earlier filter',
+        );
+        expect(thirdVisit.length, resultA.length);
+      },
+    );
 
     test('a position-only update does not recompute clusters', () async {
       final (:container, :points, :compute) = _setup();
@@ -686,6 +832,84 @@ void main() {
       );
       expect(compute.callCount, 3, reason: 'the pending bin-B request was dispatched next');
     });
+
+    test(
+      'a generation-stale reply is served when a non-default filter still matches',
+      () async {
+        final (:container, :points, :compute) = _setup();
+        container
+            .read(clusterBinProvider.notifier)
+            .update(_dEffForBin(kMinZoomBin));
+        container.read(filterProvider.notifier).setPeople(PeopleScope.mine);
+        final notifier = container.read(clustersProvider.notifier);
+
+        final nearV1 = _columns([_point(id: 'p1', isOwn: true)]);
+        points.set(_state(points: const [], near: nearV1, sweepPosition: _centre));
+        container.read(clustersProvider); // dispatch #1 (gen 1, filter=mine), gated
+        expect(compute.callCount, 1);
+
+        final nearV2 = _columns([
+          _point(id: 'p1', isOwn: true),
+          _point(id: 'p2', lat: 51.5009, isOwn: true),
+        ]);
+        points.set(_state(points: const [], near: nearV2, sweepPosition: _centre));
+        container.read(clustersProvider); // gen bumps to 2, same filter → pending
+        expect(notifier.debugMemoLength, 0);
+
+        compute.releaseLatest(); // gen-1 reply; desired is gen 2, same filter
+        await pumpEventQueue();
+
+        expect(_memberIds(container.read(clustersProvider)), ['p1']);
+        expect(notifier.debugMemoLength, 0);
+        expect(compute.callCount, 2, reason: 'the pending gen-2 request was dispatched next');
+
+        compute.releaseLatest();
+        await container.read(clustersProvider.notifier).whenSettled();
+        expect(notifier.debugMemoLength, 1);
+      },
+    );
+
+    test(
+      'a reply arriving after the filter changed is dropped, state untouched',
+      () async {
+        final (:container, :points, :compute) = _setup();
+        container
+            .read(clusterBinProvider.notifier)
+            .update(_dEffForBin(kMinZoomBin));
+
+        final nearV1 = _columns([_point(id: 'p1')]);
+        points.set(_state(points: const [], near: nearV1, sweepPosition: _centre));
+        container.read(clustersProvider); // dispatch #1 (gen 1, filter=default)
+        compute.releaseLatest();
+        await container.read(clustersProvider.notifier).whenSettled();
+        final established = container.read(clustersProvider);
+        expect(established, hasLength(1));
+
+        final nearV2 = _columns([_point(id: 'p1'), _point(id: 'p2', lat: 51.5009)]);
+        points.set(_state(points: const [], near: nearV2, sweepPosition: _centre));
+        container.read(clustersProvider); // dispatch #2 (gen 2, filter=default), gated
+        expect(compute.callCount, 2);
+
+        // Filter changes while #2 is in flight — the intent moves on, not just the data.
+        container.read(filterProvider.notifier).setPeople(PeopleScope.mine);
+        final duringFlight = container.read(clustersProvider);
+        expect(identical(duringFlight, established), isTrue);
+
+        compute.releaseLatest(); // #2's reply (filter=default) arrives; desired filter is now `mine`
+        await pumpEventQueue();
+
+        expect(
+          identical(container.read(clustersProvider), established),
+          isTrue,
+          reason: 'filter no longer matches — dropped, not served',
+        );
+        expect(
+          compute.callCount,
+          3,
+          reason: 'the pending filter-changed request was dispatched next',
+        );
+      },
+    );
   });
 
   group('clustersProvider — worker failure', () {

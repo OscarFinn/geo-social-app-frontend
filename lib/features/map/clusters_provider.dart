@@ -4,12 +4,15 @@ import 'dart:collection';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:geo_social/core/auth/auth_provider.dart';
 import 'package:geo_social/core/engines/clustering/cluster_rows.dart';
 import 'package:geo_social/core/engines/clustering/greedy_clusterer.dart'
     show ClusterSort;
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
 import 'package:geo_social/core/filter/filter_provider.dart';
+import 'package:geo_social/core/filter/filter_scope.dart';
+import 'package:geo_social/core/filter/filter_state.dart';
 import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/observability/fault_log.dart';
 import 'package:geo_social/core/observability/instrumentation.dart';
@@ -18,21 +21,23 @@ import './cluster_worker.dart';
 import './cluster_worker_session.dart';
 import './map_director_provider.dart';
 import './map_fetch_provider.dart';
+import './map_sort_provider.dart';
 
 // ── Clusters (flat fixed-radius greedy pass, off the UI isolate) ───────────
 
 /// Identifies "what clustering result is wanted right now" — a memo key and
 /// the shape of a worker request alike. [generation] is bumped only when
 /// [ClustersNotifier] sees a new `near` instance (see its doc), so two keys
-/// with equal [sort]/[bin]/origin but different [generation]s describe the
-/// same query intent over data that has since moved on — the distinction
-/// [ClustersNotifier]'s stale-reply handling keys off of.
+/// with equal [sort]/[bin]/origin/[filter] but different [generation]s
+/// describe the same query intent over data that has since moved on — the
+/// distinction [ClustersNotifier]'s stale-reply handling keys off of.
 typedef _ClusterKey = ({
   int generation,
   double originLat,
   double originLng,
   ClusterSort sort,
   int bin,
+  FilterState filter,
 });
 
 /// Cluster markers over the full readable disc with a single fixed-radius
@@ -102,10 +107,17 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
     final sweepPosition = ref.watch(
       mapDataProvider.select((s) => s.sweepPosition),
     );
-    // The filter's string vocabulary is translated to ClusterSort here, the
-    // one place that reads it — the provider graph stays closed over it.
-    final sortName = ref.watch(filterProvider.select((f) => f.sort));
-    final sort = sortName == 'score' ? ClusterSort.score : ClusterSort.recency;
+    // Watching the whole state, not a select: any filter change (including a
+    // reset back to the same-looking default) must recluster.
+    final rawFilter = ref.watch(filterProvider);
+    // Derived, not mutated: a guest payload carries no own/friend flag bits,
+    // so honouring a people scope while logged out would silently empty the
+    // map. The stored preference stays intact for the next login.
+    final isAuthenticated = ref.watch(isAuthenticatedProvider);
+    final filter = !isAuthenticated && rawFilter.people != PeopleScope.everyone
+        ? rawFilter.copyWith(people: PeopleScope.everyone)
+        : rawFilter;
+    final sort = ref.watch(mapSortProvider);
     final frozenBin = ref.watch(
       mapDirectorProvider.select((d) => d.clusterRenderBin),
     );
@@ -134,6 +146,7 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
       originLng: sweepPosition.longitude,
       sort: sort,
       bin: bin,
+      filter: filter,
     );
     _desired = key;
 
@@ -184,7 +197,7 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
       originLng: key.originLng,
       sort: key.sort,
       radiusMetres: absorptionRadiusForBin(key.bin),
-      scopeRows: null,
+      scopeRows: scopeRowsFor(near, key.filter),
     );
 
     spanAsync(
@@ -208,19 +221,21 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
 
     // a reply whose generation trails the current
     // desired one is still served — not dropped — as long as sort/bin/
-    // origin still match, because only the data moved on (a fresher band
-    // landed) while the query intent itself did not; that's strictly closer
-    // to correct than whatever _lastGood is currently showing, and free
-    // progressive paint. It is never memoized under a generation it isn't
-    // the true answer for. A reply whose sort/bin/origin no longer match is
-    // dropped outright — the intent itself moved on, not just the data.
+    // origin/filter still match, because only the data moved on (a fresher
+    // band landed) while the query intent itself did not; that's strictly
+    // closer to correct than whatever _lastGood is currently showing, and
+    // free progressive paint. It is never memoized under a generation it
+    // isn't the true answer for. A reply whose sort/bin/origin/filter no
+    // longer match is dropped outright — the intent itself moved on, not
+    // just the data.
     final desired = _desired;
     final matchesIntent =
         desired != null &&
         desired.sort == requestKey.sort &&
         desired.bin == requestKey.bin &&
         desired.originLat == requestKey.originLat &&
-        desired.originLng == requestKey.originLng;
+        desired.originLng == requestKey.originLng &&
+        desired.filter == requestKey.filter;
 
     var disposition = 'dropped';
     if (matchesIntent) {
