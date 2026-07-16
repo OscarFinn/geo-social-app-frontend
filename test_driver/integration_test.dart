@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:integration_test/integration_test_driver_extended.dart';
@@ -18,6 +19,14 @@ import 'package:integration_test/integration_test_driver_extended.dart';
 /// The single-pose fallback mode no longer gets a native-quality grab here;
 /// compare against the earlier simctl-captured baselines in git history if
 /// that mode is needed again.
+///
+/// `responseDataCallback` also carries `binding.reportData` — the default is
+/// `writeResponseData`, kept as a fallback so the screenshot run's existing
+/// `build/integration_response_data.json` doesn't disappear. A perf run
+/// (`integration_test/cluster_perf_test.dart`) additionally stashes its
+/// payload under a `clusterPerf` key (named by `clusterPerfLabel`), which
+/// gets its own `perf_results/<label>.json` — the two run types never set
+/// each other's keys, so they coexist without either seeing the other.
 Future<void> main() async {
   await integrationDriver(
     onScreenshot: (
@@ -29,6 +38,18 @@ Future<void> main() async {
       await file.parent.create(recursive: true);
       await file.writeAsBytes(bytes);
       return true;
+    },
+    responseDataCallback: (data) async {
+      final perf = data?['clusterPerf'] as Map<String, dynamic>?;
+      if (perf != null) {
+        final label = (data?['clusterPerfLabel'] as String?) ?? 'cluster-perf';
+        final file = File('perf_results/$label.json');
+        await file.parent.create(recursive: true);
+        await file.writeAsString(
+          const JsonEncoder.withIndent('  ').convert(perf),
+        );
+      }
+      await writeResponseData(data);
     },
   );
 }
