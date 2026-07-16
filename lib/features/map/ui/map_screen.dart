@@ -263,11 +263,19 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         kFarLayer,
         const CircleLayerProperties(circleRadius: 16, circleColor: '#888888'),
       );
+      // Interim readout of the raw metrics until the far-cell presentation
+      // pass (patina ramp + pulse glow) replaces it.
       await c.addSymbolLayer(
         kFarSource,
-        'far-count-layer',
+        'far-label-layer',
         const SymbolLayerProperties(
-          textField: [Expressions.get, 'range'],
+          textField: [
+            Expressions.concat,
+            'pulse ',
+            [Expressions.get, 'pulse'],
+            '\npatina ',
+            [Expressions.get, 'patina'],
+          ],
           textSize: 10,
           textColor: '#ffffff',
           textHaloColor: '#555555',
