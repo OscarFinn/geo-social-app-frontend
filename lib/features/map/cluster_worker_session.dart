@@ -174,9 +174,9 @@ class ClusterTimings {
 /// resident point set (the last [SetPointsRequest] adopted) plus two caches
 /// derived from it: a [ClusterIndex] (projection + kd-tree), rebuilt only
 /// when the request origin moves or point positions change, and a
-/// [RankOrder] per [ClusterSort] (at most two live at once — score and
-/// recency are the whole enum), rebuilt only when scores, timestamps, or ids
-/// change. [handle] is the entire surface: feed it a
+/// [RankOrder] per [ClusterSort] (capped at [maxRankOrders],
+/// least-recently-used evicted first), rebuilt only when scores, timestamps,
+/// or ids change. [handle] is the entire surface: feed it a
 /// [ClusterWorkerRequest], get back a [ClusterWorkerReply].
 ///
 /// The cache-survival rule is content equality, not object identity: a
@@ -186,11 +186,26 @@ class ClusterTimings {
 /// (an isolate resend, or a coalesced UI-side update that turned out to
 /// carry the same near-points) shouldn't pay a rebuild it doesn't need.
 class ClusterWorkerSession {
+  ClusterWorkerSession({this.maxRankOrders = 2})
+      : assert(maxRankOrders >= 1, 'the rank cache must hold at least one entry');
+
+  /// Upper bound on cached [RankOrder]s; inserting beyond it evicts the
+  /// least-recently-used entry (a cache hit counts as use). Each entry is
+  /// two N-length int lists — roughly 4 MB at 250k points — so this cap
+  /// makes resident rank-cache memory an explicit decision rather than a
+  /// side effect of how many values [ClusterSort] happens to have. The
+  /// default keeps today's whole enum resident, unchanged behaviour.
+  final int maxRankOrders;
+
   SetPointsRequest? _resident;
 
   ClusterIndex? _index;
   ({double lat, double lng})? _indexOrigin;
 
+  /// A map literal is a `LinkedHashMap`, so iteration follows insertion
+  /// order; [_cluster] removes and re-inserts an entry on every use, which
+  /// makes that insertion order double as use order — `keys.first` is
+  /// always the least-recently-used entry, with no separate recency list.
   final Map<ClusterSort, RankOrder> _rankOrders = {};
 
   /// Dispatches [request] to the matching handler. Exhaustive over
@@ -268,7 +283,9 @@ class ClusterWorkerSession {
     }
 
     final sortStopwatch = Stopwatch();
-    final cachedRankOrder = _rankOrders[request.sort];
+    // Removed here and re-inserted below, on hit and miss alike — the
+    // re-insert is what refreshes a hit entry's recency (see _rankOrders).
+    final cachedRankOrder = _rankOrders.remove(request.sort);
     final rankCacheHit = cachedRankOrder != null;
     final RankOrder rankOrder;
     if (rankCacheHit) {
@@ -282,8 +299,11 @@ class ClusterWorkerSession {
         sort: request.sort,
       );
       sortStopwatch.stop();
-      _rankOrders[request.sort] = rankOrder;
+      if (_rankOrders.length >= maxRankOrders) {
+        _rankOrders.remove(_rankOrders.keys.first);
+      }
     }
+    _rankOrders[request.sort] = rankOrder;
 
     final greedyStopwatch = Stopwatch()..start();
     final rows = greedyClusterRows(

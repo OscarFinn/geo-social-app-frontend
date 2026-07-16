@@ -226,6 +226,75 @@ void main() {
     });
   });
 
+  group('ClusterWorkerSession — rank cache bound', () {
+    ClusterTimings timingsFor(
+      ClusterWorkerSession session,
+      int requestId,
+      ClusterSort sort,
+    ) {
+      final reply = session.handle(
+        _clusterRequest(requestId: requestId, generation: 1, radius: 40, sort: sort),
+      ) as ClusterReply;
+      return reply.timings;
+    }
+
+    test('maxRankOrders: 1 — every sort flip evicts the other sort', () {
+      final points = generateSyntheticNearPoints(n: 500, seed: 31);
+      final session = ClusterWorkerSession(maxRankOrders: 1);
+      session.handle(_setPointsFrom(points, 1));
+
+      expect(timingsFor(session, 1, ClusterSort.score).rankCacheHit, isFalse);
+      expect(timingsFor(session, 2, ClusterSort.recency).rankCacheHit, isFalse);
+      // Score was evicted by the recency insert, so this is a miss again —
+      // and this insert in turn evicts recency, so the fourth call misses too.
+      expect(timingsFor(session, 3, ClusterSort.score).rankCacheHit, isFalse);
+      expect(timingsFor(session, 4, ClusterSort.recency).rankCacheHit, isFalse);
+
+      // An evicted-and-rebuilt rank order must still produce correct output.
+      final rebuilt = session.handle(
+        _clusterRequest(requestId: 5, generation: 1, radius: 40),
+      ) as ClusterReply;
+      final expected = clusterPoints(
+        points: points,
+        centerLat: _baseLat,
+        centerLng: _baseLng,
+        radiusMetres: 40,
+        sort: ClusterSort.score,
+      );
+      _expectSameClusters(points, rebuilt.rows, 40, expected);
+    });
+
+    test('maxRankOrders: 1 — a hit keeps the entry resident', () {
+      // What this test CANNOT pin: use-order vs insert-order eviction.
+      // Distinguishing LRU from FIFO needs a cache holding >= 2 entries plus
+      // a third key to force an eviction, and ClusterSort has only two
+      // values — at cap 1 any insert of the other sort evicts the sole entry
+      // under both policies, and at cap 2 eviction never happens. What it
+      // CAN pin: a hit neither evicts nor corrupts the resident entry.
+      final points = generateSyntheticNearPoints(n: 500, seed: 37);
+      final session = ClusterWorkerSession(maxRankOrders: 1);
+      session.handle(_setPointsFrom(points, 1));
+
+      expect(timingsFor(session, 1, ClusterSort.score).rankCacheHit, isFalse);
+      expect(timingsFor(session, 2, ClusterSort.score).rankCacheHit, isTrue);
+      expect(timingsFor(session, 3, ClusterSort.score).rankCacheHit, isTrue);
+      expect(timingsFor(session, 4, ClusterSort.recency).rankCacheHit, isFalse);
+    });
+
+    test('default cap holds both sorts simultaneously — no eviction ever', () {
+      final points = generateSyntheticNearPoints(n: 500, seed: 41);
+      final session = ClusterWorkerSession();
+      session.handle(_setPointsFrom(points, 1));
+
+      expect(timingsFor(session, 1, ClusterSort.score).rankCacheHit, isFalse);
+      expect(timingsFor(session, 2, ClusterSort.recency).rankCacheHit, isFalse);
+      for (var i = 0; i < 3; i++) {
+        expect(timingsFor(session, 3 + 2 * i, ClusterSort.score).rankCacheHit, isTrue);
+        expect(timingsFor(session, 4 + 2 * i, ClusterSort.recency).rankCacheHit, isTrue);
+      }
+    });
+  });
+
   group('ClusterWorkerSession — rejected requests', () {
     test('cluster requested before any points were set → error reply', () {
       final session = ClusterWorkerSession();
