@@ -1,0 +1,171 @@
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:geo_social/core/engines/clustering/cluster_rows.dart';
+import 'package:geo_social/core/engines/clustering/greedy_clusterer.dart';
+import 'package:geo_social/core/models/near_point_columns.dart';
+
+import '../../../support/synthetic_near_points.dart';
+
+const _baseLat = 51.5;
+const _baseLng = -0.12;
+final double _mPerDegLat = 6378137.0 * pi / 180;
+final double _mPerDegLng = _mPerDegLat * cos(_baseLat * pi / 180);
+
+/// Three points at a known offset from [_baseLat]/[_baseLng]: 'a' (score 10)
+/// seeds and absorbs 'b' and 'c' (20m away, score 1 each) at any radius
+/// ≥ 20m — used to pin exact `ClusterRows`/`materializeClusters` output,
+/// not just structural invariants.
+NearPointColumns _threePointFixture() => NearPointColumns(
+  ids: const ['a', 'b', 'c'],
+  lats: Float64List.fromList([
+    _baseLat,
+    _baseLat,
+    _baseLat + 20 / _mPerDegLat,
+  ]),
+  lngs: Float64List.fromList([
+    _baseLng,
+    _baseLng + 20 / _mPerDegLng,
+    _baseLng,
+  ]),
+  scores: Int32List.fromList([10, 1, 1]),
+  publishedAtTimestamps: Int64List.fromList([0, 0, 0]),
+  flags: Uint8List(3),
+);
+
+/// Two clusters: 'a' (score 10) absorbs 'b' (20m away, score 1); 'far'
+/// (score 5, 1000m away) stands alone — pins that each cluster's
+/// `memberOffsets` slice is independent of its neighbours.
+NearPointColumns _twoClusterFixture() => NearPointColumns(
+  ids: const ['a', 'b', 'far'],
+  lats: Float64List.fromList([_baseLat, _baseLat, _baseLat]),
+  lngs: Float64List.fromList([
+    _baseLng,
+    _baseLng + 20 / _mPerDegLng,
+    _baseLng + 1000 / _mPerDegLng,
+  ]),
+  scores: Int32List.fromList([10, 1, 5]),
+  publishedAtTimestamps: Int64List.fromList([0, 0, 0]),
+  flags: Uint8List(3),
+);
+
+void _expectWellFormed(ClusterRows rows) {
+  final c = rows.seedRows.length;
+  expect(rows.spreads.length, c);
+  expect(rows.memberOffsets.length, c + 1);
+  expect(rows.memberOffsets.first, 0);
+  expect(rows.memberOffsets.last, rows.memberRows.length);
+  for (var i = 1; i < rows.memberOffsets.length; i++) {
+    expect(
+      rows.memberOffsets[i],
+      greaterThanOrEqualTo(rows.memberOffsets[i - 1]),
+      reason: 'memberOffsets must be monotonic',
+    );
+  }
+  for (var i = 0; i < c; i++) {
+    expect(
+      rows.seedRows[i],
+      rows.memberRows[rows.memberOffsets[i]],
+      reason: 'cluster $i seed must be the first member in its own slice',
+    );
+  }
+  final seen = <int>{};
+  for (final row in rows.memberRows) {
+    expect(
+      seen.add(row),
+      isTrue,
+      reason: 'row $row claimed by more than one cluster',
+    );
+  }
+}
+
+void main() {
+  group('ClusterRows — well-formedness', () {
+    test('on a small synthetic set', () {
+      final points = generateSyntheticNearPoints(n: 200, seed: 11);
+      final index = buildClusterIndex(points, _baseLat, _baseLng);
+      final order = buildRankOrder(points, ClusterSort.score);
+      final rows = greedyClusterRows(
+        index: index,
+        rankOrder: order,
+        radiusMetres: 40,
+      );
+      _expectWellFormed(rows);
+    });
+
+    test('on a seeded 5k-point set across radii', () {
+      final points = generateSyntheticNearPoints(n: 5000, seed: 42);
+      final index = buildClusterIndex(points, _baseLat, _baseLng);
+      final order = buildRankOrder(points, ClusterSort.score);
+      for (final r in [15.0, 40.0, 100.0]) {
+        final rows = greedyClusterRows(
+          index: index,
+          rankOrder: order,
+          radiusMetres: r,
+        );
+        _expectWellFormed(rows);
+      }
+    });
+
+    test('empty input → empty rows, all arrays well-formed', () {
+      final points = NearPointColumns.empty;
+      final index = buildClusterIndex(points, _baseLat, _baseLng);
+      final order = buildRankOrder(points, ClusterSort.score);
+      final rows = greedyClusterRows(
+        index: index,
+        rankOrder: order,
+        radiusMetres: 40,
+      );
+      _expectWellFormed(rows);
+      expect(rows.seedRows, isEmpty);
+      expect(materializeClusters(points, rows, 40), isEmpty);
+    });
+  });
+
+  group('materializeClusters — exact output', () {
+    test('reproduces seed-first member order, offsets, and spread', () {
+      final points = _threePointFixture();
+      final index = buildClusterIndex(points, _baseLat, _baseLng);
+      final order = buildRankOrder(points, ClusterSort.score);
+      final rows = greedyClusterRows(
+        index: index,
+        rankOrder: order,
+        radiusMetres: 50,
+      );
+
+      expect(rows.seedRows, [0]);
+      expect(rows.memberRows, [0, 1, 2]);
+      expect(rows.memberOffsets, [0, 3]);
+      expect(rows.spreads.single, closeTo(20, 1e-6));
+
+      final clusters = materializeClusters(points, rows, 50);
+      expect(clusters, hasLength(1));
+      expect(clusters.single.seed.id, 'a');
+      expect(clusters.single.count, 3);
+      expect(clusters.single.radiusMetres, 50);
+      expect(clusters.single.memberIds, ['a', 'b', 'c']);
+    });
+
+    test("multiple clusters keep each other's slices independent", () {
+      final points = _twoClusterFixture();
+      final index = buildClusterIndex(points, _baseLat, _baseLng);
+      final order = buildRankOrder(points, ClusterSort.score);
+      final rows = greedyClusterRows(
+        index: index,
+        rankOrder: order,
+        radiusMetres: 50,
+      );
+
+      expect(rows.seedRows, [0, 2]);
+      expect(rows.memberOffsets, [0, 2, 3]);
+      expect(rows.memberRows, [0, 1, 2]);
+      expect(rows.spreads, [closeTo(20, 1e-6), closeTo(0, 1e-6)]);
+
+      final clusters = materializeClusters(points, rows, 50);
+      expect(clusters.map((c) => c.seed.id), ['a', 'far']);
+      expect(clusters[0].memberIds, ['a', 'b']);
+      expect(clusters[1].memberIds, ['far']);
+    });
+  });
+}

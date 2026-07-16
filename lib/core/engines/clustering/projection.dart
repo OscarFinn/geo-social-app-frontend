@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:typed_data';
 
 /// Equirectangular projection of lat/lng onto a flat local plane in metres,
 /// centred on a fixed origin (the current GPS position).
@@ -25,6 +26,15 @@ class LocalProjection {
     final x = (lng - centerLng) * _kDegToRad * _kEarthRadiusMetres * _cosLat;
     final y = (lat - centerLat) * _kDegToRad * _kEarthRadiusMetres;
     return Point<double>(x, y);
+  }
+
+  /// Non-boxing [project]: writes x/y straight into [out] at [offset] /
+  /// `offset + 1` instead of allocating a [Point] — the hot loop projecting
+  /// a whole point column into a shared coordinate buffer
+  /// (`buildClusterIndexXY`) allocates nothing per point.
+  void projectInto(double lat, double lng, Float64List out, int offset) {
+    out[offset] = (lng - centerLng) * _kDegToRad * _kEarthRadiusMetres * _cosLat;
+    out[offset + 1] = (lat - centerLat) * _kDegToRad * _kEarthRadiusMetres;
   }
 
   /// Inverse of [project]: metres east ([x]) / north ([y]) back to lat/lng.

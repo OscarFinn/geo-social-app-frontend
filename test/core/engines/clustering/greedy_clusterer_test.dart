@@ -2,10 +2,13 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geo_social/core/engines/clustering/cluster_rows.dart';
 import 'package:geo_social/core/engines/clustering/greedy_clusterer.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/clustering/projection.dart';
 import 'package:geo_social/core/models/near_point_columns.dart';
+
+import '../../../support/synthetic_near_points.dart';
 
 // All fixtures are placed relative to this centre, and the clusterer is given
 // the same centre, so a point built at (east, north) metres projects back to
@@ -426,6 +429,285 @@ void main() {
         expect(first[i].spread, closeTo(second[i].spread, 1e-9), reason: 'cluster $i spread');
         expect(first[i].memberIds, second[i].memberIds, reason: 'cluster $i memberIds');
       }
+    });
+  });
+
+  group('greedyClusterRows / materializeClusters — equivalence with greedyCluster', () {
+    // The engine split's core guarantee: rebuilding via the row-based path
+    // must reproduce exactly what the pre-split greedyCluster builds, for
+    // every fixture already pinned above plus randomised and large inputs.
+    List<MarkerCluster> viaRows(
+      NearPointColumns points, {
+      required double radiusMetres,
+      ClusterSort sort = ClusterSort.score,
+    }) {
+      final index = buildClusterIndex(points, _baseLat, _baseLng);
+      final order = buildRankOrder(points, sort);
+      final rows = greedyClusterRows(
+        index: index,
+        rankOrder: order,
+        radiusMetres: radiusMetres,
+      );
+      return materializeClusters(points, rows, radiusMetres);
+    }
+
+    void expectSameClusters(List<MarkerCluster> a, List<MarkerCluster> b) {
+      expect(a.length, b.length);
+      for (var i = 0; i < a.length; i++) {
+        expect(a[i].seed.id, b[i].seed.id, reason: 'cluster $i seed');
+        expect(a[i].count, b[i].count, reason: 'cluster $i count');
+        expect(a[i].radiusMetres, b[i].radiusMetres, reason: 'cluster $i radius');
+        expect(a[i].spread, closeTo(b[i].spread, 1e-9), reason: 'cluster $i spread');
+        expect(a[i].memberIds, b[i].memberIds, reason: 'cluster $i memberIds');
+      }
+    }
+
+    test('matches on the hand-built fixtures used above', () {
+      final fixtures = <List<_Row>>[
+        [
+          _pt('a', east: 0, north: 0, score: 10),
+          _pt('b', east: 20, north: 0, score: 1),
+          _pt('c', east: 0, north: 20, score: 1),
+        ],
+        [
+          _pt('a', east: 0, north: 0, score: 10),
+          _pt('b', east: 80, north: 0, score: 5),
+          _pt('p', east: 40, north: 0, score: 1),
+        ],
+        [
+          _pt('a', east: 0, north: 0, score: 10),
+          _pt('b', east: 40, north: 0, score: 5),
+          _pt('c', east: 80, north: 0, score: 1),
+        ],
+        [
+          _pt('a', east: 0, north: 0, score: 5),
+          _pt('far', east: 1000, north: 0, score: 5),
+        ],
+        [_pt('a', east: 0, north: 0)],
+      ];
+      for (final points in fixtures) {
+        final cols = _columns(points);
+        final expected = _cluster(points, radiusMetres: 50);
+        final actual = viaRows(cols, radiusMetres: 50);
+        expectSameClusters(actual, expected);
+      }
+    });
+
+    test('matches across the random-fixture generator used by the invariants test', () {
+      final rng = Random(7);
+      for (var trial = 0; trial < 30; trial++) {
+        final n = rng.nextInt(60);
+        final points = List<_Row>.generate(
+          n,
+          (i) => _pt(
+            'p$i',
+            east: rng.nextDouble() * 600 - 300,
+            north: rng.nextDouble() * 600 - 300,
+            score: rng.nextInt(10),
+          ),
+        );
+        final cols = _columns(points);
+        final expected = _cluster(points, radiusMetres: 80, sort: ClusterSort.score);
+        final actual = viaRows(cols, radiusMetres: 80);
+        expectSameClusters(actual, expected);
+      }
+    });
+
+    test('matches on a seeded 5k-point synthetic set across radii', () {
+      final points = generateSyntheticNearPoints(n: 5000, seed: 123);
+      for (final r in [20.0, 60.0, 150.0]) {
+        final expected = clusterPoints(
+          points: points,
+          centerLat: _baseLat,
+          centerLng: _baseLng,
+          radiusMetres: r,
+          sort: ClusterSort.score,
+        );
+        final actual = viaRows(points, radiusMetres: r);
+        expectSameClusters(actual, expected);
+      }
+    });
+  });
+
+  group('buildClusterIndexXY — equivalence with buildClusterIndex', () {
+    test('coords array element-equal for hand-built points', () {
+      final points = [
+        _pt('a', east: 0, north: 0, score: 10),
+        _pt('b', east: 120, north: -45, score: 1),
+        _pt('c', east: -80, north: 200, score: 1),
+      ];
+      final cols = _columns(points);
+      final viaColumns = buildClusterIndex(cols, _baseLat, _baseLng);
+      final viaXY = buildClusterIndexXY(
+        lats: cols.lats,
+        lngs: cols.lngs,
+        centerLat: _baseLat,
+        centerLng: _baseLng,
+      );
+      expect(viaXY.coords, viaColumns.coords);
+      expect(viaXY.centerLat, viaColumns.centerLat);
+    });
+
+    test('tree queries agree on a handful of probes', () {
+      final rng = Random(5);
+      final points = List<_Row>.generate(
+        200,
+        (i) => _pt(
+          'p$i',
+          east: rng.nextDouble() * 600 - 300,
+          north: rng.nextDouble() * 600 - 300,
+          score: rng.nextInt(10),
+        ),
+      );
+      final cols = _columns(points);
+      final viaColumns = buildClusterIndex(cols, _baseLat, _baseLng);
+      final viaXY = buildClusterIndexXY(
+        lats: cols.lats,
+        lngs: cols.lngs,
+        centerLat: _baseLat,
+        centerLng: _baseLng,
+      );
+      for (final probe in [(0.0, 0.0), (100.0, -50.0), (-200.0, 250.0)]) {
+        final claimedA = List<bool>.filled(cols.length, false);
+        final claimedB = List<bool>.filled(cols.length, false);
+        final a = viaColumns.tree.within(probe.$1, probe.$2, 80, claimedA)..sort();
+        final b = viaXY.tree.within(probe.$1, probe.$2, 80, claimedB)..sort();
+        expect(a, b);
+      }
+    });
+  });
+
+  group('buildRankOrderTyped — equivalence with buildRankOrder', () {
+    RankOrder viaTyped(NearPointColumns cols, ClusterSort sort) => buildRankOrderTyped(
+      ids: cols.ids,
+      scores: cols.scores,
+      publishedAtSeconds: cols.publishedAtTimestamps,
+      sort: sort,
+    );
+
+    void expectSameOrder(RankOrder a, RankOrder b) {
+      expect(a.order, b.order);
+      expect(a.rank, b.rank);
+    }
+
+    test('score sort, no ties', () {
+      final points = [
+        _pt('a', east: 0, north: 0, score: 10),
+        _pt('b', east: 20, north: 0, score: 1),
+        _pt('c', east: 0, north: 20, score: 5),
+      ];
+      final cols = _columns(points);
+      expectSameOrder(
+        viaTyped(cols, ClusterSort.score),
+        buildRankOrder(cols, ClusterSort.score),
+      );
+    });
+
+    test('recency sort, no ties', () {
+      final points = [
+        _pt('a', east: 0, north: 0, published: DateTime(2026, 1, 1)),
+        _pt('b', east: 20, north: 0, published: DateTime(2026, 3, 1)),
+        _pt('c', east: 0, north: 20, published: DateTime(2026, 2, 1)),
+      ];
+      final cols = _columns(points);
+      expectSameOrder(
+        viaTyped(cols, ClusterSort.recency),
+        buildRankOrder(cols, ClusterSort.recency),
+      );
+    });
+
+    test('score sort id-tiebreak: equal score and published_at, distinct ids', () {
+      final published = DateTime(2026, 1, 1);
+      final points = [
+        _pt('zeta', east: 0, north: 0, score: 5, published: published),
+        _pt('alpha', east: 20, north: 0, score: 5, published: published),
+        _pt('mu', east: 0, north: 20, score: 5, published: published),
+      ];
+      final cols = _columns(points);
+      final typed = viaTyped(cols, ClusterSort.score);
+      expectSameOrder(typed, buildRankOrder(cols, ClusterSort.score));
+      // Full tie → ids sort ascending: alpha, mu, zeta.
+      expect([for (final i in typed.order) cols.ids[i]], ['alpha', 'mu', 'zeta']);
+    });
+
+    test('recency sort id-tiebreak: equal published_at, distinct ids', () {
+      final published = DateTime(2026, 1, 1);
+      final points = [
+        _pt('zeta', east: 0, north: 0, score: 9, published: published),
+        _pt('alpha', east: 20, north: 0, score: 1, published: published),
+      ];
+      final cols = _columns(points);
+      final typed = viaTyped(cols, ClusterSort.recency);
+      expectSameOrder(typed, buildRankOrder(cols, ClusterSort.recency));
+      expect([for (final i in typed.order) cols.ids[i]], ['alpha', 'zeta']);
+    });
+
+    test('a seeded random set across both sorts', () {
+      final points = generateSyntheticNearPoints(n: 3000, seed: 77);
+      for (final sort in ClusterSort.values) {
+        expectSameOrder(viaTyped(points, sort), buildRankOrder(points, sort));
+      }
+    });
+  });
+
+  group('greedyClusterRows — scope passthrough', () {
+    test('matches greedyCluster(scope:) on a scoped fixture', () {
+      final points = [
+        _pt('a', east: 0, north: 0, score: 5),
+        _pt('out', east: 10, north: 0, score: 100),
+        _pt('c', east: 10, north: 10, score: 1),
+      ];
+      final cols = _columns(points);
+      final index = buildClusterIndex(cols, _baseLat, _baseLng);
+      final order = buildRankOrder(cols, ClusterSort.score);
+      final aIdx = points.indexWhere((p) => p.id == 'a');
+      final cIdx = points.indexWhere((p) => p.id == 'c');
+      final scope = [aIdx, cIdx];
+
+      final expected = greedyCluster(
+        points: cols,
+        index: index,
+        rankOrder: order,
+        radiusMetres: 50,
+        scope: scope,
+      );
+      final rows = greedyClusterRows(
+        index: index,
+        rankOrder: order,
+        radiusMetres: 50,
+        scope: scope,
+      );
+      final actual = materializeClusters(cols, rows, 50);
+
+      expect(actual.length, expected.length);
+      for (var i = 0; i < actual.length; i++) {
+        expect(actual[i].seed.id, expected[i].seed.id);
+        expect(actual[i].memberIds, expected[i].memberIds);
+      }
+    });
+
+    test('empty scope → empty rows, matching greedyCluster', () {
+      final points = [_pt('a', east: 0, north: 0, score: 5)];
+      final cols = _columns(points);
+      final index = buildClusterIndex(cols, _baseLat, _baseLng);
+      final order = buildRankOrder(cols, ClusterSort.score);
+
+      final expected = greedyCluster(
+        points: cols,
+        index: index,
+        rankOrder: order,
+        radiusMetres: 50,
+        scope: const [],
+      );
+      final rows = greedyClusterRows(
+        index: index,
+        rankOrder: order,
+        radiusMetres: 50,
+        scope: const [],
+      );
+      expect(rows.seedRows, isEmpty);
+      expect(materializeClusters(cols, rows, 50), expected);
+      expect(expected, isEmpty);
     });
   });
 }
