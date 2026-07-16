@@ -187,11 +187,13 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
       scopeRows: null,
     );
 
-    spanAsync('cluster.roundTrip', () => client.cluster(pointsRequest, clusterRequest))
-        .then(
-          (reply) => _onReply(key, near, reply),
-          onError: (Object error, StackTrace stack) => _onError(error, stack),
-        );
+    spanAsync(
+      'cluster.roundTrip',
+      () => client.cluster(pointsRequest, clusterRequest),
+    ).then(
+      (reply) => _onReply(key, near, reply),
+      onError: (Object error, StackTrace stack) => _onError(error, stack),
+    );
   }
 
   void _onReply(
@@ -204,7 +206,7 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
     // write state or reach for a Ref whose provider is gone.
     if (_disposed) return;
 
-    // Oscar's stale-reply rule: a reply whose generation trails the current
+    // a reply whose generation trails the current
     // desired one is still served — not dropped — as long as sort/bin/
     // origin still match, because only the data moved on (a fresher band
     // landed) while the query intent itself did not; that's strictly closer
@@ -213,7 +215,8 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
     // the true answer for. A reply whose sort/bin/origin no longer match is
     // dropped outright — the intent itself moved on, not just the data.
     final desired = _desired;
-    final matchesIntent = desired != null &&
+    final matchesIntent =
+        desired != null &&
         desired.sort == requestKey.sort &&
         desired.bin == requestKey.bin &&
         desired.originLat == requestKey.originLat &&
