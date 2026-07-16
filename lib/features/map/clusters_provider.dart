@@ -12,6 +12,7 @@ import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
 import 'package:geo_social/core/filter/filter_provider.dart';
 import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/observability/fault_log.dart';
+import 'package:geo_social/core/observability/instrumentation.dart';
 import './cluster_bin_provider.dart';
 import './cluster_worker.dart';
 import './cluster_worker_session.dart';
@@ -186,8 +187,7 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
       scopeRows: null,
     );
 
-    client
-        .cluster(pointsRequest, clusterRequest)
+    spanAsync('cluster.roundTrip', () => client.cluster(pointsRequest, clusterRequest))
         .then(
           (reply) => _onReply(key, near, reply),
           onError: (Object error, StackTrace stack) => _onError(error, stack),
@@ -219,6 +219,7 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
         desired.originLat == requestKey.originLat &&
         desired.originLng == requestKey.originLng;
 
+    var disposition = 'dropped';
     if (matchesIntent) {
       final radius = absorptionRadiusForBin(requestKey.bin);
       final list = materializeClusters(requestNear, reply.rows, radius);
@@ -227,9 +228,24 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
         if (_memo.length > maxMemoEntries) {
           _memo.remove(_memo.keys.first);
         }
+        disposition = 'served+memoized';
+      } else {
+        disposition = 'served-stale';
       }
       _lastGood = list;
       state = list;
+    }
+
+    if (kProfiling) {
+      final t = reply.timings;
+      debugPrint(
+        '[PROFILING] cluster reply req=${reply.requestId} gen=${reply.generation} '
+        'n=${requestNear.lats.length} '
+        'projectTree=${t.projectTreeMs.toStringAsFixed(1)}ms '
+        'sort=${t.sortMs.toStringAsFixed(1)}ms '
+        'greedy=${t.greedyMs.toStringAsFixed(1)}ms '
+        'indexHit=${t.indexCacheHit} rankHit=${t.rankCacheHit} $disposition',
+      );
     }
 
     _dispatchPendingOrSettle();

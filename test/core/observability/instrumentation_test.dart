@@ -11,6 +11,21 @@ class _Counter extends Notifier<int> {
 }
 
 void main() {
+  group('spanAsync', () {
+    test('returns the wrapped future\'s value', () async {
+      final result = await spanAsync('test.span', () async => 42);
+
+      expect(result, 42);
+    });
+
+    test('rethrows the wrapped future\'s error', () async {
+      expect(
+        () => spanAsync('test.span', () async => throw StateError('boom')),
+        throwsStateError,
+      );
+    });
+  });
+
   group('ProfilingObserver', () {
     test('counts provider updates by name', () {
       final observer = ProfilingObserver(enabled: true);

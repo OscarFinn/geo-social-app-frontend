@@ -18,6 +18,17 @@ T span<T>(String name, T Function() fn) {
   return Timeline.timeSync(name, fn);
 }
 
+/// Wraps the future returned by [fn] in a DevTools Performance timeline span
+/// named [name] — started before the call, finished once it settles
+/// (value or error), so the span's duration covers the actual wait rather
+/// than just the synchronous kick-off. No-op (zero overhead) when
+/// [kProfiling] is false.
+Future<T> spanAsync<T>(String name, Future<T> Function() fn) {
+  if (!kProfiling) return fn();
+  final task = TimelineTask()..start(name);
+  return fn().whenComplete(task.finish);
+}
+
 // ── Provider fire counter ─────────────────────────────────────────────────────
 
 /// Counts [didUpdateProvider] calls per provider name and flushes a tally
