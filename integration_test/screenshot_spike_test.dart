@@ -36,7 +36,15 @@ void main() {
 
   const london = LatLng(51.5074, -0.1278);
   const pose = String.fromEnvironment('POSE', defaultValue: 'all');
-  const runDir = String.fromEnvironment('RUNDIR', defaultValue: 'single-run');
+  final now = DateTime.now();
+  final timestamp =
+      '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}_'
+      '${now.hour.toString().padLeft(2, '0')}-${now.minute.toString().padLeft(2, '0')}-${now.second.toString().padLeft(2, '0')}';
+  // Use it as the default directory name
+  final runDir = String.fromEnvironment(
+    'RUNDIR',
+    defaultValue: 'pitch-clustering_$timestamp',
+  );
 
   const poses = <String, ({double zoom, double tilt, double bearing})>{
     'pitch0': (zoom: 17, tilt: 0, bearing: 0),
@@ -110,8 +118,10 @@ void main() {
 
     Future<void> goToPose(String name) async {
       final p = poses[name]!;
-      debugPrint('POSE $name: animating '
-          'zoom=${p.zoom} tilt=${p.tilt} bearing=${p.bearing}');
+      debugPrint(
+        'POSE $name: animating '
+        'zoom=${p.zoom} tilt=${p.tilt} bearing=${p.bearing}',
+      );
       await tester.runAsync(() async {
         await controller!.animateCamera(
           CameraUpdate.newCameraPosition(
