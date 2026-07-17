@@ -1,5 +1,7 @@
 const kClustersSource = 'clusters-source';
 const kClustersLayer = 'clusters-layer';
+const kGhostClustersSource = 'ghost-clusters-source';
+const kGhostClustersLayer = 'ghost-clusters-layer';
 const kFarSource = 'far-source';
 const kFarLayer = 'far-layer';
 const kPinSource = 'pin-source';

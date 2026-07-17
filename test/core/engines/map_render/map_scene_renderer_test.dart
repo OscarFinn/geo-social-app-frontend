@@ -191,6 +191,86 @@ void main() {
       expect(props.containsKey('radius'), isFalse);
     });
 
+    group('ghost clusters', () {
+      test(
+        'ghostClusters set → ghost-clusters-source receives the same feature '
+        'shape as a live cluster',
+        () async {
+          final sink = _RecordingGeoJsonSink();
+          final renderer = MapSceneRenderer(sink);
+
+          await renderer.apply(
+            MapScene(ghostClusters: [_mc('g1', spread: 40)], centerLat: 51.5),
+          );
+
+          final call = sink.calls.singleWhere(
+            (c) => c.$1 == kGhostClustersSource,
+          );
+          final features = (call.$2['features'] as List)
+              .cast<Map<String, dynamic>>();
+          expect(features, hasLength(1));
+          expect(features.first['id'], 'g1');
+          expect(
+            (features.first['properties'] as Map).containsKey('coverPx'),
+            isTrue,
+          );
+        },
+      );
+
+      test(
+        'a scene with only live clusters does not touch the ghost source',
+        () async {
+          final sink = _RecordingGeoJsonSink();
+          final renderer = MapSceneRenderer(sink);
+
+          await renderer.apply(MapScene(clusters: [_mc('a')]));
+
+          expect(
+            sink.calls.where((c) => c.$1 == kGhostClustersSource),
+            isEmpty,
+          );
+        },
+      );
+
+      test(
+        'changing only ghostClusters does not re-send the live clusters source',
+        () async {
+          final sink = _RecordingGeoJsonSink();
+          final renderer = MapSceneRenderer(sink);
+
+          await renderer.apply(
+            MapScene(clusters: [_mc('a')], ghostClusters: [_mc('g1')]),
+          );
+          sink.calls.clear();
+
+          await renderer.apply(
+            MapScene(clusters: [_mc('a')], ghostClusters: [_mc('g2')]),
+          );
+
+          expect(sink.calls, hasLength(1));
+          expect(sink.calls.first.$1, kGhostClustersSource);
+        },
+      );
+
+      test(
+        'ghost clusters cleared between applies → ghost source reset to empty',
+        () async {
+          final sink = _RecordingGeoJsonSink();
+          final renderer = MapSceneRenderer(sink);
+
+          await renderer.apply(MapScene(ghostClusters: [_mc('g1')]));
+          sink.calls.clear();
+
+          await renderer.apply(const MapScene());
+
+          final call = sink.calls.singleWhere(
+            (c) => c.$1 == kGhostClustersSource,
+          );
+          expect(call.$2['features'], isEmpty);
+        },
+      );
+    });
+
     group('pin capture', () {
       test(
         'pinLat/pinLng set → pin-source receives a point feature there',

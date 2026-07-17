@@ -1,9 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/clustering/projection.dart';
 import 'package:geo_social/core/engines/map_render/map_scene.dart';
 import 'package:geo_social/core/models/far_cell.dart';
 import './clusters_provider.dart';
+import './drill_ghosts_provider.dart';
 import './last_known_position_provider.dart';
 import './map_director_provider.dart';
 import './map_fetch_provider.dart';
@@ -66,8 +68,14 @@ final mapSceneProvider = Provider<MapScene>(
     // radius means nearer. Nearer, tighter clusters then occlude farther ones.
     final clusters = ref.watch(clustersProvider).toList()
       ..sort((a, b) => a.radiusMetres.compareTo(b.radiusMetres));
+    // Only while a drill is active — a stale ghost stack left over after the
+    // drill closed must not leak back onto the scene.
+    final ghostClusters = director.drillScope != null
+        ? ref.watch(drillGhostTopLevelProvider)
+        : const <MarkerCluster>[];
     return MapScene(
       clusters: clusters,
+      ghostClusters: ghostClusters,
       far: visibleFar,
       centerLat: origin?.lat ?? 0.0,
       highlightIds: director.highlightIds,

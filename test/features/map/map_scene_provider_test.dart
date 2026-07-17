@@ -11,6 +11,7 @@ import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/features/map/clusters_provider.dart';
+import 'package:geo_social/features/map/drill_ghosts_provider.dart';
 import 'package:geo_social/features/map/map_scene_provider.dart';
 import 'package:geo_social/features/posts/create_post_provider.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
@@ -211,6 +212,54 @@ void main() {
         expect(container.read(mapSceneProvider).far, isEmpty);
       });
     });
+  });
+
+  group('mapSceneProvider — ghostClusters', () {
+    ClusterEntry drillEntry(String seedId) => ClusterEntry(
+          seedId: seedId,
+          memberIds: const ['p1'],
+          lat: 51.5,
+          lng: -0.1,
+          seedLat: 51.5,
+          seedLng: -0.1,
+        );
+
+    test('empty while no drill is active', () {
+      final (:container, :clusters, map: _) = _setup();
+      clusters.set([_cluster('p1')]);
+
+      expect(container.read(mapSceneProvider).ghostClusters, isEmpty);
+    });
+
+    test('shows the top ghost level while a drill is active', () {
+      final (:container, :clusters, map: _) = _setup();
+      clusters.set([_cluster('p1')]);
+
+      container
+          .read(drillGhostsProvider.notifier)
+          .pushLevel([_cluster('a'), _cluster('b')], excludingSeedId: 'nope');
+      container.read(panelStackProvider.notifier).push(drillEntry('s1'));
+
+      final ids =
+          container.read(mapSceneProvider).ghostClusters.map((c) => c.seed.id);
+      expect(ids, ['a', 'b']);
+    });
+
+    test(
+      'a stale non-empty ghost stack with no active drill renders nothing',
+      () {
+        final (:container, :clusters, map: _) = _setup();
+        clusters.set([_cluster('p1')]);
+
+        container
+            .read(drillGhostsProvider.notifier)
+            .pushLevel([_cluster('a')], excludingSeedId: 'nope');
+        // No ClusterEntry pushed — drillScope stays null even though the
+        // ghost stack itself is non-empty.
+
+        expect(container.read(mapSceneProvider).ghostClusters, isEmpty);
+      },
+    );
   });
 
   group('farBeyondDisc', () {

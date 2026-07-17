@@ -21,6 +21,7 @@ class MapSceneRenderer {
   // Per-source applied state — updated after each successful send so a
   // partial failure leaves the next diff correct for the sources that did land.
   List<MarkerCluster> _appliedClusters = const [];
+  List<MarkerCluster> _appliedGhostClusters = const [];
   List<FarCell> _appliedFar = const [];
   String? _appliedPrimaryId;
   Set<String> _appliedHighlightIds = const {};
@@ -76,6 +77,21 @@ class MapSceneRenderer {
       _appliedClusters = scene.clusters;
       _appliedPrimaryId = scene.primaryId;
       _appliedHighlightIds = scene.highlightIds;
+    }
+
+    // Ghosts carry no highlight state — they're never in the panel list or
+    // the card, so the plain feature (hl defaults to 0) is always correct.
+    if (!clustersSame(scene.ghostClusters, _appliedGhostClusters)) {
+      await _sink.setGeoJson(
+        kGhostClustersSource,
+        scene.ghostClusters.isEmpty
+            ? emptyFc()
+            : featureCollection([
+                for (final c in scene.ghostClusters)
+                  clusterFeature(c, scene.centerLat),
+              ]),
+      );
+      _appliedGhostClusters = scene.ghostClusters;
     }
 
     if (!farSame(scene.far, _appliedFar)) {

@@ -32,6 +32,7 @@ import '../../posts/ui/post_compose_form.dart';
 import '../../posts/ui/post_detail_panel.dart';
 import '../cluster_bin_provider.dart';
 import '../clusters_provider.dart';
+import '../drill_ghosts_provider.dart';
 import '../map_fetch_provider.dart';
 import '../map_scene_provider.dart';
 import '../map_director_provider.dart';
@@ -52,6 +53,10 @@ import 'package:geo_social/core/auth/ui/guest_gate.dart';
 const _pinRingMarginPx = 24.0;
 // How long the invalid-drop "X" lingers on the map after a release outside the ring.
 const _invalidDropFlash = Duration(milliseconds: 800);
+// Opacity step for the ghost cluster layer (docs/ux-guidelines.md §8: "dim,
+// don't hide") — dim enough to read as background context, not another
+// interactive layer. Tunable.
+const _ghostClusterOpacity = 0.35;
 
 // Injectable seam so tests can supply a fixed location without a plugin.
 typedef GetCurrentPositionFn = Future<Position> Function();
@@ -291,8 +296,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           .firstOrNull;
       final pos = ref.read(locationProvider).value;
       if (cluster == null || pos == null) return;
-      final notifier = ref.read(panelStackProvider.notifier);
-      notifier.push(
+      _pushDrillEntry(
         ClusterEntry(
           seedId: cluster.seed.id,
           memberIds: cluster.memberIds,
@@ -306,16 +310,33 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       // the one-item list beneath it — back lands on the list, X collapses
       // the whole stack, one consistent model regardless of cluster size.
       if (cluster.memberIds.length == 1) {
-        notifier.push(
-          PostDetailEntry(
-            postId: cluster.memberIds.single,
-            siblingIds: cluster.memberIds,
-            lat: cluster.seed.lat,
-            lng: cluster.seed.lng,
-          ),
-        );
+        ref.read(panelStackProvider.notifier).push(
+              PostDetailEntry(
+                postId: cluster.memberIds.single,
+                siblingIds: cluster.memberIds,
+                lat: cluster.seed.lat,
+                lng: cluster.seed.lng,
+              ),
+            );
       }
     }
+  }
+
+  /// Captures the ghost level (docs/ux-guidelines.md §8) and pushes [entry]
+  /// as one unit. Repeats [PanelStackNotifier.push]'s re-push guard up front:
+  /// a subdivision cluster often carries the drilled seed's own id (the
+  /// greedy pass seeds by rank), so re-tapping it would no-op the push while
+  /// a bare capture still landed — a ghost level with no owning
+  /// [ClusterEntry], which the count-based shrink can never reconcile.
+  /// Capture stays before the push — see [DrillGhostsNotifier] for why it
+  /// can't be reactive.
+  void _pushDrillEntry(ClusterEntry entry) {
+    final stack = ref.read(panelStackProvider);
+    if (stack.isNotEmpty && stack.last == entry) return;
+    ref
+        .read(drillGhostsProvider.notifier)
+        .pushLevel(ref.read(clustersProvider), excludingSeedId: entry.seedId);
+    ref.read(panelStackProvider.notifier).push(entry);
   }
 
   // A tap on bare map; the director's tap policy decides what it means.
@@ -412,6 +433,24 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           textHaloWidth: 1,
           textIgnorePlacement: true,
           textAllowOverlap: true,
+        ),
+        enableInteraction: false,
+      );
+
+      await c.addGeoJsonSource(kGhostClustersSource, empty);
+      // Added before the live clusters layer so it paints underneath — the
+      // scoped-out context a drill leaves visible but inert (never tappable:
+      // enableInteraction is off, and _onFeatureTapped only ever routes
+      // kClustersLayer).
+      await c.addCircleLayer(
+        kGhostClustersSource,
+        kGhostClustersLayer,
+        CircleLayerProperties(
+          circleRadius: clusterRadiusExpression(),
+          circleColor: '#111111',
+          circleOpacity: _ghostClusterOpacity,
+          circlePitchAlignment: 'map',
+          circlePitchScale: 'map',
         ),
         enableInteraction: false,
       );
@@ -806,8 +845,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             );
         final pos = ref.read(locationProvider).value;
         if (pos != null) {
-          final notifier = ref.read(panelStackProvider.notifier);
-          notifier.push(
+          _pushDrillEntry(
             ClusterEntry(
               seedId: id,
               memberIds: [id],
@@ -819,14 +857,14 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           );
           // The publish landing is a lone post too — same detail-over-list
           // model as the feature-tap branch above.
-          notifier.push(
-            PostDetailEntry(
-              postId: id,
-              siblingIds: [id],
-              lat: lat,
-              lng: lng,
-            ),
-          );
+          ref.read(panelStackProvider.notifier).push(
+                PostDetailEntry(
+                  postId: id,
+                  siblingIds: [id],
+                  lat: lat,
+                  lng: lng,
+                ),
+              );
         }
       }
     } catch (e) {
