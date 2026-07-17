@@ -140,9 +140,8 @@ class UserSearchEntry extends PanelEntry {
   int get hashCode => runtimeType.hashCode;
 }
 
-/// A drilled-into cluster's member posts (list ↔ card). Identified by its seed
-/// id — re-tapping the same cluster is a no-op. [memberIds] + [lat]/[lng] are the
-/// load arguments, carried so the panel can fetch the posts on mount.
+/// A drilled-into cluster's member posts (list ↔ card). [memberIds] + [lat]/[lng]
+/// are the load arguments, carried so the panel can fetch the posts on mount.
 class ClusterEntry extends PanelEntry {
   const ClusterEntry({
     required this.seedId,
@@ -167,13 +166,32 @@ class ClusterEntry extends PanelEntry {
   @override
   AnchorMode get anchorMode => AnchorMode.scene;
 
-  // Identity is seedId-only: re-tapping the same cluster stays a no-op.
+  // Identity is seedId plus the member set: re-tapping the same subdivision
+  // (same seed, same members) is still a no-op, but the greedy pass seeds by
+  // rank, so the sub-cluster a drill subdivides into often inherits its own
+  // parent's seed id — seedId alone would make that sub-cluster compare equal
+  // to the drill it's nested inside and silently no-op the push. A different
+  // member set under the same seed is a genuinely deeper drill. Order-
+  // sensitive is fine: member order is deterministic per clustering result.
   @override
   bool operator ==(Object other) =>
-      other is ClusterEntry && other.seedId == seedId;
+      other is ClusterEntry &&
+      other.seedId == seedId &&
+      _listsEqual(other.memberIds, memberIds);
 
+  // The hash must not iterate memberIds — it recomputes during widget builds
+  // (ValueKey(entry) reconciliation) and the list can be ~100k ids: length
+  // discriminates, a same-seed same-length collision falls through to ==.
   @override
-  int get hashCode => Object.hash(runtimeType, seedId);
+  int get hashCode => Object.hash(runtimeType, seedId, memberIds.length);
+
+  static bool _listsEqual(List<String> a, List<String> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
 }
 
 /// Auth gate — shown over the current surface when a guest triggers a
@@ -309,6 +327,18 @@ class PanelStackNotifier extends Notifier<List<PanelEntry>> {
   void replaceTop(PanelEntry entry) {
     if (state.isEmpty) return;
     state = [...state.sublist(0, state.length - 1), entry];
+  }
+
+  /// Transfers an open drill to a new root — a ghost-sibling tap (docs/ux-
+  /// guidelines.md §4, §8 open question 3): finds the topmost [ClusterEntry],
+  /// replaces it with [entry], and drops anything stacked above it (a post
+  /// detail open over the old drill belongs to the old drill, not the new
+  /// one). No-op on a stack with no [ClusterEntry], or when the topmost one
+  /// already equals [entry].
+  void replaceDrillRoot(ClusterEntry entry) {
+    final index = state.lastIndexWhere((e) => e is ClusterEntry);
+    if (index == -1 || state[index] == entry) return;
+    state = [...state.sublist(0, index), entry];
   }
 
   /// Close the panel entirely (back to browse).

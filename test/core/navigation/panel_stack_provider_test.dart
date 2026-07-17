@@ -157,6 +157,149 @@ void main() {
     });
   });
 
+  group('ClusterEntry equality (seedId + memberIds)', () {
+    ClusterEntry cluster(String seedId, List<String> memberIds) => ClusterEntry(
+          seedId: seedId,
+          memberIds: memberIds,
+          lat: 0,
+          lng: 0,
+          seedLat: 0,
+          seedLng: 0,
+        );
+
+    test('same seedId and same memberIds (same order) are equal', () {
+      expect(cluster('s1', ['a', 'b']), cluster('s1', ['a', 'b']));
+    });
+
+    test('same seedId but a narrower member set is not equal — a deeper drill', () {
+      expect(cluster('s1', ['a', 'b', 'c']), isNot(cluster('s1', ['a'])));
+    });
+
+    test('same seedId and same members in a different order is not equal', () {
+      expect(cluster('s1', ['a', 'b']), isNot(cluster('s1', ['b', 'a'])));
+    });
+
+    test('different seedId is not equal regardless of memberIds', () {
+      expect(cluster('s1', ['a']), isNot(cluster('s2', ['a'])));
+    });
+
+    test('re-tapping an identical scope (same seed and same subdivision) still no-ops the push', () {
+      final c = _setup();
+      final n = c.read(panelStackProvider.notifier);
+      n.push(cluster('s1', ['a', 'b']));
+      var count = 0;
+      c.listen(panelStackProvider, (_, _) => count++);
+      n.push(cluster('s1', ['a', 'b']));
+      expect(count, 0);
+    });
+
+    test(
+      'the parent-seed sub-cluster bug: same seedId, narrower member set genuinely pushes',
+      () {
+        final c = _setup();
+        final n = c.read(panelStackProvider.notifier);
+        n.push(cluster('s1', ['a', 'b', 'c']));
+        n.push(cluster('s1', ['a']));
+        expect(c.read(panelStackProvider), hasLength(2));
+      },
+    );
+  });
+
+  group('replaceDrillRoot', () {
+    ClusterEntry cluster(String seedId, List<String> memberIds) => ClusterEntry(
+          seedId: seedId,
+          memberIds: memberIds,
+          lat: 0,
+          lng: 0,
+          seedLat: 0,
+          seedLng: 0,
+        );
+
+    test('replaces the topmost ClusterEntry, depth unchanged', () {
+      final c = _setup();
+      final n = c.read(panelStackProvider.notifier);
+      n.push(cluster('s1', ['a']));
+      n.replaceDrillRoot(cluster('s2', ['b']));
+      expect(c.read(panelStackProvider), [cluster('s2', ['b'])]);
+    });
+
+    test('drops entries stacked above the topmost ClusterEntry', () {
+      final c = _setup();
+      final n = c.read(panelStackProvider.notifier);
+      n.push(cluster('s1', ['a']));
+      n.push(const PostDetailEntry(postId: 'p1', siblingIds: [], lat: 0, lng: 0));
+      n.replaceDrillRoot(cluster('s2', ['b']));
+      expect(c.read(panelStackProvider), [cluster('s2', ['b'])]);
+    });
+
+    test('a shallower ClusterEntry below other entries is left untouched', () {
+      final c = _setup();
+      final n = c.read(panelStackProvider.notifier);
+      n.push(cluster('s1', ['a']));
+      n.push(const PostDetailEntry(postId: 'p1', siblingIds: [], lat: 0, lng: 0));
+      n.push(cluster('s2', ['b']));
+      n.replaceDrillRoot(cluster('s3', ['c']));
+      expect(
+        c.read(panelStackProvider),
+        [
+          cluster('s1', ['a']),
+          const PostDetailEntry(postId: 'p1', siblingIds: [], lat: 0, lng: 0),
+          cluster('s3', ['c']),
+        ],
+      );
+    });
+
+    test('no-op on a stack with no ClusterEntry (no emission)', () {
+      final c = _setup();
+      final n = c.read(panelStackProvider.notifier);
+      n.push(const FriendsEntry());
+      var count = 0;
+      c.listen(panelStackProvider, (_, _) => count++);
+      n.replaceDrillRoot(cluster('s1', ['a']));
+      expect(c.read(panelStackProvider), const [FriendsEntry()]);
+      expect(count, 0);
+    });
+
+    test('no-op when the topmost ClusterEntry already equals the new entry (no emission)', () {
+      final c = _setup();
+      final n = c.read(panelStackProvider.notifier);
+      n.push(cluster('s1', ['a']));
+      var count = 0;
+      c.listen(panelStackProvider, (_, _) => count++);
+      n.replaceDrillRoot(cluster('s1', ['a']));
+      expect(count, 0);
+    });
+
+    test('emits exactly one state change', () {
+      final c = _setup();
+      final n = c.read(panelStackProvider.notifier);
+      n.push(cluster('s1', ['a']));
+      var count = 0;
+      c.listen(panelStackProvider, (_, _) => count++);
+      n.replaceDrillRoot(cluster('s2', ['b']));
+      expect(count, 1);
+    });
+  });
+
+  group('drill-out via bare-map tap (docs/ux-guidelines.md §4)', () {
+    test('popping a lone ClusterEntry drill at depth 1 collapses to browse', () {
+      final c = _setup();
+      final n = c.read(panelStackProvider.notifier);
+      n.push(
+        const ClusterEntry(
+          seedId: 's1',
+          memberIds: ['a'],
+          lat: 0,
+          lng: 0,
+          seedLat: 0,
+          seedLng: 0,
+        ),
+      );
+      n.pop();
+      expect(c.read(panelStackProvider), isEmpty);
+    });
+  });
+
   group('PanelEntry.anchorMode', () {
     test('profile entries are anchored (about a place)', () {
       expect(const ProfileEntry().anchorMode, AnchorMode.anchored);
