@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -535,6 +537,33 @@ void main() {
 
         expect(container.read(mapFocusProvider), MapFocus.empty);
       });
+    });
+
+    group('empty-map tap yield (docs/ux-guidelines.md §4)', () {
+      testWidgets(
+        'a bare-map tap at large on a free surface lands the sheet at medium',
+        (tester) async {
+          final container = _containerWithLocation(51.5, -0.1);
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const MaterialApp(home: MapScreen()),
+            ),
+          );
+          await tester.pump();
+
+          container.read(panelStackProvider.notifier).push(const FriendsEntry());
+          await tester.pumpAndSettle();
+          expect(container.read(panelDetentProvider), PanelDetent.large);
+
+          final onMapClick =
+              tester.widget<MapLibreMap>(find.byType(MapLibreMap)).onMapClick;
+          onMapClick!(const Point(0, 0), const LatLng(0, 0));
+          await tester.pumpAndSettle();
+
+          expect(container.read(panelDetentProvider), PanelDetent.medium);
+        },
+      );
     });
   });
 }

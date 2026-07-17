@@ -1,7 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
+import 'package:geo_social/core/navigation/panel_detent_provider.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
+import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 import 'package:geo_social/features/map/map_director_provider.dart';
 import 'package:geo_social/features/map/map_focus_provider.dart';
 import 'package:geo_social/features/posts/create_post_provider.dart';
@@ -47,6 +49,69 @@ void main() {
         expect(director.locked, isTrue);
         expect(director.contentVisible, isTrue);
         expect(director.returnOnClose, isFalse);
+      });
+    });
+
+    group('locked (derived from PanelUxPolicy)', () {
+      test('free-mode top entry: locked only outside panLiveDetents', () {
+        final container = ProviderContainer(overrides: [
+          panelUxPolicyProvider.overrideWithValue(
+            const PanelUxPolicy(panLiveDetents: {PanelDetent.medium}),
+          ),
+        ]);
+        addTearDown(container.dispose);
+
+        container.read(panelStackProvider.notifier).push(const FriendsEntry());
+
+        container.read(panelDetentProvider.notifier).settle(PanelDetent.medium);
+        expect(container.read(mapDirectorProvider).locked, isFalse);
+
+        container.read(panelDetentProvider.notifier).settle(PanelDetent.large);
+        expect(container.read(mapDirectorProvider).locked, isTrue);
+      });
+
+      test('scene top entry: locked at every detent regardless of panLiveDetents',
+          () {
+        final container = ProviderContainer(overrides: [
+          panelUxPolicyProvider.overrideWithValue(
+            const PanelUxPolicy(
+              panLiveDetents: {PanelDetent.medium, PanelDetent.large},
+            ),
+          ),
+        ]);
+        addTearDown(container.dispose);
+
+        container.read(panelStackProvider.notifier).push(
+              const ClusterEntry(
+                seedId: 's1',
+                memberIds: ['p1'],
+                lat: 51.5,
+                lng: -0.1,
+                seedLat: 51.5,
+                seedLng: -0.1,
+                openBin: 5,
+              ),
+            );
+
+        container.read(panelDetentProvider.notifier).settle(PanelDetent.medium);
+        expect(container.read(mapDirectorProvider).locked, isTrue);
+
+        container.read(panelDetentProvider.notifier).settle(PanelDetent.large);
+        expect(container.read(mapDirectorProvider).locked, isTrue);
+      });
+
+      test('no panel: unlocked when createPost inactive, locked when active', () {
+        final container = ProviderContainer(overrides: [
+          panelUxPolicyProvider.overrideWithValue(
+            const PanelUxPolicy(panLiveDetents: {PanelDetent.medium}),
+          ),
+        ]);
+        addTearDown(container.dispose);
+
+        expect(container.read(mapDirectorProvider).locked, isFalse);
+
+        container.read(createPostProvider.notifier).beginCreate();
+        expect(container.read(mapDirectorProvider).locked, isTrue);
       });
     });
 
@@ -169,6 +234,64 @@ void main() {
 
         expect(container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
             EmptyMapTap.none);
+      });
+
+      test('free top at a detent whose gestures are not live → yieldDetent', () {
+        final container = ProviderContainer(overrides: [
+          panelUxPolicyProvider.overrideWithValue(
+            const PanelUxPolicy(
+              panLiveDetents: {PanelDetent.medium},
+              mapTapYieldTarget: PanelDetent.medium,
+            ),
+          ),
+        ]);
+        addTearDown(container.dispose);
+
+        container.read(panelStackProvider.notifier).push(const FriendsEntry());
+        container.read(panelDetentProvider.notifier).settle(PanelDetent.large);
+
+        expect(container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
+            EmptyMapTap.yieldDetent);
+      });
+
+      test('free top at a detent whose gestures are live → default no-op', () {
+        final container = ProviderContainer(overrides: [
+          panelUxPolicyProvider.overrideWithValue(
+            const PanelUxPolicy(
+              panLiveDetents: {PanelDetent.medium},
+              mapTapYieldTarget: PanelDetent.medium,
+            ),
+          ),
+        ]);
+        addTearDown(container.dispose);
+
+        container.read(panelStackProvider.notifier).push(const FriendsEntry());
+        container.read(panelDetentProvider.notifier).settle(PanelDetent.medium);
+
+        expect(container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
+            EmptyMapTap.none);
+      });
+
+      test('fresh-create compose keeps adjustPin even where a yield would apply',
+          () {
+        final container = ProviderContainer(overrides: [
+          panelUxPolicyProvider.overrideWithValue(
+            const PanelUxPolicy(
+              panLiveDetents: {PanelDetent.medium},
+              mapTapYieldTarget: PanelDetent.medium,
+            ),
+          ),
+        ]);
+        addTearDown(container.dispose);
+
+        final pin = container.read(createPostProvider.notifier);
+        pin.beginCreate();
+        pin.commitPin(51.5, -0.1);
+        container.read(panelStackProvider.notifier).push(const CreatePostEntry());
+        container.read(panelDetentProvider.notifier).settle(PanelDetent.large);
+
+        expect(container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
+            EmptyMapTap.adjustPin);
       });
     });
 

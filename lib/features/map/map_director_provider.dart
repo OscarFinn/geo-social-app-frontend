@@ -3,7 +3,9 @@ import 'dart:math';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
+import 'package:geo_social/core/navigation/panel_detent_provider.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
+import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 import 'package:geo_social/features/posts/create_post_provider.dart';
 import './map_focus_provider.dart';
 
@@ -14,6 +16,11 @@ enum EmptyMapTap {
 
   /// Compose surface — a bare-map tap returns to pin placement.
   adjustPin,
+
+  /// A free/anchored surface at a detent where map gestures aren't live — the
+  /// yielding law (docs/ux-guidelines.md §4): the tap steps the sheet down to
+  /// [PanelUxPolicy.mapTapYield]'s target instead of being ignored.
+  yieldDetent,
 }
 
 /// How the active surface handles map taps. Defaults to today's behaviour
@@ -118,14 +125,25 @@ final mapDirectorProvider = Provider<MapDirector>(
         panelStackProvider.select((s) => s.isEmpty ? null : s.last));
     final panelOpen = top != null;
     final focus = ref.watch(mapFocusProvider);
+    final detent = ref.watch(panelDetentProvider);
+    final policy = ref.watch(panelUxPolicyProvider);
 
     // Focal point: suppressed during placement (active && no panel, since the
     // camera is owned by the pixel overlay); honoured during compose.
     final composing = active && panelOpen;
     final placing = active && !panelOpen;
 
+    // Fresh-create compose keeps absolute precedence over the yielding law —
+    // its adjust-pin override is the surface's own tap contract, not a bid
+    // for attention the panel policy should arbitrate.
+    final freshComposeAdjust = composing && createPost.draftId == null;
+    final yieldTarget = (!freshComposeAdjust && top != null)
+        ? policy.mapTapYield(top.anchorMode, detent)
+        : null;
+
     return MapDirector(
-      locked: panelOpen || active,
+      locked: active ||
+          (top != null && !policy.mapGesturesLive(top.anchorMode, detent)),
       contentVisible: !active,
       focalLat: placing ? null : (composing ? createPost.lat : focus.lat),
       focalLng: placing ? null : (composing ? createPost.lng : focus.lng),
@@ -139,12 +157,15 @@ final mapDirectorProvider = Provider<MapDirector>(
       clusterRenderBin: top is ClusterEntry
           ? min(top.openBin + 1, kMaxZoomBin)
           : null,
-      // Only fresh-create compose overrides tap behaviour (tap map → adjust
-      // pin). Edit-draft (locked location) and every other surface get the
-      // default no-op policy, so nothing else changes.
-      tapPolicy: (composing && createPost.draftId == null)
+      // Fresh-create compose overrides tap behaviour (tap map → adjust pin)
+      // and always wins. Otherwise a bare-map tap is a yield bid whenever the
+      // top entry's gestures aren't live at this detent; every other surface
+      // (or a live-gesture detent) gets the default no-op policy.
+      tapPolicy: freshComposeAdjust
           ? const MapTapPolicy(onEmptyMap: EmptyMapTap.adjustPin)
-          : const MapTapPolicy(),
+          : (yieldTarget != null
+              ? const MapTapPolicy(onEmptyMap: EmptyMapTap.yieldDetent)
+              : const MapTapPolicy()),
     );
   },
   name: 'mapDirector',

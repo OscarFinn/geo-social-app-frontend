@@ -262,13 +262,62 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     }
   }
 
-  // A tap on bare map; the director's tap policy decides what it means. Only the
-  // compose surface overrides it (→ return to pin placement); everywhere else
-  // the policy is the default no-op, so this changes nothing.
+  // A tap on bare map; the director's tap policy decides what it means.
+  // Compose overrides it (→ return to pin placement); a free/anchored surface
+  // at a detent where map gestures aren't live treats the tap as a yield bid
+  // (docs/ux-guidelines.md §4); everywhere else the policy is the default
+  // no-op, so this changes nothing.
   void _onMapTap(Point<double> point, LatLng coords) {
-    if (ref.read(mapDirectorProvider).tapPolicy.onEmptyMap ==
-        EmptyMapTap.adjustPin) {
-      _onAdjustPin();
+    switch (ref.read(mapDirectorProvider).tapPolicy.onEmptyMap) {
+      case EmptyMapTap.adjustPin:
+        _onAdjustPin();
+      case EmptyMapTap.yieldDetent:
+        _onMapTapYield();
+      case EmptyMapTap.none:
+        break;
+    }
+  }
+
+  // Yielding law: a bare-map tap on a surface whose gestures aren't live at
+  // this detent steps the sheet down to the policy's landing detent and
+  // hands the map back, instead of being ignored. Re-derives the top entry
+  // and detent rather than trusting the tap policy snapshot, since the tap
+  // handler can fire after a stack/detent change invalidates it.
+  void _onMapTapYield() {
+    final stack = ref.read(panelStackProvider);
+    if (stack.isEmpty) return;
+    final top = stack.last;
+    final policy = ref.read(panelUxPolicyProvider);
+    final detent = ref.read(panelDetentProvider);
+    final target = policy.mapTapYield(top.anchorMode, detent);
+    if (target == null) return;
+
+    final fraction = policy.fractionFor(
+      target,
+      screenHeight: MediaQuery.of(context).size.height,
+      topInset: MediaQuery.of(context).padding.top,
+    );
+    if (_sheetController.isAttached) {
+      _sheetController.animateTo(
+        fraction,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+    }
+    ref.read(panelDetentProvider.notifier).settle(target);
+    _reframeToFocal(fraction);
+  }
+
+  // Shared by the yield path and the focal-change listener: reapplies panel
+  // insets for the given band, then re-centres on the director's current
+  // focal point (if any) so the camera stays framed after the band changes.
+  void _reframeToFocal(double fraction) {
+    _applyPanelInsets(fraction);
+    final director = ref.read(mapDirectorProvider);
+    if (director.focalLat != null && director.focalLng != null) {
+      _controller?.animateCamera(
+        CameraUpdate.newLatLng(LatLng(director.focalLat!, director.focalLng!)),
+      );
     }
   }
 
@@ -860,12 +909,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           director.focalLng != null &&
           (director.focalLat != prev?.focalLat ||
               director.focalLng != prev?.focalLng)) {
-        _applyPanelInsets(_fractionForCurrentDetent());
-        _controller?.animateCamera(
-          CameraUpdate.newLatLng(
-            LatLng(director.focalLat!, director.focalLng!),
-          ),
-        );
+        _reframeToFocal(_fractionForCurrentDetent());
       }
     });
 
