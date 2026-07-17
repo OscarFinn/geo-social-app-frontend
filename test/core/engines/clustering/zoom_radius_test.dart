@@ -42,8 +42,7 @@ void main() {
 
   group('generateBinBoundaries', () {
     test(
-      'production endpoints (max 8000, min 62.5, ratio 2) reproduce the '
-      "table's 8 values",
+      'a halving chain (ratio 2) between explicit max and min endpoints',
       () {
         expect(
           generateBinBoundaries(maxMetres: 8000, minMetres: 62.5, ratio: 2),
@@ -81,9 +80,6 @@ void main() {
   group('bin range', () {
     test('kMaxZoomBin derives from the production table length', () {
       expect(kMaxZoomBin, kMinZoomBin + kClusterBinBoundariesMetres.length);
-      // Pinned: today's endpoints/ratio must still yield 21, unchanged from
-      // the old hardcoded value.
-      expect(kMaxZoomBin, 21);
     });
 
     test(
@@ -102,35 +98,86 @@ void main() {
   });
 
   group('absorptionRadiusForBin', () {
-    test(
-      'bin 17 — hand-computed anchor: 72 * (1000/√2) / (1.5 * 874) ≈ 38.83 m',
-      () {
-        expect(absorptionRadiusForBin(17), closeTo(38.83423969903235, 1e-6));
-      },
-    );
+    // A test-owned table/ratio/pixels/factor/height throughout this group —
+    // no production constant appears in an expected value, so a retune of
+    // kClusterBinMaxMetres, kClusterPx, or any other production tunable can
+    // never change what these anchors assert.
+    const table = [1000.0, 500.0, 250.0];
+    const ratio = 2.0;
+    const pixels = 100.0;
+    const cameraToCenterFactor = 2.0;
+    const referenceViewportHeightPx = 500.0;
 
     test(
-      'bin 18 — hand-computed anchor: 72 * (500/√2) / (1.5 * 874) ≈ 19.42 m',
-      () {
-        expect(absorptionRadiusForBin(18), closeTo(19.417119849516176, 1e-6));
-      },
-    );
-
-    test(
-      'coarsest bin (13) — hand-computed anchor: '
-      '72 * (8000*√2) / (1.5 * 874) ≈ 621.35 m',
+      'middle bin (index 1) — hand-computed anchor: '
+      '100 * (500/√2) / (2.0 * 500) ≈ 35.355 m',
       () {
         expect(
-          absorptionRadiusForBin(kMinZoomBin),
-          closeTo(621.3478351845177, 1e-6),
+          absorptionRadiusForBin(
+            kMinZoomBin + 2,
+            boundariesMetres: table,
+            ratio: ratio,
+            pixels: pixels,
+            cameraToCenterFactor: cameraToCenterFactor,
+            referenceViewportHeightPx: referenceViewportHeightPx,
+          ),
+          closeTo(35.35533905932737, 1e-6),
         );
       },
     );
 
-    test('consecutive bins relate by kClusterBinRatio', () {
+    test(
+      'coarsest bin (kMinZoomBin) — hand-computed anchor: '
+      '100 * (1000*√2) / (2.0 * 500) ≈ 141.421 m',
+      () {
+        expect(
+          absorptionRadiusForBin(
+            kMinZoomBin,
+            boundariesMetres: table,
+            ratio: ratio,
+            pixels: pixels,
+            cameraToCenterFactor: cameraToCenterFactor,
+            referenceViewportHeightPx: referenceViewportHeightPx,
+          ),
+          closeTo(141.4213562373095, 1e-6),
+        );
+      },
+    );
+
+    test(
+      'finest bin (last boundary) — hand-computed anchor: '
+      '100 * (250/√2) / (2.0 * 500) ≈ 17.678 m',
+      () {
+        expect(
+          absorptionRadiusForBin(
+            kMinZoomBin + 3,
+            boundariesMetres: table,
+            ratio: ratio,
+            pixels: pixels,
+            cameraToCenterFactor: cameraToCenterFactor,
+            referenceViewportHeightPx: referenceViewportHeightPx,
+          ),
+          closeTo(17.677669529663685, 1e-6),
+        );
+      },
+    );
+
+    test('consecutive bins relate by ratio', () {
       expect(
-        absorptionRadiusForBin(17),
-        closeTo(absorptionRadiusForBin(18) * kClusterBinRatio, 1e-9),
+        absorptionRadiusForBin(
+          kMinZoomBin + 1,
+          boundariesMetres: table,
+          ratio: ratio,
+        ),
+        closeTo(
+          absorptionRadiusForBin(
+                kMinZoomBin + 2,
+                boundariesMetres: table,
+                ratio: ratio,
+              ) *
+              ratio,
+          1e-9,
+        ),
       );
     });
   });

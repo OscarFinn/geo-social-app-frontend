@@ -103,7 +103,7 @@ const int kMinZoomBin = 13;
 /// [kClusterBinMinMetres] and [kClusterBinRatio], the sole tunables
 /// [kClusterBinBoundariesMetres] is generated from — retune cluster grain by
 /// changing these, never the generated table.
-const double kClusterBinMaxMetres = 8000.0;
+const double kClusterBinMaxMetres = 4000.0;
 
 /// Nearest (finest) boundary in metres — see [kClusterBinMaxMetres].
 const double kClusterBinMinMetres = 62.5;
@@ -188,24 +188,35 @@ int binForDistance(
   return decisive ? bare : previousBin;
 }
 
-/// Absorption radius in metres for [bin] — a fixed pixel budget
-/// ([kClusterPx]) converted to metres via the bin's own geometric-midpoint
-/// distance rather than a zoom lookup, so consecutive bins relate by exactly
-/// [kClusterBinRatio]. Latitude no longer enters here: it already folds into
-/// bin selection through [effectiveDistanceMetres]'s `cos(lat)` term, so
-/// applying it again to the radius would double-count it.
-double absorptionRadiusForBin(int bin) {
-  assert(bin >= kMinZoomBin && bin <= kMaxZoomBin);
+/// Absorption radius in metres for [bin] — a fixed pixel budget ([pixels])
+/// converted to metres via the bin's own geometric-midpoint distance rather
+/// than a zoom lookup, so consecutive bins relate by exactly [ratio].
+/// Latitude no longer enters here: it already folds into bin selection
+/// through [effectiveDistanceMetres]'s `cos(lat)` term, so applying it again
+/// to the radius would double-count it. [boundariesMetres] defaults to null,
+/// resolving to the production table [kClusterBinBoundariesMetres] (mirroring
+/// [binForDistance]'s pattern); [ratio], [pixels], [cameraToCenterFactor], and
+/// [referenceViewportHeightPx] default to their production constants.
+/// Callers — tests included — can pass any of these explicitly to pin their
+/// own values instead of coupling to tuning changes.
+double absorptionRadiusForBin(
+  int bin, {
+  List<double>? boundariesMetres,
+  double ratio = kClusterBinRatio,
+  double pixels = kClusterPx,
+  double cameraToCenterFactor = kCameraToCenterFactor,
+  double referenceViewportHeightPx = kReferenceViewportHeightPx,
+}) {
+  final boundaries = boundariesMetres ?? kClusterBinBoundariesMetres;
+  assert(bin >= kMinZoomBin && bin <= kMinZoomBin + boundaries.length);
   final index = bin - (kMinZoomBin + 1);
-  final sqrtRatio = sqrt(kClusterBinRatio);
+  final sqrtRatio = sqrt(ratio);
   // The coarsest bin has no upper boundary in the table to take a midpoint
   // of, so it extrapolates one step past boundaries.first instead.
   final repDistance = index < 0
-      ? kClusterBinBoundariesMetres.first * sqrtRatio
-      : kClusterBinBoundariesMetres[index] / sqrtRatio;
-  return kClusterPx *
-      repDistance /
-      (kCameraToCenterFactor * kReferenceViewportHeightPx);
+      ? boundaries.first * sqrtRatio
+      : boundaries[index] / sqrtRatio;
+  return pixels * repDistance / (cameraToCenterFactor * referenceViewportHeightPx);
 }
 
 // ── Cluster marker sizing ─────────────────────────────────────────────────────

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -171,14 +172,27 @@ MapState _state({
 List<String> _memberIds(List<MarkerCluster> clusters) =>
     clusters.expand((c) => c.memberIds).toList();
 
-// The effective distance at a bin's own midpoint zoom, at the reference
-// latitude/ratio — decisively inside the bin regardless of hysteresis, so
-// tests can drive clusterBinProvider straight to a target bin.
-double _dEffForBin(int bin) => effectiveDistanceMetres(
-  zoom: bin + 0.5,
-  latDeg: kClusterBinReferenceLatDeg,
-  viewportRatio: 1.0,
-);
+// Pinned table [clusterBinProvider] is overridden with throughout this file
+// (see `_setup`) — kept to 3 boundaries so every bin these tests can drive it
+// to still falls inside the range ClustersNotifier's own production-default
+// `absorptionRadiusForBin(bin)` call asserts on.
+const _pinnedBoundaries = [2000.0, 1000.0, 500.0];
+
+// A decisive in-bin distance for [bin] against [_pinnedBoundaries] — above
+// `first` for the coarsest bin, the geometric midpoint between the two
+// boundaries a bin sits between, or below `last` for the finest bin the
+// table can resolve (any bin further out collapses to that same distance,
+// since the table has nothing finer to say). Decisively inside the bin
+// regardless of hysteresis, so tests can drive clusterBinProvider straight
+// to a target bin.
+double _dEffForBin(int bin) {
+  final index = bin - (kMinZoomBin + 1);
+  if (index < 0) return _pinnedBoundaries.first * 2;
+  if (index >= _pinnedBoundaries.length - 1) {
+    return _pinnedBoundaries.last / 2;
+  }
+  return sqrt(_pinnedBoundaries[index] * _pinnedBoundaries[index + 1]);
+}
 
 final _centre = _pos(51.5, -0.1);
 
@@ -194,6 +208,9 @@ _setup({int? clusterRenderBin, bool authenticated = true}) {
       mapDataProvider.overrideWith(() => fakePoints),
       clusterWorkerProvider.overrideWithValue(compute),
       isAuthenticatedProvider.overrideWithValue(authenticated),
+      clusterBinProvider.overrideWith(
+        () => ClusterBinNotifier(boundariesMetres: _pinnedBoundaries),
+      ),
       if (clusterRenderBin != null)
         mapDirectorProvider.overrideWithValue(
           MapDirector(clusterRenderBin: clusterRenderBin),
@@ -718,6 +735,9 @@ void main() {
           overrides: [
             mapDataProvider.overrideWith(() => points),
             clusterWorkerProvider.overrideWithValue(compute),
+            clusterBinProvider.overrideWith(
+              () => ClusterBinNotifier(boundariesMetres: _pinnedBoundaries),
+            ),
             clustersProvider.overrideWith(() => ClustersNotifier(maxMemoEntries: 2)),
           ],
         );
