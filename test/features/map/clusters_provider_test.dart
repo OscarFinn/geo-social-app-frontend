@@ -580,6 +580,61 @@ void main() {
         );
       },
     );
+
+    test(
+      'a bin change during a drill is normalized out of the memo key and does '
+      'not dispatch, but browse still recomputes per bin',
+      () async {
+        final (:container, :points, :compute) = _setup();
+        points.set(
+          _state(
+            points: [
+              _point(id: 'p1', score: 10),
+              _point(id: 'p2', lat: 51.5009, score: 1),
+            ],
+            sweepPosition: _centre,
+          ),
+        );
+
+        // Browse: a bin change still dispatches.
+        container
+            .read(clusterBinProvider.notifier)
+            .update(_dEffForBin(kMinZoomBin));
+        container.read(clustersProvider); // dispatch #1
+        compute.releaseLatest();
+        await container.read(clustersProvider.notifier).whenSettled();
+        expect(compute.callCount, 1);
+
+        container
+            .read(clusterBinProvider.notifier)
+            .update(_dEffForBin(kMinZoomBin + 1));
+        container.read(clustersProvider); // dispatch #2
+        expect(compute.callCount, 2, reason: 'browse still recomputes per bin');
+        compute.releaseLatest();
+        await container.read(clustersProvider.notifier).whenSettled();
+
+        // Drill: enter at whatever bin is live now.
+        container
+            .read(panelStackProvider.notifier)
+            .push(_drillEntry('s1', ['p1', 'p2']));
+        container.read(clustersProvider); // dispatch #3 (drill s1)
+        expect(compute.callCount, 3);
+        compute.releaseLatest();
+        await container.read(clustersProvider.notifier).whenSettled();
+
+        // A bin change while the drill is active must not dispatch again.
+        container
+            .read(clusterBinProvider.notifier)
+            .update(_dEffForBin(kMinZoomBin));
+        container.read(clustersProvider);
+
+        expect(
+          compute.callCount,
+          3,
+          reason: 'bin is normalized out of the memo key while drilled',
+        );
+      },
+    );
   });
 
   group('clustersProvider — filter integration', () {

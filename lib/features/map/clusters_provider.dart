@@ -47,6 +47,14 @@ typedef _ClusterKey = ({
   String? drillSeedId,
 });
 
+/// `_ClusterKey.bin` while a drill is active — the subdivision radius comes
+/// from the scope's spread ([ClustersNotifier._drillRadiusMetres]), not the
+/// camera bin, so a bin change mid-drill (e.g. panning while a post detail
+/// sits over the drill) must key identically to before it and hit the memo
+/// rather than reading as a new query intent. No real bin value reaches this
+/// low ([kMinZoomBin] is the floor), so it can't collide.
+const _kDrillBinSentinel = -1;
+
 /// One memoized clustering pass: the worker's row-index result plus the
 /// radius it was computed at — cached together so a memo hit can
 /// [materializeClusters] without re-deriving the drill radius (see
@@ -95,6 +103,11 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
 
   NearPointColumns? _lastNear;
   int _generation = 0;
+
+  /// Lazy id→row index for [_lastNear], built once per generation instead of
+  /// on every drill dispatch. Invalidated alongside [_memo] wherever
+  /// [_generation] bumps.
+  Map<String, int>? _idToRow;
 
   /// A `LinkedHashMap`'s iteration follows insertion order, and every use
   /// (hit or fresh insert) removes-then-reinserts its entry — so insertion
@@ -168,6 +181,7 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
     if (!identical(near, _lastNear)) {
       _generation++;
       _memo.clear();
+      _idToRow = null;
       _lastNear = near;
     }
 
@@ -176,7 +190,8 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
       originLat: sweepPosition.latitude,
       originLng: sweepPosition.longitude,
       sort: sort,
-      bin: bin,
+      // Normalized while drilled — see _kDrillBinSentinel.
+      bin: drillScope != null ? _kDrillBinSentinel : bin,
       filter: filter,
       drillSeedId: drillScope?.seedId,
     );
@@ -268,7 +283,7 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
     NearPointColumns near,
     Int32List? filterRows,
   ) {
-    final rowForId = <String, int>{
+    final rowForId = _idToRow ??= <String, int>{
       for (var i = 0; i < near.ids.length; i++) near.ids[i]: i,
     };
     final rows = <int>[
