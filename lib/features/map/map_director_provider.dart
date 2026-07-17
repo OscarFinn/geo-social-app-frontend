@@ -1,8 +1,5 @@
-import 'dart:math';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
 import 'package:geo_social/core/navigation/panel_detent_provider.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/core/navigation/panel_ux_policy.dart';
@@ -58,7 +55,7 @@ class MapDirector {
     this.primaryId,
     this.highlightIds = const {},
     this.returnOnClose = false,
-    this.clusterRenderBin,
+    this.drillScope,
     this.tapPolicy = const MapTapPolicy(),
   });
 
@@ -85,9 +82,10 @@ class MapDirector {
   /// True for the create-post surface (cancel/save-draft); other surfaces stay.
   final bool returnOnClose;
 
-  /// When a cluster panel is open, the scene renders clusters at this bin
-  /// (openBin + 1) instead of the live camera bin. Null otherwise.
-  final int? clusterRenderBin;
+  /// The active cluster drill, if any — the nearest [ClusterEntry] walking
+  /// the panel stack from the top down, so a post-detail entry pushed over a
+  /// drill keeps it active. Null when no [ClusterEntry] is in the stack.
+  final ClusterDrillScope? drillScope;
 
   /// How the active surface handles map taps. Default is today's behaviour;
   /// only specific surfaces override it (currently: compose → adjust pin).
@@ -104,17 +102,60 @@ class MapDirector {
       other.pinLng == pinLng &&
       other.primaryId == primaryId &&
       other.returnOnClose == returnOnClose &&
-      other.clusterRenderBin == clusterRenderBin &&
+      other.drillScope == drillScope &&
       other.tapPolicy == tapPolicy &&
       _setsEqual(other.highlightIds, highlightIds);
 
   @override
   int get hashCode => Object.hash(locked, contentVisible, focalLat, focalLng,
-      pinLat, pinLng, primaryId, returnOnClose, clusterRenderBin, tapPolicy,
+      pinLat, pinLng, primaryId, returnOnClose, drillScope, tapPolicy,
       Object.hashAllUnordered(highlightIds));
 
   static bool _setsEqual(Set<String> a, Set<String> b) =>
       a.length == b.length && a.containsAll(b);
+}
+
+/// The active cluster drill's spatial scope, derived from a [ClusterEntry]
+/// — the seed and members clustering subdivides within instead of the whole
+/// disc. Identity mirrors [ClusterEntry]'s own: seedId-only, since a given
+/// seed's member list and position are fixed for as long as it's in the
+/// stack.
+class ClusterDrillScope {
+  const ClusterDrillScope({
+    required this.seedId,
+    required this.memberIds,
+    required this.seedLat,
+    required this.seedLng,
+  });
+
+  final String seedId;
+  final List<String> memberIds;
+  final double seedLat;
+  final double seedLng;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ClusterDrillScope && other.seedId == seedId;
+
+  @override
+  int get hashCode => Object.hash(runtimeType, seedId);
+}
+
+/// Walks [stack] from the top down for the nearest [ClusterEntry] — a
+/// post-detail entry pushed over a drill doesn't clear it, but a second,
+/// shallower [ClusterEntry] further down the stack loses to a topmost one.
+ClusterDrillScope? _drillScopeFor(List<PanelEntry> stack) {
+  for (final entry in stack.reversed) {
+    if (entry is ClusterEntry) {
+      return ClusterDrillScope(
+        seedId: entry.seedId,
+        memberIds: entry.memberIds,
+        seedLat: entry.seedLat,
+        seedLng: entry.seedLng,
+      );
+    }
+  }
+  return null;
 }
 
 final mapDirectorProvider = Provider<MapDirector>(
@@ -124,6 +165,7 @@ final mapDirectorProvider = Provider<MapDirector>(
     final top = ref.watch(
         panelStackProvider.select((s) => s.isEmpty ? null : s.last));
     final panelOpen = top != null;
+    final drillScope = ref.watch(panelStackProvider.select(_drillScopeFor));
     final focus = ref.watch(mapFocusProvider);
     final detent = ref.watch(panelDetentProvider);
     final policy = ref.watch(panelUxPolicyProvider);
@@ -154,9 +196,7 @@ final mapDirectorProvider = Provider<MapDirector>(
       primaryId: active ? null : focus.primaryId,
       highlightIds: active ? const {} : focus.highlightIds,
       returnOnClose: active,
-      clusterRenderBin: top is ClusterEntry
-          ? min(top.openBin + 1, kMaxZoomBin)
-          : null,
+      drillScope: drillScope,
       // Fresh-create compose overrides tap behaviour (tap map → adjust pin)
       // and always wins. Otherwise a bare-map tap is a yield bid whenever the
       // top entry's gestures aren't live at this detent; every other surface

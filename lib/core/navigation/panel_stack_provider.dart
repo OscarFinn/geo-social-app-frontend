@@ -20,8 +20,10 @@ sealed class PanelEntry {
   /// The detents this entry snaps to, ordered small→large. The DSS uses these
   /// as snap points; swiping down steps through them before dismissing.
   /// Override to opt into a narrower or different set (e.g. [large] only).
-  List<PanelDetent> get supportedDetents =>
-      const [PanelDetent.medium, PanelDetent.large];
+  List<PanelDetent> get supportedDetents => const [
+    PanelDetent.medium,
+    PanelDetent.large,
+  ];
 
   /// The detent to open at when there's no remembered detent to honour.
   /// Defaults to the largest supported detent; override when an entry must
@@ -149,26 +151,23 @@ class ClusterEntry extends PanelEntry {
     required this.lng,
     required this.seedLat,
     required this.seedLng,
-    required this.openBin,
   });
 
   final String seedId;
   final List<String> memberIds;
+
   /// User's position — passed to [pagedPostsProvider] for distance ordering.
   final double lat;
   final double lng;
+
   /// Geographic centre of the cluster (the seed's lat/lng) — used for camera focus.
   final double seedLat;
   final double seedLng;
-  /// Zoom bin the map was at when this cluster was tapped. The scene renders
-  /// [openBin + 1] clusters while this entry is active.
-  final int openBin;
 
   @override
   AnchorMode get anchorMode => AnchorMode.scene;
 
-  // Identity is seedId-only: re-tapping the same cluster stays a no-op and
-  // preserves the original openBin.
+  // Identity is seedId-only: re-tapping the same cluster stays a no-op.
   @override
   bool operator ==(Object other) =>
       other is ClusterEntry && other.seedId == seedId;
@@ -248,9 +247,11 @@ class PostDetailEntry extends PanelEntry {
   });
 
   final String postId;
+
   /// The enclosing cluster's member ordering — carried so paging to the
   /// next/previous post doesn't need to re-fetch the cluster.
   final List<String> siblingIds;
+
   /// The post's pin — the anchored focal point.
   final double lat;
   final double lng;
@@ -259,8 +260,10 @@ class PostDetailEntry extends PanelEntry {
   AnchorMode get anchorMode => AnchorMode.anchored;
 
   @override
-  List<PanelDetent> get supportedDetents =>
-      const [PanelDetent.large, PanelDetent.full];
+  List<PanelDetent> get supportedDetents => const [
+    PanelDetent.large,
+    PanelDetent.full,
+  ];
 
   @override
   PanelDetent get initialDetent => PanelDetent.large;
@@ -317,6 +320,6 @@ class PanelStackNotifier extends Notifier<List<PanelEntry>> {
 
 final panelStackProvider =
     NotifierProvider<PanelStackNotifier, List<PanelEntry>>(
-  PanelStackNotifier.new,
-  name: 'panelStack',
-);
+      PanelStackNotifier.new,
+      name: 'panelStack',
+    );

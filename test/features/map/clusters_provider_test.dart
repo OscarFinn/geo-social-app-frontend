@@ -9,13 +9,14 @@ import 'package:geolocator/geolocator.dart';
 import 'package:geo_social/core/engines/clustering/greedy_clusterer.dart'
     show ClusterSort;
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
+import 'package:geo_social/core/engines/clustering/projection.dart';
 import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
 import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/models/far_cell.dart';
+import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/features/map/cluster_worker.dart';
 import 'package:geo_social/features/map/cluster_worker_session.dart';
 import 'package:geo_social/features/map/clusters_provider.dart';
-import 'package:geo_social/features/map/map_director_provider.dart';
 import 'package:geo_social/features/map/map_sort_provider.dart';
 import 'package:geo_social/core/auth/auth_provider.dart';
 import 'package:geo_social/core/filter/filter_provider.dart';
@@ -199,7 +200,11 @@ final _centre = _pos(51.5, -0.1);
 // ── Container factory ─────────────────────────────────────────────────────────
 
 ({ProviderContainer container, FakeMapNotifier points, FakeClusterCompute compute})
-_setup({int? clusterRenderBin, bool authenticated = true}) {
+_setup({
+  bool authenticated = true,
+  double? subdivisionDivisor,
+  double? subdivisionFloorMetres,
+}) {
   final fakePoints = FakeMapNotifier();
   final compute = FakeClusterCompute();
 
@@ -211,9 +216,12 @@ _setup({int? clusterRenderBin, bool authenticated = true}) {
       clusterBinProvider.overrideWith(
         () => ClusterBinNotifier(boundariesMetres: _pinnedBoundaries),
       ),
-      if (clusterRenderBin != null)
-        mapDirectorProvider.overrideWithValue(
-          MapDirector(clusterRenderBin: clusterRenderBin),
+      if (subdivisionDivisor != null || subdivisionFloorMetres != null)
+        clustersProvider.overrideWith(
+          () => ClustersNotifier(
+            subdivisionDivisor: subdivisionDivisor ?? 3.0,
+            subdivisionFloorMetres: subdivisionFloorMetres,
+          ),
         ),
     ],
   );
@@ -226,6 +234,21 @@ _setup({int? clusterRenderBin, bool authenticated = true}) {
 
   return (container: container, points: fakePoints, compute: compute);
 }
+
+// A cluster drill is real wiring, not a stub: pushing a [ClusterEntry] here
+// drives the same [panelStackProvider] → [mapDirectorProvider] → drillScope
+// path production does, so mid-test drill changes (push/pop) behave exactly
+// like a user drilling and backing out.
+ClusterEntry _drillEntry(String seedId, List<String> memberIds,
+        {double seedLat = 51.5, double seedLng = -0.1}) =>
+    ClusterEntry(
+      seedId: seedId,
+      memberIds: memberIds,
+      lat: 51.5,
+      lng: -0.1,
+      seedLat: seedLat,
+      seedLng: seedLng,
+    );
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
@@ -355,30 +378,208 @@ void main() {
       },
     );
 
-    test('clusterRenderBin overrides the live zoom bin', () async {
-      final (:container, :points, :compute) = _setup(
-        clusterRenderBin: kMaxZoomBin,
-      );
-      // Live bin says "merge" (kMinZoomBin's radius is large); the frozen
-      // clusterRenderBin should win and split them instead.
-      container
-          .read(clusterBinProvider.notifier)
-          .update(_dEffForBin(kMinZoomBin));
+  });
 
-      final p1 = _point(id: 'p1', score: 10);
-      final p2 = _point(id: 'p2', lat: 51.5009, score: 1); // ~100 m
+  group('clustersProvider — drill scope', () {
+    test(
+      'scopes clustering to the drilled cluster\'s members, excluding others',
+      () async {
+        final (:container, :points, :compute) = _setup();
+        container
+            .read(panelStackProvider.notifier)
+            .push(_drillEntry('s1', ['p1', 'p2']));
+
+        // p3 sits exactly on p1 — if scoping didn't exclude it, any nonzero
+        // radius would absorb it into p1's cluster.
+        final p1 = _point(id: 'p1', score: 10);
+        final p2 = _point(id: 'p2', lat: 51.5009, score: 1);
+        final p3 = _point(id: 'p3', score: 5);
+        points.set(_state(points: [p1, p2, p3], sweepPosition: _centre));
+
+        container.read(clustersProvider);
+        compute.releaseLatest();
+        await container.read(clustersProvider.notifier).whenSettled();
+
+        expect(compute.requests.last.scopeRows, hasLength(2));
+        final members = _memberIds(container.read(clustersProvider));
+        expect(members, containsAll(['p1', 'p2']));
+        expect(members, isNot(contains('p3')));
+      },
+    );
+
+    test(
+      'a drilled member id absent from the current near set is skipped silently',
+      () async {
+        final (:container, :points, :compute) = _setup();
+        container
+            .read(panelStackProvider.notifier)
+            .push(_drillEntry('s1', ['p1', 'ghost']));
+
+        points.set(_state(points: [_point(id: 'p1')], sweepPosition: _centre));
+
+        container.read(clustersProvider);
+        compute.releaseLatest();
+        await container.read(clustersProvider.notifier).whenSettled();
+
+        expect(compute.requests.last.scopeRows, hasLength(1));
+        expect(_memberIds(container.read(clustersProvider)), ['p1']);
+      },
+    );
+
+    test('drill rows intersect with an active filter', () async {
+      final (:container, :points, :compute) = _setup();
+      container
+          .read(panelStackProvider.notifier)
+          .push(_drillEntry('s1', ['p1', 'p2']));
+      container.read(filterProvider.notifier).setPeople(PeopleScope.mine);
+
+      final p1 = _point(id: 'p1', isOwn: true);
+      final p2 = _point(id: 'p2', lat: 51.5009, isOwn: false);
       points.set(_state(points: [p1, p2], sweepPosition: _centre));
 
       container.read(clustersProvider);
       compute.releaseLatest();
       await container.read(clustersProvider.notifier).whenSettled();
 
-      final clusters = container.read(clustersProvider);
-      expect(clusters, hasLength(2));
-      for (final c in clusters) {
-        expect(c.radiusMetres, absorptionRadiusForBin(kMaxZoomBin));
-      }
+      expect(compute.requests.last.scopeRows, [0]); // p1's row only
+      expect(_memberIds(container.read(clustersProvider)), ['p1']);
     });
+
+    test(
+      'the subdivision radius is the scope spread over the divisor',
+      () async {
+        final (:container, :points, :compute) = _setup(
+          subdivisionDivisor: 2.0,
+          subdivisionFloorMetres: 1.0,
+        );
+        container
+            .read(panelStackProvider.notifier)
+            .push(_drillEntry('s1', ['p1', 'p2']));
+
+        final p1 = _point(id: 'p1', score: 10); // at the seed — 0 spread
+        final p2 = _point(id: 'p2', lat: 51.5009, score: 1);
+        points.set(_state(points: [p1, p2], sweepPosition: _centre));
+
+        final spread = LocalProjection(51.5, -0.1).project(51.5009, -0.1).magnitude;
+        final expectedRadius = max(spread / 2.0, 1.0);
+
+        container.read(clustersProvider);
+        compute.releaseLatest();
+        await container.read(clustersProvider.notifier).whenSettled();
+
+        expect(compute.requests.last.radiusMetres, expectedRadius);
+        expect(
+          container.read(clustersProvider).first.radiusMetres,
+          expectedRadius,
+        );
+      },
+    );
+
+    test(
+      'the subdivision radius clamps to the floor when spread/divisor undershoots it',
+      () async {
+        final (:container, :points, :compute) = _setup(
+          subdivisionDivisor: 3.0,
+          subdivisionFloorMetres: 500.0,
+        );
+        container
+            .read(panelStackProvider.notifier)
+            .push(_drillEntry('s1', ['p1', 'p2']));
+
+        final p1 = _point(id: 'p1', score: 10);
+        final p2 = _point(id: 'p2', lat: 51.5001, score: 1); // ~11 m
+        points.set(_state(points: [p1, p2], sweepPosition: _centre));
+
+        container.read(clustersProvider);
+        compute.releaseLatest();
+        await container.read(clustersProvider.notifier).whenSettled();
+
+        expect(compute.requests.last.radiusMetres, 500.0);
+        expect(container.read(clustersProvider).first.radiusMetres, 500.0);
+      },
+    );
+
+    test(
+      'the memo distinguishes a drill from browse, and revisiting the same '
+      'drill is a memo hit',
+      () async {
+        final (:container, :points, :compute) = _setup();
+        points.set(
+          _state(
+            points: [_point(id: 'p1'), _point(id: 'p2', lat: 51.5009)],
+            sweepPosition: _centre,
+          ),
+        );
+
+        container
+            .read(panelStackProvider.notifier)
+            .push(_drillEntry('s1', ['p1', 'p2']));
+        container.read(clustersProvider); // dispatch #1 (drill s1)
+        compute.releaseLatest();
+        await container.read(clustersProvider.notifier).whenSettled();
+        final drilled = container.read(clustersProvider);
+        expect(compute.callCount, 1);
+
+        container.read(panelStackProvider.notifier).pop(); // back to browse
+        container.read(clustersProvider); // dispatch #2 (no drill)
+        expect(compute.callCount, 2);
+        compute.releaseLatest();
+        await container.read(clustersProvider.notifier).whenSettled();
+
+        container
+            .read(panelStackProvider.notifier)
+            .push(_drillEntry('s1', ['p1', 'p2'])); // revisit s1
+        final revisited = container.read(clustersProvider); // memo hit
+
+        expect(compute.callCount, 2, reason: 'no third call — memo hit on s1');
+        expect(_memberIds(revisited), _memberIds(drilled));
+      },
+    );
+
+    test(
+      'a reply arriving after the drill changed is dropped, state untouched',
+      () async {
+        final (:container, :points, :compute) = _setup();
+        container
+            .read(panelStackProvider.notifier)
+            .push(_drillEntry('s1', ['p1']));
+
+        final nearV1 = _columns([_point(id: 'p1')]);
+        points.set(_state(points: const [], near: nearV1, sweepPosition: _centre));
+        container.read(clustersProvider); // dispatch #1 (drill s1, gen 1)
+        compute.releaseLatest();
+        await container.read(clustersProvider.notifier).whenSettled();
+        final established = container.read(clustersProvider);
+        expect(established, hasLength(1));
+
+        final nearV2 = _columns([_point(id: 'p1'), _point(id: 'p2', lat: 51.5009)]);
+        points.set(_state(points: const [], near: nearV2, sweepPosition: _centre));
+        container.read(clustersProvider); // dispatch #2 (drill s1, gen 2), gated
+        expect(compute.callCount, 2);
+
+        // Drill changes while #2 is gated — a deeper cluster entry, but the
+        // topmost one wins the drill scope.
+        container
+            .read(panelStackProvider.notifier)
+            .push(_drillEntry('s2', ['p2']));
+        final duringFlight = container.read(clustersProvider);
+        expect(identical(duringFlight, established), isTrue);
+
+        compute.releaseLatest(); // #2's reply (drill s1) arrives; desired drill is now s2
+        await pumpEventQueue();
+
+        expect(
+          identical(container.read(clustersProvider), established),
+          isTrue,
+          reason: 'drill no longer matches — dropped, not served',
+        );
+        expect(
+          compute.callCount,
+          3,
+          reason: 'the pending drill-changed request was dispatched next',
+        );
+      },
+    );
   });
 
   group('clustersProvider — filter integration', () {

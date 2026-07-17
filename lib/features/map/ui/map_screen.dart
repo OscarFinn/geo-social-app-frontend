@@ -285,7 +285,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     if (ref.read(createPostProvider).active) return;
 
     if (layerId == kClustersLayer) {
-      final bin = ref.read(clusterBinProvider);
       final cluster = ref
           .read(clustersProvider)
           .where((c) => c.seed.id == id)
@@ -301,7 +300,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           lng: pos.longitude,
           seedLat: cluster.seed.lat,
           seedLng: cluster.seed.lng,
-          openBin: bin,
         ),
       );
       // A lone post (single-member cluster) opens straight into detail, with
@@ -817,7 +815,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               lng: pos.longitude,
               seedLat: lat,
               seedLng: lng,
-              openBin: ref.read(clusterBinProvider),
             ),
           );
           // The publish landing is a lone post too — same detail-over-list

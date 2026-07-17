@@ -117,7 +117,6 @@ void main() {
           lng: 0,
           seedLat: 0,
           seedLng: 0,
-          openBin: 13,
         );
 
     testWidgets(

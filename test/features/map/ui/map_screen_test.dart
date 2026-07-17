@@ -487,7 +487,6 @@ void main() {
                   lng: -0.1,
                   seedLat: 51.6,
                   seedLng: -0.2,
-                  openBin: 13,
                 ),
               );
           await tester.pump();
@@ -526,7 +525,6 @@ void main() {
                 lng: -0.1,
                 seedLat: 51.6,
                 seedLng: -0.2,
-                openBin: 13,
               ),
             );
         await tester.pump();

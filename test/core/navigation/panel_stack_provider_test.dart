@@ -184,7 +184,6 @@ void main() {
           lng: 0,
           seedLat: 0,
           seedLng: 0,
-          openBin: 13,
         ).anchorMode,
         AnchorMode.scene,
       );
@@ -211,7 +210,7 @@ void main() {
 
     test('ClusterEntry supports [medium, large] (location awareness is structural)', () {
       expect(
-        const ClusterEntry(seedId: 's', memberIds: [], lat: 0, lng: 0, seedLat: 0, seedLng: 0, openBin: 13)
+        const ClusterEntry(seedId: 's', memberIds: [], lat: 0, lng: 0, seedLat: 0, seedLng: 0)
             .supportedDetents,
         [PanelDetent.medium, PanelDetent.large],
       );
@@ -251,7 +250,7 @@ void main() {
     test('defaults to the last supported detent', () {
       expect(const FriendsEntry().initialDetent, PanelDetent.large);
       expect(
-        const ClusterEntry(seedId: 's', memberIds: [], lat: 0, lng: 0, seedLat: 0, seedLng: 0, openBin: 13)
+        const ClusterEntry(seedId: 's', memberIds: [], lat: 0, lng: 0, seedLat: 0, seedLng: 0)
             .initialDetent,
         PanelDetent.large,
       );
@@ -285,7 +284,7 @@ void main() {
     test('defaults to true', () {
       expect(const FriendsEntry().honoursRememberedDetent, isTrue);
       expect(
-        const ClusterEntry(seedId: 's', memberIds: [], lat: 0, lng: 0, seedLat: 0, seedLng: 0, openBin: 13)
+        const ClusterEntry(seedId: 's', memberIds: [], lat: 0, lng: 0, seedLat: 0, seedLng: 0)
             .honoursRememberedDetent,
         isTrue,
       );

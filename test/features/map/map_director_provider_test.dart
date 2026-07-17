@@ -1,6 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
 import 'package:geo_social/core/navigation/panel_detent_provider.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/core/navigation/panel_ux_policy.dart';
@@ -89,7 +88,6 @@ void main() {
                 lng: -0.1,
                 seedLat: 51.5,
                 seedLng: -0.1,
-                openBin: 5,
               ),
             );
 
@@ -295,51 +293,76 @@ void main() {
       });
     });
 
-    group('clusterRenderBin', () {
-      ClusterEntry clusterEntry({required int openBin}) => ClusterEntry(
-            seedId: 's1',
+    group('drillScope', () {
+      ClusterEntry clusterEntry(String seedId) => ClusterEntry(
+            seedId: seedId,
             memberIds: const ['p1'],
             lat: 51.5,
             lng: -0.1,
             seedLat: 51.5,
             seedLng: -0.1,
-            openBin: openBin,
           );
 
       test('null when no panel is open', () {
         final container = ProviderContainer();
         addTearDown(container.dispose);
 
-        expect(container.read(mapDirectorProvider).clusterRenderBin, isNull);
+        expect(container.read(mapDirectorProvider).drillScope, isNull);
       });
 
-      test('null for non-cluster panels', () {
+      test('null for a stack with no ClusterEntry', () {
         final container = ProviderContainer();
         addTearDown(container.dispose);
 
         container.read(panelStackProvider.notifier).push(const ProfileEntry());
 
-        expect(container.read(mapDirectorProvider).clusterRenderBin, isNull);
+        expect(container.read(mapDirectorProvider).drillScope, isNull);
       });
 
-      test('openBin + 1 when a cluster panel is open', () {
+      test('a ClusterEntry on top is the drill scope', () {
         final container = ProviderContainer();
         addTearDown(container.dispose);
 
-        container.read(panelStackProvider.notifier).push(clusterEntry(openBin: 5));
+        container.read(panelStackProvider.notifier).push(clusterEntry('s1'));
 
-        expect(container.read(mapDirectorProvider).clusterRenderBin, 6);
+        expect(container.read(mapDirectorProvider).drillScope?.seedId, 's1');
       });
 
-      test('clamps to kMaxZoomBin', () {
+      test('a ClusterEntry under a post-detail entry stays the drill scope', () {
         final container = ProviderContainer();
         addTearDown(container.dispose);
 
-        container
-            .read(panelStackProvider.notifier)
-            .push(clusterEntry(openBin: kMaxZoomBin));
+        container.read(panelStackProvider.notifier)
+          ..push(clusterEntry('s1'))
+          ..push(
+            const PostDetailEntry(
+              postId: 'p1',
+              siblingIds: ['p1'],
+              lat: 51.5,
+              lng: -0.1,
+            ),
+          );
 
-        expect(container.read(mapDirectorProvider).clusterRenderBin, kMaxZoomBin);
+        expect(container.read(mapDirectorProvider).drillScope?.seedId, 's1');
+      });
+
+      test('a deeper ClusterEntry loses to a shallower one — the topmost wins', () {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+
+        container.read(panelStackProvider.notifier)
+          ..push(clusterEntry('s1'))
+          ..push(
+            const PostDetailEntry(
+              postId: 'p1',
+              siblingIds: ['p1'],
+              lat: 51.5,
+              lng: -0.1,
+            ),
+          )
+          ..push(clusterEntry('s2'));
+
+        expect(container.read(mapDirectorProvider).drillScope?.seedId, 's2');
       });
     });
   });

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +10,7 @@ import 'package:geo_social/core/engines/clustering/cluster_rows.dart';
 import 'package:geo_social/core/engines/clustering/greedy_clusterer.dart'
     show ClusterSort;
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
+import 'package:geo_social/core/engines/clustering/projection.dart';
 import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
 import 'package:geo_social/core/filter/filter_provider.dart';
 import 'package:geo_social/core/filter/filter_scope.dart';
@@ -28,9 +30,13 @@ import './map_sort_provider.dart';
 /// Identifies "what clustering result is wanted right now" — a memo key and
 /// the shape of a worker request alike. [generation] is bumped only when
 /// [ClustersNotifier] sees a new `near` instance (see its doc), so two keys
-/// with equal [sort]/[bin]/origin/[filter] but different [generation]s
-/// describe the same query intent over data that has since moved on — the
-/// distinction [ClustersNotifier]'s stale-reply handling keys off of.
+/// with equal [sort]/[bin]/origin/[filter]/[drillSeedId] but different
+/// [generation]s describe the same query intent over data that has since
+/// moved on — the distinction [ClustersNotifier]'s stale-reply handling keys
+/// off of. [drillSeedId] alone identifies a drill (its member list and seed
+/// position are fixed for a given seed — see [ClusterDrillScope]); the
+/// radius that identity implies still depends on `near`'s content, which
+/// [generation] already covers.
 typedef _ClusterKey = ({
   int generation,
   double originLat,
@@ -38,14 +44,22 @@ typedef _ClusterKey = ({
   ClusterSort sort,
   int bin,
   FilterState filter,
+  String? drillSeedId,
 });
 
-/// Cluster markers over the full readable disc with a single fixed-radius
-/// greedy pass, run on [clusterWorkerProvider]'s worker isolate instead of
-/// the UI isolate. The radius comes from the cluster bin — [MapDirector
-/// .clusterRenderBin] when a cluster panel has frozen it, otherwise the live
-/// bin from [clusterBinProvider] — so one clustering path serves both browse
-/// and drill-in.
+/// One memoized clustering pass: the worker's row-index result plus the
+/// radius it was computed at — cached together so a memo hit can
+/// [materializeClusters] without re-deriving the drill radius (see
+/// [ClustersNotifier._drillRadiusMetres]).
+typedef _MemoEntry = ({ClusterRows rows, double radiusMetres});
+
+/// Cluster markers over the full readable disc — or, while a cluster drill
+/// is active ([MapDirector.drillScope]), over just that cluster's members —
+/// with a single fixed-radius greedy pass run on [clusterWorkerProvider]'s
+/// worker isolate instead of the UI isolate. Browse radius comes from the
+/// live [clusterBinProvider] bin; a drill instead subdivides at a radius
+/// derived from the scope's own spread (see [_drillRadiusMetres]) and scopes
+/// the sweep to the drilled members (intersected with any active filter).
 ///
 /// Stays a synchronous `List<MarkerCluster>` on the outside, not an
 /// `AsyncValue`: [build] always returns immediately — a memo hit
@@ -54,13 +68,30 @@ typedef _ClusterKey = ({
 /// write. Consumers never see a loading state, only a lag between an input
 /// change and the output catching up, which the last-good list papers over.
 class ClustersNotifier extends Notifier<List<MarkerCluster>> {
-  ClustersNotifier({this.maxMemoEntries = 4});
+  ClustersNotifier({
+    this.maxMemoEntries = 4,
+    this.subdivisionDivisor = 3.0,
+    double? subdivisionFloorMetres,
+  }) : subdivisionFloorMetres =
+           subdivisionFloorMetres ?? absorptionRadiusForBin(kMaxZoomBin);
 
-  /// Cap on cached [ClusterRows] per point-set generation, LRU-evicted on
+  /// Cap on cached [_MemoEntry]s per point-set generation, LRU-evicted on
   /// insert (a hit refreshes recency too). Bounds worker-result memory to a
-  /// predictable size instead of growing with however many `(sort, bin)`
-  /// combinations get visited before the point set next changes.
+  /// predictable size instead of growing with however many `(sort, bin,
+  /// filter, drill)` combinations get visited before the point set next
+  /// changes.
   final int maxMemoEntries;
+
+  /// A drill's subdivision radius is its scope's spread (seed to farthest
+  /// member) divided by this — smaller ⇒ more, tighter clusters within the
+  /// drilled cluster. Tunable.
+  final double subdivisionDivisor;
+
+  /// Floor under a drill's subdivision radius, so a tight cluster (small
+  /// spread) doesn't subdivide down to an unreadable radius. Defaults to the
+  /// finest bin's absorption radius — the same floor browse clustering never
+  /// goes below.
+  final double subdivisionFloorMetres;
 
   NearPointColumns? _lastNear;
   int _generation = 0;
@@ -69,7 +100,7 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
   /// (hit or fresh insert) removes-then-reinserts its entry — so insertion
   /// order doubles as recency order and `keys.first` is always
   /// least-recently-used, with no separate recency list to maintain.
-  final LinkedHashMap<_ClusterKey, ClusterRows> _memo = LinkedHashMap();
+  final LinkedHashMap<_ClusterKey, _MemoEntry> _memo = LinkedHashMap();
 
   List<MarkerCluster> _lastGood = const [];
 
@@ -87,6 +118,7 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
   /// per change.
   _ClusterKey? _pending;
   NearPointColumns? _pendingNear;
+  ClusterDrillScope? _pendingDrillScope;
 
   int _nextRequestId = 0;
   bool _disposed = false;
@@ -118,11 +150,10 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
         ? rawFilter.copyWith(people: PeopleScope.everyone)
         : rawFilter;
     final sort = ref.watch(mapSortProvider);
-    final frozenBin = ref.watch(
-      mapDirectorProvider.select((d) => d.clusterRenderBin),
+    final bin = ref.watch(clusterBinProvider);
+    final drillScope = ref.watch(
+      mapDirectorProvider.select((d) => d.drillScope),
     );
-    final liveBin = ref.watch(clusterBinProvider);
-    final bin = frozenBin ?? liveBin;
 
     if (near.isEmpty || sweepPosition == null) {
       _lastGood = const [];
@@ -147,35 +178,41 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
       sort: sort,
       bin: bin,
       filter: filter,
+      drillSeedId: drillScope?.seedId,
     );
     _desired = key;
 
-    final cachedRows = _memo.remove(key);
-    if (cachedRows != null) {
-      _memo[key] = cachedRows; // reinsert refreshes LRU recency on hit too
-      final list = materializeClusters(
-        near,
-        cachedRows,
-        absorptionRadiusForBin(bin),
-      );
+    final cached = _memo.remove(key);
+    if (cached != null) {
+      _memo[key] = cached; // reinsert refreshes LRU recency on hit too
+      final list = materializeClusters(near, cached.rows, cached.radiusMetres);
       _lastGood = list;
       return list;
     }
 
-    _scheduleRecompute(key, near);
+    _scheduleRecompute(key, near, drillScope);
     return _lastGood;
   }
 
-  void _scheduleRecompute(_ClusterKey key, NearPointColumns near) {
+  void _scheduleRecompute(
+    _ClusterKey key,
+    NearPointColumns near,
+    ClusterDrillScope? drillScope,
+  ) {
     if (_inFlightKey != null) {
       _pending = key;
       _pendingNear = near;
+      _pendingDrillScope = drillScope;
       return;
     }
-    _dispatch(key, near);
+    _dispatch(key, near, drillScope);
   }
 
-  void _dispatch(_ClusterKey key, NearPointColumns near) {
+  void _dispatch(
+    _ClusterKey key,
+    NearPointColumns near,
+    ClusterDrillScope? drillScope,
+  ) {
     _inFlightKey = key;
     final client = ref.read(clusterWorkerProvider);
     final requestId = _nextRequestId++;
@@ -190,28 +227,87 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
       // this is a direct pass-through, not a units conversion.
       publishedAtSeconds: near.publishedAtTimestamps,
     );
+
+    final filterRows = scopeRowsFor(near, key.filter);
+    final Int32List? scopeRows;
+    final double radiusMetres;
+    if (drillScope != null) {
+      final rows = _resolveDrillRows(drillScope, near, filterRows);
+      scopeRows = rows;
+      radiusMetres = _drillRadiusMetres(drillScope, near, rows);
+    } else {
+      scopeRows = filterRows;
+      radiusMetres = absorptionRadiusForBin(key.bin);
+    }
+
     final clusterRequest = ClusterRequest(
       requestId: requestId,
       generation: key.generation,
       originLat: key.originLat,
       originLng: key.originLng,
       sort: key.sort,
-      radiusMetres: absorptionRadiusForBin(key.bin),
-      scopeRows: scopeRowsFor(near, key.filter),
+      radiusMetres: radiusMetres,
+      scopeRows: scopeRows,
     );
 
     spanAsync(
       'cluster.roundTrip',
       () => client.cluster(pointsRequest, clusterRequest),
     ).then(
-      (reply) => _onReply(key, near, reply),
+      (reply) => _onReply(key, near, radiusMetres, reply),
       onError: (Object error, StackTrace stack) => _onError(error, stack),
     );
+  }
+
+  /// Row indices in [near] for [scope]'s members, intersected with
+  /// [filterRows] when a filter is active. A member id absent from [near]
+  /// (a band moved on since the drill was opened) is skipped rather than
+  /// erroring.
+  Int32List _resolveDrillRows(
+    ClusterDrillScope scope,
+    NearPointColumns near,
+    Int32List? filterRows,
+  ) {
+    final rowForId = <String, int>{
+      for (var i = 0; i < near.ids.length; i++) near.ids[i]: i,
+    };
+    final rows = <int>[
+      for (final id in scope.memberIds) ?rowForId[id],
+    ];
+    if (filterRows == null) {
+      rows.sort();
+      return Int32List.fromList(rows);
+    }
+    final keep = filterRows.toSet();
+    final intersected = rows.where(keep.contains).toList()..sort();
+    return Int32List.fromList(intersected);
+  }
+
+  /// The drill's subdivision radius: the farthest [rows] member from
+  /// [scope]'s seed, divided by [subdivisionDivisor] and floored at
+  /// [subdivisionFloorMetres]. Distance is planar-projected about the seed
+  /// (see [LocalProjection]) — accurate at the drill's sub-500 m scale, and
+  /// the same metres math the rest of clustering uses.
+  double _drillRadiusMetres(
+    ClusterDrillScope scope,
+    NearPointColumns near,
+    Int32List rows,
+  ) {
+    final projection = LocalProjection(scope.seedLat, scope.seedLng);
+    var maxSq = 0.0;
+    for (final row in rows) {
+      final p = projection.project(near.lats[row], near.lngs[row]);
+      final dSq = p.x * p.x + p.y * p.y;
+      if (dSq > maxSq) maxSq = dSq;
+    }
+    final spread = maxSq == 0 ? 0.0 : sqrt(maxSq);
+    return max(spread / subdivisionDivisor, subdivisionFloorMetres);
   }
 
   void _onReply(
     _ClusterKey requestKey,
     NearPointColumns requestNear,
+    double radiusMetres,
     ClusterReply reply,
   ) {
     _inFlightKey = null;
@@ -221,13 +317,13 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
 
     // a reply whose generation trails the current
     // desired one is still served — not dropped — as long as sort/bin/
-    // origin/filter still match, because only the data moved on (a fresher
-    // band landed) while the query intent itself did not; that's strictly
-    // closer to correct than whatever _lastGood is currently showing, and
-    // free progressive paint. It is never memoized under a generation it
-    // isn't the true answer for. A reply whose sort/bin/origin/filter no
-    // longer match is dropped outright — the intent itself moved on, not
-    // just the data.
+    // origin/filter/drill still match, because only the data moved on (a
+    // fresher band landed) while the query intent itself did not; that's
+    // strictly closer to correct than whatever _lastGood is currently
+    // showing, and free progressive paint. It is never memoized under a
+    // generation it isn't the true answer for. A reply whose sort/bin/
+    // origin/filter/drill no longer match is dropped outright — the intent
+    // itself moved on, not just the data.
     final desired = _desired;
     final matchesIntent =
         desired != null &&
@@ -235,14 +331,14 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
         desired.bin == requestKey.bin &&
         desired.originLat == requestKey.originLat &&
         desired.originLng == requestKey.originLng &&
-        desired.filter == requestKey.filter;
+        desired.filter == requestKey.filter &&
+        desired.drillSeedId == requestKey.drillSeedId;
 
     var disposition = 'dropped';
     if (matchesIntent) {
-      final radius = absorptionRadiusForBin(requestKey.bin);
-      final list = materializeClusters(requestNear, reply.rows, radius);
+      final list = materializeClusters(requestNear, reply.rows, radiusMetres);
       if (requestKey.generation == desired.generation) {
-        _memo[requestKey] = reply.rows;
+        _memo[requestKey] = (rows: reply.rows, radiusMetres: radiusMetres);
         if (_memo.length > maxMemoEntries) {
           _memo.remove(_memo.keys.first);
         }
@@ -284,7 +380,9 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
     if (pendingKey != null && pendingNear != null) {
       _pending = null;
       _pendingNear = null;
-      _dispatch(pendingKey, pendingNear);
+      final pendingDrillScope = _pendingDrillScope;
+      _pendingDrillScope = null;
+      _dispatch(pendingKey, pendingNear, pendingDrillScope);
       return;
     }
     final settled = _settled;
