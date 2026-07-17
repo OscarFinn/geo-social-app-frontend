@@ -537,6 +537,47 @@ void main() {
     );
 
     test(
+      'a same-seed narrower drill dispatches a fresh worker call, not a memo '
+      "hit on the parent's rows",
+      () async {
+        final (:container, :points, :compute) = _setup();
+        points.set(
+          _state(
+            points: [_point(id: 'p1'), _point(id: 'p2', lat: 51.5009)],
+            sweepPosition: _centre,
+          ),
+        );
+
+        container
+            .read(panelStackProvider.notifier)
+            .push(_drillEntry('s1', ['p1', 'p2']));
+        container.read(clustersProvider); // dispatch #1 (drill s1, full scope)
+        compute.releaseLatest();
+        await container.read(clustersProvider.notifier).whenSettled();
+        expect(compute.callCount, 1);
+
+        // The centre sub-cluster inherits the parent's seed id (the greedy
+        // pass seeds by rank); drilling into it narrows the member set under
+        // the same seed — a new query intent, never the parent's memo entry.
+        container
+            .read(panelStackProvider.notifier)
+            .push(_drillEntry('s1', ['p1']));
+        container.read(clustersProvider);
+
+        expect(
+          compute.callCount,
+          2,
+          reason: 'narrower same-seed scope must re-dispatch, not memo-hit',
+        );
+        compute.releaseLatest();
+        await container.read(clustersProvider.notifier).whenSettled();
+
+        expect(compute.requests.last.scopeRows, hasLength(1));
+        expect(_memberIds(container.read(clustersProvider)), ['p1']);
+      },
+    );
+
+    test(
       'a reply arriving after the drill changed is dropped, state untouched',
       () async {
         final (:container, :points, :compute) = _setup();

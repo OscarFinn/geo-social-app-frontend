@@ -319,6 +319,23 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               ),
             );
       }
+    } else if (layerId == kGhostClustersLayer) {
+      final levels = ref.read(drillGhostsProvider);
+      if (levels.isEmpty) return;
+      final ghost =
+          levels.last.clusters.where((c) => c.seed.id == id).firstOrNull;
+      final pos = ref.read(locationProvider).value;
+      if (ghost == null || pos == null) return;
+      _transferDrillRoot(
+        ClusterEntry(
+          seedId: ghost.seed.id,
+          memberIds: ghost.memberIds,
+          lat: pos.latitude,
+          lng: pos.longitude,
+          seedLat: ghost.seed.lat,
+          seedLng: ghost.seed.lng,
+        ),
+      );
     }
   }
 
@@ -339,17 +356,40 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     ref.read(panelStackProvider.notifier).push(entry);
   }
 
+  /// Ghost-tap drill-root transfer (docs/ux-guidelines.md §4, §8 open
+  /// question 3 resolved): retargets the ghost stack, then swaps the panel
+  /// stack's drill root, mirroring [_pushDrillEntry]'s capture-then-mutate
+  /// order as one unit. Repeats [PanelStackNotifier.replaceDrillRoot]'s
+  /// decline guard up front for the same reason [_pushDrillEntry] repeats
+  /// push's: if the replacement declined after the retarget already ran, the
+  /// exclusion would desync from the actual root. Pans the camera to the new
+  /// root exactly as a fresh drill push does — replaceDrillRoot doesn't
+  /// change stack length, so the length-keyed focus listener in [build]
+  /// never fires for it.
+  void _transferDrillRoot(ClusterEntry entry) {
+    final stack = ref.read(panelStackProvider);
+    final rootIndex = stack.lastIndexWhere((e) => e is ClusterEntry);
+    if (rootIndex == -1 || stack[rootIndex] == entry) return;
+    ref.read(drillGhostsProvider.notifier).retarget(entry.seedId);
+    ref.read(panelStackProvider.notifier).replaceDrillRoot(entry);
+    ref
+        .read(mapFocusProvider.notifier)
+        .centreOnPosition(entry.seedLat, entry.seedLng);
+  }
+
   // A tap on bare map; the director's tap policy decides what it means.
   // Compose overrides it (→ return to pin placement); a free/anchored surface
   // at a detent where map gestures aren't live treats the tap as a yield bid
-  // (docs/ux-guidelines.md §4); everywhere else the policy is the default
-  // no-op, so this changes nothing.
+  // (docs/ux-guidelines.md §4); a drilled cluster on top drills out one level;
+  // everywhere else the policy is the default no-op, so this changes nothing.
   void _onMapTap(Point<double> point, LatLng coords) {
     switch (ref.read(mapDirectorProvider).tapPolicy.onEmptyMap) {
       case EmptyMapTap.adjustPin:
         _onAdjustPin();
       case EmptyMapTap.yieldDetent:
         _onMapTapYield();
+      case EmptyMapTap.drillOut:
+        ref.read(panelStackProvider.notifier).pop();
       case EmptyMapTap.none:
         break;
     }
@@ -439,9 +479,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
       await c.addGeoJsonSource(kGhostClustersSource, empty);
       // Added before the live clusters layer so it paints underneath — the
-      // scoped-out context a drill leaves visible but inert (never tappable:
-      // enableInteraction is off, and _onFeatureTapped only ever routes
-      // kClustersLayer).
+      // scoped-out context a drill leaves visible. Interactive (a tap
+      // transfers the drill root, docs/ux-guidelines.md §4/§8), but the live
+      // kClustersLayer is added after this one and so sits on top in style
+      // order: the plugin resolves a tap to a single (topmost) interactive
+      // layer per point, so an overlapping tap always resolves to the live
+      // layer, never both.
       await c.addCircleLayer(
         kGhostClustersSource,
         kGhostClustersLayer,
@@ -452,7 +495,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           circlePitchAlignment: 'map',
           circlePitchScale: 'map',
         ),
-        enableInteraction: false,
       );
 
       await c.addGeoJsonSource(kClustersSource, empty);

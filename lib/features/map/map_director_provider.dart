@@ -18,6 +18,11 @@ enum EmptyMapTap {
   /// yielding law (docs/ux-guidelines.md §4): the tap steps the sheet down to
   /// [PanelUxPolicy.mapTapYield]'s target instead of being ignored.
   yieldDetent,
+
+  /// A cluster drill scene on top — a bare-map tap drills out one level
+  /// (docs/ux-guidelines.md §4: "tap outside the drilled scope → drill out
+  /// one level").
+  drillOut,
 }
 
 /// How the active surface handles map taps. Defaults to today's behaviour
@@ -117,9 +122,11 @@ class MapDirector {
 
 /// The active cluster drill's spatial scope, derived from a [ClusterEntry]
 /// — the seed and members clustering subdivides within instead of the whole
-/// disc. Identity mirrors [ClusterEntry]'s own: seedId-only, since a given
-/// seed's member list and position are fixed for as long as it's in the
-/// stack.
+/// disc. Identity mirrors [ClusterEntry]'s own: seedId plus element-wise
+/// members — a deeper drill often inherits its parent's seed id (the greedy
+/// pass seeds by rank), so seed alone cannot tell parent from same-seed
+/// child, and the selects that carry this scope to clustering would swallow
+/// the deeper drill as a no-change.
 class ClusterDrillScope {
   const ClusterDrillScope({
     required this.seedId,
@@ -135,10 +142,23 @@ class ClusterDrillScope {
 
   @override
   bool operator ==(Object other) =>
-      other is ClusterDrillScope && other.seedId == seedId;
+      other is ClusterDrillScope &&
+      other.seedId == seedId &&
+      _listsEqual(other.memberIds, memberIds);
 
+  // The hash must not iterate memberIds (~100k ids for a mega cluster, and
+  // hashes recompute far more often than == runs): length discriminates, a
+  // same-seed same-length collision falls through to ==.
   @override
-  int get hashCode => Object.hash(runtimeType, seedId);
+  int get hashCode => Object.hash(runtimeType, seedId, memberIds.length);
+
+  static bool _listsEqual(List<String> a, List<String> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
 }
 
 /// Walks [stack] from the top down for the nearest [ClusterEntry] — a
@@ -179,6 +199,11 @@ final mapDirectorProvider = Provider<MapDirector>(
     // its adjust-pin override is the surface's own tap contract, not a bid
     // for attention the panel policy should arbitrate.
     final freshComposeAdjust = composing && createPost.draftId == null;
+    // Scene tap routing governs only when the scene surface itself is on
+    // top — a post-detail entry pushed over a drill keeps the drill scoped
+    // (via drillScope below) but reads bare-map taps under its own anchored
+    // yield rules, not drillOut.
+    final topIsDrill = top is ClusterEntry;
     final yieldTarget = (!freshComposeAdjust && top != null)
         ? policy.mapTapYield(top.anchorMode, detent)
         : null;
@@ -198,14 +223,18 @@ final mapDirectorProvider = Provider<MapDirector>(
       returnOnClose: active,
       drillScope: drillScope,
       // Fresh-create compose overrides tap behaviour (tap map → adjust pin)
-      // and always wins. Otherwise a bare-map tap is a yield bid whenever the
-      // top entry's gestures aren't live at this detent; every other surface
-      // (or a live-gesture detent) gets the default no-op policy.
+      // and always wins. Next, a drilled cluster on top routes bare-map taps
+      // to drill-out instead of the yielding law (scene taps are scene
+      // actions). Otherwise a bare-map tap is a yield bid whenever the top
+      // entry's gestures aren't live at this detent; every other surface (or
+      // a live-gesture detent) gets the default no-op policy.
       tapPolicy: freshComposeAdjust
           ? const MapTapPolicy(onEmptyMap: EmptyMapTap.adjustPin)
-          : (yieldTarget != null
-              ? const MapTapPolicy(onEmptyMap: EmptyMapTap.yieldDetent)
-              : const MapTapPolicy()),
+          : topIsDrill
+              ? const MapTapPolicy(onEmptyMap: EmptyMapTap.drillOut)
+              : (yieldTarget != null
+                  ? const MapTapPolicy(onEmptyMap: EmptyMapTap.yieldDetent)
+                  : const MapTapPolicy()),
     );
   },
   name: 'mapDirector',

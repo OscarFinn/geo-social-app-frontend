@@ -189,5 +189,83 @@ void main() {
         },
       );
     });
+
+    group('retarget', () {
+      test("swaps the top level's excluded seed, clusters unchanged", () {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        final notifier = container.read(drillGhostsProvider.notifier);
+
+        notifier.pushLevel([_cluster('a'), _cluster('b')], excludingSeedId: 'a');
+        notifier.retarget('b');
+
+        expect(_ids(container.read(drillGhostTopLevelProvider)), ['a']);
+      });
+
+      test('is a no-op on an empty ghost stack', () {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+
+        container.read(drillGhostsProvider.notifier).retarget('x');
+
+        expect(container.read(drillGhostsProvider), isEmpty);
+      });
+
+      test('only retargets the top level; a deeper level is untouched', () {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        final stack = container.read(panelStackProvider.notifier);
+        final ghosts = container.read(drillGhostsProvider.notifier);
+
+        stack.push(_entry('s1'));
+        ghosts.pushLevel([_cluster('a'), _cluster('x')], excludingSeedId: 's1');
+        stack.push(_entry('s2'));
+        ghosts.pushLevel([_cluster('b'), _cluster('y')], excludingSeedId: 's2');
+
+        ghosts.retarget('y');
+
+        expect(_ids(container.read(drillGhostTopLevelProvider)), ['b']);
+        stack.pop(); // reveal the s1 level
+        expect(_ids(container.read(drillGhostTopLevelProvider)), ['a', 'x']);
+      });
+    });
+
+    group(
+      'drill-root transfer coherence (docs/ux-guidelines.md §4, §8 open question 3)',
+      () {
+        test(
+          'replaceDrillRoot + retarget together: detail popped, level count '
+          'unchanged, top level retargeted',
+          () {
+            final container = ProviderContainer();
+            addTearDown(container.dispose);
+            final stack = container.read(panelStackProvider.notifier);
+            final ghosts = container.read(drillGhostsProvider.notifier);
+            container.read(drillGhostsProvider); // force build before pushes
+
+            stack.push(_entry('s1'));
+            ghosts.pushLevel(
+              [_cluster('s1'), _cluster('a'), _cluster('b')],
+              excludingSeedId: 's1',
+            );
+            stack.push(
+              const PostDetailEntry(
+                postId: 'p1',
+                siblingIds: ['p1'],
+                lat: 51.5,
+                lng: -0.1,
+              ),
+            );
+
+            ghosts.retarget('a');
+            stack.replaceDrillRoot(_entry('a'));
+
+            expect(container.read(panelStackProvider), [_entry('a')]);
+            expect(container.read(drillGhostsProvider), hasLength(1));
+            expect(_ids(container.read(drillGhostTopLevelProvider)), ['s1', 'b']);
+          },
+        );
+      },
+    );
   });
 }

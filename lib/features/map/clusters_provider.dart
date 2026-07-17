@@ -30,11 +30,12 @@ import './map_sort_provider.dart';
 /// Identifies "what clustering result is wanted right now" — a memo key and
 /// the shape of a worker request alike. [generation] is bumped only when
 /// [ClustersNotifier] sees a new `near` instance (see its doc), so two keys
-/// with equal [sort]/[bin]/origin/[filter]/[drillSeedId] but different
+/// with equal [sort]/[bin]/origin/[filter]/[drillScope] but different
 /// [generation]s describe the same query intent over data that has since
 /// moved on — the distinction [ClustersNotifier]'s stale-reply handling keys
-/// off of. [drillSeedId] alone identifies a drill (its member list and seed
-/// position are fixed for a given seed — see [ClusterDrillScope]); the
+/// off of. [drillScope] carries the drill's full identity (seed + member
+/// set, per [ClusterDrillScope.==]) — a deeper drill can inherit its
+/// parent's seed id, so seed alone would memo-hit the parent's rows; the
 /// radius that identity implies still depends on `near`'s content, which
 /// [generation] already covers.
 typedef _ClusterKey = ({
@@ -44,7 +45,7 @@ typedef _ClusterKey = ({
   ClusterSort sort,
   int bin,
   FilterState filter,
-  String? drillSeedId,
+  ClusterDrillScope? drillScope,
 });
 
 /// `_ClusterKey.bin` while a drill is active — the subdivision radius comes
@@ -193,7 +194,7 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
       // Normalized while drilled — see _kDrillBinSentinel.
       bin: drillScope != null ? _kDrillBinSentinel : bin,
       filter: filter,
-      drillSeedId: drillScope?.seedId,
+      drillScope: drillScope,
     );
     _desired = key;
 
@@ -347,7 +348,7 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
         desired.originLat == requestKey.originLat &&
         desired.originLng == requestKey.originLng &&
         desired.filter == requestKey.filter &&
-        desired.drillSeedId == requestKey.drillSeedId;
+        desired.drillScope == requestKey.drillScope;
 
     var disposition = 'dropped';
     if (matchesIntent) {

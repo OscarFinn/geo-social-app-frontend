@@ -593,6 +593,41 @@ void main() {
       );
     });
 
+    group('drill-out via bare-map tap (docs/ux-guidelines.md §4)', () {
+      testWidgets(
+        'a bare-map tap while a ClusterEntry is on top pops one drill level',
+        (tester) async {
+          final container = _containerWithLocation(51.5, -0.1);
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const MaterialApp(home: MapScreen()),
+            ),
+          );
+          await tester.pump();
+
+          container.read(panelStackProvider.notifier).push(
+                const ClusterEntry(
+                  seedId: 's1',
+                  memberIds: ['a'],
+                  lat: 51.5,
+                  lng: -0.1,
+                  seedLat: 51.5,
+                  seedLng: -0.1,
+                ),
+              );
+          await tester.pumpAndSettle();
+
+          final onMapClick =
+              tester.widget<MapLibreMap>(find.byType(MapLibreMap)).onMapClick;
+          onMapClick!(const Point(0, 0), const LatLng(0, 0));
+          await tester.pumpAndSettle();
+
+          expect(container.read(panelStackProvider), isEmpty);
+        },
+      );
+    });
+
     group('collapse transit clipping', () {
       testWidgets(
         'the draggable sheet clips its child at/below the medium-detent '

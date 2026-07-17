@@ -293,6 +293,66 @@ void main() {
       });
     });
 
+    group('tapPolicy: cluster drill on top (docs/ux-guidelines.md §4)', () {
+      ClusterEntry clusterEntry(String seedId) => ClusterEntry(
+            seedId: seedId,
+            memberIds: const ['p1'],
+            lat: 51.5,
+            lng: -0.1,
+            seedLat: 51.5,
+            seedLng: -0.1,
+          );
+
+      test('a ClusterEntry on top → drillOut regardless of detent', () {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+
+        container.read(panelStackProvider.notifier).push(clusterEntry('s1'));
+
+        container.read(panelDetentProvider.notifier).settle(PanelDetent.medium);
+        expect(container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
+            EmptyMapTap.drillOut);
+
+        container.read(panelDetentProvider.notifier).settle(PanelDetent.large);
+        expect(container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
+            EmptyMapTap.drillOut);
+      });
+
+      test(
+        'a post detail pushed over a drill keeps the anchored yield behaviour, not drillOut',
+        () {
+          final container = ProviderContainer(overrides: [
+            panelUxPolicyProvider.overrideWithValue(
+              const PanelUxPolicy(
+                panLiveDetents: {PanelDetent.medium},
+                mapTapYieldTarget: PanelDetent.medium,
+              ),
+            ),
+          ]);
+          addTearDown(container.dispose);
+
+          container.read(panelStackProvider.notifier)
+            ..push(clusterEntry('s1'))
+            ..push(
+              const PostDetailEntry(
+                postId: 'p1',
+                siblingIds: ['p1'],
+                lat: 51.5,
+                lng: -0.1,
+              ),
+            );
+
+          container.read(panelDetentProvider.notifier).settle(PanelDetent.large);
+          expect(container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
+              EmptyMapTap.yieldDetent);
+
+          container.read(panelDetentProvider.notifier).settle(PanelDetent.medium);
+          expect(container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
+              EmptyMapTap.none);
+        },
+      );
+    });
+
     group('drillScope', () {
       ClusterEntry clusterEntry(String seedId) => ClusterEntry(
             seedId: seedId,
@@ -364,6 +424,61 @@ void main() {
 
         expect(container.read(mapDirectorProvider).drillScope?.seedId, 's2');
       });
+
+      test('ClusterDrillScope equality is seedId + element-wise memberIds', () {
+        ClusterDrillScope scope(List<String> members) => ClusterDrillScope(
+              seedId: 's1',
+              memberIds: members,
+              seedLat: 51.5,
+              seedLng: -0.1,
+            );
+
+        expect(scope(['a', 'b']), scope(['a', 'b']));
+        expect(scope(['a', 'b']), isNot(scope(['a'])));
+        expect(scope(['a', 'b']), isNot(scope(['b', 'a'])));
+      });
+
+      test(
+        'a same-seed narrower drill pushed over its parent propagates through '
+        'a drillScope select',
+        () {
+          final container = ProviderContainer();
+          addTearDown(container.dispose);
+
+          ClusterEntry entryWith(List<String> memberIds) => ClusterEntry(
+                seedId: 's1',
+                memberIds: memberIds,
+                lat: 51.5,
+                lng: -0.1,
+                seedLat: 51.5,
+                seedLng: -0.1,
+              );
+
+          // Observed the way clustersProvider consumes it — through a select
+          // whose change detection is the scope's own ==. A plain read would
+          // mask a seedId-only equality: any push also changes the director's
+          // top-entry watch and rebuilds it regardless.
+          final seen = <ClusterDrillScope?>[];
+          container.listen(
+            mapDirectorProvider.select((d) => d.drillScope),
+            (_, scope) => seen.add(scope),
+          );
+
+          // Reads flush the lazy provider graph after each push; whether the
+          // listener fires is still decided by the select's == comparison.
+          container
+              .read(panelStackProvider.notifier)
+              .push(entryWith(const ['p1', 'p2', 'p3']));
+          container.read(mapDirectorProvider);
+          container
+              .read(panelStackProvider.notifier)
+              .push(entryWith(const ['p1']));
+          container.read(mapDirectorProvider);
+
+          expect(seen, hasLength(2));
+          expect(seen.last?.memberIds, ['p1']);
+        },
+      );
     });
   });
 }
