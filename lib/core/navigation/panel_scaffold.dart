@@ -1,29 +1,58 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:geo_social/core/navigation/panel_header.dart';
+import 'package:geo_social/core/navigation/panel_stack_provider.dart';
+import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 
 /// Shared scaffold for panel-stack screens.
 ///
+/// Derives its own chrome (docs/ux-guidelines.md §5, "Enforcement" —
+/// centralised chrome wiring) so screens never wire X/back themselves: X
+/// always collapses the whole stack to browse, and back (pop one level)
+/// appears only once [PanelUxPolicy.showsBack] says the current depth
+/// warrants it. Screens pass [title]/[trailing] content only; [onClose] is
+/// an escape hatch for a screen that must intercept close for its own
+/// teardown (e.g. a discard-confirmation guard) — even then, the navigation
+/// action it eventually takes should still clear the whole surface.
+///
 /// Renders a single [CustomScrollView] driven by [scrollController] (the DSS
-/// controller threaded in via [_panelEntry]). [header] is pinned via
-/// [SliverPersistentHeader] so the close/back actions stay on screen as the
-/// list scrolls. [slivers] are the screen's content.
+/// controller threaded in via the panel entry). The header is pinned via
+/// [SliverPersistentHeader] so it stays on screen as the list scrolls.
+/// [slivers] are the screen's content.
 ///
 /// [AlwaysScrollableScrollPhysics] ensures the sheet is draggable even when
 /// content doesn't overflow — short lists and empty states can still be swiped
 /// to dismiss. All drag logic lives here; screens never touch the controller.
-class PanelScaffold extends StatelessWidget {
+class PanelScaffold extends ConsumerWidget {
   const PanelScaffold({
     super.key,
-    required this.header,
+    this.title,
+    this.trailing,
+    this.onClose,
     required this.slivers,
     this.scrollController,
   });
 
-  final Widget header;
+  final String? title;
+  final Widget? trailing;
+  final VoidCallback? onClose;
   final List<Widget> slivers;
   final ScrollController? scrollController;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final depth = ref.watch(panelStackProvider.select((s) => s.length));
+    final policy = ref.watch(panelUxPolicyProvider);
+    final stack = ref.read(panelStackProvider.notifier);
+
+    final header = PanelHeader(
+      title: title,
+      trailing: trailing,
+      onBack: policy.showsBack(depth) ? stack.pop : null,
+      onClose: onClose ?? stack.collapse,
+    );
+
     return Material(
       color: Theme.of(context).colorScheme.surface,
       child: CustomScrollView(
