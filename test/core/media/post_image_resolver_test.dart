@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/media/media_paths.dart';
@@ -11,7 +12,7 @@ import 'package:geo_social/core/models/signed_media.dart';
 void main() {
   const media = SignedMedia(key: 'posts/abc123.webp', token: 'tok_xyz');
 
-  group('postImageResolverProvider — production (no dart-define)', () {
+  group('postImageResolverProvider — production (no dotenv init)', () {
     test('resolves to CachedNetworkImageProvider with the variant URL and token header', () {
       final container = ProviderContainer();
       addTearDown(container.dispose);
@@ -39,6 +40,76 @@ void main() {
         provider.url,
         'https://media.joinpatina.app/cdn-cgi/image/width=256,height=256,fit=cover,format=auto/posts/abc123.webp',
       );
+    });
+  });
+
+  group('postImageResolverProvider — .env driven placeholder gate', () {
+    late Directory tempDir;
+
+    setUp(() {
+      tempDir = Directory.systemTemp.createTempSync('post_image_resolver_env_test');
+    });
+
+    tearDown(() {
+      if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      dotenv.clean();
+    });
+
+    test('USE_PLACEHOLDERS=true with a usable dir resolves to a local placeholder file', () {
+      final match = File('${tempDir.path}/posts/abc123.webp');
+      match.parent.createSync(recursive: true);
+      match.writeAsBytesSync([0, 1, 2, 3]);
+
+      dotenv.loadFromString(
+        envString: 'USE_PLACEHOLDERS=true\nPLACEHOLDER_PHOTOS_DIR=${tempDir.path}\n',
+      );
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final resolve = container.read(postImageResolverProvider);
+      final provider = resolve(media, MediaVariant.postFull);
+
+      expect(provider, isA<FileImage>());
+      expect((provider as FileImage).file.path, match.path);
+    });
+
+    test('USE_PLACEHOLDERS=false falls back to production even with a usable dir', () {
+      dotenv.loadFromString(
+        envString: 'USE_PLACEHOLDERS=false\nPLACEHOLDER_PHOTOS_DIR=${tempDir.path}\n',
+      );
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final resolve = container.read(postImageResolverProvider);
+      final provider = resolve(media, MediaVariant.postFull);
+
+      expect(provider, isA<CachedNetworkImageProvider>());
+    });
+
+    test('missing PLACEHOLDER_PHOTOS_DIR falls back to production', () {
+      dotenv.loadFromString(envString: 'USE_PLACEHOLDERS=true\n');
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final resolve = container.read(postImageResolverProvider);
+      final provider = resolve(media, MediaVariant.postFull);
+
+      expect(provider, isA<CachedNetworkImageProvider>());
+    });
+
+    test('USE_PLACEHOLDERS=true with a PLACEHOLDER_PHOTOS_DIR that does not exist on disk falls back to production', () {
+      // Mirrors a real device/production install, where the local
+      // placeholder-photos folder was never checked out.
+      dotenv.loadFromString(
+        envString: 'USE_PLACEHOLDERS=true\nPLACEHOLDER_PHOTOS_DIR=${tempDir.path}/does-not-exist\n',
+      );
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final resolve = container.read(postImageResolverProvider);
+      final provider = resolve(media, MediaVariant.postFull);
+
+      expect(provider, isA<CachedNetworkImageProvider>());
     });
   });
 

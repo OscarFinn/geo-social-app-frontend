@@ -6,32 +6,43 @@ import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:geo_social/core/models/signed_media.dart';
 import 'media_paths.dart';
 
-/// Directory of local placeholder photos, set via
-/// `--dart-define=PLACEHOLDER_PHOTOS=<path>`. Full-detent and chrome design
-/// needs real-looking photos before the media pipeline has real content;
-/// pointing this at a folder of sample images swaps every post-photo render
-/// for a local file. The folder is gitignored and host-local — the simulator
-/// shares the host filesystem, so this works there unmodified. Empty
-/// (default) is production: real network images throughout.
-const kPlaceholderPhotosDir = String.fromEnvironment('PLACEHOLDER_PHOTOS');
-
-/// The single seam every photo render site resolves images through, so
-/// [kPlaceholderPhotosDir] can swap production network loads for local
-/// placeholder files without touching call sites.
+/// The single seam every photo render site resolves images through, so an
+/// `.env` override can swap production network loads for local placeholder
+/// files without touching call sites.
 final postImageResolverProvider = Provider<
     ImageProvider Function(SignedMedia media, MediaVariant variant)>(
   (ref) {
-    if (kPlaceholderPhotosDir.isEmpty) return _productionResolve;
-    final resolver = PlaceholderPostImageResolver(kPlaceholderPhotosDir);
+    final placeholderDir = _placeholderPhotosDir();
+    if (placeholderDir == null) return _productionResolve;
+    final resolver = PlaceholderPostImageResolver(placeholderDir);
     return resolver.resolve;
   },
   name: 'postImageResolver',
 );
+
+/// Reads the placeholder-photos override from `.env`: active only when
+/// `USE_PLACEHOLDERS` is `'true'` and `PLACEHOLDER_PHOTOS_DIR` names a
+/// folder of sample images, letting photo UI work proceed before the media
+/// pipeline has real content. The folder is gitignored and host-local — the
+/// simulator shares the host filesystem, so this works there unmodified.
+/// Uninitialised dotenv (as in widget tests and tools) is treated as unset
+/// rather than thrown. Deliberately not gated on build mode: release builds
+/// on the simulator (e.g. camera testing) must still be able to use
+/// placeholders, and on real devices/production the directory simply
+/// doesn't exist, so [PlaceholderPostImageResolver] falls back to the
+/// network path on its own.
+String? _placeholderPhotosDir() {
+  if (!dotenv.isInitialized) return null;
+  if (dotenv.maybeGet('USE_PLACEHOLDERS') != 'true') return null;
+  final dir = dotenv.maybeGet('PLACEHOLDER_PHOTOS_DIR');
+  return (dir == null || dir.isEmpty) ? null : dir;
+}
 
 ImageProvider _productionResolve(SignedMedia media, MediaVariant variant) =>
     CachedNetworkImageProvider(
@@ -41,8 +52,8 @@ ImageProvider _productionResolve(SignedMedia media, MediaVariant variant) =>
 
 /// Maps signed media to local files in [directory] for dev builds.
 ///
-/// Kept independent of [kPlaceholderPhotosDir] so it is unit-testable with an
-/// injected directory path.
+/// Kept independent of the `.env` lookup in [_placeholderPhotosDir] so it is
+/// unit-testable with an injected directory path.
 class PlaceholderPostImageResolver {
   PlaceholderPostImageResolver(this.directory);
 
