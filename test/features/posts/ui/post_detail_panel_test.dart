@@ -214,7 +214,14 @@ void main() {
         ),
       );
 
-      expect(find.text('2 / 3'), findsOneWidget);
+      expect(find.byKey(const Key('detail-counter')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('detail-counter')),
+          matching: find.text('2 / 3'),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('hides the counter for a single post', (tester) async {
@@ -229,7 +236,7 @@ void main() {
         ),
       );
 
-      expect(find.textContaining(' / '), findsNothing);
+      expect(find.byKey(const Key('detail-counter')), findsNothing);
     });
 
     testWidgets(
@@ -273,7 +280,7 @@ void main() {
         ),
       );
 
-      expect(find.byIcon(Icons.arrow_back), findsNothing);
+      expect(find.byKey(const Key('panel-chrome-back')), findsNothing);
     });
 
     testWidgets('back arrow pops one level when shown', (tester) async {
@@ -289,8 +296,8 @@ void main() {
         under: const [FriendsEntry()],
       );
 
-      expect(find.byIcon(Icons.arrow_back), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.arrow_back));
+      expect(find.byKey(const Key('panel-chrome-back')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('panel-chrome-back')));
       await tester.pumpAndSettle();
 
       expect(container.read(panelStackProvider), const [FriendsEntry()]);
@@ -310,7 +317,7 @@ void main() {
         under: const [FriendsEntry()],
       );
 
-      await tester.tap(find.byIcon(Icons.close));
+      await tester.tap(find.byKey(const Key('panel-chrome-close')));
       await tester.pumpAndSettle();
 
       expect(container.read(panelStackProvider), isEmpty);

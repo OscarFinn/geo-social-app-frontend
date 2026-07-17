@@ -8,10 +8,9 @@ import '../../../support/fixtures.dart';
 Future<void> _pump(
   WidgetTester tester, {
   required List<dynamic> posts,
-  VoidCallback? onBack,
-  VoidCallback? onDismiss,
   void Function(int index)? onTap,
   ScrollController? scrollController,
+  double topPadding = 0,
 }) =>
     tester.pumpWidget(
       ProviderScope(
@@ -19,10 +18,9 @@ Future<void> _pump(
           home: Scaffold(
             body: PostPanel(
               posts: posts.cast(),
-              onDismiss: onDismiss ?? () {},
               onTap: onTap ?? (_) {},
-              onBack: onBack,
               scrollController: scrollController,
+              topPadding: topPadding,
             ),
           ),
         ),
@@ -30,27 +28,6 @@ Future<void> _pump(
     );
 
 void main() {
-  group('PostPanel header', () {
-    testWidgets('null onBack: no back arrow', (tester) async {
-      await _pump(tester, posts: [buildPost(id: 'p1'), buildPost(id: 'p2')]);
-      expect(find.byIcon(Icons.arrow_back), findsNothing);
-    });
-
-    testWidgets('non-null onBack: back arrow shown and fires on tap',
-        (tester) async {
-      var called = false;
-      await _pump(
-        tester,
-        posts: [buildPost(id: 'p1'), buildPost(id: 'p2')],
-        onBack: () => called = true,
-      );
-
-      expect(find.byIcon(Icons.arrow_back), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.arrow_back));
-      expect(called, isTrue);
-    });
-  });
-
   group('PostPanel tap', () {
     testWidgets('tapping a list item calls onTap with its index',
         (tester) async {
@@ -63,23 +40,6 @@ void main() {
 
       await tester.tap(find.text('second'));
       expect(tapped, 1);
-    });
-  });
-
-  group('PostPanel retired drag gestures', () {
-    testWidgets('dragging down on the list does not dismiss the panel',
-        (tester) async {
-      var dismissed = false;
-      await _pump(
-        tester,
-        posts: [buildPost(id: 'p1'), buildPost(id: 'p2')],
-        onDismiss: () => dismissed = true,
-      );
-
-      await tester.fling(find.byType(ListView), const Offset(0, 300), 1000);
-      await tester.pump();
-
-      expect(dismissed, isFalse);
     });
   });
 
@@ -107,6 +67,24 @@ void main() {
 
       expect(controller.hasClients, isTrue);
       expect(find.text('No posts here'), findsOneWidget);
+    });
+  });
+
+  group('PostPanel topPadding', () {
+    testWidgets(
+        'pushes the first list item down by exactly the given amount',
+        (tester) async {
+      await _pump(tester, posts: [buildPost(id: 'p1', body: 'first')]);
+      final baseline = tester.getTopLeft(find.text('first')).dy;
+
+      await _pump(
+        tester,
+        posts: [buildPost(id: 'p1', body: 'first')],
+        topPadding: 56,
+      );
+      final padded = tester.getTopLeft(find.text('first')).dy;
+
+      expect(padded - baseline, 56);
     });
   });
 }

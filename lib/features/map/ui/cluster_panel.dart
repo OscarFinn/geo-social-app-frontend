@@ -2,10 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../map_focus_provider.dart';
+import 'package:geo_social/core/navigation/panel_scaffold.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 import '../../posts/paged_posts_provider.dart';
 import '../../posts/ui/post_panel.dart';
+
+/// Leading space [PostPanel]'s list needs to clear the floating chrome row
+/// (back/close circles, each 40px plus an 8px inset) laid over its content.
+const _kChromeClearance = 56.0;
 
 /// Panel content for a drilled-into cluster: loads the member posts on mount
 /// and renders them as a [PostPanel] list. Tapping an item pushes a
@@ -93,25 +98,47 @@ class _ClusterPanelState extends ConsumerState<ClusterPanel> {
 
   Widget _buildContent(PagedPostsState s, {required bool showsBack}) {
     final showHeader = s.totalCount > kPostsByIdsLimit;
-    return Column(
+    return Stack(
       children: [
-        Expanded(
-          child: PostPanel(
-            posts: s.posts,
-            onDismiss: _dismiss,
-            onTap: (index) => _openPost(s, index),
-            onBack: showsBack
-                ? () => ref.read(panelStackProvider.notifier).pop()
-                : null,
-            scrollController: widget.scrollController,
-            sectionHeader: showHeader
-                ? _CountHeader(loaded: s.posts.length, total: s.totalCount)
-                : null,
-            onAuthorTap: (userId) =>
-                ref.read(panelStackProvider.notifier).push(UserProfileEntry(userId)),
+        Column(
+          children: [
+            Expanded(
+              child: PostPanel(
+                posts: s.posts,
+                topPadding: _kChromeClearance,
+                onTap: (index) => _openPost(s, index),
+                scrollController: widget.scrollController,
+                sectionHeader: showHeader
+                    ? _CountHeader(loaded: s.posts.length, total: s.totalCount)
+                    : null,
+                onAuthorTap: (userId) => ref
+                    .read(panelStackProvider.notifier)
+                    .push(UserProfileEntry(userId)),
+              ),
+            ),
+            if (s.hasMore)
+              _LoadMoreFooter(loading: s.isLoadingMore, onTap: _loadMore),
+          ],
+        ),
+        if (showsBack)
+          Positioned(
+            top: 8,
+            left: 8,
+            child: PanelChromeButton(
+              key: const Key('panel-chrome-back'),
+              icon: Icons.arrow_back,
+              onPressed: () => ref.read(panelStackProvider.notifier).pop(),
+            ),
+          ),
+        Positioned(
+          top: 8,
+          right: 8,
+          child: PanelChromeButton(
+            key: const Key('panel-chrome-close'),
+            icon: Icons.close,
+            onPressed: _dismiss,
           ),
         ),
-        if (s.hasMore) _LoadMoreFooter(loading: s.isLoadingMore, onTap: _loadMore),
       ],
     );
   }

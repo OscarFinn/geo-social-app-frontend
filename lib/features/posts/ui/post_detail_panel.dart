@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:geo_social/core/location/location_provider.dart';
 import 'package:geo_social/core/models/post.dart';
+import 'package:geo_social/core/navigation/panel_scaffold.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 import '../../map/map_focus_provider.dart';
@@ -83,19 +84,28 @@ class _PostDetailPanelState extends ConsumerState<PostDetailPanel> {
   Widget build(BuildContext context) {
     final state = ref.watch(pagedPostsProvider);
     final depth = ref.watch(panelStackProvider.select((s) => s.length));
-    final showsBack = ref.watch(panelUxPolicyProvider).showsBack(depth);
+    final policy = ref.watch(panelUxPolicyProvider);
+    final showsBack = policy.showsBack(depth);
 
     return ColoredBox(
       color: Theme.of(context).colorScheme.surface,
       child: state.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (_, _) => const Center(child: Text('Could not load posts')),
-        data: (s) => _buildContent(s, showsBack: showsBack),
+        data: (s) => _buildContent(
+          s,
+          showsBack: showsBack,
+          chromeScrimOpacity: policy.chromeScrimOpacity,
+        ),
       ),
     );
   }
 
-  Widget _buildContent(PagedPostsState s, {required bool showsBack}) {
+  Widget _buildContent(
+    PagedPostsState s, {
+    required bool showsBack,
+    required double chromeScrimOpacity,
+  }) {
     final byId = {for (final p in s.posts) p.id: p};
     final siblings = widget.entry.siblingIds
         .map((id) => byId[id])
@@ -108,17 +118,11 @@ class _PostDetailPanelState extends ConsumerState<PostDetailPanel> {
       return const Center(child: CircularProgressIndicator());
     }
 
-    return Column(
+    return Stack(
       children: [
-        _DetailHeader(
-          index: index,
-          total: siblings.length,
-          onBack: showsBack
-              ? () => ref.read(panelStackProvider.notifier).pop()
-              : null,
-          onDismiss: () => ref.read(panelStackProvider.notifier).collapse(),
-        ),
-        Expanded(
+        // No top padding on the card (docs/ux-guidelines.md §6): the photo
+        // bleeding under the floating chrome is the intended look.
+        Positioned.fill(
           child: CardStack(
             posts: siblings,
             controller: _controller,
@@ -128,37 +132,74 @@ class _PostDetailPanelState extends ConsumerState<PostDetailPanel> {
             physics: const AlwaysScrollableScrollPhysics(),
           ),
         ),
+        if (showsBack)
+          Positioned(
+            top: 8,
+            left: 8,
+            child: PanelChromeButton(
+              key: const Key('panel-chrome-back'),
+              icon: Icons.arrow_back,
+              onPressed: () => ref.read(panelStackProvider.notifier).pop(),
+            ),
+          ),
+        Positioned(
+          top: 8,
+          right: 8,
+          child: PanelChromeButton(
+            key: const Key('panel-chrome-close'),
+            icon: Icons.close,
+            onPressed: () => ref.read(panelStackProvider.notifier).collapse(),
+          ),
+        ),
+        if (siblings.length > 1)
+          Positioned(
+            // Clears the comment input row pinned to the card's bottom edge;
+            // tuned by eye with the rest of the chrome.
+            bottom: 72,
+            left: 0,
+            right: 0,
+            // Display only — the pill sits over the card, never intercepts
+            // its gestures (paging fling, comment input).
+            child: IgnorePointer(
+              child: Center(
+                child: _CounterPill(
+                  index: index,
+                  total: siblings.length,
+                  scrimOpacity: chromeScrimOpacity,
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }
 }
 
-class _DetailHeader extends StatelessWidget {
-  const _DetailHeader({
+/// The sibling position readout — a floating bottom-centre pill
+/// (docs/ux-guidelines.md §6), not a bottom bar: it's a modal counter for
+/// card view, not a navigation surface.
+class _CounterPill extends StatelessWidget {
+  const _CounterPill({
     required this.index,
     required this.total,
-    required this.onDismiss,
-    this.onBack,
+    required this.scrimOpacity,
   });
 
   final int index;
   final int total;
-  final VoidCallback onDismiss;
-  final VoidCallback? onBack;
+  final double scrimOpacity;
 
   @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        if (onBack != null)
-          IconButton(icon: const Icon(Icons.arrow_back), onPressed: onBack)
-        else
-          const SizedBox(width: 48),
-        const Spacer(),
-        if (total > 1) Text('${index + 1} / $total'),
-        const Spacer(),
-        IconButton(icon: const Icon(Icons.close), onPressed: onDismiss),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => Container(
+        key: const Key('detail-counter'),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: scrimOpacity),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(
+          '${index + 1} / $total',
+          style: const TextStyle(color: Colors.white),
+        ),
+      );
 }
