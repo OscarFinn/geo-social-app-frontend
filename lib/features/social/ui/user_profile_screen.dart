@@ -12,7 +12,6 @@ import '../../profile/me_posts_provider.dart';
 import '../../profile/me_profile_provider.dart';
 import '../user_profile_provider.dart';
 import '../user_posts_provider.dart';
-import 'package:geo_social/core/navigation/panel_header.dart';
 import 'package:geo_social/core/navigation/panel_scaffold.dart';
 import '../../posts/ui/post_list_item.dart';
 
@@ -62,7 +61,6 @@ class _SelfProfileView extends ConsumerWidget {
     return profileAsync.when(
       loading: () => PanelScaffold(
         scrollController: scrollController,
-        header: const PanelHeader(),
         slivers: const [
           SliverFillRemaining(
             hasScrollBody: false,
@@ -72,7 +70,6 @@ class _SelfProfileView extends ConsumerWidget {
       ),
       error: (_, _) => PanelScaffold(
         scrollController: scrollController,
-        header: const PanelHeader(),
         slivers: const [
           SliverFillRemaining(
             hasScrollBody: false,
@@ -86,9 +83,6 @@ class _SelfProfileView extends ConsumerWidget {
 
         return PanelScaffold(
           scrollController: scrollController,
-          header: PanelHeader(
-            onClose: () => stack.pop(),
-          ),
           slivers: [
             SliverToBoxAdapter(
               child: _IdentityHeader(
@@ -190,9 +184,6 @@ class _OtherProfileView extends ConsumerWidget {
     return profileAsync.when(
       loading: () => PanelScaffold(
         scrollController: scrollController,
-        header: PanelHeader(
-          onBack: () => ref.read(panelStackProvider.notifier).pop(),
-        ),
         slivers: const [
           SliverFillRemaining(
             hasScrollBody: false,
@@ -202,9 +193,6 @@ class _OtherProfileView extends ConsumerWidget {
       ),
       error: (_, _) => PanelScaffold(
         scrollController: scrollController,
-        header: PanelHeader(
-          onBack: () => ref.read(panelStackProvider.notifier).pop(),
-        ),
         slivers: const [
           SliverFillRemaining(
             hasScrollBody: false,
@@ -237,9 +225,6 @@ class _OtherProfileView extends ConsumerWidget {
 
         return PanelScaffold(
           scrollController: scrollController,
-          header: PanelHeader(
-            onBack: () => ref.read(panelStackProvider.notifier).pop(),
-          ),
           slivers: [
             SliverToBoxAdapter(
               child: _IdentityHeader(

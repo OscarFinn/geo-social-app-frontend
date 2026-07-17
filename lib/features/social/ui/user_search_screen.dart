@@ -4,11 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../relationship.dart';
 import '../user_card.dart';
 import '../relationship_provider.dart';
-import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/core/auth/guest_gate_helper.dart';
 import '../friend_graph_provider.dart';
 import '../user_search_provider.dart';
-import 'package:geo_social/core/navigation/panel_header.dart';
 import 'package:geo_social/core/navigation/panel_scaffold.dart';
 
 class UserSearchScreen extends ConsumerStatefulWidget {
@@ -64,10 +62,7 @@ class _UserSearchScreenState extends ConsumerState<UserSearchScreen> {
 
     return PanelScaffold(
       scrollController: widget.scrollController,
-      header: PanelHeader(
-        title: 'Add Friends',
-        onBack: () => ref.read(panelStackProvider.notifier).pop(),
-      ),
+      title: 'Add Friends',
       slivers: [
         SliverToBoxAdapter(
           child: Padding(

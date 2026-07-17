@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import '../me_profile_provider.dart';
-import 'package:geo_social/core/navigation/panel_header.dart';
 import 'package:geo_social/core/navigation/panel_scaffold.dart';
 
 class EditProfileScreen extends ConsumerStatefulWidget {
@@ -58,10 +57,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   Widget build(BuildContext context) {
     return PanelScaffold(
       scrollController: widget.scrollController,
-      header: PanelHeader(
-        title: 'Edit Profile',
-        onBack: () => ref.read(panelStackProvider.notifier).pop(),
-      ),
+      title: 'Edit Profile',
       slivers: [
         SliverToBoxAdapter(
           child: Padding(

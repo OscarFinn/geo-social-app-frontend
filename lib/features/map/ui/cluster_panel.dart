@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geo_social/core/models/post.dart';
 import '../map_focus_provider.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
+import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 import '../../posts/paged_posts_provider.dart';
 import '../../posts/ui/post_panel.dart';
 
@@ -44,9 +45,12 @@ class _ClusterPanelState extends ConsumerState<ClusterPanel> {
     });
   }
 
+  // X always collapses the whole stack (docs/ux-guidelines.md §5) — a cluster
+  // drill can sit under other entries (e.g. tapping a cluster while browsing
+  // Friends), and closing it must return to browse, not reveal what's under.
   void _dismiss() {
     ref.read(mapFocusProvider.notifier).clear();
-    ref.read(panelStackProvider.notifier).pop();
+    ref.read(panelStackProvider.notifier).collapse();
   }
 
   void _centreOnPost(Post post) =>
@@ -61,6 +65,8 @@ class _ClusterPanelState extends ConsumerState<ClusterPanel> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(pagedPostsProvider);
+    final depth = ref.watch(panelStackProvider.select((s) => s.length));
+    final showsBack = ref.watch(panelUxPolicyProvider).showsBack(depth);
     return ColoredBox(
       color: Theme.of(context).colorScheme.surface,
       child: state.when(
@@ -68,12 +74,12 @@ class _ClusterPanelState extends ConsumerState<ClusterPanel> {
         error: (_, _) => const Center(child: Text('Could not load posts')),
         data: (s) => s.posts.isEmpty
             ? const Center(child: Text('No posts here'))
-            : _buildContent(s),
+            : _buildContent(s, showsBack: showsBack),
       ),
     );
   }
 
-  Widget _buildContent(PagedPostsState s) {
+  Widget _buildContent(PagedPostsState s, {required bool showsBack}) {
     final showHeader = s.totalCount > kPostsByIdsLimit;
     return Column(
       children: [
@@ -83,6 +89,9 @@ class _ClusterPanelState extends ConsumerState<ClusterPanel> {
             onDismiss: _dismiss,
             onReturnToDefault: _returnToDefault,
             onCentreOnPost: _centreOnPost,
+            onBack: showsBack
+                ? () => ref.read(panelStackProvider.notifier).pop()
+                : null,
             // A lone post (single-member cluster, and the post-publish landing)
             // opens straight into the card/detail view, not the list.
             startInCardView: widget.memberIds.length == 1,

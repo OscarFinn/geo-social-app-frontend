@@ -78,12 +78,36 @@ void main() {
       expect(api.lastIds, hasLength(50));
     });
 
-    testWidgets('dismiss pops the panel stack', (tester) async {
+    testWidgets('dismiss collapses the whole panel stack, not just one level',
+        (tester) async {
       final c = await _pump(tester, [buildPost(id: 'p1')]);
+      c.read(panelStackProvider.notifier)
+        ..push(const FriendsEntry())
+        ..push(
+          const ClusterEntry(
+            seedId: 'p1',
+            memberIds: ['p1'],
+            lat: 51.5,
+            lng: -0.1,
+            seedLat: 51.5,
+            seedLng: -0.1,
+            openBin: 13,
+          ),
+        );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pumpAndSettle();
+
+      expect(c.read(panelStackProvider), isEmpty);
+    });
+
+    testWidgets('depth 1: no back arrow', (tester) async {
+      final c = await _pump(tester, [buildPost(id: 'p1'), buildPost(id: 'p2')]);
       c.read(panelStackProvider.notifier).push(
             const ClusterEntry(
-              seedId: 'p1',
-              memberIds: ['p1'],
+              seedId: 's',
+              memberIds: ['p1', 'p2'],
               lat: 51.5,
               lng: -0.1,
               seedLat: 51.5,
@@ -93,10 +117,33 @@ void main() {
           );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byIcon(Icons.close));
+      expect(find.byIcon(Icons.arrow_back), findsNothing);
+    });
+
+    testWidgets('depth 2: back arrow shown and pops one level (stack stays non-empty)',
+        (tester) async {
+      final c = await _pump(tester, [buildPost(id: 'p1'), buildPost(id: 'p2')]);
+      c.read(panelStackProvider.notifier)
+        ..push(const FriendsEntry())
+        ..push(
+          const ClusterEntry(
+            seedId: 's',
+            memberIds: ['p1', 'p2'],
+            lat: 51.5,
+            lng: -0.1,
+            seedLat: 51.5,
+            seedLng: -0.1,
+            openBin: 13,
+          ),
+        );
       await tester.pumpAndSettle();
 
-      expect(c.read(panelStackProvider), isEmpty);
+      expect(find.byIcon(Icons.arrow_back), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.pumpAndSettle();
+
+      expect(c.read(panelStackProvider), const [FriendsEntry()]);
     });
   });
 }

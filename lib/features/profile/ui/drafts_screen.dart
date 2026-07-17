@@ -5,7 +5,6 @@ import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import '../drafts_provider.dart';
 import 'package:geo_social/core/utils/time_utils.dart';
-import 'package:geo_social/core/navigation/panel_header.dart';
 import 'package:geo_social/core/navigation/panel_scaffold.dart';
 
 class DraftsScreen extends ConsumerWidget {
@@ -19,10 +18,7 @@ class DraftsScreen extends ConsumerWidget {
 
     return PanelScaffold(
       scrollController: scrollController,
-      header: PanelHeader(
-        title: 'Drafts',
-        onBack: () => ref.read(panelStackProvider.notifier).pop(),
-      ),
+      title: 'Drafts',
       slivers: [
         state.when(
           loading: () => const SliverFillRemaining(

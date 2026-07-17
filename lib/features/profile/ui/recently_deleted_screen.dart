@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import '../deleted_posts_provider.dart';
-import 'package:geo_social/core/navigation/panel_header.dart';
 import 'package:geo_social/core/navigation/panel_scaffold.dart';
 
 class RecentlyDeletedScreen extends ConsumerWidget {
@@ -17,10 +15,7 @@ class RecentlyDeletedScreen extends ConsumerWidget {
 
     return PanelScaffold(
       scrollController: scrollController,
-      header: PanelHeader(
-        title: 'Recently Deleted',
-        onBack: () => ref.read(panelStackProvider.notifier).pop(),
-      ),
+      title: 'Recently Deleted',
       slivers: [
         state.when(
           loading: () => const SliverFillRemaining(

@@ -224,12 +224,18 @@ void main() {
 
     testWidgets('back button pops the panel stack', (tester) async {
       final c = await _pump(tester, usersApi: _FakeUsersApi());
-      c.read(panelStackProvider.notifier).push(const UserSearchEntry());
+      // UserSearchEntry is only ever reached from FriendsEntry already on the
+      // stack, so depth is 2 — the back arrow appears at that depth and pops
+      // one level, back to Friends.
+      c.read(panelStackProvider.notifier)
+        ..push(const FriendsEntry())
+        ..push(const UserSearchEntry());
+      await tester.pump();
 
       await tester.tap(find.byIcon(Icons.arrow_back));
       await tester.pumpAndSettle();
 
-      expect(c.read(panelStackProvider), isEmpty);
+      expect(c.read(panelStackProvider), const [FriendsEntry()]);
     });
   });
 }

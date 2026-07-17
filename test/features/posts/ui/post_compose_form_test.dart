@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart' hide Visibility;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/features/posts/ui/post_compose_form.dart';
@@ -19,19 +20,21 @@ Future<void> _pump(
   VoidCallback? onRemovePhoto,
 }) =>
     tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: PostComposeForm(
-            media: const SizedBox(key: _mediaKey, height: 80),
-            initialBody: initialBody,
-            initialVisibility: initialVisibility,
-            onSaveDraft: onSaveDraft ?? (_, _) {},
-            onPublish: onPublish ?? (_, _) {},
-            onDiscard: onDiscard ?? () {},
-            isSubmitting: isSubmitting,
-            onCapturePhoto: onCapturePhoto,
-            hasPhoto: hasPhoto,
-            onRemovePhoto: onRemovePhoto,
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: PostComposeForm(
+              media: const SizedBox(key: _mediaKey, height: 80),
+              initialBody: initialBody,
+              initialVisibility: initialVisibility,
+              onSaveDraft: onSaveDraft ?? (_, _) {},
+              onPublish: onPublish ?? (_, _) {},
+              onDiscard: onDiscard ?? () {},
+              isSubmitting: isSubmitting,
+              onCapturePhoto: onCapturePhoto,
+              hasPhoto: hasPhoto,
+              onRemovePhoto: onRemovePhoto,
+            ),
           ),
         ),
       ),

@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:geo_social/core/navigation/panel_header.dart';
 import 'package:geo_social/core/navigation/panel_scaffold.dart';
-import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'auth_screen.dart';
 
 /// Panel content for [AuthGateEntry]. Rendered by map_screen's
@@ -31,9 +29,6 @@ class GuestGate extends ConsumerWidget {
 
     return PanelScaffold(
       scrollController: scrollController,
-      header: PanelHeader(
-        onClose: () => ref.read(panelStackProvider.notifier).pop(),
-      ),
       slivers: [
         SliverFillRemaining(
           hasScrollBody: false,

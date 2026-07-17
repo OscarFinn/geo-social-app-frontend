@@ -5,7 +5,6 @@ import '../friend_request_view.dart';
 import '../user_card.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import '../friend_graph_provider.dart';
-import 'package:geo_social/core/navigation/panel_header.dart';
 import 'package:geo_social/core/navigation/panel_scaffold.dart';
 
 class FriendsScreen extends ConsumerWidget {
@@ -19,15 +18,12 @@ class FriendsScreen extends ConsumerWidget {
 
     return PanelScaffold(
       scrollController: scrollController,
-      header: PanelHeader(
-        title: 'Friends',
-        onClose: () => ref.read(panelStackProvider.notifier).pop(),
-        trailing: IconButton(
-          icon: const Icon(Icons.person_search),
-          onPressed: () => ref
-              .read(panelStackProvider.notifier)
-              .push(const UserSearchEntry()),
-        ),
+      title: 'Friends',
+      trailing: IconButton(
+        icon: const Icon(Icons.person_search),
+        onPressed: () => ref
+            .read(panelStackProvider.notifier)
+            .push(const UserSearchEntry()),
       ),
       slivers: [
         ...graphAsync.when(

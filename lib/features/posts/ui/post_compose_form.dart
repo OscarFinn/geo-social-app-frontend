@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import 'package:geo_social/core/models/visibility.dart' as model;
-import 'package:geo_social/core/navigation/panel_header.dart';
 import 'package:geo_social/core/navigation/panel_scaffold.dart';
 import './visibility_selector.dart';
 
@@ -151,12 +150,22 @@ class _PostComposeFormState extends State<PostComposeForm> {
 
     return PanelScaffold(
       scrollController: widget.scrollController,
-      header: PanelHeader(
-        onClose: _confirmDiscard,
-        // Back returns to pin placement (create only); a draft's location is
-        // locked, so it has no adjust action and no leading button.
-        onBack: widget.onAdjustPin == null ? null : _handleAdjustPin,
-      ),
+      // Discard has its own confirm-if-changed guard (below), so it overrides
+      // the derived collapse-on-close — the final action still clears the
+      // whole surface, same as every other panel's X.
+      onClose: _confirmDiscard,
+      // Adjust-pin returns to pin placement (create only); a draft's location
+      // is locked, so it has no adjust action. PanelScaffold's back arrow is
+      // reserved for stack navigation, so this rides in the trailing slot
+      // instead (core/context.md's PanelHeader-leading-slot Todo covers giving
+      // it a proper leading position later).
+      trailing: widget.onAdjustPin == null
+          ? null
+          : IconButton(
+              icon: const Icon(Icons.push_pin),
+              tooltip: 'Adjust pin',
+              onPressed: _handleAdjustPin,
+            ),
       slivers: [
         SliverToBoxAdapter(
           child: Column(

@@ -13,6 +13,7 @@ class PostPanel extends StatefulWidget {
     required this.onDismiss,
     required this.onReturnToDefault,
     required this.onCentreOnPost,
+    this.onBack,
     this.onPostDeleted,
     this.onPostEdited,
     this.onAuthorTap,
@@ -24,6 +25,12 @@ class PostPanel extends StatefulWidget {
   final VoidCallback onDismiss;
   final VoidCallback onReturnToDefault;
   final void Function(Post post) onCentreOnPost;
+
+  /// Pops one level of the panel stack — the stack-back affordance (rendered
+  /// as [Icons.arrow_back]), distinct from the list⇄card toggle's own
+  /// back-to-list button. Null hides it (depth doesn't warrant a back arrow).
+  final VoidCallback? onBack;
+
   final void Function(String postId)? onPostDeleted;
   final void Function(Post post)? onPostEdited;
   final void Function(String userId)? onAuthorTap;
@@ -102,6 +109,7 @@ class _PostPanelState extends State<PostPanel> {
             total: widget.posts.length,
             onBackToList: _backToList,
             onDismiss: widget.onDismiss,
+            onBack: widget.onBack,
           ),
           if (widget.sectionHeader != null) ...[
             widget.sectionHeader!,
@@ -151,6 +159,7 @@ class _PanelHeader extends StatelessWidget {
     required this.total,
     required this.onBackToList,
     required this.onDismiss,
+    this.onBack,
   });
 
   final _PanelMode mode;
@@ -158,6 +167,7 @@ class _PanelHeader extends StatelessWidget {
   final int total;
   final VoidCallback onBackToList;
   final VoidCallback onDismiss;
+  final VoidCallback? onBack;
 
   @override
   Widget build(BuildContext context) {
@@ -165,10 +175,16 @@ class _PanelHeader extends StatelessWidget {
       children: [
         // No list to return to when there's a single post (e.g. a lone post or
         // the post-publish landing), so the list button and counter are hidden.
+        // That leading slot is then free for the stack-back arrow, when shown.
         if (mode == _PanelMode.card && total > 1)
           IconButton(
             icon: const Icon(Icons.list),
             onPressed: onBackToList,
+          )
+        else if (onBack != null)
+          IconButton(
+            icon: const Icon(Icons.arrow_back),
+            onPressed: onBack,
           )
         else
           const SizedBox(width: 48),
