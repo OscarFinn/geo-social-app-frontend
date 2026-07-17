@@ -7,13 +7,25 @@ import 'package:geolocator/geolocator.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:geo_social/core/codec/wire_types.dart';
 import 'package:geo_social/core/models/near_point_columns.dart';
-import 'package:geo_social/core/navigation/panel_height_provider.dart';
+import 'package:geo_social/core/models/post.dart';
+import 'package:geo_social/core/models/post_stats.dart';
+import 'package:geo_social/core/navigation/panel_detent_provider.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
+import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 import 'package:geo_social/core/location/location_provider.dart';
+import 'package:geo_social/core/network/health.dart';
 import 'package:geo_social/features/posts/create_post_provider.dart';
+import 'package:geo_social/features/posts/paged_posts_provider.dart';
 import 'package:geo_social/features/map/map_api.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
+import 'package:geo_social/features/map/map_focus_provider.dart';
 import 'package:geo_social/features/map/ui/map_screen.dart';
+import 'package:geo_social/features/social/friend_graph_provider.dart';
+import 'package:geo_social/features/social/friend_request_view.dart';
+import 'package:geo_social/features/social/relationship.dart';
+import 'package:geo_social/features/social/user_card.dart';
+import 'package:geo_social/features/social/user_profile.dart';
+import 'package:geo_social/features/social/user_profile_provider.dart';
 
 import '../../../support/fixtures.dart';
 
@@ -80,12 +92,81 @@ Position _pos(double lat, double lng) => Position(
       speedAccuracy: 0,
     );
 
+/// Resolves with no posts — enough for tests that push a [ClusterEntry] and
+/// only care about the map/panel-stack side effects, not cluster content.
+class _NullPagedPostsApi implements PagedPostsApi {
+  @override
+  Future<(List<Post>, Map<String, PostStats>)> getPostsByIds(
+    List<String> ids, {
+    required double lat,
+    required double lng,
+  }) async => (const <Post>[], const <String, PostStats>{});
+}
+
+/// Resolves immediately with an empty profile — [ProfileEntry] renders the
+/// "other user" view when no auth override is present (userId is ''), which
+/// hits this seam; without a fake the real dio client leaves timers pending.
+class _NullUsersApi implements UsersApi {
+  @override
+  Future<List<UserCard>> searchUsers(String q) async => [];
+
+  @override
+  Future<UserProfile> getUser(String id) async => UserProfile(
+    id: id,
+    username: 'user',
+    friendCount: 0,
+    postCount: 0,
+    createdAt: DateTime(2026, 1, 1),
+    relationship: Relationship.none,
+  );
+
+  @override
+  Future<(List<Post>, Map<String, PostStats>)> getUserPosts(
+    String id, {
+    required double lat,
+    required double lng,
+    int limit = 50,
+    int offset = 0,
+  }) async => (const <Post>[], const <String, PostStats>{});
+}
+
+/// Resolves with an empty friend graph — same seam as [_NullUsersApi], hit by
+/// [ProfileEntry]'s "other user" view via `friendGraphProvider`.
+class _NullFriendsApi implements FriendsApi {
+  @override
+  Future<List<UserCard>> getFriends() async => [];
+  @override
+  Future<List<FriendRequestView>> getIncoming() async => [];
+  @override
+  Future<List<FriendRequestView>> getOutgoing() async => [];
+  @override
+  Future<Relationship> sendRequest(String addresseeId) async =>
+      Relationship.requestSent;
+  @override
+  Future<void> acceptRequest(String requestId) async {}
+  @override
+  Future<void> deleteRequest(String requestId) async {}
+  @override
+  Future<void> removeFriend(String userId) async {}
+}
+
 // Returns a container with a fixed GPS position via the FAB seam and the stream.
 ProviderContainer _containerWithLocation(double lat, double lng) {
   final c = ProviderContainer(overrides: [
     getCurrentPositionProvider.overrideWithValue(() async => _pos(lat, lng)),
     locationProvider.overrideWith((ref) => Stream.value(_pos(lat, lng))),
     mapApiProvider.overrideWithValue(_NullMapApi()),
+    pagedPostsApiProvider.overrideWithValue(_NullPagedPostsApi()),
+    // A GPS stream value triggers a real sweep, which gates on a health probe
+    // — fake it so the sweep never reaches a real socket in these tests.
+    healthProbeProvider.overrideWithValue(
+      () async => (statusCode: 200, rttMs: 1.0),
+    ),
+    // Pushing ProfileEntry with no auth override renders the "other user"
+    // view (userId ''), which hits these seams — fake them so it never
+    // reaches a real dio client.
+    usersApiProvider.overrideWithValue(_NullUsersApi()),
+    friendsApiProvider.overrideWithValue(_NullFriendsApi()),
   ]);
   addTearDown(c.dispose);
   return c;
@@ -186,7 +267,7 @@ void main() {
               .push(const CreatePostEntry());
           await tester.pumpAndSettle();
 
-          expect(container.read(panelHeightProvider), PanelHeight.large);
+          expect(container.read(panelDetentProvider), PanelDetent.large);
           await _drainComposeForm(tester);
         },
       );
@@ -209,7 +290,7 @@ void main() {
           );
           await tester.pumpAndSettle();
 
-          expect(container.read(panelHeightProvider), PanelHeight.large);
+          expect(container.read(panelDetentProvider), PanelDetent.large);
           await _drainComposeForm(tester);
         },
       );
@@ -380,6 +461,80 @@ void main() {
           await _drainComposeForm(tester);
         },
       );
+    });
+
+    group('pop-refocus (docs/ux-guidelines.md §7)', () {
+      testWidgets(
+        'popping from a pushed profile back to a cluster re-applies the '
+        "cluster's seed focus",
+        (tester) async {
+          final container = _containerWithLocation(51.5, -0.1);
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const MaterialApp(home: MapScreen()),
+            ),
+          );
+          await tester.pump();
+
+          container.read(panelStackProvider.notifier).push(
+                const ClusterEntry(
+                  seedId: 'a',
+                  memberIds: ['a'],
+                  lat: 51.5,
+                  lng: -0.1,
+                  seedLat: 51.6,
+                  seedLng: -0.2,
+                  openBin: 13,
+                ),
+              );
+          await tester.pump();
+          expect(container.read(mapFocusProvider).lat, 51.6);
+          expect(container.read(mapFocusProvider).lng, -0.2);
+
+          container.read(panelStackProvider.notifier).push(const ProfileEntry());
+          await tester.pump();
+          expect(container.read(mapFocusProvider).lat, 51.5);
+          expect(container.read(mapFocusProvider).lng, -0.1);
+
+          container.read(panelStackProvider.notifier).pop();
+          await tester.pump();
+
+          expect(container.read(mapFocusProvider).lat, 51.6);
+          expect(container.read(mapFocusProvider).lng, -0.2);
+        },
+      );
+
+      testWidgets('popping the last panel entry clears map focus',
+          (tester) async {
+        final container = _containerWithLocation(51.5, -0.1);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(home: MapScreen()),
+          ),
+        );
+        await tester.pump();
+
+        container.read(panelStackProvider.notifier).push(
+              const ClusterEntry(
+                seedId: 'a',
+                memberIds: ['a'],
+                lat: 51.5,
+                lng: -0.1,
+                seedLat: 51.6,
+                seedLng: -0.2,
+                openBin: 13,
+              ),
+            );
+        await tester.pump();
+        expect(container.read(mapFocusProvider), isNot(MapFocus.empty));
+
+        container.read(panelStackProvider.notifier).pop();
+        await tester.pump();
+
+        expect(container.read(mapFocusProvider), MapFocus.empty);
+      });
     });
   });
 }

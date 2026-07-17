@@ -19,8 +19,9 @@ import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/core/location/location_provider.dart';
 import 'package:geo_social/core/auth/auth_provider.dart';
 import 'package:geo_social/core/utils/geo_utils.dart';
-import 'package:geo_social/core/navigation/panel_height_provider.dart';
+import 'package:geo_social/core/navigation/panel_detent_provider.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
+import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 import 'package:geo_social/core/navigation/panel_region.dart';
 import 'package:geo_social/core/media/image_urls.dart';
 import '../../camera/photo_capture.dart';
@@ -153,10 +154,20 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       return;
     }
 
-    for (final h in PanelHeight.values) {
-      if ((size - h.fraction).abs() < epsilon) {
-        ref.read(panelHeightProvider.notifier).settle(h);
-        _applyPanelInsets(h.fraction);
+    final stack = ref.read(panelStackProvider);
+    if (stack.isEmpty) return;
+    final policy = ref.read(panelUxPolicyProvider);
+    final screenHeight = MediaQuery.of(context).size.height;
+    final topInset = MediaQuery.of(context).padding.top;
+    for (final d in stack.last.supportedDetents) {
+      final fraction = policy.fractionFor(
+        d,
+        screenHeight: screenHeight,
+        topInset: topInset,
+      );
+      if ((size - fraction).abs() < epsilon) {
+        ref.read(panelDetentProvider.notifier).settle(d);
+        _applyPanelInsets(fraction);
         break;
       }
     }
@@ -171,27 +182,41 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     );
   }
 
-  Widget _buildDraggablePanel(PanelEntry top) {
-    final remembered = ref.read(panelHeightProvider);
-    final initialHeight = top.heightLocked
-        ? PanelHeight.large
-        : (top.honoursRememberedHeight &&
-                  top.supportedHeights.contains(remembered)
-              ? remembered
-              : top.initialHeight);
+  double _fractionForCurrentDetent() => ref
+      .read(panelUxPolicyProvider)
+      .fractionFor(
+        ref.read(panelDetentProvider),
+        screenHeight: MediaQuery.of(context).size.height,
+        topInset: MediaQuery.of(context).padding.top,
+      );
 
-    final midSnaps = top.supportedHeights
-        .where((h) => h != top.supportedHeights.last)
-        .map((h) => h.fraction)
+  Widget _buildDraggablePanel(PanelEntry top) {
+    final policy = ref.read(panelUxPolicyProvider);
+    final screenHeight = MediaQuery.of(context).size.height;
+    final topInset = MediaQuery.of(context).padding.top;
+    double fractionOf(PanelDetent d) => policy.fractionFor(
+      d,
+      screenHeight: screenHeight,
+      topInset: topInset,
+    );
+
+    final remembered = ref.read(panelDetentProvider);
+    final initialDetent = top.honoursRememberedDetent
+        ? policy.clampDetent(remembered, top.supportedDetents)
+        : top.initialDetent;
+
+    final snapSizes = top.supportedDetents
+        .where((d) => d != top.supportedDetents.last)
+        .map(fractionOf)
         .toList();
 
     return DraggableScrollableSheet(
       controller: _sheetController,
-      initialChildSize: initialHeight.fraction,
-      minChildSize: top.heightLocked ? PanelHeight.large.fraction : 0.0,
-      maxChildSize: PanelHeight.large.fraction,
-      snap: !top.heightLocked,
-      snapSizes: midSnaps,
+      initialChildSize: fractionOf(initialDetent),
+      minChildSize: 0.0,
+      maxChildSize: fractionOf(top.supportedDetents.last),
+      snap: true,
+      snapSizes: snapSizes,
       builder: (_, scrollController) =>
           PanelRegion(scrollController: scrollController, builder: _panelEntry),
     );
@@ -710,10 +735,13 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     ref.read(panelStackProvider.notifier).pop();
   }
 
-  // Cancel / discard: clear provider state and pop any open panel.
+  // Cancel / discard: clear provider state and close the whole surface. Used
+  // both by the pre-compose cancel button (stack empty, a no-op collapse) and
+  // by compose's discard (X always clears the whole stack — docs/ux-guidelines
+  // §5 — so an edit-draft discard lands on browse, not back on Drafts).
   void _cancelCreate() {
     ref.read(createPostProvider.notifier).cancel();
-    ref.read(panelStackProvider.notifier).pop();
+    ref.read(panelStackProvider.notifier).collapse();
     setState(() {
       _placed = false;
       _dragging = false;
@@ -725,6 +753,32 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final ok = await requireAuth(ref, reason: 'view your profile');
     if (ok && mounted)
       ref.read(panelStackProvider.notifier).push(const ProfileEntry());
+  }
+
+  // Camera focal point for the entry revealed on top of the stack — shared by
+  // the push and pop branches of the panel-stack listener so the mapping
+  // can't drift between the two.
+  void _applyRevealedFocus(PanelEntry entry) {
+    switch (entry) {
+      case ClusterEntry(:final seedLat, :final seedLng):
+        ref.read(mapFocusProvider.notifier).centreOnPosition(seedLat, seedLng);
+      case ProfileEntry() || UserProfileEntry():
+        final pos = ref.read(locationProvider).value;
+        if (pos != null) {
+          ref
+              .read(mapFocusProvider.notifier)
+              .centreOnPosition(pos.latitude, pos.longitude);
+        }
+      case AuthGateEntry() ||
+          FriendsEntry() ||
+          DraftsEntry() ||
+          RecentlyDeletedEntry() ||
+          EditProfileEntry() ||
+          UserSearchEntry():
+        ref.read(mapFocusProvider.notifier).clear();
+      case CreatePostEntry():
+        break; // director drives the pin/compose camera; no focal point here
+    }
   }
 
   // ── Build ──────────────────────────────────────────────────────────────────
@@ -806,7 +860,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           director.focalLng != null &&
           (director.focalLat != prev?.focalLat ||
               director.focalLng != prev?.focalLng)) {
-        _applyPanelInsets(ref.read(panelHeightProvider).fraction);
+        _applyPanelInsets(_fractionForCurrentDetent());
         _controller?.animateCamera(
           CameraUpdate.newLatLng(
             LatLng(director.focalLat!, director.focalLng!),
@@ -861,54 +915,51 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       }
     });
 
+    // Camera choreography (docs/ux-guidelines.md §7): a push applies the new
+    // top's focal point; a pop re-applies the *revealed* entry's focal point
+    // (drilling out must land back where that level was looking) and popping
+    // to empty clears focus entirely. Only push settles the sheet to the
+    // entry's own detent — a pop reveals an entry that's already showing at
+    // whatever detent it was left at.
     ref.listen(panelStackProvider.select((s) => s.length), (prev, curr) {
-      if (curr <= (prev ?? 0)) return;
+      final prevLength = prev ?? 0;
+      if (curr == prevLength) return;
       final stack = ref.read(panelStackProvider);
-      if (stack.isEmpty) return;
-      final top = stack.last;
 
-      switch (top) {
-        case ClusterEntry(:final seedLat, :final seedLng):
-          ref
-              .read(mapFocusProvider.notifier)
-              .centreOnPosition(seedLat, seedLng);
-        case ProfileEntry() || UserProfileEntry():
-          final pos = ref.read(locationProvider).value;
-          if (pos != null) {
-            ref
-                .read(mapFocusProvider.notifier)
-                .centreOnPosition(pos.latitude, pos.longitude);
-          }
-        case AuthGateEntry():
+      if (curr < prevLength) {
+        if (stack.isEmpty) {
           ref.read(mapFocusProvider.notifier).clear();
-        case FriendsEntry() ||
-            DraftsEntry() ||
-            RecentlyDeletedEntry() ||
-            EditProfileEntry() ||
-            UserSearchEntry():
-          ref.read(mapFocusProvider.notifier).clear();
-        case CreatePostEntry(:final draft) when draft != null:
-          // Edit-draft: seed provider; director picks up focal from createPost coords.
-          ref.read(createPostProvider.notifier).beginEdit(draft);
-        case CreatePostEntry():
-          break; // fresh create: active already via _beginPlacement / _onPinFabTap
+        } else {
+          _applyRevealedFocus(stack.last);
+        }
+        return;
       }
 
-      if (top.heightLocked) return;
-      final remembered = ref.read(panelHeightProvider);
-      final target =
-          top.honoursRememberedHeight &&
-              top.supportedHeights.contains(remembered)
-          ? remembered
-          : top.initialHeight;
+      if (stack.isEmpty) return;
+      final top = stack.last;
+      if (top case CreatePostEntry(:final draft) when draft != null) {
+        // Edit-draft: seed provider; director picks up focal from createPost coords.
+        ref.read(createPostProvider.notifier).beginEdit(draft);
+      }
+      _applyRevealedFocus(top);
+
+      final policy = ref.read(panelUxPolicyProvider);
+      final remembered = ref.read(panelDetentProvider);
+      final target = top.honoursRememberedDetent
+          ? policy.clampDetent(remembered, top.supportedDetents)
+          : top.initialDetent;
       if (_sheetController.isAttached) {
         _sheetController.animateTo(
-          target.fraction,
+          policy.fractionFor(
+            target,
+            screenHeight: MediaQuery.of(context).size.height,
+            topInset: MediaQuery.of(context).padding.top,
+          ),
           duration: const Duration(milliseconds: 250),
           curve: Curves.easeOut,
         );
       }
-      ref.read(panelHeightProvider.notifier).settle(target);
+      ref.read(panelDetentProvider.notifier).settle(target);
     });
 
     ref.listen(panelStackProvider.select((s) => s.isEmpty), (_, isEmpty) {
