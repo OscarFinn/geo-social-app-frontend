@@ -1,0 +1,110 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+/// Who owns attention while a panel is up. Detents are band contracts — each
+/// is defined by what must remain visible above the sheet (see
+/// `docs/ux-guidelines.md` §3); the fraction is a derived tunable owned by
+/// [PanelUxPolicy], never by this enum.
+enum PanelDetent {
+  /// Attention shared: the map band above the sheet stays genuinely usable.
+  medium,
+
+  /// Panel owns attention: the map is a context strip keeping the focal
+  /// cluster legible.
+  large,
+
+  /// Reading: the map band is zero; the sheet rises to the top safe-area
+  /// inset but stays a sheet. Post-detail content only.
+  full,
+}
+
+/// What a panel is about, spatially — declared per entry, interpreted by the
+/// policy and the map director.
+enum AnchorMode {
+  /// No spatial subject (friends, drafts, search): the map stays plain browse.
+  free,
+
+  /// About a place: the camera centres the entry's focal point in the band.
+  anchored,
+
+  /// The surface redefines the map as a diagram for its flow (cluster drill,
+  /// compose pin): the camera is part of the diagram, pan is meaningless.
+  scene,
+}
+
+/// Where the remembered detent applies when a new entry opens.
+enum DetentMemoryScope { global, perEntryType }
+
+/// The app-wide interaction contract for panels — the single source of truth
+/// described in `docs/ux-guidelines.md`. Cross-surface rules only: anything
+/// true of a single entry is a fact declared on that entry, not a field here.
+/// All values are constructor-settable tunables; tests inject explicit ones.
+class PanelUxPolicy {
+  const PanelUxPolicy({
+    this.mediumFraction = 0.5,
+    this.largeFraction = 0.75,
+    this.backButtonMinDepth = 2,
+    this.showGrabber = true,
+    this.panLiveDetents = const {PanelDetent.medium},
+    this.mapTapYieldTarget = PanelDetent.medium,
+    this.detentMemory = DetentMemoryScope.global,
+  });
+
+  /// Sheet fraction at [PanelDetent.medium] — the "map band stays usable"
+  /// contract, ≈ half the screen.
+  final double mediumFraction;
+
+  /// Sheet fraction at [PanelDetent.large] — the "map is a context strip"
+  /// contract, ≈ a quarter-screen strip left visible.
+  final double largeFraction;
+
+  /// Stack depth at which the floating back button appears.
+  final int backButtonMinDepth;
+
+  /// Whether the grabber pill renders at the sheet's top edge.
+  final bool showGrabber;
+
+  /// Detents at which map pan/zoom gestures stay live on free/anchored
+  /// surfaces. Scene surfaces disable pan at every detent regardless.
+  final Set<PanelDetent> panLiveDetents;
+
+  /// Where a map tap sends the sheet when tapped at a detent whose gestures
+  /// are not live — the yielding law's landing detent.
+  final PanelDetent mapTapYieldTarget;
+
+  final DetentMemoryScope detentMemory;
+
+  /// Resolves a detent to a sheet fraction. [PanelDetent.full] is not a fixed
+  /// fraction but "screen minus the top safe-area inset", so it needs the
+  /// current geometry.
+  double fractionFor(
+    PanelDetent detent, {
+    required double screenHeight,
+    required double topInset,
+  }) => switch (detent) {
+    PanelDetent.medium => mediumFraction,
+    PanelDetent.large => largeFraction,
+    PanelDetent.full => (screenHeight - topInset) / screenHeight,
+  };
+
+  bool showsBack(int stackDepth) => stackDepth >= backButtonMinDepth;
+
+  /// Clamps a remembered detent to an entry's supported set: kept when
+  /// supported, otherwise the nearest supported detent below it, otherwise
+  /// the smallest supported (so full-detent reading never leaks into a
+  /// cluster list, and a too-small memory rises to the entry's floor).
+  PanelDetent clampDetent(
+    PanelDetent remembered,
+    List<PanelDetent> supported,
+  ) {
+    assert(supported.isNotEmpty);
+    if (supported.contains(remembered)) return remembered;
+    final below = supported.where((d) => d.index < remembered.index);
+    if (below.isNotEmpty) return below.last;
+    return supported.first;
+  }
+}
+
+final panelUxPolicyProvider = Provider<PanelUxPolicy>(
+  (_) => const PanelUxPolicy(),
+  name: 'panelUxPolicy',
+);
