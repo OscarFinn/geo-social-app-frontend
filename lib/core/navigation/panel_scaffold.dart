@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:geo_social/core/navigation/panel_header.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 
@@ -16,10 +15,14 @@ import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 /// teardown (e.g. a discard-confirmation guard) — even then, the navigation
 /// action it eventually takes should still clear the whole surface.
 ///
-/// Renders a single [CustomScrollView] driven by [scrollController] (the DSS
-/// controller threaded in via the panel entry). The header is pinned via
-/// [SliverPersistentHeader] so it stays on screen as the list scrolls.
-/// [slivers] are the screen's content.
+/// No structural header bar (docs/ux-guidelines.md §6): content bleeds flush
+/// to the sheet edges in a single [CustomScrollView] driven by
+/// [scrollController] (the DSS controller threaded in via the panel entry),
+/// and chrome floats over it as a separate layer — back/close are scrim
+/// circles, not a pinned bar. [title], when given, is content: it is
+/// prepended as the first sliver with top padding that clears the floating
+/// chrome row, and scrolls away with the rest of [slivers] like any other
+/// content.
 ///
 /// [AlwaysScrollableScrollPhysics] ensures the sheet is draggable even when
 /// content doesn't overflow — short lists and empty states can still be swiped
@@ -43,64 +46,95 @@ class PanelScaffold extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final depth = ref.watch(panelStackProvider.select((s) => s.length));
-    final policy = ref.watch(panelUxPolicyProvider);
     final stack = ref.read(panelStackProvider.notifier);
-
-    final header = PanelHeader(
-      title: title,
-      trailing: trailing,
-      onBack: policy.showsBack(depth) ? stack.pop : null,
-      onClose: onClose ?? stack.collapse,
-    );
+    final policy = ref.watch(panelUxPolicyProvider);
+    final showsBack = policy.showsBack(depth);
+    final close = onClose ?? stack.collapse;
 
     return Material(
       color: Theme.of(context).colorScheme.surface,
-      child: CustomScrollView(
-        controller: scrollController,
-        physics: const AlwaysScrollableScrollPhysics(),
-        slivers: [
-          SliverPersistentHeader(
-            pinned: true,
-            delegate: _HeaderDelegate(
-              child: header,
-              height: 56.0,
-              color: Theme.of(context).colorScheme.surface,
+      child: Stack(
+        children: [
+          CustomScrollView(
+            controller: scrollController,
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              if (title != null)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 56, 16, 8),
+                    child: Text(
+                      title!,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                ),
+              ...slivers,
+            ],
+          ),
+          if (showsBack)
+            Positioned(
+              top: 8,
+              left: 8,
+              child: PanelChromeButton(
+                key: const Key('panel-chrome-back'),
+                icon: Icons.arrow_back,
+                onPressed: stack.pop,
+              ),
+            ),
+          Positioned(
+            top: 8,
+            right: 8,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ?trailing,
+                PanelChromeButton(
+                  key: const Key('panel-chrome-close'),
+                  icon: Icons.close,
+                  onPressed: close,
+                ),
+              ],
             ),
           ),
-          ...slivers,
         ],
       ),
     );
   }
 }
 
-class _HeaderDelegate extends SliverPersistentHeaderDelegate {
-  const _HeaderDelegate({
-    required this.child,
-    required this.height,
-    required this.color,
+/// The floating scrim-circle chrome vocabulary (docs/ux-guidelines.md §6): a
+/// translucent circle over content, standing in for the structural header
+/// bars this app doesn't use. Shared by non-scaffold panels (cluster/detail
+/// reuse it next).
+class PanelChromeButton extends ConsumerWidget {
+  const PanelChromeButton({
+    super.key,
+    required this.icon,
+    required this.onPressed,
+    this.tooltip,
   });
 
-  final Widget child;
-  final double height;
-  final Color color;
+  final IconData icon;
+  final VoidCallback onPressed;
+  final String? tooltip;
 
   @override
-  double get minExtent => height;
-
-  @override
-  double get maxExtent => height;
-
-  @override
-  Widget build(
-    BuildContext context,
-    double shrinkOffset,
-    bool overlapsContent,
-  ) {
-    return SizedBox.expand(child: ColoredBox(color: color, child: child));
+  Widget build(BuildContext context, WidgetRef ref) {
+    final policy = ref.watch(panelUxPolicyProvider);
+    final button = Material(
+      color: Colors.black.withValues(alpha: policy.chromeScrimOpacity),
+      shape: const CircleBorder(),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onPressed,
+        child: SizedBox(
+          width: 40,
+          height: 40,
+          child: Icon(icon, color: Colors.white),
+        ),
+      ),
+    );
+    return tooltip == null ? button : Tooltip(message: tooltip!, child: button);
   }
-
-  @override
-  bool shouldRebuild(_HeaderDelegate old) =>
-      old.child != child || old.height != height || old.color != color;
 }

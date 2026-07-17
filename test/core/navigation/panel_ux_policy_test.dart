@@ -133,6 +133,13 @@ void main() {
     });
   });
 
+  group('PanelUxPolicy.chromeScrimOpacity', () {
+    test('is constructor-settable', () {
+      const policy = PanelUxPolicy(chromeScrimOpacity: 0.6);
+      expect(policy.chromeScrimOpacity, 0.6);
+    });
+  });
+
   group('PanelUxPolicy.mapTapYield', () {
     test('scene never yields, at every detent', () {
       const policy = PanelUxPolicy();

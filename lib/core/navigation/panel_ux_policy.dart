@@ -47,6 +47,7 @@ class PanelUxPolicy {
     this.panLiveDetents = const {PanelDetent.medium},
     this.mapTapYieldTarget = PanelDetent.medium,
     this.detentMemory = DetentMemoryScope.global,
+    this.chromeScrimOpacity = 0.4,
   });
 
   /// Sheet fraction at [PanelDetent.medium] — the "map band stays usable"
@@ -72,6 +73,10 @@ class PanelUxPolicy {
   final PanelDetent mapTapYieldTarget;
 
   final DetentMemoryScope detentMemory;
+
+  /// Fill opacity of floating chrome circles — the §6 scrim treatment, tuned
+  /// on device over photos.
+  final double chromeScrimOpacity;
 
   /// Resolves a detent to a sheet fraction. [PanelDetent.full] is not a fixed
   /// fraction but "screen minus the top safe-area inset", so it needs the

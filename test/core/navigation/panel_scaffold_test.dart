@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/navigation/panel_scaffold.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
+import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 
 Future<ProviderContainer> _pump(
   WidgetTester tester,
@@ -82,12 +83,12 @@ void main() {
       expect(controller.hasClients, isTrue);
     });
 
-    testWidgets('header stays visible after scrolling list (pinned)',
+    testWidgets('title scrolls away with content (no structural header bar)',
         (tester) async {
       await _pump(
         tester,
         PanelScaffold(
-          title: 'Pinned Header',
+          title: 'Scrolling Header',
           slivers: [
             SliverList.builder(
               itemCount: 50,
@@ -100,7 +101,19 @@ void main() {
       await tester.drag(find.text('Item 0'), const Offset(0, -400));
       await tester.pumpAndSettle();
 
-      expect(find.text('Pinned Header'), findsOneWidget);
+      expect(find.text('Scrolling Header'), findsNothing);
+    });
+
+    testWidgets('title sits below the floating chrome row', (tester) async {
+      await _pump(
+        tester,
+        const PanelScaffold(title: 'Test Header', slivers: []),
+      );
+
+      final titleTop = tester.getTopLeft(find.text('Test Header')).dy;
+      // Chrome circles are positioned 8 from the top with a 40 tap target;
+      // the title's top padding must clear that row entirely.
+      expect(titleTop, greaterThanOrEqualTo(8 + 40));
     });
 
     // ── Chrome derivation (docs/ux-guidelines.md §5) ──────────────────────────
@@ -166,6 +179,58 @@ void main() {
       // The override takes over the navigation action entirely — the stack
       // is untouched unless the override itself clears it.
       expect(c.read(panelStackProvider), const [FriendsEntry()]);
+    });
+
+    testWidgets('close chrome key is always present; back chrome key is not '
+        'present below back-shown depth', (tester) async {
+      await _pump(
+        tester,
+        const PanelScaffold(slivers: []),
+        seedStack: const [FriendsEntry()],
+      );
+
+      expect(find.byKey(const Key('panel-chrome-close')), findsOneWidget);
+      expect(find.byKey(const Key('panel-chrome-back')), findsNothing);
+    });
+
+    testWidgets('back chrome key appears alongside close at back-shown depth',
+        (tester) async {
+      await _pump(
+        tester,
+        const PanelScaffold(slivers: []),
+        seedStack: const [FriendsEntry(), UserSearchEntry()],
+      );
+
+      expect(find.byKey(const Key('panel-chrome-close')), findsOneWidget);
+      expect(find.byKey(const Key('panel-chrome-back')), findsOneWidget);
+    });
+  });
+
+  group('PanelChromeButton', () {
+    testWidgets('fills with the policy-injected scrim opacity', (tester) async {
+      const policy = PanelUxPolicy(chromeScrimOpacity: 0.7);
+      final container = ProviderContainer(
+        overrides: [panelUxPolicyProvider.overrideWithValue(policy)],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: PanelScaffold(slivers: [])),
+        ),
+      );
+
+      final material = tester.widget<Material>(
+        find
+            .descendant(
+              of: find.byKey(const Key('panel-chrome-close')),
+              matching: find.byType(Material),
+            )
+            .first,
+      );
+
+      expect(material.color, Colors.black.withValues(alpha: 0.7));
     });
   });
 }
