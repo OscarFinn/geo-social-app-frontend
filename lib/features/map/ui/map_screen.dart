@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/material.dart' hide Visibility;
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
@@ -146,13 +147,31 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     super.dispose();
   }
 
+  // The sheet controller notifies during layout when the sheet rebuilds with
+  // a new initial size (any panel push/pop/replace does this), and provider
+  // writes are illegal mid-build — so writes triggered by size changes are
+  // deferred to end-of-frame unless the scheduler is already idle.
+  void _writeOutsideBuild(VoidCallback write) {
+    final phase = SchedulerBinding.instance.schedulerPhase;
+    if (phase == SchedulerPhase.idle ||
+        phase == SchedulerPhase.postFrameCallbacks) {
+      write();
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) write();
+    });
+  }
+
   void _onSheetSizeChanged() {
     if (!_sheetController.isAttached) return;
     final size = _sheetController.size;
     const epsilon = 0.003;
 
     if (size < epsilon) {
-      ref.read(panelStackProvider.notifier).collapse();
+      _writeOutsideBuild(
+        () => ref.read(panelStackProvider.notifier).collapse(),
+      );
       return;
     }
 
@@ -168,7 +187,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         topInset: topInset,
       );
       if ((size - fraction).abs() < epsilon) {
-        ref.read(panelDetentProvider.notifier).settle(d);
+        _writeOutsideBuild(
+          () => ref.read(panelDetentProvider.notifier).settle(d),
+        );
         _applyPanelInsets(fraction);
         break;
       }
