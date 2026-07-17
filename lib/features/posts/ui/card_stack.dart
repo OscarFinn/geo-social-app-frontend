@@ -7,7 +7,6 @@ class CardStackController {
 
   void next() => _state?._next();
   void previous() => _state?._previous();
-  void dismiss() => _state?._dismiss();
 }
 
 class CardStack extends StatefulWidget {
@@ -15,22 +14,28 @@ class CardStack extends StatefulWidget {
     super.key,
     required this.posts,
     required this.controller,
-    required this.onDismiss,
     this.onCardChanged,
     this.onPostDeleted,
     this.onPostEdited,
     this.onAuthorTap,
+    this.scrollController,
+    this.physics,
     this.initialIndex = 0,
   });
 
   final List<Post> posts;
   final CardStackController controller;
   final int initialIndex;
-  final VoidCallback onDismiss;
   final void Function(int index)? onCardChanged;
   final void Function(String postId)? onPostDeleted;
   final void Function(Post post)? onPostEdited;
   final void Function(String userId)? onAuthorTap;
+
+  /// Sheet controller for the scroll-edge handoff, attached to the visible
+  /// card's body only — a controller must never hold two scroll positions,
+  /// and the fan-out cards behind the top one are decorative and empty.
+  final ScrollController? scrollController;
+  final ScrollPhysics? physics;
 
   @override
   State<CardStack> createState() => _CardStackState();
@@ -74,16 +79,11 @@ class _CardStackState extends State<CardStack> {
     }
   }
 
-  void _dismiss() => widget.onDismiss();
-
   @override
   Widget build(BuildContext context) {
+    // Horizontal paging only: vertical drags belong to the card body's
+    // scrollable, which hands top-edge drags to the enclosing sheet.
     return GestureDetector(
-      onVerticalDragEnd: (details) {
-        if (details.primaryVelocity != null && details.primaryVelocity! > 0) {
-          _dismiss();
-        }
-      },
       onHorizontalDragEnd: (details) {
         if (details.primaryVelocity != null) {
           if (details.primaryVelocity! < 0) _next();
@@ -96,6 +96,8 @@ class _CardStackState extends State<CardStack> {
         onPostDeleted: widget.onPostDeleted,
         onPostEdited: widget.onPostEdited,
         onAuthorTap: widget.onAuthorTap,
+        scrollController: widget.scrollController,
+        physics: widget.physics,
       ),
     );
   }
@@ -108,6 +110,8 @@ class _CardStackLayout extends StatelessWidget {
     this.onPostDeleted,
     this.onPostEdited,
     this.onAuthorTap,
+    this.scrollController,
+    this.physics,
   });
 
   final List<Post> posts;
@@ -115,6 +119,8 @@ class _CardStackLayout extends StatelessWidget {
   final void Function(String postId)? onPostDeleted;
   final void Function(Post post)? onPostEdited;
   final void Function(String userId)? onAuthorTap;
+  final ScrollController? scrollController;
+  final ScrollPhysics? physics;
 
   @override
   Widget build(BuildContext context) {
@@ -133,6 +139,8 @@ class _CardStackLayout extends StatelessWidget {
             onDeleted: onPostDeleted,
             onEdited: onPostEdited,
             onAuthorTap: onAuthorTap,
+            scrollController: scrollController,
+            physics: physics,
           ),
         ),
       ],

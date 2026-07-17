@@ -39,6 +39,7 @@ Future<void> _pump(
   WidgetTester tester,
   PostStats stats, {
   void Function(String userId)? onAuthorTap,
+  ScrollController? scrollController,
 }) async {
   final container = ProviderContainer(overrides: [
     commentsApiProvider.overrideWithValue(_FakeCommentsApi()),
@@ -48,7 +49,13 @@ Future<void> _pump(
   await tester.pumpWidget(UncontrolledProviderScope(
     container: container,
     child: MaterialApp(
-      home: Scaffold(body: PostCard(post: _post, onAuthorTap: onAuthorTap)),
+      home: Scaffold(
+        body: PostCard(
+          post: _post,
+          onAuthorTap: onAuthorTap,
+          scrollController: scrollController,
+        ),
+      ),
     ),
   ));
   await tester.pumpAndSettle();
@@ -94,6 +101,14 @@ void main() {
       await _pump(tester, _stats(userVote: 'down'));
       expect(_iconColor(tester, const Key('downvote-button')), isNotNull);
       expect(_iconColor(tester, const Key('upvote-button')), isNull);
+    });
+
+    testWidgets('a provided scrollController attaches to the card body',
+        (tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await _pump(tester, _stats(), scrollController: controller);
+      expect(controller.hasClients, isTrue);
     });
   });
 }

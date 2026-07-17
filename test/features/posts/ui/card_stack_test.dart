@@ -27,16 +27,16 @@ void main() {
       testWidgets('when rendered, then the first post is visible',
           (tester) async {
         final controller = CardStackController();
-        await tester.pumpWidget(_wrap(CardStack(
-            posts: _posts(3), controller: controller, onDismiss: () {})));
+        await tester.pumpWidget(
+            _wrap(CardStack(posts: _posts(3), controller: controller)));
         expect(find.text('post body 0'), findsOneWidget);
       });
 
       testWidgets('when navigated forward, then the next post is visible',
           (tester) async {
         final controller = CardStackController();
-        await tester.pumpWidget(_wrap(CardStack(
-            posts: _posts(3), controller: controller, onDismiss: () {})));
+        await tester.pumpWidget(
+            _wrap(CardStack(posts: _posts(3), controller: controller)));
         controller.next();
         await tester.pump();
         expect(find.text('post body 1'), findsOneWidget);
@@ -46,8 +46,8 @@ void main() {
           'when navigated forward then back, then the first post is visible',
           (tester) async {
         final controller = CardStackController();
-        await tester.pumpWidget(_wrap(CardStack(
-            posts: _posts(3), controller: controller, onDismiss: () {})));
+        await tester.pumpWidget(
+            _wrap(CardStack(posts: _posts(3), controller: controller)));
         controller.next();
         await tester.pump();
         controller.previous();
@@ -60,8 +60,8 @@ void main() {
       testWidgets('when navigated forward, then the same post remains visible',
           (tester) async {
         final controller = CardStackController();
-        await tester.pumpWidget(_wrap(CardStack(
-            posts: _posts(1), controller: controller, onDismiss: () {})));
+        await tester.pumpWidget(
+            _wrap(CardStack(posts: _posts(1), controller: controller)));
         controller.next();
         await tester.pump();
         expect(find.text('post body 0'), findsOneWidget);
@@ -72,8 +72,8 @@ void main() {
       testWidgets('when navigated forward, then the last post remains visible',
           (tester) async {
         final controller = CardStackController();
-        await tester.pumpWidget(_wrap(CardStack(
-            posts: _posts(2), controller: controller, onDismiss: () {})));
+        await tester.pumpWidget(
+            _wrap(CardStack(posts: _posts(2), controller: controller)));
         controller.next();
         await tester.pump();
         controller.next();
@@ -86,26 +86,52 @@ void main() {
       testWidgets('when navigated back, then the first post remains visible',
           (tester) async {
         final controller = CardStackController();
-        await tester.pumpWidget(_wrap(CardStack(
-            posts: _posts(3), controller: controller, onDismiss: () {})));
+        await tester.pumpWidget(
+            _wrap(CardStack(posts: _posts(3), controller: controller)));
         controller.previous();
         await tester.pump();
         expect(find.text('post body 0'), findsOneWidget);
       });
     });
 
-    group('given the stack is visible', () {
-      testWidgets('when dismissed, then onDismiss is called', (tester) async {
-        var dismissed = false;
+    group('given a horizontal swipe', () {
+      testWidgets('when flung left, then the next post is visible',
+          (tester) async {
         final controller = CardStackController();
-        await tester.pumpWidget(_wrap(CardStack(
-          posts: _posts(1),
-          controller: controller,
-          onDismiss: () => dismissed = true,
-        )));
-        controller.dismiss();
+        await tester.pumpWidget(
+            _wrap(CardStack(posts: _posts(3), controller: controller)));
+        await tester.fling(
+            find.text('post body 0'), const Offset(-300, 0), 1000);
         await tester.pump();
-        expect(dismissed, isTrue);
+        expect(find.text('post body 1'), findsOneWidget);
+      });
+    });
+
+    group('given a vertical swipe down', () {
+      testWidgets('when flung down, then the current post stays visible',
+          (tester) async {
+        final controller = CardStackController();
+        await tester.pumpWidget(
+            _wrap(CardStack(posts: _posts(2), controller: controller)));
+        await tester.fling(
+            find.byIcon(Icons.send), const Offset(0, 300), 1000);
+        await tester.pump();
+        expect(find.text('post body 0'), findsOneWidget);
+      });
+    });
+
+    group('given a shared sheet scroll controller', () {
+      testWidgets('it attaches to the visible card body only', (tester) async {
+        final controller = CardStackController();
+        final sheetController = ScrollController();
+        addTearDown(sheetController.dispose);
+        await tester.pumpWidget(_wrap(CardStack(
+          posts: _posts(3),
+          controller: controller,
+          scrollController: sheetController,
+        )));
+        expect(sheetController.hasClients, isTrue);
+        expect(sheetController.positions, hasLength(1));
       });
     });
   });

@@ -9,6 +9,7 @@ class PostList extends StatelessWidget {
     required this.posts,
     required this.scrollController,
     required this.onTap,
+    this.physics,
     this.onPostDeleted,
     this.onPostEdited,
     this.onAuthorTap,
@@ -17,6 +18,7 @@ class PostList extends StatelessWidget {
   final List<Post> posts;
   final ScrollController scrollController;
   final void Function(int index) onTap;
+  final ScrollPhysics? physics;
   final void Function(String postId)? onPostDeleted;
   final void Function(Post post)? onPostEdited;
   final void Function(String userId)? onAuthorTap;
@@ -25,6 +27,7 @@ class PostList extends StatelessWidget {
   Widget build(BuildContext context) {
     return ListView.separated(
       controller: scrollController,
+      physics: physics,
       padding: EdgeInsets.zero,
       itemCount: posts.length,
       separatorBuilder: (_, _) => const Divider(height: 1),

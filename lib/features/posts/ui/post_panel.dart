@@ -19,6 +19,7 @@ class PostPanel extends StatefulWidget {
     this.onAuthorTap,
     this.sectionHeader,
     this.startInCardView = false,
+    this.scrollController,
   });
 
   final List<Post> posts;
@@ -40,6 +41,11 @@ class PostPanel extends StatefulWidget {
   // on the new post at index 0) instead of the default list view.
   final bool startInCardView;
 
+  /// The enclosing sheet's controller (scroll-edge handoff): whichever mode is
+  /// visible drives its scrollable with it, so dragging content at its top
+  /// edge moves the sheet. Null when the panel is not hosted in a sheet.
+  final ScrollController? scrollController;
+
   @override
   State<PostPanel> createState() => _PostPanelState();
 }
@@ -48,10 +54,15 @@ class _PostPanelState extends State<PostPanel> {
   late _PanelMode _mode =
       widget.startInCardView ? _PanelMode.card : _PanelMode.list;
   int _cardIndex = 0;
-  final _scrollController = ScrollController();
+  final _fallbackController = ScrollController();
   final _stackController = CardStackController();
 
   static const _kEstimatedItemHeight = 72.0;
+
+  /// List and card modes swap in the tree, so sharing one controller between
+  /// them never double-attaches it.
+  ScrollController get _scrollController =>
+      widget.scrollController ?? _fallbackController;
 
   @override
   void didUpdateWidget(PostPanel old) {
@@ -67,7 +78,7 @@ class _PostPanelState extends State<PostPanel> {
 
   @override
   void dispose() {
-    _scrollController.dispose();
+    _fallbackController.dispose();
     super.dispose();
   }
 
@@ -118,32 +129,37 @@ class _PostPanelState extends State<PostPanel> {
           Expanded(
             child: _mode == _PanelMode.list
                 ? widget.posts.isEmpty
-                    ? const Center(child: Text('No posts here'))
-                    : GestureDetector(
-                        onVerticalDragEnd: (details) {
-                          if (details.primaryVelocity != null &&
-                              details.primaryVelocity! > 0) {
-                            widget.onDismiss();
-                          }
-                        },
-                        child: PostList(
-                          posts: widget.posts,
-                          scrollController: _scrollController,
-                          onTap: _openCard,
-                          onPostDeleted: widget.onPostDeleted,
-                          onPostEdited: widget.onPostEdited,
-                          onAuthorTap: widget.onAuthorTap,
-                        ),
+                    // Even the empty state is a scrollable so the sheet stays
+                    // draggable through the scroll-edge handoff.
+                    ? CustomScrollView(
+                        controller: _scrollController,
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        slivers: const [
+                          SliverFillRemaining(
+                            hasScrollBody: false,
+                            child: Center(child: Text('No posts here')),
+                          ),
+                        ],
+                      )
+                    : PostList(
+                        posts: widget.posts,
+                        scrollController: _scrollController,
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        onTap: _openCard,
+                        onPostDeleted: widget.onPostDeleted,
+                        onPostEdited: widget.onPostEdited,
+                        onAuthorTap: widget.onAuthorTap,
                       )
                 : CardStack(
                     posts: widget.posts,
                     controller: _stackController,
                     initialIndex: _cardIndex,
-                    onDismiss: _backToList,
                     onCardChanged: _onCardChanged,
                     onPostDeleted: widget.onPostDeleted,
                     onPostEdited: widget.onPostEdited,
                     onAuthorTap: widget.onAuthorTap,
+                    scrollController: _scrollController,
+                    physics: const AlwaysScrollableScrollPhysics(),
                   ),
           ),
         ],

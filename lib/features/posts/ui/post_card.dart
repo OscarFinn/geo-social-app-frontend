@@ -18,12 +18,20 @@ class PostCard extends ConsumerWidget {
     this.onDeleted,
     this.onEdited,
     this.onAuthorTap,
+    this.scrollController,
+    this.physics,
   });
 
   final Post post;
   final void Function(String postId)? onDeleted;
   final void Function(Post post)? onEdited;
   final void Function(String userId)? onAuthorTap;
+
+  /// Sheet controller for the scroll-edge handoff: the card body scrolls with
+  /// it so a drag at the top edge moves the enclosing sheet. Null when the
+  /// card is not hosted in a draggable sheet.
+  final ScrollController? scrollController;
+  final ScrollPhysics? physics;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -35,6 +43,8 @@ class PostCard extends ConsumerWidget {
       children: [
         Expanded(
           child: ListView(
+            controller: scrollController,
+            physics: physics,
             padding: EdgeInsets.zero,
             children: [
               _Header(

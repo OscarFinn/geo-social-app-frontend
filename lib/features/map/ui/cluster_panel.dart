@@ -21,11 +21,16 @@ class ClusterPanel extends ConsumerStatefulWidget {
     required this.memberIds,
     required this.lat,
     required this.lng,
+    this.scrollController,
   });
 
   final List<String> memberIds;
   final double lat;
   final double lng;
+
+  /// The enclosing sheet's controller, forwarded into [PostPanel] so list and
+  /// card bodies participate in the scroll-edge handoff.
+  final ScrollController? scrollController;
 
   @override
   ConsumerState<ClusterPanel> createState() => _ClusterPanelState();
@@ -95,6 +100,7 @@ class _ClusterPanelState extends ConsumerState<ClusterPanel> {
             // A lone post (single-member cluster, and the post-publish landing)
             // opens straight into the card/detail view, not the list.
             startInCardView: widget.memberIds.length == 1,
+            scrollController: widget.scrollController,
             sectionHeader: showHeader
                 ? _CountHeader(loaded: s.posts.length, total: s.totalCount)
                 : null,

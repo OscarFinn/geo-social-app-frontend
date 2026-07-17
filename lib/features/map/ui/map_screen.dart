@@ -1318,6 +1318,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         memberIds: memberIds,
         lat: lat,
         lng: lng,
+        scrollController: scrollController,
       ),
       CreatePostEntry(:final draft) => _buildComposeForm(
         draft: draft,

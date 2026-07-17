@@ -33,6 +33,7 @@ Future<ProviderContainer> _pump(
   List<Post> posts, {
   List<String> memberIds = const ['p1', 'p2'],
   _FakePagedPostsApi? api,
+  ScrollController? scrollController,
 }) async {
   final container = ProviderContainer(
     overrides: [
@@ -46,7 +47,12 @@ Future<ProviderContainer> _pump(
       container: container,
       child: MaterialApp(
         home: Scaffold(
-          body: ClusterPanel(memberIds: memberIds, lat: 51.5, lng: -0.1),
+          body: ClusterPanel(
+            memberIds: memberIds,
+            lat: 51.5,
+            lng: -0.1,
+            scrollController: scrollController,
+          ),
         ),
       ),
     ),
@@ -63,6 +69,20 @@ void main() {
       await _pump(tester, [buildPost(id: 'p1'), buildPost(id: 'p2')]);
       await tester.pumpAndSettle();
       expect(find.byType(PostPanel), findsOneWidget);
+    });
+
+    testWidgets('threads a provided sheet controller through to the post list',
+        (tester) async {
+      final scrollController = ScrollController();
+      addTearDown(scrollController.dispose);
+      await _pump(
+        tester,
+        [buildPost(id: 'p1'), buildPost(id: 'p2')],
+        scrollController: scrollController,
+      );
+      await tester.pumpAndSettle();
+
+      expect(scrollController.hasClients, isTrue);
     });
 
     testWidgets('caps the load at 50 ids (server limit) for large clusters',
