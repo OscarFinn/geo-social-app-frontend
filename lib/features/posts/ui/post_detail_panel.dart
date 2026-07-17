@@ -1,0 +1,164 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:geo_social/core/location/location_provider.dart';
+import 'package:geo_social/core/models/post.dart';
+import 'package:geo_social/core/navigation/panel_stack_provider.dart';
+import 'package:geo_social/core/navigation/panel_ux_policy.dart';
+import '../../map/map_focus_provider.dart';
+import '../paged_posts_provider.dart';
+import 'card_stack.dart';
+
+/// Panel content for a single post opened from a cluster list — the shared
+/// target of [PostDetailEntry]. Resolves its sibling posts from
+/// [pagedPostsProvider] (the same state the cluster list panel loaded) and
+/// hosts a [CardStack] positioned at the entry's post; paging replaces the
+/// stack's top entry rather than pushing, so a different post is a fresh
+/// panel (see docs/ux-guidelines.md §9).
+class PostDetailPanel extends ConsumerStatefulWidget {
+  const PostDetailPanel({
+    super.key,
+    required this.entry,
+    this.scrollController,
+  });
+
+  final PostDetailEntry entry;
+
+  /// The enclosing sheet's controller, forwarded into [CardStack] for the
+  /// scroll-edge handoff.
+  final ScrollController? scrollController;
+
+  @override
+  ConsumerState<PostDetailPanel> createState() => _PostDetailPanelState();
+}
+
+class _PostDetailPanelState extends ConsumerState<PostDetailPanel> {
+  final _controller = CardStackController();
+
+  @override
+  void initState() {
+    super.initState();
+    // The lone-post flows push detail straight on top of the cluster entry,
+    // so the cluster panel never mounts and nobody else loads the posts.
+    // Awaiting the future (rather than reading state) lets the provider's
+    // initial async build resolve first — at post-frame time it is still
+    // AsyncLoading and a plain read could not tell that apart from a real
+    // load in flight.
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final PagedPostsState loaded;
+      try {
+        loaded = await ref.read(pagedPostsProvider.future);
+      } catch (_) {
+        return; // Body already renders the error state.
+      }
+      if (!mounted) return;
+      if (loaded.posts.any((p) => p.id == widget.entry.postId)) return;
+      final pos = ref.read(locationProvider).value;
+      if (pos == null) return;
+      ref.read(pagedPostsProvider.notifier).load(
+            allMemberIds: widget.entry.siblingIds,
+            lat: pos.latitude,
+            lng: pos.longitude,
+          );
+    });
+  }
+
+  void _onCardChanged(List<Post> siblings, int index) {
+    final next = siblings[index];
+    ref
+        .read(panelStackProvider.notifier)
+        .replaceTop(
+          PostDetailEntry(
+            postId: next.id,
+            siblingIds: widget.entry.siblingIds,
+            lat: next.lat,
+            lng: next.lng,
+          ),
+        );
+    ref.read(mapFocusProvider.notifier).centreOnPosition(next.lat, next.lng);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.watch(pagedPostsProvider);
+    final depth = ref.watch(panelStackProvider.select((s) => s.length));
+    final showsBack = ref.watch(panelUxPolicyProvider).showsBack(depth);
+
+    return ColoredBox(
+      color: Theme.of(context).colorScheme.surface,
+      child: state.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (_, _) => const Center(child: Text('Could not load posts')),
+        data: (s) => _buildContent(s, showsBack: showsBack),
+      ),
+    );
+  }
+
+  Widget _buildContent(PagedPostsState s, {required bool showsBack}) {
+    final byId = {for (final p in s.posts) p.id: p};
+    final siblings = widget.entry.siblingIds
+        .map((id) => byId[id])
+        .whereType<Post>()
+        .toList();
+    final index = siblings.indexWhere((p) => p.id == widget.entry.postId);
+    // The paged-posts fetch triggered by the enclosing cluster list hasn't
+    // resolved this post yet — a transient state, not an error.
+    if (index == -1) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    return Column(
+      children: [
+        _DetailHeader(
+          index: index,
+          total: siblings.length,
+          onBack: showsBack
+              ? () => ref.read(panelStackProvider.notifier).pop()
+              : null,
+          onDismiss: () => ref.read(panelStackProvider.notifier).collapse(),
+        ),
+        Expanded(
+          child: CardStack(
+            posts: siblings,
+            controller: _controller,
+            initialIndex: index,
+            onCardChanged: (i) => _onCardChanged(siblings, i),
+            scrollController: widget.scrollController,
+            physics: const AlwaysScrollableScrollPhysics(),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _DetailHeader extends StatelessWidget {
+  const _DetailHeader({
+    required this.index,
+    required this.total,
+    required this.onDismiss,
+    this.onBack,
+  });
+
+  final int index;
+  final int total;
+  final VoidCallback onDismiss;
+  final VoidCallback? onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        if (onBack != null)
+          IconButton(icon: const Icon(Icons.arrow_back), onPressed: onBack)
+        else
+          const SizedBox(width: 48),
+        const Spacer(),
+        if (total > 1) Text('${index + 1} / $total'),
+        const Spacer(),
+        IconButton(icon: const Icon(Icons.close), onPressed: onDismiss),
+      ],
+    );
+  }
+}

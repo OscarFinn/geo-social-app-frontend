@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:geo_social/core/models/post.dart';
 import '../map_focus_provider.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/core/navigation/panel_ux_policy.dart';
@@ -9,7 +8,9 @@ import '../../posts/paged_posts_provider.dart';
 import '../../posts/ui/post_panel.dart';
 
 /// Panel content for a drilled-into cluster: loads the member posts on mount
-/// and renders them as a list ↔ card stack via [PostPanel].
+/// and renders them as a [PostPanel] list. Tapping an item pushes a
+/// [PostDetailEntry] — post detail is a separate stack entry, not internal
+/// list/card state (docs/ux-guidelines.md §9).
 ///
 /// Camera centring is wired via [mapFocusProvider] (plan §12). Pagination
 /// for clusters > [kPostsByIdsLimit] members is supported via a "Load more"
@@ -28,8 +29,8 @@ class ClusterPanel extends ConsumerStatefulWidget {
   final double lat;
   final double lng;
 
-  /// The enclosing sheet's controller, forwarded into [PostPanel] so list and
-  /// card bodies participate in the scroll-edge handoff.
+  /// The enclosing sheet's controller, forwarded into [PostPanel] so the list
+  /// participates in the scroll-edge handoff.
   final ScrollController? scrollController;
 
   @override
@@ -58,14 +59,20 @@ class _ClusterPanelState extends ConsumerState<ClusterPanel> {
     ref.read(panelStackProvider.notifier).collapse();
   }
 
-  void _centreOnPost(Post post) =>
-      ref.read(mapFocusProvider.notifier).centreOnPost(post);
-
-  void _returnToDefault() =>
-      ref.read(mapFocusProvider.notifier).clear();
-
   void _loadMore() =>
       ref.read(pagedPostsProvider.notifier).loadMore();
+
+  void _openPost(PagedPostsState s, int index) {
+    final post = s.posts[index];
+    ref.read(panelStackProvider.notifier).push(
+          PostDetailEntry(
+            postId: post.id,
+            siblingIds: [for (final p in s.posts) p.id],
+            lat: post.lat,
+            lng: post.lng,
+          ),
+        );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -92,14 +99,10 @@ class _ClusterPanelState extends ConsumerState<ClusterPanel> {
           child: PostPanel(
             posts: s.posts,
             onDismiss: _dismiss,
-            onReturnToDefault: _returnToDefault,
-            onCentreOnPost: _centreOnPost,
+            onTap: (index) => _openPost(s, index),
             onBack: showsBack
                 ? () => ref.read(panelStackProvider.notifier).pop()
                 : null,
-            // A lone post (single-member cluster, and the post-publish landing)
-            // opens straight into the card/detail view, not the list.
-            startInCardView: widget.memberIds.length == 1,
             scrollController: widget.scrollController,
             sectionHeader: showHeader
                 ? _CountHeader(loaded: s.posts.length, total: s.totalCount)

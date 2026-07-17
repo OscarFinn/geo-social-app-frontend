@@ -539,6 +539,35 @@ void main() {
       });
     });
 
+    group('post-detail focus (docs/ux-guidelines.md §7)', () {
+      testWidgets(
+        'pushing a PostDetailEntry applies its lat/lng as map focus',
+        (tester) async {
+          final container = _containerWithLocation(51.5, -0.1);
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const MaterialApp(home: MapScreen()),
+            ),
+          );
+          await tester.pump();
+
+          container.read(panelStackProvider.notifier).push(
+                const PostDetailEntry(
+                  postId: 'p1',
+                  siblingIds: ['p1'],
+                  lat: 51.6,
+                  lng: -0.2,
+                ),
+              );
+          await tester.pump();
+
+          expect(container.read(mapFocusProvider).lat, 51.6);
+          expect(container.read(mapFocusProvider).lng, -0.2);
+        },
+      );
+    });
+
     group('empty-map tap yield (docs/ux-guidelines.md §4)', () {
       testWidgets(
         'a bare-map tap at large on a free surface lands the sheet at medium',

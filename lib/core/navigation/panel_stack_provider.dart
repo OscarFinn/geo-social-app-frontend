@@ -235,6 +235,46 @@ class CreatePostEntry extends PanelEntry {
   int get hashCode => Object.hash(runtimeType, draft?.id);
 }
 
+/// A single post opened from a cluster, list ↔ full read. Identity is the
+/// post id — paging to a sibling (see [siblingIds]) replaces this entry with
+/// a new one via [PanelStackNotifier.replaceTop] rather than mutating it, so
+/// a different post id always gets a fresh load and fresh scroll.
+class PostDetailEntry extends PanelEntry {
+  const PostDetailEntry({
+    required this.postId,
+    required this.siblingIds,
+    required this.lat,
+    required this.lng,
+  });
+
+  final String postId;
+  /// The enclosing cluster's member ordering — carried so paging to the
+  /// next/previous post doesn't need to re-fetch the cluster.
+  final List<String> siblingIds;
+  /// The post's pin — the anchored focal point.
+  final double lat;
+  final double lng;
+
+  @override
+  AnchorMode get anchorMode => AnchorMode.anchored;
+
+  @override
+  List<PanelDetent> get supportedDetents =>
+      const [PanelDetent.large, PanelDetent.full];
+
+  @override
+  PanelDetent get initialDetent => PanelDetent.large;
+
+  // Identity is postId-only: paging swaps in a new entry rather than
+  // mutating this one, mirroring ClusterEntry's seedId-only keying.
+  @override
+  bool operator ==(Object other) =>
+      other is PostDetailEntry && other.postId == postId;
+
+  @override
+  int get hashCode => Object.hash(runtimeType, postId);
+}
+
 // ── PanelStackNotifier ──────────────────────────────────────────────────────
 //
 // The single source of truth for what is shown over the map. Empty = browse
@@ -258,6 +298,14 @@ class PanelStackNotifier extends Notifier<List<PanelEntry>> {
   void pop() {
     if (state.isEmpty) return;
     state = state.sublist(0, state.length - 1);
+  }
+
+  /// Swap the top entry for a new one without changing stack depth — sibling
+  /// paging (e.g. PostDetailEntry) uses this so moving to the next post reads
+  /// as a fresh panel, not a push. No-op on an empty stack.
+  void replaceTop(PanelEntry entry) {
+    if (state.isEmpty) return;
+    state = [...state.sublist(0, state.length - 1), entry];
   }
 
   /// Close the panel entirely (back to browse).

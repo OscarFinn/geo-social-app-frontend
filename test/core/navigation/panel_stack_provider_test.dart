@@ -95,6 +95,66 @@ void main() {
       expect(const UserProfileEntry('x'), const UserProfileEntry('x'));
       expect(const UserProfileEntry('x'), isNot(const UserProfileEntry('y')));
     });
+
+    test('replaceTop swaps the top entry, depth unchanged', () {
+      final c = _setup();
+      final n = c.read(panelStackProvider.notifier);
+      n.push(const UserProfileEntry('a'));
+      n.push(const UserProfileEntry('b'));
+      n.replaceTop(const UserProfileEntry('c'));
+      expect(
+        c.read(panelStackProvider),
+        const [UserProfileEntry('a'), UserProfileEntry('c')],
+      );
+    });
+
+    test('replaceTop on an empty stack is a no-op (no emission)', () {
+      final c = _setup();
+      var count = 0;
+      c.listen(panelStackProvider, (_, _) => count++);
+      c.read(panelStackProvider.notifier).replaceTop(const UserProfileEntry('a'));
+      expect(c.read(panelStackProvider), isEmpty);
+      expect(count, 0);
+    });
+
+    test('replaceTop emits exactly one state change', () {
+      final c = _setup();
+      final n = c.read(panelStackProvider.notifier);
+      n.push(const UserProfileEntry('a'));
+      n.push(const UserProfileEntry('b'));
+      var count = 0;
+      c.listen(panelStackProvider, (_, _) => count++);
+      n.replaceTop(const UserProfileEntry('c'));
+      expect(count, 1);
+    });
+  });
+
+  group('PostDetailEntry equality', () {
+    test('same postId but different siblingIds/lat/lng are equal', () {
+      expect(
+        const PostDetailEntry(
+          postId: 'p1',
+          siblingIds: ['p1', 'p2'],
+          lat: 1,
+          lng: 1,
+        ),
+        const PostDetailEntry(
+          postId: 'p1',
+          siblingIds: ['p1', 'p2', 'p3'],
+          lat: 2,
+          lng: 2,
+        ),
+      );
+    });
+
+    test('different postId is not equal', () {
+      expect(
+        const PostDetailEntry(postId: 'p1', siblingIds: [], lat: 0, lng: 0),
+        isNot(
+          const PostDetailEntry(postId: 'p2', siblingIds: [], lat: 0, lng: 0),
+        ),
+      );
+    });
   });
 
   group('PanelEntry.anchorMode', () {
@@ -129,6 +189,14 @@ void main() {
         AnchorMode.scene,
       );
       expect(const CreatePostEntry().anchorMode, AnchorMode.scene);
+    });
+
+    test('post detail is anchored (about the post\'s pin)', () {
+      expect(
+        const PostDetailEntry(postId: 'p1', siblingIds: [], lat: 0, lng: 0)
+            .anchorMode,
+        AnchorMode.anchored,
+      );
     });
   });
 
@@ -169,6 +237,14 @@ void main() {
         [PanelDetent.medium],
       );
     });
+
+    test('PostDetailEntry supports [large, full] (reading, no compact peek)', () {
+      expect(
+        const PostDetailEntry(postId: 'p1', siblingIds: [], lat: 0, lng: 0)
+            .supportedDetents,
+        [PanelDetent.large, PanelDetent.full],
+      );
+    });
   });
 
   group('PanelEntry.initialDetent', () {
@@ -195,6 +271,14 @@ void main() {
     test('AuthGateEntry opens at medium', () {
       expect(const AuthGateEntry(reason: 'vote').initialDetent, PanelDetent.medium);
     });
+
+    test('PostDetailEntry opens at large (never straight to full-screen reading)', () {
+      expect(
+        const PostDetailEntry(postId: 'p1', siblingIds: [], lat: 0, lng: 0)
+            .initialDetent,
+        PanelDetent.large,
+      );
+    });
   });
 
   group('PanelEntry.honoursRememberedDetent', () {
@@ -202,6 +286,11 @@ void main() {
       expect(const FriendsEntry().honoursRememberedDetent, isTrue);
       expect(
         const ClusterEntry(seedId: 's', memberIds: [], lat: 0, lng: 0, seedLat: 0, seedLng: 0, openBin: 13)
+            .honoursRememberedDetent,
+        isTrue,
+      );
+      expect(
+        const PostDetailEntry(postId: 'p1', siblingIds: [], lat: 0, lng: 0)
             .honoursRememberedDetent,
         isTrue,
       );

@@ -27,6 +27,7 @@ import 'package:geo_social/core/media/image_urls.dart';
 import '../../camera/photo_capture.dart';
 import '../../posts/create_post_provider.dart';
 import '../../posts/ui/post_compose_form.dart';
+import '../../posts/ui/post_detail_panel.dart';
 import '../cluster_bin_provider.dart';
 import '../clusters_provider.dart';
 import '../map_fetch_provider.dart';
@@ -246,19 +247,31 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           .firstOrNull;
       final pos = ref.read(locationProvider).value;
       if (cluster == null || pos == null) return;
-      ref
-          .read(panelStackProvider.notifier)
-          .push(
-            ClusterEntry(
-              seedId: cluster.seed.id,
-              memberIds: cluster.memberIds,
-              lat: pos.latitude,
-              lng: pos.longitude,
-              seedLat: cluster.seed.lat,
-              seedLng: cluster.seed.lng,
-              openBin: bin,
-            ),
-          );
+      final notifier = ref.read(panelStackProvider.notifier);
+      notifier.push(
+        ClusterEntry(
+          seedId: cluster.seed.id,
+          memberIds: cluster.memberIds,
+          lat: pos.latitude,
+          lng: pos.longitude,
+          seedLat: cluster.seed.lat,
+          seedLng: cluster.seed.lng,
+          openBin: bin,
+        ),
+      );
+      // A lone post (single-member cluster) opens straight into detail, with
+      // the one-item list beneath it — back lands on the list, X collapses
+      // the whole stack, one consistent model regardless of cluster size.
+      if (cluster.memberIds.length == 1) {
+        notifier.push(
+          PostDetailEntry(
+            postId: cluster.memberIds.single,
+            siblingIds: cluster.memberIds,
+            lat: cluster.seed.lat,
+            lng: cluster.seed.lng,
+          ),
+        );
+      }
     }
   }
 
@@ -750,19 +763,28 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             );
         final pos = ref.read(locationProvider).value;
         if (pos != null) {
-          ref
-              .read(panelStackProvider.notifier)
-              .push(
-                ClusterEntry(
-                  seedId: id,
-                  memberIds: [id],
-                  lat: pos.latitude,
-                  lng: pos.longitude,
-                  seedLat: lat,
-                  seedLng: lng,
-                  openBin: ref.read(clusterBinProvider),
-                ),
-              );
+          final notifier = ref.read(panelStackProvider.notifier);
+          notifier.push(
+            ClusterEntry(
+              seedId: id,
+              memberIds: [id],
+              lat: pos.latitude,
+              lng: pos.longitude,
+              seedLat: lat,
+              seedLng: lng,
+              openBin: ref.read(clusterBinProvider),
+            ),
+          );
+          // The publish landing is a lone post too — same detail-over-list
+          // model as the feature-tap branch above.
+          notifier.push(
+            PostDetailEntry(
+              postId: id,
+              siblingIds: [id],
+              lat: lat,
+              lng: lng,
+            ),
+          );
         }
       }
     } catch (e) {
@@ -811,6 +833,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     switch (entry) {
       case ClusterEntry(:final seedLat, :final seedLng):
         ref.read(mapFocusProvider.notifier).centreOnPosition(seedLat, seedLng);
+      case PostDetailEntry(:final lat, :final lng):
+        ref.read(mapFocusProvider.notifier).centreOnPosition(lat, lng);
       case ProfileEntry() || UserProfileEntry():
         final pos = ref.read(locationProvider).value;
         if (pos != null) {
@@ -1318,6 +1342,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         memberIds: memberIds,
         lat: lat,
         lng: lng,
+        scrollController: scrollController,
+      ),
+      PostDetailEntry entry => PostDetailPanel(
+        entry: entry,
         scrollController: scrollController,
       ),
       CreatePostEntry(:final draft) => _buildComposeForm(

@@ -165,5 +165,24 @@ void main() {
 
       expect(c.read(panelStackProvider), const [FriendsEntry()]);
     });
+
+    testWidgets('tapping a list item pushes a PostDetailEntry for that post',
+        (tester) async {
+      final c = await _pump(tester, [
+        buildPost(id: 'p1', body: 'first', lat: 51.5, lng: -0.1),
+        buildPost(id: 'p2', body: 'second', lat: 51.6, lng: -0.2),
+      ]);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('second'));
+      await tester.pumpAndSettle();
+
+      final top = c.read(panelStackProvider).last;
+      expect(top, isA<PostDetailEntry>());
+      expect((top as PostDetailEntry).postId, 'p2');
+      expect(top.siblingIds, ['p1', 'p2']);
+      expect(top.lat, 51.6);
+      expect(top.lng, -0.2);
+    });
   });
 }
