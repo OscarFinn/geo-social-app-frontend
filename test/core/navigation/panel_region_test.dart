@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/core/navigation/panel_region.dart';
+import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 
 // Renders each entry as a distinguishable label so tests can assert the top.
 Widget _testBuilder(BuildContext context, PanelEntry entry, ScrollController? scrollController) {
@@ -17,6 +18,27 @@ Widget _testBuilder(BuildContext context, PanelEntry entry, ScrollController? sc
 
 Future<ProviderContainer> _pump(WidgetTester tester) async {
   final container = ProviderContainer();
+  addTearDown(container.dispose);
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(home: PanelRegion(builder: _testBuilder)),
+    ),
+  );
+  return container;
+}
+
+// The disabled-grabber test needs a policy override, so it builds its own
+// container directly (matching the inline-overrides style used elsewhere in
+// the suite) rather than threading a typed overrides list through `_pump`.
+Future<ProviderContainer> _pumpWithoutGrabber(WidgetTester tester) async {
+  final container = ProviderContainer(
+    overrides: [
+      panelUxPolicyProvider.overrideWithValue(
+        const PanelUxPolicy(showGrabber: false),
+      ),
+    ],
+  );
   addTearDown(container.dispose);
   await tester.pumpWidget(
     UncontrolledProviderScope(
@@ -168,6 +190,33 @@ void main() {
         expect(inits, 1);
       },
     );
+  });
+
+  // ── Grabber pill (docs/ux-guidelines.md §6) ───────────────────────────────
+  //
+  // Chrome floats over content rather than displacing it, so the pill lives
+  // in PanelRegion — the one layer every panel body passes through,
+  // including the cluster panel, which never touches PanelScaffold.
+  group('grabber pill', () {
+    testWidgets('shows over the top entry under the default policy',
+        (tester) async {
+      final c = await _pump(tester);
+      c.read(panelStackProvider.notifier).push(const ProfileEntry());
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('panel-grabber')), findsOneWidget);
+    });
+
+    testWidgets('is hidden when the policy disables it', (tester) async {
+      final c = await _pumpWithoutGrabber(tester);
+      c.read(panelStackProvider.notifier).push(const ProfileEntry());
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('panel-grabber')), findsNothing);
+    });
+
+    testWidgets('does not render with an empty stack', (tester) async {
+      await _pump(tester);
+      expect(find.byKey(const Key('panel-grabber')), findsNothing);
+    });
   });
 }
 
