@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geo_social/core/navigation/panel_height_provider.dart';
+import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 
 import '../../support/fixtures.dart';
@@ -97,93 +97,126 @@ void main() {
     });
   });
 
-  group('PanelEntry.supportedHeights', () {
-    test('defaults to [large] only', () {
-      // Any entry that does not override the default.
+  group('PanelEntry.anchorMode', () {
+    test('profile entries are anchored (about a place)', () {
+      expect(const ProfileEntry().anchorMode, AnchorMode.anchored);
+      expect(const UserProfileEntry('a').anchorMode, AnchorMode.anchored);
+    });
+
+    test('no-spatial-subject entries are free', () {
+      expect(const FriendsEntry().anchorMode, AnchorMode.free);
+      expect(const DraftsEntry().anchorMode, AnchorMode.free);
+      expect(const RecentlyDeletedEntry().anchorMode, AnchorMode.free);
+      expect(const EditProfileEntry().anchorMode, AnchorMode.free);
+      expect(const UserSearchEntry().anchorMode, AnchorMode.free);
       expect(
-        const FriendsEntry().supportedHeights,
-        [PanelHeight.large],
+        const AuthGateEntry(reason: 'vote').anchorMode,
+        AnchorMode.free,
       );
     });
 
-    test('ClusterEntry only supports large (card gestures conflict with drag)', () {
+    test('flow surfaces that redefine the map as a diagram are scene', () {
+      expect(
+        const ClusterEntry(
+          seedId: 's',
+          memberIds: [],
+          lat: 0,
+          lng: 0,
+          seedLat: 0,
+          seedLng: 0,
+          openBin: 13,
+        ).anchorMode,
+        AnchorMode.scene,
+      );
+      expect(const CreatePostEntry().anchorMode, AnchorMode.scene);
+    });
+  });
+
+  group('PanelEntry.supportedDetents', () {
+    test('defaults to [medium, large]', () {
+      // Any entry that does not override the default.
+      expect(
+        const FriendsEntry().supportedDetents,
+        [PanelDetent.medium, PanelDetent.large],
+      );
+    });
+
+    test('ClusterEntry supports [medium, large] (location awareness is structural)', () {
       expect(
         const ClusterEntry(seedId: 's', memberIds: [], lat: 0, lng: 0, seedLat: 0, seedLng: 0, openBin: 13)
-            .supportedHeights,
-        [PanelHeight.large],
+            .supportedDetents,
+        [PanelDetent.medium, PanelDetent.large],
       );
     });
 
     test('fresh CreatePostEntry only supports large (pill handles pre-compose stage)', () {
       expect(
-        const CreatePostEntry().supportedHeights,
-        [PanelHeight.large],
+        const CreatePostEntry().supportedDetents,
+        [PanelDetent.large],
       );
     });
 
     test('draft-edit CreatePostEntry only supports large (no peek, no pin step)', () {
       expect(
-        CreatePostEntry(draft: buildPost(id: 'd1')).supportedHeights,
-        [PanelHeight.large],
+        CreatePostEntry(draft: buildPost(id: 'd1')).supportedDetents,
+        [PanelDetent.large],
+      );
+    });
+
+    test('AuthGateEntry only supports medium (no small detent exists)', () {
+      expect(
+        const AuthGateEntry(reason: 'vote').supportedDetents,
+        [PanelDetent.medium],
       );
     });
   });
 
-  group('PanelEntry.initialHeight', () {
-    test('defaults to the last supported height', () {
-      expect(const FriendsEntry().initialHeight, PanelHeight.large);
+  group('PanelEntry.initialDetent', () {
+    test('defaults to the last supported detent', () {
+      expect(const FriendsEntry().initialDetent, PanelDetent.large);
       expect(
         const ClusterEntry(seedId: 's', memberIds: [], lat: 0, lng: 0, seedLat: 0, seedLng: 0, openBin: 13)
-            .initialHeight,
-        PanelHeight.large,
+            .initialDetent,
+        PanelDetent.large,
       );
     });
 
     test('fresh CreatePostEntry opens at compose (large)', () {
-      expect(const CreatePostEntry().initialHeight, PanelHeight.large);
+      expect(const CreatePostEntry().initialDetent, PanelDetent.large);
     });
 
     test('draft-edit CreatePostEntry opens straight at compose', () {
       expect(
-        CreatePostEntry(draft: buildPost(id: 'd1')).initialHeight,
-        PanelHeight.large,
+        CreatePostEntry(draft: buildPost(id: 'd1')).initialDetent,
+        PanelDetent.large,
       );
+    });
+
+    test('AuthGateEntry opens at medium', () {
+      expect(const AuthGateEntry(reason: 'vote').initialDetent, PanelDetent.medium);
     });
   });
 
-  group('PanelEntry.honoursRememberedHeight', () {
+  group('PanelEntry.honoursRememberedDetent', () {
     test('defaults to true', () {
-      expect(const FriendsEntry().honoursRememberedHeight, isTrue);
+      expect(const FriendsEntry().honoursRememberedDetent, isTrue);
       expect(
         const ClusterEntry(seedId: 's', memberIds: [], lat: 0, lng: 0, seedLat: 0, seedLng: 0, openBin: 13)
-            .honoursRememberedHeight,
+            .honoursRememberedDetent,
         isTrue,
       );
     });
 
-    test('fresh CreatePostEntry ignores remembered height (must peek first)', () {
-      expect(const CreatePostEntry().honoursRememberedHeight, isFalse);
+    test('fresh CreatePostEntry ignores remembered detent (must peek first)', () {
+      expect(const CreatePostEntry().honoursRememberedDetent, isFalse);
     });
 
-    test('draft-edit CreatePostEntry does not honour remembered height (always opens at large)', () {
-      expect(CreatePostEntry(draft: buildPost(id: 'd1')).honoursRememberedHeight, isFalse);
-    });
-  });
-
-  group('PanelEntry.heightLocked', () {
-    test('ClusterEntry is height-locked', () {
-      expect(
-        const ClusterEntry(seedId: 's', memberIds: [], lat: 0, lng: 0, seedLat: 0, seedLng: 0, openBin: 13)
-            .heightLocked,
-        isTrue,
-      );
+    test('draft-edit CreatePostEntry does not honour remembered detent (always opens at large)', () {
+      expect(CreatePostEntry(draft: buildPost(id: 'd1')).honoursRememberedDetent, isFalse);
     });
 
-    test('other entries are not height-locked', () {
-      expect(const FriendsEntry().heightLocked, isFalse);
-      expect(const DraftsEntry().heightLocked, isFalse);
-      expect(const ProfileEntry().heightLocked, isFalse);
-      expect(const CreatePostEntry().heightLocked, isFalse);
+    test('AuthGateEntry does not honour remembered detent (always opens at medium)', () {
+      expect(const AuthGateEntry(reason: 'vote').honoursRememberedDetent, isFalse);
     });
   });
 }

@@ -1,46 +1,48 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:geo_social/core/models/post.dart';
-import 'package:geo_social/core/navigation/panel_height_provider.dart';
+import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 
 // ── PanelEntry ──────────────────────────────────────────────────────────────
 //
 // One screen on the panel stack — the *navigational* history rendered over the
 // persistent map. Spatial view-state (zoom bin, pan, card swipe) is NOT modelled
 // here; it lives inside each entry's widget. Only discrete drills (open a post,
-// open a profile) are stack entries — see §1 of docs/panels_and_screens_plan.md.
+// open a profile) are stack entries — see docs/ux-guidelines.md.
 
 sealed class PanelEntry {
   const PanelEntry();
 
-  /// The heights this entry snaps to, ordered small→large. The DSS uses these
-  /// as snap points; swiping down steps through them before dismissing.
-  /// Override to opt into additional heights (e.g. [small, large]).
-  List<PanelHeight> get supportedHeights => const [PanelHeight.large];
+  /// What this entry is about, spatially (docs/ux-guidelines.md §2) — every
+  /// entry declares its own; there is no sensible cross-surface default.
+  AnchorMode get anchorMode;
 
-  /// The height to open at when there's no remembered detent to honour.
-  /// Defaults to the largest supported height; override when an entry must
-  /// always open small regardless of where the last panel settled (e.g. the
-  /// create-post peek — `panelHeightProvider` defaults to `large`, so without
-  /// this override a fresh create would skip the peek on a cold start).
-  PanelHeight get initialHeight => supportedHeights.last;
+  /// The detents this entry snaps to, ordered small→large. The DSS uses these
+  /// as snap points; swiping down steps through them before dismissing.
+  /// Override to opt into a narrower or different set (e.g. [large] only).
+  List<PanelDetent> get supportedDetents =>
+      const [PanelDetent.medium, PanelDetent.large];
+
+  /// The detent to open at when there's no remembered detent to honour.
+  /// Defaults to the largest supported detent; override when an entry must
+  /// always open at a specific step regardless of where the last panel
+  /// settled.
+  PanelDetent get initialDetent => supportedDetents.last;
 
   /// Whether a fresh push should reopen at the user's last-remembered detent
-  /// (if supported) rather than always starting at [initialHeight]. False
-  /// for flows where the open height is itself a meaningful step — e.g. the
-  /// create-post peek must show the pin-placement step first even if the
-  /// user last left some other panel at the compose-equivalent height.
-  bool get honoursRememberedHeight => true;
-
-  /// When true the sheet cannot be dragged at all — used for entries whose
-  /// internal gestures (e.g. card swipes) conflict with the sheet drag.
-  /// Dismiss is via the entry's own close action only.
-  bool get heightLocked => false;
+  /// (if supported) rather than always starting at [initialDetent]. False
+  /// for entries whose opening detent is a fixed contract rather than an
+  /// adaptive one — e.g. [AuthGateEntry] always opens at medium regardless
+  /// of where the user last left a panel.
+  bool get honoursRememberedDetent => true;
 }
 
 /// The current user's own profile.
 class ProfileEntry extends PanelEntry {
   const ProfileEntry();
+
+  @override
+  AnchorMode get anchorMode => AnchorMode.anchored;
 
   @override
   bool operator ==(Object other) => other is ProfileEntry;
@@ -56,6 +58,9 @@ class UserProfileEntry extends PanelEntry {
   final String userId;
 
   @override
+  AnchorMode get anchorMode => AnchorMode.anchored;
+
+  @override
   bool operator ==(Object other) =>
       other is UserProfileEntry && other.userId == userId;
 
@@ -66,6 +71,9 @@ class UserProfileEntry extends PanelEntry {
 /// The friends list (friends + requests).
 class FriendsEntry extends PanelEntry {
   const FriendsEntry();
+
+  @override
+  AnchorMode get anchorMode => AnchorMode.free;
 
   @override
   bool operator ==(Object other) => other is FriendsEntry;
@@ -79,6 +87,9 @@ class DraftsEntry extends PanelEntry {
   const DraftsEntry();
 
   @override
+  AnchorMode get anchorMode => AnchorMode.free;
+
+  @override
   bool operator ==(Object other) => other is DraftsEntry;
 
   @override
@@ -88,6 +99,9 @@ class DraftsEntry extends PanelEntry {
 /// The current user's recently-deleted posts.
 class RecentlyDeletedEntry extends PanelEntry {
   const RecentlyDeletedEntry();
+
+  @override
+  AnchorMode get anchorMode => AnchorMode.free;
 
   @override
   bool operator ==(Object other) => other is RecentlyDeletedEntry;
@@ -101,6 +115,9 @@ class EditProfileEntry extends PanelEntry {
   const EditProfileEntry();
 
   @override
+  AnchorMode get anchorMode => AnchorMode.free;
+
+  @override
   bool operator ==(Object other) => other is EditProfileEntry;
 
   @override
@@ -110,6 +127,9 @@ class EditProfileEntry extends PanelEntry {
 /// User search for sending friend requests.
 class UserSearchEntry extends PanelEntry {
   const UserSearchEntry();
+
+  @override
+  AnchorMode get anchorMode => AnchorMode.free;
 
   @override
   bool operator ==(Object other) => other is UserSearchEntry;
@@ -122,10 +142,6 @@ class UserSearchEntry extends PanelEntry {
 /// id — re-tapping the same cluster is a no-op. [memberIds] + [lat]/[lng] are the
 /// load arguments, carried so the panel can fetch the posts on mount.
 class ClusterEntry extends PanelEntry {
-  // Card swipe gestures conflict with the sheet drag, so the sheet is locked
-  // at large. Dismiss is via the panel's own close button.
-  @override
-  bool get heightLocked => true;
   const ClusterEntry({
     required this.seedId,
     required this.memberIds,
@@ -148,6 +164,9 @@ class ClusterEntry extends PanelEntry {
   /// [openBin + 1] clusters while this entry is active.
   final int openBin;
 
+  @override
+  AnchorMode get anchorMode => AnchorMode.scene;
+
   // Identity is seedId-only: re-tapping the same cluster stays a no-op and
   // preserves the original openBin.
   @override
@@ -160,7 +179,7 @@ class ClusterEntry extends PanelEntry {
 
 /// Auth gate — shown over the current surface when a guest triggers a
 /// write action or tries to reach an auth-only destination. Opens at the
-/// small detent; the host draws a scrim behind it to hold focus. Dismiss
+/// medium detent; the host draws a scrim behind it to hold focus. Dismiss
 /// is `panelStackProvider.pop()` and leaves whatever was underneath intact.
 ///
 /// All [AuthGateEntry] instances are equal so re-raising the gate while it's
@@ -175,13 +194,13 @@ class AuthGateEntry extends PanelEntry {
   final bool isSessionExpired;
 
   @override
-  List<PanelHeight> get supportedHeights => const [PanelHeight.small];
+  AnchorMode get anchorMode => AnchorMode.free;
 
   @override
-  PanelHeight get initialHeight => PanelHeight.small;
+  List<PanelDetent> get supportedDetents => const [PanelDetent.medium];
 
   @override
-  bool get honoursRememberedHeight => false;
+  bool get honoursRememberedDetent => false;
 
   @override
   bool operator ==(Object other) => other is AuthGateEntry;
@@ -200,13 +219,13 @@ class CreatePostEntry extends PanelEntry {
   final Post? draft;
 
   @override
-  List<PanelHeight> get supportedHeights => const [PanelHeight.large];
+  AnchorMode get anchorMode => AnchorMode.scene;
 
   @override
-  PanelHeight get initialHeight => PanelHeight.large;
+  List<PanelDetent> get supportedDetents => const [PanelDetent.large];
 
   @override
-  bool get honoursRememberedHeight => false;
+  bool get honoursRememberedDetent => false;
 
   @override
   bool operator ==(Object other) =>
