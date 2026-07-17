@@ -66,7 +66,7 @@ class _FakeMeApi implements MeApi {
   Future<MeProfile> getMe() async => _profile;
 
   @override
-  Future<MeProfile> updateMe({String? displayName, String? bio, String? avatarUrl}) async =>
+  Future<MeProfile> updateMe({String? displayName, String? bio, String? avatarKey}) async =>
       _profile;
 }
 

@@ -4,19 +4,41 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geo_social/core/media/media_paths.dart';
 import 'package:geo_social/core/media/post_image_resolver.dart';
+import 'package:geo_social/core/models/signed_media.dart';
 
 void main() {
-  group('postImageResolverProvider', () {
-    test('defaults (no dart-define) to CachedNetworkImageProvider for the given url', () {
+  const media = SignedMedia(key: 'posts/abc123.webp', token: 'tok_xyz');
+
+  group('postImageResolverProvider — production (no dart-define)', () {
+    test('resolves to CachedNetworkImageProvider with the variant URL and token header', () {
       final container = ProviderContainer();
       addTearDown(container.dispose);
 
       final resolve = container.read(postImageResolverProvider);
-      const url = 'https://media.joinpatina.app/some-key.jpg';
+      final provider = resolve(media, MediaVariant.postFull);
 
-      expect(resolve(url), isA<CachedNetworkImageProvider>());
-      expect(resolve(url), equals(const CachedNetworkImageProvider(url)));
+      expect(provider, isA<CachedNetworkImageProvider>());
+      final cachedProvider = provider as CachedNetworkImageProvider;
+      expect(
+        cachedProvider.url,
+        'https://media.joinpatina.app/posts/abc123.webp',
+      );
+      expect(cachedProvider.headers, {'X-Media-Token': 'tok_xyz'});
+    });
+
+    test('different variants map to different transform URLs', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final resolve = container.read(postImageResolverProvider);
+      final provider = resolve(media, MediaVariant.postThumb) as CachedNetworkImageProvider;
+
+      expect(
+        provider.url,
+        'https://media.joinpatina.app/cdn-cgi/image/width=256,height=256,fit=cover,format=auto/posts/abc123.webp',
+      );
     });
   });
 
@@ -30,77 +52,121 @@ void main() {
       });
     });
 
-    File writeFile(String name) {
-      final file = File('${tempDir.path}/$name');
+    File writeFile(String relativePath) {
+      final file = File('${tempDir.path}/$relativePath');
+      file.parent.createSync(recursive: true);
       file.writeAsBytesSync([0, 1, 2, 3]);
       return file;
     }
 
-    test('exact basename match wins over hash spread', () {
-      writeFile('a.png');
-      final match = writeFile('b.png');
-      writeFile('c.png');
+    test('exact same-path match wins: postFull mirrors the master path directly', () {
+      final match = writeFile('posts/abc123.webp');
 
       final resolver = PlaceholderPostImageResolver(tempDir.path);
-      final image = resolver.resolve('https://media.joinpatina.app/some/path/b.png');
+      final image = resolver.resolve(media, MediaVariant.postFull);
 
       expect(image, isA<FileImage>());
       expect((image as FileImage).file.path, match.path);
     });
 
-    test('a url with no basename match resolves deterministically to the same file', () {
-      writeFile('a.png');
-      writeFile('b.png');
-      writeFile('c.png');
+    test('exact same-path match wins: postThumb mirrors the transform directory', () {
+      final match = writeFile(
+        'cdn-cgi/image/width=256,height=256,fit=cover,format=auto/posts/abc123.webp',
+      );
 
       final resolver = PlaceholderPostImageResolver(tempDir.path);
-      const url = 'https://media.joinpatina.app/no-match-key.jpg';
+      final image = resolver.resolve(media, MediaVariant.postThumb);
 
-      final first = resolver.resolve(url) as FileImage;
-      final second = resolver.resolve(url) as FileImage;
-
-      expect(first.file.path, second.file.path);
+      expect(image, isA<FileImage>());
+      expect((image as FileImage).file.path, match.path);
     });
 
-    test('different urls spread across at least two distinct files', () {
-      writeFile('a.png');
-      writeFile('b.png');
-      writeFile('c.png');
+    test('no exact match: falls back to a deterministic hash pick within the same variant directory', () {
+      writeFile('posts/1.webp');
+      writeFile('posts/2.webp');
+      writeFile('posts/3.webp');
 
       final resolver = PlaceholderPostImageResolver(tempDir.path);
-      final urls = List.generate(
-        8,
-        (i) => 'https://media.joinpatina.app/key-$i.jpg',
+      const noMatchMedia = SignedMedia(key: 'posts/no-match-key.webp', token: 'tok');
+
+      final first = resolver.resolve(noMatchMedia, MediaVariant.postFull) as FileImage;
+      final second = resolver.resolve(noMatchMedia, MediaVariant.postFull) as FileImage;
+
+      expect(first.file.path, second.file.path);
+      expect(first.file.path, startsWith('${tempDir.path}/posts/'));
+    });
+
+    test('hash fallback only considers files in the matching variant directory', () {
+      // A thumb request must never resolve into the postFull masters directory.
+      writeFile('posts/1.webp');
+      writeFile('cdn-cgi/image/width=256,height=256,fit=cover,format=auto/posts/thumb.webp');
+
+      final resolver = PlaceholderPostImageResolver(tempDir.path);
+      const noMatchMedia = SignedMedia(key: 'posts/no-match-key.webp', token: 'tok');
+
+      final image = resolver.resolve(noMatchMedia, MediaVariant.postThumb) as FileImage;
+
+      expect(
+        image.file.path,
+        '${tempDir.path}/cdn-cgi/image/width=256,height=256,fit=cover,format=auto/posts/thumb.webp',
       );
-      final resolvedPaths = urls
-          .map((u) => (resolver.resolve(u) as FileImage).file.path)
+    });
+
+    test('different keys spread across at least two distinct files in the variant directory', () {
+      writeFile('posts/a.webp');
+      writeFile('posts/b.webp');
+      writeFile('posts/c.webp');
+
+      final resolver = PlaceholderPostImageResolver(tempDir.path);
+      final resolvedPaths = List.generate(8, (i) => 'posts/key-$i.webp')
+          .map((key) => (resolver.resolve(
+                SignedMedia(key: key, token: 'tok'),
+                MediaVariant.postFull,
+              ) as FileImage)
+              .file
+              .path)
           .toSet();
 
       expect(resolvedPaths.length, greaterThanOrEqualTo(2));
     });
 
-    test('empty directory falls back to CachedNetworkImageProvider', () {
+    test('missing variant directory falls back to the production provider', () {
       final resolver = PlaceholderPostImageResolver(tempDir.path);
-      const url = 'https://media.joinpatina.app/some-key.jpg';
 
-      expect(resolver.resolve(url), equals(const CachedNetworkImageProvider(url)));
+      final image = resolver.resolve(media, MediaVariant.postFull);
+
+      expect(image, isA<CachedNetworkImageProvider>());
+      final cachedProvider = image as CachedNetworkImageProvider;
+      expect(cachedProvider.url, 'https://media.joinpatina.app/posts/abc123.webp');
+      expect(cachedProvider.headers, {'X-Media-Token': 'tok_xyz'});
     });
 
-    test('missing directory falls back to CachedNetworkImageProvider', () {
-      final resolver = PlaceholderPostImageResolver('${tempDir.path}/does-not-exist');
-      const url = 'https://media.joinpatina.app/some-key.jpg';
+    test('empty variant directory falls back to the production provider', () {
+      Directory('${tempDir.path}/posts').createSync(recursive: true);
+      final resolver = PlaceholderPostImageResolver(tempDir.path);
 
-      expect(resolver.resolve(url), equals(const CachedNetworkImageProvider(url)));
+      final image = resolver.resolve(media, MediaVariant.postFull);
+
+      expect(image, isA<CachedNetworkImageProvider>());
     });
 
     test('non-image files in the directory are ignored', () {
-      writeFile('notes.txt');
-      final image = writeFile('only.png');
+      writeFile('posts/notes.txt');
+      final only = writeFile('posts/only.webp');
 
       final resolver = PlaceholderPostImageResolver(tempDir.path);
-      final result = resolver.resolve('https://media.joinpatina.app/anything.jpg') as FileImage;
+      const noMatchMedia = SignedMedia(key: 'posts/anything.webp', token: 'tok');
+      final image = resolver.resolve(noMatchMedia, MediaVariant.postFull) as FileImage;
 
-      expect(result.file.path, image.path);
+      expect(image.file.path, only.path);
+    });
+
+    test('missing root directory falls back to the production provider', () {
+      final resolver = PlaceholderPostImageResolver('${tempDir.path}/does-not-exist');
+
+      final image = resolver.resolve(media, MediaVariant.postFull);
+
+      expect(image, isA<CachedNetworkImageProvider>());
     });
   });
 }

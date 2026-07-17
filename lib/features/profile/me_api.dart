@@ -12,12 +12,12 @@ Future<MeProfile> getMe() async {
 Future<MeProfile> updateMe({
   String? displayName,
   String? bio,
-  String? avatarUrl,
+  String? avatarKey,
 }) async {
   final response = await dio.patch('/me', data: {
-    if (displayName != null) 'display_name': displayName,
-    if (bio != null) 'bio': bio,
-    if (avatarUrl != null) 'avatar_url': avatarUrl,
+    'display_name': ?displayName,
+    'bio': ?bio,
+    'avatar_key': ?avatarKey,
   });
   return MeProfile.fromJson(response.data as Map<String, dynamic>);
 }

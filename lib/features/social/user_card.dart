@@ -1,20 +1,24 @@
+import 'package:geo_social/core/models/signed_media.dart';
+
 class UserCard {
   const UserCard({
     required this.id,
     required this.username,
     this.displayName,
-    this.avatarUrl,
+    this.avatar,
   });
 
   final String id;
   final String username;
   final String? displayName;
-  final String? avatarUrl;
+  final SignedMedia? avatar;
 
   factory UserCard.fromJson(Map<String, dynamic> json) => UserCard(
         id: json['id'] as String,
         username: json['username'] as String,
         displayName: json['display_name'] as String?,
-        avatarUrl: json['avatar_url'] as String?,
+        avatar: json['avatar'] != null
+            ? SignedMedia.fromJson(json['avatar'] as Map<String, dynamic>)
+            : null,
       );
 }

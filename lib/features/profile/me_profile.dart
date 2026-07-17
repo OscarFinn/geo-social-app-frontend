@@ -1,10 +1,12 @@
+import 'package:geo_social/core/models/signed_media.dart';
+
 class MeProfile {
   const MeProfile({
     required this.id,
     required this.username,
     required this.email,
     this.displayName,
-    this.avatarUrl,
+    this.avatar,
     this.bio,
     required this.friendCount,
     required this.postCount,
@@ -15,7 +17,7 @@ class MeProfile {
   final String username;
   final String email;
   final String? displayName;
-  final String? avatarUrl;
+  final SignedMedia? avatar;
   final String? bio;
   final int friendCount;
   final int postCount;
@@ -29,7 +31,7 @@ class MeProfile {
           username == other.username &&
           email == other.email &&
           displayName == other.displayName &&
-          avatarUrl == other.avatarUrl &&
+          avatar == other.avatar &&
           bio == other.bio &&
           friendCount == other.friendCount &&
           postCount == other.postCount &&
@@ -37,7 +39,7 @@ class MeProfile {
 
   @override
   int get hashCode => Object.hash(
-        id, username, email, displayName, avatarUrl, bio, friendCount,
+        id, username, email, displayName, avatar, bio, friendCount,
         postCount, createdAt);
 
   factory MeProfile.fromJson(Map<String, dynamic> json) => MeProfile(
@@ -45,7 +47,9 @@ class MeProfile {
         username: json['username'] as String,
         email: json['email'] as String,
         displayName: json['display_name'] as String?,
-        avatarUrl: json['avatar_url'] as String?,
+        avatar: json['avatar'] != null
+            ? SignedMedia.fromJson(json['avatar'] as Map<String, dynamic>)
+            : null,
         bio: json['bio'] as String?,
         friendCount: json['friend_count'] as int,
         postCount: json['post_count'] as int,

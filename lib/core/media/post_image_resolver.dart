@@ -1,6 +1,5 @@
-/// Resolves post-photo urls to an [ImageProvider], with a dev-only
-/// placeholder path for working on photo UI before the media pipeline has
-/// real content.
+/// Resolves signed media to an [ImageProvider], with a dev-only placeholder
+/// path for working on photo UI before the media pipeline has real content.
 library;
 
 import 'dart:io';
@@ -8,6 +7,9 @@ import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:geo_social/core/models/signed_media.dart';
+import 'media_paths.dart';
 
 /// Directory of local placeholder photos, set via
 /// `--dart-define=PLACEHOLDER_PHOTOS=<path>`. Full-detent and chrome design
@@ -18,21 +20,26 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 /// (default) is production: real network images throughout.
 const kPlaceholderPhotosDir = String.fromEnvironment('PLACEHOLDER_PHOTOS');
 
-/// The single seam every post-photo render site resolves images through, so
+/// The single seam every photo render site resolves images through, so
 /// [kPlaceholderPhotosDir] can swap production network loads for local
 /// placeholder files without touching call sites.
-final postImageResolverProvider = Provider<ImageProvider Function(String url)>(
+final postImageResolverProvider = Provider<
+    ImageProvider Function(SignedMedia media, MediaVariant variant)>(
   (ref) {
-    if (kPlaceholderPhotosDir.isEmpty) {
-      return (url) => CachedNetworkImageProvider(url);
-    }
+    if (kPlaceholderPhotosDir.isEmpty) return _productionResolve;
     final resolver = PlaceholderPostImageResolver(kPlaceholderPhotosDir);
     return resolver.resolve;
   },
   name: 'postImageResolver',
 );
 
-/// Maps post-photo urls to local files in [directory] for dev builds.
+ImageProvider _productionResolve(SignedMedia media, MediaVariant variant) =>
+    CachedNetworkImageProvider(
+      mediaVariantUrl(media.key, variant),
+      headers: {'X-Media-Token': media.token},
+    );
+
+/// Maps signed media to local files in [directory] for dev builds.
 ///
 /// Kept independent of [kPlaceholderPhotosDir] so it is unit-testable with an
 /// injected directory path.
@@ -43,26 +50,34 @@ class PlaceholderPostImageResolver {
 
   static const _imageExtensions = {'.jpg', '.jpeg', '.png', '.webp'};
 
-  List<File>? _files;
+  /// One file listing per variant directory, kept for the resolver's
+  /// lifetime — the placeholder tree doesn't change underneath a running app.
+  final Map<String, List<File>> _variantDirCache = {};
 
-  /// Resolves [url] to a local placeholder file: an exact basename match
-  /// (placeholder files mirror the cloud key naming) wins; otherwise
-  /// a stable hash pick spreads urls across the available files. Falls back
-  /// to the network if [directory] is missing or has no usable images, so
-  /// the dev flag never breaks a build that lacks the folder.
-  ImageProvider resolve(String url) {
-    final files = _files ??= _listImageFiles();
-    if (files.isEmpty) return CachedNetworkImageProvider(url);
+  /// Resolves [media] at [variant] to a local placeholder file: an exact
+  /// same-relative-path match (placeholder files mirror the production
+  /// layout) wins; otherwise a stable hash pick spreads keys across the
+  /// files in that same variant's directory, so a thumb request always lands
+  /// on a thumb asset. Falls back to the network if the variant directory is
+  /// missing or has no usable images, so the dev flag never breaks a build
+  /// that lacks the folder.
+  ImageProvider resolve(SignedMedia media, MediaVariant variant) {
+    final relativePath = mediaVariantPath(media.key, variant);
+    final exact = File('$directory/$relativePath');
+    if (exact.existsSync()) return FileImage(exact);
 
-    final targetName = _basename(url);
-    for (final file in files) {
-      if (_basename(file.path) == targetName) return FileImage(file);
-    }
-    return FileImage(files[url.hashCode.abs() % files.length]);
+    final variantDir = _dirname(relativePath);
+    final files = _variantDirCache.putIfAbsent(
+      variantDir,
+      () => _listImageFiles('$directory/$variantDir'),
+    );
+    if (files.isEmpty) return _productionResolve(media, variant);
+
+    return FileImage(files[media.key.hashCode.abs() % files.length]);
   }
 
-  List<File> _listImageFiles() {
-    final dir = Directory(directory);
+  List<File> _listImageFiles(String dirPath) {
+    final dir = Directory(dirPath);
     if (!dir.existsSync()) return const [];
     final files = dir
         .listSync()
@@ -73,9 +88,9 @@ class PlaceholderPostImageResolver {
     return files;
   }
 
-  static String _basename(String path) {
-    final normalized = path.replaceAll('\\', '/');
-    return normalized.substring(normalized.lastIndexOf('/') + 1);
+  static String _dirname(String path) {
+    final idx = path.lastIndexOf('/');
+    return idx == -1 ? '' : path.substring(0, idx);
   }
 
   static String _extension(String path) {

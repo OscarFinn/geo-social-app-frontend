@@ -6,7 +6,7 @@ import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/visibility.dart' as post_visibility;
 import 'package:geo_social/core/auth/auth_provider.dart';
 import 'package:geo_social/core/auth/guest_gate_helper.dart';
-import 'package:geo_social/core/media/image_urls.dart';
+import 'package:geo_social/core/media/media_paths.dart';
 import 'package:geo_social/core/media/post_image_resolver.dart';
 import '../comments_provider.dart';
 import 'package:geo_social/core/utils/time_utils.dart';
@@ -54,9 +54,10 @@ class PostCard extends ConsumerWidget {
                 isOwnPost: isOwnPost,
                 onAuthorTap: onAuthorTap != null ? () => onAuthorTap!(post.userId) : null,
               ),
-              if (postFullUrl(post.imageUrl) case final url?)
+              if (post.image case final image?)
                 Image(
-                  image: ref.watch(postImageResolverProvider)(url),
+                  image: ref.watch(postImageResolverProvider)(
+                      image, MediaVariant.postFull),
                   fit: BoxFit.contain,
                   width: double.infinity,
                   errorBuilder: (context, error, stackTrace) =>

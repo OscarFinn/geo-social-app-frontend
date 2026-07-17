@@ -1,7 +1,13 @@
 import 'package:geo_social/features/profile/deleted_post_summary.dart';
 import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_type.dart';
+import 'package:geo_social/core/models/signed_media.dart';
 import 'package:geo_social/core/models/visibility.dart';
+
+/// Convenience [SignedMedia] fixture — tests care about the key, not the
+/// token, so it defaults to a fixed placeholder.
+SignedMedia media(String key, {String token = 'test-token'}) =>
+    SignedMedia(key: key, token: token);
 
 Post buildPost({
   String id = '1',
@@ -15,8 +21,8 @@ Post buildPost({
   DateTime? pinnedAt,
   bool isFriend = false,
   DateTime? publishedAt,
-  String? imageUrl,
-  String? avatarUrl,
+  SignedMedia? image,
+  SignedMedia? avatar,
   String? displayName,
 }) =>
     Post(
@@ -31,8 +37,8 @@ Post buildPost({
       pinnedAt: pinnedAt ?? DateTime(2026, 5, 26, 12),
       isFriend: isFriend,
       publishedAt: publishedAt,
-      imageUrl: imageUrl,
-      avatarUrl: avatarUrl,
+      image: image,
+      avatar: avatar,
       displayName: displayName,
     );
 

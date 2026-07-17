@@ -23,7 +23,7 @@ Future<String> createPost({
   required double lng,
   PostType postType = PostType.textOnly,
   Visibility visibility = Visibility.public,
-  String? imageUrl,
+  String? imageKey,
   bool publish = true,
 }) async {
   final response = await dio.post('/posts', data: {
@@ -32,7 +32,7 @@ Future<String> createPost({
     'lng': lng,
     'post_type': postType.toJson(),
     'visibility': visibility.toJson(),
-    if (imageUrl != null) 'image_url': imageUrl,
+    'image_key': ?imageKey,
     'publish': publish,
   });
   return response.data['id'] as String;
@@ -52,17 +52,17 @@ Future<(List<Post>, Map<String, PostStats>)> getPostsByIds(
       (response.data as Map<String, dynamic>)['posts'] as List);
 }
 
+// EditPostRequest is spec'd as {body?, visibility?} only — there is no field
+// to clear an existing image via edit, so that capability from the old
+// contract has been dropped rather than guessed at.
 Future<void> editPost(
   String id, {
   String? body,
   Visibility? visibility,
-  bool clearImage = false,
 }) =>
     dio.patch('/posts/$id', data: {
-      if (body != null) 'body': body,
-      if (visibility != null) 'visibility': visibility.toJson(),
-      if (clearImage) 'image_url': null,
-      if (clearImage) 'post_type': PostType.textOnly.toJson(),
+      'body': ?body,
+      'visibility': ?visibility?.toJson(),
     });
 
 Future<void> deletePost(String id) =>

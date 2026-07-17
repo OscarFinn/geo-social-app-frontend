@@ -1,3 +1,5 @@
+import 'package:geo_social/core/models/signed_media.dart';
+
 import 'relationship.dart';
 
 class UserProfile {
@@ -5,7 +7,7 @@ class UserProfile {
     required this.id,
     required this.username,
     this.displayName,
-    this.avatarUrl,
+    this.avatar,
     this.bio,
     required this.friendCount,
     required this.postCount,
@@ -16,7 +18,7 @@ class UserProfile {
   final String id;
   final String username;
   final String? displayName;
-  final String? avatarUrl;
+  final SignedMedia? avatar;
   final String? bio;
   final int friendCount;
   final int postCount;
@@ -27,7 +29,9 @@ class UserProfile {
         id: json['id'] as String,
         username: json['username'] as String,
         displayName: json['display_name'] as String?,
-        avatarUrl: json['avatar_url'] as String?,
+        avatar: json['avatar'] != null
+            ? SignedMedia.fromJson(json['avatar'] as Map<String, dynamic>)
+            : null,
         bio: json['bio'] as String?,
         friendCount: json['friend_count'] as int,
         postCount: json['post_count'] as int,

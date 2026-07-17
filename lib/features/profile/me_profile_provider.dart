@@ -8,7 +8,7 @@ abstract class MeApi {
   Future<MeProfile> updateMe({
     String? displayName,
     String? bio,
-    String? avatarUrl,
+    String? avatarKey,
   });
 }
 
@@ -20,10 +20,10 @@ class _HttpMeApi implements MeApi {
   Future<MeProfile> updateMe({
     String? displayName,
     String? bio,
-    String? avatarUrl,
+    String? avatarKey,
   }) =>
       me_api.updateMe(
-          displayName: displayName, bio: bio, avatarUrl: avatarUrl);
+          displayName: displayName, bio: bio, avatarKey: avatarKey);
 }
 
 // Kept-alive — session singleton.
@@ -39,12 +39,12 @@ class MeProfileNotifier extends AsyncNotifier<MeProfile> {
   Future<void> updateProfile({
     String? displayName,
     String? bio,
-    String? avatarUrl,
+    String? avatarKey,
   }) async {
     final updated = await ref.read(meApiProvider).updateMe(
           displayName: displayName,
           bio: bio,
-          avatarUrl: avatarUrl,
+          avatarKey: avatarKey,
         );
     if (state.value == updated) return;
     state = AsyncValue.data(updated);

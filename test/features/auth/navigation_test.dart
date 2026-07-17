@@ -63,7 +63,7 @@ class _StubMeApi implements MeApi {
 
   @override
   Future<MeProfile> updateMe(
-          {String? displayName, String? bio, String? avatarUrl}) async =>
+          {String? displayName, String? bio, String? avatarKey}) async =>
       getMe();
 }
 

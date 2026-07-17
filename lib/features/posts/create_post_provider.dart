@@ -22,14 +22,13 @@ typedef CreatePostFn = Future<String> Function({
   required Visibility visibility,
   required bool publish,
   PostType postType,
-  String? imageUrl,
+  String? imageKey,
 });
 
 typedef EditPostFn = Future<void> Function(
   String id, {
   String? body,
   Visibility? visibility,
-  bool clearImage,
 });
 
 typedef PublishPostFn = Future<String> Function(String id);
@@ -38,7 +37,7 @@ typedef PublishPostFn = Future<String> Function(String id);
 typedef ResizeImageFn = Future<Uint8List> Function(String filePath);
 
 /// Requests a presigned upload URL from the backend.
-typedef RequestUploadUrlFn = Future<({String uploadUrl, String publicUrl})>
+typedef RequestUploadUrlFn = Future<({String uploadUrl, String key})>
     Function({
   required String kind,
   required String contentType,
@@ -57,7 +56,7 @@ final createPostFnProvider = Provider<CreatePostFn>(
         required visibility,
         required publish,
         postType = PostType.textOnly,
-        imageUrl,
+        imageKey,
       }) =>
       posts_api.createPost(
         body: body,
@@ -66,7 +65,7 @@ final createPostFnProvider = Provider<CreatePostFn>(
         visibility: visibility,
         publish: publish,
         postType: postType,
-        imageUrl: imageUrl,
+        imageKey: imageKey,
       ),
   name: 'createPostFn',
 );
@@ -143,13 +142,14 @@ class CreatePostState {
   final bool submitting;
 
   /// Locally captured photo for a fresh compose. Always null in edit-draft
-  /// (the existing image is on [originalDraft.imageUrl]; only [photoCleared]
+  /// (the existing image is on [originalDraft]'s `image`; only [photoCleared]
   /// tracks whether the user removed it).
   final XFile? photo;
 
   /// True when the user removed the existing image while editing a draft.
-  /// Needed at save time to distinguish "never had a photo" from "had one and
-  /// removed it" — only the latter PATCHes to clear image_url.
+  /// Drives the local compose preview only — `EditPostRequest` has no field
+  /// to persist an image removal, so this can't yet be saved to the server;
+  /// see [saveDraft].
   final bool photoCleared;
 
   /// Non-null only while editing a draft.
@@ -289,9 +289,11 @@ class CreatePostNotifier extends Notifier<CreatePostState> {
   /// Saves the current content as a draft, then clears the surface state.
   ///
   /// Fresh create: calls [createPost] with `publish: false`. If a photo is
-  /// attached, resizes and uploads it first, passing the resulting URL.
-  /// Edit: diffs against [originalBody]/[originalVisibility]/[photoCleared],
-  /// patches only changed fields, then updates [draftsProvider].
+  /// attached, resizes and uploads it first, passing the resulting key.
+  /// Edit: diffs against [originalBody]/[originalVisibility], patches only
+  /// changed fields, then updates [draftsProvider]. A photo-only clear
+  /// ([photoCleared] with no body/visibility change) has no server-side
+  /// effect — see its doc comment — so it triggers no API call.
   ///
   /// Throws on API error (caller shows snackbar). Clears state on success.
   Future<void> saveDraft() async {
@@ -299,7 +301,7 @@ class CreatePostNotifier extends Notifier<CreatePostState> {
     state = state.copyWith(submitting: true);
     try {
       if (state.draftId == null) {
-        final imageUrl = await _uploadPhotoIfPresent();
+        final imageKey = await _uploadPhotoIfPresent();
         final fn = ref.read(createPostFnProvider);
         await fn(
           body: state.body,
@@ -308,18 +310,17 @@ class CreatePostNotifier extends Notifier<CreatePostState> {
           visibility: state.visibility,
           publish: false,
           postType: state.postType,
-          imageUrl: imageUrl,
+          imageKey: imageKey,
         );
       } else {
         final bodyChanged = state.body.trim() != state.originalBody.trim();
         final visChanged = state.visibility != state.originalVisibility;
-        if (bodyChanged || visChanged || state.photoCleared) {
+        if (bodyChanged || visChanged) {
           final fn = ref.read(editPostFnProvider);
           await fn(
             state.draftId!,
             body: bodyChanged ? state.body.trim() : null,
             visibility: visChanged ? state.visibility : null,
-            clearImage: state.photoCleared,
           );
           final orig = state.originalDraft!;
           final updated = orig.copyWith(
@@ -336,7 +337,7 @@ class CreatePostNotifier extends Notifier<CreatePostState> {
     }
   }
 
-  /// Resizes and uploads [state.photo] if present; returns the public URL or null.
+  /// Resizes and uploads [state.photo] if present; returns the object key or null.
   Future<String?> _uploadPhotoIfPresent() async {
     final photo = state.photo;
     if (photo == null) return null;
@@ -344,13 +345,13 @@ class CreatePostNotifier extends Notifier<CreatePostState> {
     final requestUrl = ref.read(requestUploadUrlProvider);
     final put = ref.read(putBytesProvider);
     final bytes = await resize(photo.path);
-    final (:uploadUrl, :publicUrl) = await requestUrl(
+    final (:uploadUrl, :key) = await requestUrl(
       kind: 'post',
       contentType: 'image/webp',
       contentLength: bytes.length,
     );
     await put(uploadUrl, bytes, 'image/webp');
-    return publicUrl;
+    return key;
   }
 
   /// Publishes the current content, then clears the surface state.
@@ -367,7 +368,7 @@ class CreatePostNotifier extends Notifier<CreatePostState> {
     try {
       final String id;
       if (state.draftId == null) {
-        final imageUrl = await _uploadPhotoIfPresent();
+        final imageKey = await _uploadPhotoIfPresent();
         final fn = ref.read(createPostFnProvider);
         id = await fn(
           body: state.body,
@@ -376,7 +377,7 @@ class CreatePostNotifier extends Notifier<CreatePostState> {
           visibility: state.visibility,
           publish: true,
           postType: state.postType,
-          imageUrl: imageUrl,
+          imageKey: imageKey,
         );
       } else {
         final bodyChanged = state.body.trim() != state.originalBody.trim();

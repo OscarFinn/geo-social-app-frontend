@@ -23,7 +23,7 @@ import 'package:geo_social/core/navigation/panel_detent_provider.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 import 'package:geo_social/core/navigation/panel_region.dart';
-import 'package:geo_social/core/media/image_urls.dart';
+import 'package:geo_social/core/media/media_paths.dart';
 import 'package:geo_social/core/media/post_image_resolver.dart';
 import '../../camera/photo_capture.dart';
 import '../../posts/create_post_provider.dart';
@@ -1373,9 +1373,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         (s) => (photo: s.photo, photoCleared: s.photoCleared),
       ),
     );
-    final existingImageUrl = draft?.imageUrl;
+    final existingImage = draft?.image;
     final hasPhoto =
-        photo != null || (!photoCleared && existingImageUrl != null);
+        photo != null || (!photoCleared && existingImage != null);
 
     Widget media = const SizedBox.shrink();
     if (photo != null) {
@@ -1384,10 +1384,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         fit: BoxFit.contain,
         width: double.infinity,
       );
-    } else if (!photoCleared && existingImageUrl != null) {
-      final url = postFullUrl(existingImageUrl)!;
+    } else if (!photoCleared && existingImage != null) {
       media = Image(
-        image: ref.watch(postImageResolverProvider)(url),
+        image: ref.watch(postImageResolverProvider)(
+            existingImage, MediaVariant.postFull),
         fit: BoxFit.contain,
         width: double.infinity,
         errorBuilder: (context, error, stackTrace) =>
@@ -1406,7 +1406,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       initialBody: cp.body,
       initialVisibility: cp.visibility,
       // Baseline: had a photo at the moment the surface opened.
-      initialHasPhoto: existingImageUrl != null,
+      initialHasPhoto: existingImage != null,
       onSaveDraft: _onSaveDraftFromCompose,
       onPublish: _onPublishFromCompose,
       onDiscard: _cancelCreate,

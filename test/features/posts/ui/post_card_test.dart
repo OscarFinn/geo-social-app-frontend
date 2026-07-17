@@ -3,10 +3,12 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geo_social/core/media/media_paths.dart';
 import 'package:geo_social/core/media/post_image_resolver.dart';
 import 'package:geo_social/core/models/comment.dart';
 import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_stats.dart';
+import 'package:geo_social/core/models/signed_media.dart';
 import 'package:geo_social/features/posts/comments_provider.dart';
 import 'package:geo_social/core/stats/post_stats_provider.dart';
 import 'package:geo_social/features/posts/ui/post_card.dart';
@@ -56,7 +58,7 @@ Future<void> _pump(
   void Function(String userId)? onAuthorTap,
   ScrollController? scrollController,
   Post? post,
-  ImageProvider Function(String url)? imageResolver,
+  ImageProvider Function(SignedMedia media, MediaVariant variant)? imageResolver,
 }) async {
   final container = ProviderContainer(overrides: [
     commentsApiProvider.overrideWithValue(_FakeCommentsApi()),
@@ -140,14 +142,14 @@ void main() {
         body: 'hello world',
         lat: 51.5074,
         lng: -0.1278,
-        imageUrl: 'https://media.joinpatina.app/some-key.jpg',
+        image: media('posts/some-key.jpg'),
       );
 
       await _pump(
         tester,
         _stats(),
         post: photoPost,
-        imageResolver: (_) => MemoryImage(
+        imageResolver: (_, _) => MemoryImage(
           Uint8List.fromList(kTransparentPixelBytes),
         ),
       );

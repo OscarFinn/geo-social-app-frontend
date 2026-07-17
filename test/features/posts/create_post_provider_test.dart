@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_stats.dart';
 import 'package:geo_social/core/models/post_type.dart';
+import 'package:geo_social/core/models/signed_media.dart';
 import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/features/posts/create_post_provider.dart';
 import 'package:geo_social/features/profile/drafts_provider.dart';
@@ -18,7 +19,7 @@ Post _post({
   double lat = 51.5,
   double lng = -0.1,
   Visibility visibility = Visibility.public,
-  String? imageUrl,
+  SignedMedia? image,
 }) =>
     Post(
       id: id,
@@ -27,11 +28,11 @@ Post _post({
       body: body,
       lat: lat,
       lng: lng,
-      postType: imageUrl != null ? PostType.camera : PostType.textOnly,
+      postType: image != null ? PostType.camera : PostType.textOnly,
       visibility: visibility,
       pinnedAt: DateTime(2024, 1, 1),
       isFriend: false,
-      imageUrl: imageUrl,
+      image: image,
     );
 
 class _FakeDraftsApi implements DraftsApi {
@@ -55,11 +56,11 @@ ProviderContainer _setup({
   final c = ProviderContainer(overrides: [
     createPostFnProvider.overrideWithValue(
       createFn ??
-          ({required body, required lat, required lng, required visibility, required publish, postType = PostType.textOnly, imageUrl}) async =>
+          ({required body, required lat, required lng, required visibility, required publish, postType = PostType.textOnly, imageKey}) async =>
               'new-id',
     ),
     editPostFnProvider.overrideWithValue(
-      editFn ?? (id, {body, visibility, clearImage = false}) async {},
+      editFn ?? (id, {body, visibility}) async {},
     ),
     publishPostFnProvider.overrideWithValue(
       pubFn ?? (id) async => id,
@@ -70,7 +71,7 @@ ProviderContainer _setup({
     requestUploadUrlProvider.overrideWithValue(
       requestUrlFn ??
           ({required kind, required contentType, required contentLength}) async =>
-              (uploadUrl: 'https://r2.example.com/upload', publicUrl: 'https://media.joinpatina.app/key.webp'),
+              (uploadUrl: 'https://r2.example.com/upload', key: 'posts/key.webp'),
     ),
     putBytesProvider.overrideWithValue(
       putBytesFn ?? (url, bytes, contentType) async {},
@@ -238,7 +239,7 @@ void main() {
     test('calls createPostFn with publish:false and correct args, then clears', () async {
       Map<String, dynamic>? captured;
       final c = _setup(
-        createFn: ({required body, required lat, required lng, required visibility, required publish, postType = PostType.textOnly, imageUrl}) async {
+        createFn: ({required body, required lat, required lng, required visibility, required publish, postType = PostType.textOnly, imageKey}) async {
           captured = {
             'body': body,
             'lat': lat,
@@ -269,7 +270,7 @@ void main() {
     test('location-only save (empty body) still calls createPostFn', () async {
       var called = false;
       final c = _setup(
-        createFn: ({required body, required lat, required lng, required visibility, required publish, postType = PostType.textOnly, imageUrl}) async {
+        createFn: ({required body, required lat, required lng, required visibility, required publish, postType = PostType.textOnly, imageKey}) async {
           called = true;
           return 'new-id';
         },
@@ -285,7 +286,7 @@ void main() {
 
     test('resets submitting and rethrows on API error', () async {
       final c = _setup(
-        createFn: ({required body, required lat, required lng, required visibility, required publish, postType = PostType.textOnly, imageUrl}) async =>
+        createFn: ({required body, required lat, required lng, required visibility, required publish, postType = PostType.textOnly, imageKey}) async =>
             throw Exception('network'),
       );
       final n = c.read(createPostProvider.notifier);
@@ -304,7 +305,7 @@ void main() {
       var editCalled = false;
       final draft = _post(body: 'original', visibility: Visibility.public);
       final c = _setup(
-        editFn: (id, {body, visibility, clearImage = false}) async { editCalled = true; },
+        editFn: (id, {body, visibility}) async { editCalled = true; },
       );
       final n = c.read(createPostProvider.notifier);
       n.beginEdit(draft);
@@ -318,7 +319,7 @@ void main() {
       Map<String, dynamic>? editArgs;
       final draft = _post(body: 'old', visibility: Visibility.public);
       final c = _setup(
-        editFn: (id, {body, visibility, clearImage = false}) async {
+        editFn: (id, {body, visibility}) async {
           editArgs = {'id': id, 'body': body, 'visibility': visibility};
         },
       );
@@ -336,7 +337,7 @@ void main() {
       Map<String, dynamic>? editArgs;
       final draft = _post(body: 'same', visibility: Visibility.public);
       final c = _setup(
-        editFn: (id, {body, visibility, clearImage = false}) async {
+        editFn: (id, {body, visibility}) async {
           editArgs = {'id': id, 'body': body, 'visibility': visibility};
         },
       );
@@ -354,7 +355,7 @@ void main() {
       Map<String, dynamic>? editArgs;
       final draft = _post(body: 'trimmed');
       final c = _setup(
-        editFn: (id, {body, visibility, clearImage = false}) async {
+        editFn: (id, {body, visibility}) async {
           editArgs = {'body': body};
         },
       );
@@ -369,7 +370,7 @@ void main() {
     test('resets submitting and rethrows on API error', () async {
       final draft = _post();
       final c = _setup(
-        editFn: (id, {body, visibility, clearImage = false}) async => throw Exception('server error'),
+        editFn: (id, {body, visibility}) async => throw Exception('server error'),
       );
       final n = c.read(createPostProvider.notifier);
       n.beginEdit(draft);
@@ -384,7 +385,7 @@ void main() {
     test('calls createPostFn with publish:true then clears', () async {
       bool? publishFlag;
       final c = _setup(
-        createFn: ({required body, required lat, required lng, required visibility, required publish, postType = PostType.textOnly, imageUrl}) async {
+        createFn: ({required body, required lat, required lng, required visibility, required publish, postType = PostType.textOnly, imageKey}) async {
           publishFlag = publish;
           return 'new-id';
         },
@@ -401,7 +402,7 @@ void main() {
 
     test('resets submitting and rethrows on error', () async {
       final c = _setup(
-        createFn: ({required body, required lat, required lng, required visibility, required publish, postType = PostType.textOnly, imageUrl}) async =>
+        createFn: ({required body, required lat, required lng, required visibility, required publish, postType = PostType.textOnly, imageKey}) async =>
             throw Exception('fail'),
       );
       final n = c.read(createPostProvider.notifier);
@@ -519,8 +520,8 @@ void main() {
       expect(s.photoCleared, false);
     });
 
-    test('sets photoCleared when editing a draft with an existing imageUrl', () {
-      final draft = _post(imageUrl: 'https://media.joinpatina.app/key.webp');
+    test('sets photoCleared when editing a draft with an existing image', () {
+      final draft = _post(image: const SignedMedia(key: 'posts/key.webp', token: 'tok'));
       final c = _setup();
       c.read(createPostProvider.notifier).beginEdit(draft);
       c.read(createPostProvider.notifier).clearPhoto();
@@ -551,8 +552,8 @@ void main() {
   });
 
   group('beginEdit does not set photo from draft', () {
-    test('photo is null after beginEdit even if draft has imageUrl', () {
-      final draft = _post(imageUrl: 'https://media.joinpatina.app/key.webp');
+    test('photo is null after beginEdit even if draft has an image', () {
+      final draft = _post(image: const SignedMedia(key: 'posts/key.webp', token: 'tok'));
       final c = _setup();
       c.read(createPostProvider.notifier).beginEdit(draft);
       expect(c.read(createPostProvider).photo, isNull);
@@ -563,7 +564,7 @@ void main() {
   // ── Upload pipeline ───────────────────────────────────────────────────────
 
   group('saveDraft — fresh create with photo', () {
-    test('resizes, uploads, then calls createPostFn with imageUrl and postType: camera', () async {
+    test('resizes, uploads, then calls createPostFn with imageKey and postType: camera', () async {
       final resizedBytes = Uint8List.fromList([1, 2, 3]);
       String? capturedResizePath;
       String? capturedPutUrl;
@@ -575,16 +576,16 @@ void main() {
           return resizedBytes;
         },
         requestUrlFn: ({required kind, required contentType, required contentLength}) async {
-          return (uploadUrl: 'https://r2.upload', publicUrl: 'https://media.joinpatina.app/abc.webp');
+          return (uploadUrl: 'https://r2.upload', key: 'posts/abc.webp');
         },
         putBytesFn: (url, bytes, ct) async {
           capturedPutUrl = url;
         },
-        createFn: ({required body, required lat, required lng, required visibility, required publish, postType = PostType.textOnly, imageUrl}) async {
+        createFn: ({required body, required lat, required lng, required visibility, required publish, postType = PostType.textOnly, imageKey}) async {
           capturedCreate = {
             'body': body,
             'postType': postType,
-            'imageUrl': imageUrl,
+            'imageKey': imageKey,
             'publish': publish,
           };
           return 'new-id';
@@ -601,7 +602,7 @@ void main() {
       expect(capturedResizePath, 'captured.jpg');
       expect(capturedPutUrl, 'https://r2.upload');
       expect(capturedCreate!['postType'], PostType.camera);
-      expect(capturedCreate!['imageUrl'], 'https://media.joinpatina.app/abc.webp');
+      expect(capturedCreate!['imageKey'], 'posts/abc.webp');
       expect(capturedCreate!['publish'], false);
       expect(c.read(createPostProvider).active, false);
     });
@@ -641,7 +642,7 @@ void main() {
       PostType? capturedType;
 
       final c = _setup(
-        createFn: ({required body, required lat, required lng, required visibility, required publish, postType = PostType.textOnly, imageUrl}) async {
+        createFn: ({required body, required lat, required lng, required visibility, required publish, postType = PostType.textOnly, imageKey}) async {
           publishFlag = publish;
           capturedType = postType;
           return 'new-id';
@@ -660,28 +661,29 @@ void main() {
   });
 
   group('saveDraft — edit draft with photoCleared', () {
-    test('calls editPostFn with clearImage:true when photo was removed', () async {
-      Map<String, dynamic>? editArgs;
-      final draft = _post(imageUrl: 'https://media.joinpatina.app/old.webp');
+    // EditPostRequest is spec'd as {body?, visibility?} only — there is no
+    // field to persist an image removal, so a photo-only clear has nothing
+    // to send and must not fabricate an edit call.
+    test('does not call editPostFn for a photo-only clear (no field exists to send it)', () async {
+      var editCalled = false;
+      final draft = _post(image: const SignedMedia(key: 'posts/old.webp', token: 'tok'));
       final c = _setup(
-        editFn: (id, {body, visibility, clearImage = false}) async {
-          editArgs = {'id': id, 'clearImage': clearImage, 'body': body, 'visibility': visibility};
-        },
+        editFn: (id, {body, visibility}) async { editCalled = true; },
       );
       final n = c.read(createPostProvider.notifier);
       n.beginEdit(draft);
       n.clearPhoto();
       await n.saveDraft();
 
-      expect(editArgs, isNotNull);
-      expect(editArgs!['clearImage'], true);
+      expect(editCalled, false);
+      expect(c.read(createPostProvider).active, false);
     });
 
     test('does not call editPostFn when photo not cleared and no other changes', () async {
       var editCalled = false;
-      final draft = _post(imageUrl: 'https://media.joinpatina.app/old.webp');
+      final draft = _post(image: const SignedMedia(key: 'posts/old.webp', token: 'tok'));
       final c = _setup(
-        editFn: (id, {body, visibility, clearImage = false}) async { editCalled = true; },
+        editFn: (id, {body, visibility}) async { editCalled = true; },
       );
       final n = c.read(createPostProvider.notifier);
       n.beginEdit(draft);
@@ -696,7 +698,7 @@ void main() {
       final calls = <String>[];
       final draft = _post(body: 'old');
       final c = _setup(
-        editFn: (id, {body, visibility, clearImage = false}) async => calls.add('edit'),
+        editFn: (id, {body, visibility}) async => calls.add('edit'),
         pubFn: (id) async { calls.add('publish'); return id; },
       );
       final n = c.read(createPostProvider.notifier);
@@ -712,7 +714,7 @@ void main() {
       final calls = <String>[];
       final draft = _post(body: 'same');
       final c = _setup(
-        editFn: (id, {body, visibility, clearImage = false}) async => calls.add('edit'),
+        editFn: (id, {body, visibility}) async => calls.add('edit'),
         pubFn: (id) async { calls.add('publish'); return id; },
       );
       final n = c.read(createPostProvider.notifier);

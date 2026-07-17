@@ -1,4 +1,5 @@
 import 'package:geo_social/core/models/post_type.dart';
+import 'package:geo_social/core/models/signed_media.dart';
 import 'package:geo_social/core/models/visibility.dart';
 
 class Post {
@@ -14,8 +15,8 @@ class Post {
     required this.pinnedAt,
     required this.isFriend,
     this.publishedAt,
-    this.imageUrl,
-    this.avatarUrl,
+    this.image,
+    this.avatar,
     this.displayName,
   });
 
@@ -30,8 +31,8 @@ class Post {
   final DateTime pinnedAt;
   final bool isFriend;
   final DateTime? publishedAt;
-  final String? imageUrl;
-  final String? avatarUrl;
+  final SignedMedia? image;
+  final SignedMedia? avatar;
   final String? displayName;
 
   Post copyWith({String? body, Visibility? visibility}) => Post(
@@ -46,8 +47,8 @@ class Post {
         pinnedAt: pinnedAt,
         isFriend: isFriend,
         publishedAt: publishedAt,
-        imageUrl: imageUrl,
-        avatarUrl: avatarUrl,
+        image: image,
+        avatar: avatar,
         displayName: displayName,
       );
 
@@ -65,8 +66,12 @@ class Post {
         publishedAt: json['published_at'] != null
             ? DateTime.parse(json['published_at'] as String)
             : null,
-        imageUrl: json['image_url'] as String?,
-        avatarUrl: json['avatar_url'] as String?,
+        image: json['image'] != null
+            ? SignedMedia.fromJson(json['image'] as Map<String, dynamic>)
+            : null,
+        avatar: json['avatar'] != null
+            ? SignedMedia.fromJson(json['avatar'] as Map<String, dynamic>)
+            : null,
         displayName: json['display_name'] as String?,
       );
 }

@@ -1,4 +1,5 @@
 import 'package:geo_social/core/models/post_type.dart';
+import 'package:geo_social/core/models/signed_media.dart';
 import 'package:geo_social/core/models/visibility.dart';
 
 class PostPoint {
@@ -13,7 +14,7 @@ class PostPoint {
     required this.isFriend,
     required this.isOwn,
     required this.postType,
-    this.imageUrl,
+    this.image,
   });
 
   final String id;
@@ -31,7 +32,7 @@ class PostPoint {
   final bool isFriend;
   final bool isOwn;
   final PostType postType;
-  final String? imageUrl;
+  final SignedMedia? image;
 
   factory PostPoint.fromJson(Map<String, dynamic> json) => PostPoint(
         id: json['id'] as String,
@@ -44,6 +45,8 @@ class PostPoint {
         isFriend: json['is_friend'] as bool,
         isOwn: json['is_own'] as bool,
         postType: PostType.fromJson(json['post_type'] as String),
-        imageUrl: json['image_url'] as String?,
+        image: json['image'] != null
+            ? SignedMedia.fromJson(json['image'] as Map<String, dynamic>)
+            : null,
       );
 }

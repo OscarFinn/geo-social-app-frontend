@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geo_social/core/models/signed_media.dart';
 import 'package:geo_social/features/profile/me_profile.dart';
 import 'package:geo_social/features/profile/me_profile_provider.dart';
 
@@ -35,7 +36,7 @@ class _FakeMeApi implements MeApi {
   Future<MeProfile> updateMe({
     String? displayName,
     String? bio,
-    String? avatarUrl,
+    String? avatarKey,
   }) async {
     _profile = MeProfile(
       id: _profile.id,
@@ -43,7 +44,9 @@ class _FakeMeApi implements MeApi {
       email: _profile.email,
       displayName: displayName ?? _profile.displayName,
       bio: bio ?? _profile.bio,
-      avatarUrl: avatarUrl ?? _profile.avatarUrl,
+      avatar: avatarKey != null
+          ? SignedMedia(key: avatarKey, token: 'test-token')
+          : _profile.avatar,
       friendCount: _profile.friendCount,
       postCount: _profile.postCount,
       createdAt: _profile.createdAt,

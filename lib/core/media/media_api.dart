@@ -1,13 +1,16 @@
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:geo_social/core/models/signed_media.dart';
 import 'package:geo_social/core/network/client.dart';
 
 /// Requests a presigned R2 upload URL from the backend.
 ///
-/// Returns the `upload_url` to PUT bytes to and the `public_url` that becomes
-/// the post's `image_url` once the upload completes.
-Future<({String uploadUrl, String publicUrl})> requestUploadUrl({
+/// Returns the `upload_url` to PUT bytes to and the object `key` to persist
+/// on the post/avatar (as `image_key`/`avatar_key`) once the upload
+/// completes. Reading the upload back afterwards goes through [SignedMedia],
+/// not this key directly — the bucket is private.
+Future<({String uploadUrl, String key})> requestUploadUrl({
   required String kind,
   required String contentType,
   required int contentLength,
@@ -20,7 +23,7 @@ Future<({String uploadUrl, String publicUrl})> requestUploadUrl({
   final json = response.data as Map<String, dynamic>;
   return (
     uploadUrl: json['upload_url'] as String,
-    publicUrl: json['public_url'] as String,
+    key: json['key'] as String,
   );
 }
 

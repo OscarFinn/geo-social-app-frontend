@@ -76,8 +76,8 @@ class _EditPostSheetState extends State<EditPostSheet> {
         pinnedAt: widget.post.pinnedAt,
         isFriend: widget.post.isFriend,
         publishedAt: widget.post.publishedAt,
-        imageUrl: widget.post.imageUrl,
-        avatarUrl: widget.post.avatarUrl,
+        image: widget.post.image,
+        avatar: widget.post.avatar,
         displayName: widget.post.displayName,
       );
 
