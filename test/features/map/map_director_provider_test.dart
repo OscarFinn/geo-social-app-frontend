@@ -129,6 +129,34 @@ void main() {
         expect(director.primaryId, 'p1');
       });
 
+      test('centreOnPosition with extentMetres surfaces as focalExtentMetres',
+          () {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+
+        container
+            .read(mapFocusProvider.notifier)
+            .centreOnPosition(51.6, -0.2, extentMetres: 80);
+
+        final director = container.read(mapDirectorProvider);
+
+        expect(director.focalLat, 51.6);
+        expect(director.focalLng, -0.2);
+        expect(director.focalExtentMetres, 80);
+      });
+
+      test('centreOnPost never carries an extent (post detail stays zoom-preserved)',
+          () {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+
+        container
+            .read(mapFocusProvider.notifier)
+            .centreOnPost(buildPost(id: 'p1', lat: 51.6, lng: -0.2));
+
+        expect(container.read(mapDirectorProvider).focalExtentMetres, isNull);
+      });
+
       test('setHighlight surfaces as the highlight set', () {
         final container = ProviderContainer();
         addTearDown(container.dispose);
@@ -171,6 +199,26 @@ void main() {
         expect(director.pinLat, 51.5);
         expect(director.pinLng, -0.1);
       });
+
+      test(
+        'composing never carries an extent, even over a stale drill extent',
+        () {
+          final container = ProviderContainer();
+          addTearDown(container.dispose);
+
+          container
+              .read(mapFocusProvider.notifier)
+              .centreOnPosition(51.6, -0.2, extentMetres: 80);
+
+          container.read(createPostProvider.notifier).beginCreate();
+          container.read(createPostProvider.notifier).commitPin(51.5, -0.1);
+          container
+              .read(panelStackProvider.notifier)
+              .push(const CreatePostEntry());
+
+          expect(container.read(mapDirectorProvider).focalExtentMetres, isNull);
+        },
+      );
 
       test('pin shown in director only while composing, not placing', () {
         final container = ProviderContainer();
@@ -479,6 +527,29 @@ void main() {
           expect(seen.last?.memberIds, ['p1']);
         },
       );
+    });
+
+    group('MapDirector equality', () {
+      test('focalExtentMetres participates in == and hashCode', () {
+        const withoutExtent = MapDirector(focalLat: 1, focalLng: 2);
+        const withExtent = MapDirector(
+          focalLat: 1,
+          focalLng: 2,
+          focalExtentMetres: 80,
+        );
+        const withDifferentExtent = MapDirector(
+          focalLat: 1,
+          focalLng: 2,
+          focalExtentMetres: 200,
+        );
+
+        expect(withoutExtent, isNot(withExtent));
+        expect(withExtent, isNot(withDifferentExtent));
+        expect(
+          const MapDirector(focalLat: 1, focalLng: 2, focalExtentMetres: 80),
+          withExtent,
+        );
+      });
     });
   });
 }

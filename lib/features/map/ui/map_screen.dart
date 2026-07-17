@@ -58,6 +58,16 @@ const _invalidDropFlash = Duration(milliseconds: 800);
 // interactive layer. Tunable.
 const _ghostClusterOpacity = 0.35;
 
+// Breathing room around a drill's extent circle when the camera fits it, so
+// members at the very edge of the spread aren't flush against the band edge.
+// Tunable.
+const _kDrillFitPaddingFactor = 1.4;
+// Floor under the extent a drill fit frames to — the effective zoom clamp: a
+// tiny or single-post cluster (extentMetres == 0) fits as though it had this
+// spread, instead of the camera slamming to its closest possible zoom.
+// Tunable.
+const _kDrillFitFloorMetres = 20.0;
+
 // Injectable seam so tests can supply a fixed location without a plugin.
 typedef GetCurrentPositionFn = Future<Position> Function();
 
@@ -304,6 +314,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           lng: pos.longitude,
           seedLat: cluster.seed.lat,
           seedLng: cluster.seed.lng,
+          extentMetres: cluster.spread,
         ),
       );
       // A lone post (single-member cluster) opens straight into detail, with
@@ -334,6 +345,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           lng: pos.longitude,
           seedLat: ghost.seed.lat,
           seedLng: ghost.seed.lng,
+          extentMetres: ghost.spread,
         ),
       );
     }
@@ -372,9 +384,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     if (rootIndex == -1 || stack[rootIndex] == entry) return;
     ref.read(drillGhostsProvider.notifier).retarget(entry.seedId);
     ref.read(panelStackProvider.notifier).replaceDrillRoot(entry);
-    ref
-        .read(mapFocusProvider.notifier)
-        .centreOnPosition(entry.seedLat, entry.seedLng);
+    ref.read(mapFocusProvider.notifier).centreOnPosition(
+          entry.seedLat,
+          entry.seedLng,
+          extentMetres: entry.extentMetres,
+        );
   }
 
   // A tap on bare map; the director's tap policy decides what it means.
@@ -428,14 +442,45 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   // Shared by the yield path and the focal-change listener: reapplies panel
   // insets for the given band, then re-centres on the director's current
   // focal point (if any) so the camera stays framed after the band changes.
+  // An extent-bearing focal (a cluster drill) also fits the zoom to its
+  // spread instead of only panning — see [_drillFitZoom].
   void _reframeToFocal(double fraction) {
     _applyPanelInsets(fraction);
     final director = ref.read(mapDirectorProvider);
-    if (director.focalLat != null && director.focalLng != null) {
-      _controller?.animateCamera(
-        CameraUpdate.newLatLng(LatLng(director.focalLat!, director.focalLng!)),
-      );
+    final lat = director.focalLat;
+    final lng = director.focalLng;
+    if (lat == null || lng == null) return;
+    final extent = director.focalExtentMetres;
+    if (extent == null) {
+      _controller?.animateCamera(CameraUpdate.newLatLng(LatLng(lat, lng)));
+      return;
     }
+    _controller?.animateCamera(
+      CameraUpdate.newLatLngZoom(
+        LatLng(lat, lng),
+        _drillFitZoom(extent, lat, fraction),
+      ),
+    );
+  }
+
+  // The zoom at which a circle of [extentMetres] radius around [latDeg],
+  // padded by [_kDrillFitPaddingFactor], fills the smaller dimension of the
+  // visible band above the panel (at [bottomFraction]) — so a drilled
+  // cluster's whole spread lands on-screen instead of rendering inside its
+  // parent's old, tighter footprint. Reuses [zoomForPixelRadius], the same
+  // metres-to-zoom framing math already calibrated for the pin-placement
+  // ring, rather than the cluster-bin model's own (differently calibrated)
+  // metresPerPixel — both convert ground distance to zoom, but only this one
+  // has been validated against a real on-screen framing target.
+  double _drillFitZoom(double extentMetres, double latDeg, double bottomFraction) {
+    final size = MediaQuery.of(context).size;
+    final topInset = MediaQuery.of(context).padding.top;
+    final bandHeightPx = size.height - topInset - size.height * bottomFraction;
+    final availableRadiusPx = min(size.width, bandHeightPx) / 2;
+    final framedMetres =
+        max(extentMetres, _kDrillFitFloorMetres) * _kDrillFitPaddingFactor;
+    return zoomForPixelRadius(framedMetres, availableRadiusPx, latDeg)
+        .clamp(kMinZoom, kMaxZoom);
   }
 
   Future<void> _onStyleLoaded() async {
@@ -953,8 +998,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   // can't drift between the two.
   void _applyRevealedFocus(PanelEntry entry) {
     switch (entry) {
-      case ClusterEntry(:final seedLat, :final seedLng):
-        ref.read(mapFocusProvider.notifier).centreOnPosition(seedLat, seedLng);
+      case ClusterEntry(:final seedLat, :final seedLng, :final extentMetres):
+        ref.read(mapFocusProvider.notifier).centreOnPosition(
+              seedLat,
+              seedLng,
+              extentMetres: extentMetres,
+            );
       case PostDetailEntry(:final lat, :final lng):
         ref.read(mapFocusProvider.notifier).centreOnPosition(lat, lng);
       case ProfileEntry() || UserProfileEntry():
@@ -1054,7 +1103,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       if (director.focalLat != null &&
           director.focalLng != null &&
           (director.focalLat != prev?.focalLat ||
-              director.focalLng != prev?.focalLng)) {
+              director.focalLng != prev?.focalLng ||
+              director.focalExtentMetres != prev?.focalExtentMetres)) {
         _reframeToFocal(_fractionForCurrentDetent());
       }
     });

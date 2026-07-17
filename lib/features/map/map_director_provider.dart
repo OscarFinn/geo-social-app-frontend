@@ -55,6 +55,7 @@ class MapDirector {
     this.contentVisible = true,
     this.focalLat,
     this.focalLng,
+    this.focalExtentMetres,
     this.pinLat,
     this.pinLng,
     this.primaryId,
@@ -73,6 +74,12 @@ class MapDirector {
 
   final double? focalLat;
   final double? focalLng;
+
+  /// Fit radius (metres) for the focal point — a cluster drill's spread, so
+  /// the camera zooms to frame the drilled scope instead of just panning to
+  /// it. Null for every other focal (post detail, profile, compose pin),
+  /// which stay at whatever zoom the camera already has.
+  final double? focalExtentMetres;
 
   /// Committed pin coordinate, exposed only while composing (active && panel
   /// open) so the scene can render it as a map feature. Null during placement,
@@ -103,6 +110,7 @@ class MapDirector {
       other.contentVisible == contentVisible &&
       other.focalLat == focalLat &&
       other.focalLng == focalLng &&
+      other.focalExtentMetres == focalExtentMetres &&
       other.pinLat == pinLat &&
       other.pinLng == pinLng &&
       other.primaryId == primaryId &&
@@ -113,8 +121,8 @@ class MapDirector {
 
   @override
   int get hashCode => Object.hash(locked, contentVisible, focalLat, focalLng,
-      pinLat, pinLng, primaryId, returnOnClose, drillScope, tapPolicy,
-      Object.hashAllUnordered(highlightIds));
+      focalExtentMetres, pinLat, pinLng, primaryId, returnOnClose, drillScope,
+      tapPolicy, Object.hashAllUnordered(highlightIds));
 
   static bool _setsEqual(Set<String> a, Set<String> b) =>
       a.length == b.length && a.containsAll(b);
@@ -214,6 +222,10 @@ final mapDirectorProvider = Provider<MapDirector>(
       contentVisible: !active,
       focalLat: placing ? null : (composing ? createPost.lat : focus.lat),
       focalLng: placing ? null : (composing ? createPost.lng : focus.lng),
+      // Compose has no extent concept — never a drill focal — so it stays
+      // null even if a stale drill extent is still sitting in mapFocus.
+      focalExtentMetres:
+          placing ? null : (composing ? null : focus.extentMetres),
       // Pin shown as a map feature only while the compose panel is open;
       // during placement the pixel overlay handles it.
       pinLat: composing ? createPost.lat : null,

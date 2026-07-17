@@ -506,6 +506,44 @@ void main() {
         },
       );
 
+      testWidgets(
+        'popping from a pushed profile back to a cluster re-applies its extent '
+        'alongside its seed focus',
+        (tester) async {
+          final container = _containerWithLocation(51.5, -0.1);
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const MaterialApp(home: MapScreen()),
+            ),
+          );
+          await tester.pump();
+
+          container.read(panelStackProvider.notifier).push(
+                const ClusterEntry(
+                  seedId: 'a',
+                  memberIds: ['a', 'b'],
+                  lat: 51.5,
+                  lng: -0.1,
+                  seedLat: 51.6,
+                  seedLng: -0.2,
+                  extentMetres: 120,
+                ),
+              );
+          await tester.pump();
+          expect(container.read(mapFocusProvider).extentMetres, 120);
+
+          container.read(panelStackProvider.notifier).push(const ProfileEntry());
+          await tester.pump();
+          expect(container.read(mapFocusProvider).extentMetres, isNull);
+
+          container.read(panelStackProvider.notifier).pop();
+          await tester.pump();
+
+          expect(container.read(mapFocusProvider).extentMetres, 120);
+        },
+      );
+
       testWidgets('popping the last panel entry clears map focus',
           (tester) async {
         final container = _containerWithLocation(51.5, -0.1);

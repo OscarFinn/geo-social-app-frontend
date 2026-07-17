@@ -72,6 +72,41 @@ void main() {
       expect(state.lng, -0.1);
       expect(state.primaryId, isNull);
       expect(state.highlightIds, isEmpty);
+      expect(state.extentMetres, isNull);
+    });
+
+    test('centreOnPosition with extentMetres sets it (drill-in framing)', () {
+      final container = _container();
+      addTearDown(container.dispose);
+
+      container
+          .read(mapFocusProvider.notifier)
+          .centreOnPosition(51.5, -0.1, extentMetres: 120);
+
+      final state = container.read(mapFocusProvider);
+      expect(state.lat, 51.5);
+      expect(state.lng, -0.1);
+      expect(state.extentMetres, 120);
+    });
+
+    test('centreOnPost never carries an extent', () {
+      final container = _container();
+      addTearDown(container.dispose);
+
+      final post = buildPost(id: 'p1', lat: 51.5, lng: -0.1);
+      container.read(mapFocusProvider.notifier).centreOnPost(post);
+
+      expect(container.read(mapFocusProvider).extentMetres, isNull);
+    });
+
+    test('MapFocus equality includes extentMetres', () {
+      const a = MapFocus(lat: 1, lng: 2, extentMetres: 50);
+      const b = MapFocus(lat: 1, lng: 2, extentMetres: 100);
+      const c = MapFocus(lat: 1, lng: 2, extentMetres: 50);
+
+      expect(a, isNot(b));
+      expect(a, c);
+      expect(a.hashCode, c.hashCode);
     });
 
     test('clear does not emit when already empty', () {

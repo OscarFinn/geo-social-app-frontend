@@ -145,6 +145,10 @@ void main() {
       expect(clusters.single.count, 3);
       expect(clusters.single.radiusMetres, 50);
       expect(clusters.single.memberIds, ['a', 'b', 'c']);
+      // The cluster's own real spatial size — 'c' sits exactly 20m from seed
+      // 'a', the farthest member — distinct from radiusMetres (the 50m
+      // absorption radius it was built at, not the footprint it covers).
+      expect(clusters.single.spread, closeTo(20, 1e-6));
     });
 
     test("multiple clusters keep each other's slices independent", () {
@@ -166,6 +170,9 @@ void main() {
       expect(clusters.map((c) => c.seed.id), ['a', 'far']);
       expect(clusters[0].memberIds, ['a', 'b']);
       expect(clusters[1].memberIds, ['far']);
+      expect(clusters[0].spread, closeTo(20, 1e-6));
+      // 'far' absorbs no neighbours — a standalone marker, spread 0.
+      expect(clusters[1].spread, closeTo(0, 1e-6));
     });
   });
 }

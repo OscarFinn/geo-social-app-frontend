@@ -150,6 +150,7 @@ class ClusterEntry extends PanelEntry {
     required this.lng,
     required this.seedLat,
     required this.seedLng,
+    this.extentMetres = 0,
   });
 
   final String seedId;
@@ -162,6 +163,13 @@ class ClusterEntry extends PanelEntry {
   /// Geographic centre of the cluster (the seed's lat/lng) — used for camera focus.
   final double seedLat;
   final double seedLng;
+
+  /// The tapped cluster's spread (metres, seed to farthest member) at the
+  /// moment this entry was pushed — the camera fits this to frame the whole
+  /// drilled scope instead of the parent cluster's old footprint. Excluded
+  /// from [==]/[hashCode]: it's a fact of the member set, which identity
+  /// already covers, not part of the entry's own identity.
+  final double extentMetres;
 
   @override
   AnchorMode get anchorMode => AnchorMode.scene;

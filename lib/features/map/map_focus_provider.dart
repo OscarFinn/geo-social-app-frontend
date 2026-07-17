@@ -14,6 +14,7 @@ class MapFocus {
   const MapFocus({
     this.lat,
     this.lng,
+    this.extentMetres,
     this.primaryId,
     this.highlightIds = const {},
   });
@@ -21,6 +22,12 @@ class MapFocus {
   /// Camera target in card mode; null means "do nothing / return to default".
   final double? lat;
   final double? lng;
+
+  /// Fit radius (metres) for a drill-in focal — null means a plain pan-only
+  /// focal, where the camera keeps whatever zoom it's already at. Set only by
+  /// cluster drill framing (see [MapFocusNotifier.centreOnPosition]); every
+  /// other focal (post detail, profile) stays extent-less.
+  final double? extentMetres;
 
   /// Post id for the single highlighted marker in card mode (hl = 2).
   final String? primaryId;
@@ -35,12 +42,18 @@ class MapFocus {
       other is MapFocus &&
       other.lat == lat &&
       other.lng == lng &&
+      other.extentMetres == extentMetres &&
       other.primaryId == primaryId &&
       _setsEqual(other.highlightIds, highlightIds);
 
   @override
-  int get hashCode =>
-      Object.hash(lat, lng, primaryId, Object.hashAllUnordered(highlightIds));
+  int get hashCode => Object.hash(
+        lat,
+        lng,
+        extentMetres,
+        primaryId,
+        Object.hashAllUnordered(highlightIds),
+      );
 
   static bool _setsEqual(Set<String> a, Set<String> b) {
     if (a.length != b.length) return false;
@@ -63,10 +76,13 @@ class MapFocusNotifier extends Notifier<MapFocus> {
     );
   }
 
-  /// Pan-only: move camera to [lat]/[lng] without changing highlight state.
-  /// Used by profile and cluster panels.
-  void centreOnPosition(double lat, double lng) {
-    state = MapFocus(lat: lat, lng: lng);
+  /// Move camera to [lat]/[lng] without changing highlight state. Used by
+  /// profile and cluster panels. [extentMetres], when given, asks the camera
+  /// to zoom so a circle of that radius around [lat]/[lng] fits the visible
+  /// band — a cluster drill framing its scope; omitted, this is a plain pan
+  /// at whatever zoom the camera already has.
+  void centreOnPosition(double lat, double lng, {double? extentMetres}) {
+    state = MapFocus(lat: lat, lng: lng, extentMetres: extentMetres);
   }
 
   /// List mode: record which post ids are visible in the viewport.

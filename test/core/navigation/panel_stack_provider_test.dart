@@ -183,6 +183,33 @@ void main() {
       expect(cluster('s1', ['a']), isNot(cluster('s2', ['a'])));
     });
 
+    test('extentMetres defaults to 0', () {
+      expect(cluster('s1', ['a']).extentMetres, 0);
+    });
+
+    test('extentMetres is excluded from equality and hashCode', () {
+      const a = ClusterEntry(
+        seedId: 's1',
+        memberIds: ['a', 'b'],
+        lat: 0,
+        lng: 0,
+        seedLat: 0,
+        seedLng: 0,
+        extentMetres: 50,
+      );
+      const b = ClusterEntry(
+        seedId: 's1',
+        memberIds: ['a', 'b'],
+        lat: 0,
+        lng: 0,
+        seedLat: 0,
+        seedLng: 0,
+        extentMetres: 500,
+      );
+      expect(a, b);
+      expect(a.hashCode, b.hashCode);
+    });
+
     test('re-tapping an identical scope (same seed and same subdivision) still no-ops the push', () {
       final c = _setup();
       final n = c.read(panelStackProvider.notifier);
