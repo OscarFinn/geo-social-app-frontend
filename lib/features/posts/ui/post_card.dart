@@ -60,8 +60,13 @@ class PostCard extends ConsumerWidget {
                       image, MediaVariant.postFull),
                   fit: BoxFit.contain,
                   width: double.infinity,
-                  errorBuilder: (context, error, stackTrace) =>
-                      const SizedBox.shrink(),
+                  errorBuilder: (context, error, stackTrace) {
+                    // Loud in the console, invisible in the UI: a silently
+                    // hidden photo is indistinguishable from "no photo",
+                    // which makes media failures undiagnosable.
+                    debugPrint('[media] post ${post.id} image failed: $error');
+                    return const SizedBox.shrink();
+                  },
                 ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
