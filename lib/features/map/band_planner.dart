@@ -163,10 +163,9 @@ class BandPlanner {
   double growthCapFactor;
 
   /// [planNext]'s answer before [density] has a single sample to budget
-  /// from — an optimistic guess rather than the shrink-to-[minOuter]
-  /// fallback a missing estimator would otherwise produce. Defaults to
-  /// [maxOuter] (production: try the whole disc in one call); a dense test
-  /// rig can lower it to force banding deterministically.
+  /// from. Defaults to [minOuter] — a cheap first band whose measurements
+  /// seed the estimators; tests can override it to control banding
+  /// deterministically.
   double coldStartOuter;
 
   double _prevOuter = 0.0;

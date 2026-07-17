@@ -262,18 +262,28 @@ class MapNotifier extends Notifier<MapState> {
         aborted = true;
       } else {
         var bandIndex = 0;
+        var lostPlannerFeedback = false;
         while (true) {
-          final targetRttMs = bandIndex == 0
-              ? _kFirstBandTargetRttMs
-              : _kLaterBandTargetRttMs;
-
-          final rawOuter = _planner.planNext(
-            targetRttMs,
-            healthRttMs: healthRttMs,
-            isFirstBand: bandIndex == 0,
-          );
-          final omitOuter = rawOuter >= kNearRadius;
-          final outer = min(rawOuter, kNearRadius);
+          final bool omitOuter;
+          final double outer;
+          if (lostPlannerFeedback) {
+            // A band that came back without Server-Timing gave the planner
+            // nothing to budget from, so adaptive banding can stall below
+            // kNearRadius; fetch the whole remaining disc in one call.
+            omitOuter = true;
+            outer = kNearRadius;
+          } else {
+            final targetRttMs = bandIndex == 0
+                ? _kFirstBandTargetRttMs
+                : _kLaterBandTargetRttMs;
+            final rawOuter = _planner.planNext(
+              targetRttMs,
+              healthRttMs: healthRttMs,
+              isFirstBand: bandIndex == 0,
+            );
+            omitOuter = rawOuter >= kNearRadius;
+            outer = min(rawOuter, kNearRadius);
+          }
 
           final stopwatch = Stopwatch()..start();
           final _BandResult band;
@@ -325,6 +335,8 @@ class MapNotifier extends Notifier<MapState> {
               isFirstBand: bandIndex == 0,
             );
           }
+
+          lostPlannerFeedback = band.serverTimeMs == null;
 
           if (isDelta) {
             _applyDeltaBand(band);

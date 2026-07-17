@@ -366,6 +366,40 @@ void main() {
         expect(state.lastFetchPosition, isNotNull);
       },
     );
+
+    test(
+      'a first band with no serverTimeMs still completes the sweep, fetching the rest of the disc in one final call',
+      () async {
+        final (:container, :api, :gps) = _setup();
+
+        final position = _pos(_baseLat, _baseLng);
+        gps.add(position);
+        await pumpEventQueue();
+
+        expect(api.calls.length, 1);
+        api.completeNextMap(
+          _mapResult(baseTime: 1000, serverTimeMs: null, payloadBytes: 100),
+        );
+        await pumpEventQueue();
+
+        // No Server-Timing on band 1 means the planner got no feedback to
+        // budget from — band 2 must skip planNext and fetch the remaining
+        // disc outright rather than looping on a stalled cold-start radius.
+        expect(container.read(mapDataProvider).isSweeping, isTrue);
+        expect(api.calls.length, 2);
+        expect(api.calls.last.outer, isNull);
+
+        api.completeNextMap(
+          _mapResult(baseTime: 1000, serverTimeMs: null, payloadBytes: 100),
+        );
+        await pumpEventQueue();
+
+        expect(api.calls.length, 2);
+        final state = container.read(mapDataProvider);
+        expect(state.isSweeping, isFalse);
+        expect(state.lastFetchPosition, position);
+      },
+    );
   });
 
   group('failure capture', () {
