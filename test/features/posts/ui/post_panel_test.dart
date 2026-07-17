@@ -86,5 +86,47 @@ void main() {
 
       expect(padded - baseline, 56);
     });
+
+    testWidgets(
+        'the padding lives on the ListView itself, not a wrapper outside it',
+        (tester) async {
+      await _pump(
+        tester,
+        posts: [buildPost(id: 'p1', body: 'first')],
+        topPadding: 56,
+      );
+
+      // A Padding wrapper sits outside the scrollable's hit-test area, which
+      // would dead-zone drags started in the padded strip (see the drag test
+      // below) — the fix moves the padding onto the ListView's own layout.
+      expect(
+        find.ancestor(of: find.byType(ListView), matching: find.byType(Padding)),
+        findsNothing,
+      );
+      final list = tester.widget<ListView>(find.byType(ListView));
+      expect(list.padding, const EdgeInsets.only(top: 56));
+    });
+
+    testWidgets(
+        'a drag started within the top padding strip reaches the scrollable',
+        (tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await _pump(
+        tester,
+        posts: List.generate(20, (i) => buildPost(id: 'p$i', body: 'post $i')),
+        scrollController: controller,
+        topPadding: 56,
+      );
+
+      // A point 20px from the panel's top edge: inside the 56px padded strip
+      // where no list item paints, but — once the padding lives on the
+      // ListView — still inside its hit-test area.
+      final panelTop = tester.getTopLeft(find.byType(PostPanel));
+      await tester.dragFrom(panelTop + const Offset(20, 20), const Offset(0, -300));
+      await tester.pump();
+
+      expect(controller.offset, greaterThan(0));
+    });
   });
 }

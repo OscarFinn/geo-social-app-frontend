@@ -240,8 +240,31 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       maxChildSize: fractionOf(top.supportedDetents.last),
       snap: true,
       snapSizes: snapSizes,
-      builder: (_, scrollController) =>
-          PanelRegion(scrollController: scrollController, builder: _panelEntry),
+      builder: (context, scrollController) => LayoutBuilder(
+        builder: (context, constraints) {
+          // Below the medium detent the sheet is mid-dismissal: content holds
+          // its medium-height layout and gets clipped instead of being asked
+          // to shrink below its floor, so fixed-height rows (comment input,
+          // load-more footer) can never overflow during collapse. At/above
+          // medium this is a no-op (constraints.maxHeight >= mediumPx).
+          final mediumPx = fractionOf(PanelDetent.medium) * screenHeight;
+          final height = max(constraints.maxHeight, mediumPx);
+          return ClipRect(
+            child: OverflowBox(
+              alignment: Alignment.topCenter,
+              minHeight: 0,
+              maxHeight: height,
+              child: SizedBox(
+                height: height,
+                child: PanelRegion(
+                  scrollController: scrollController,
+                  builder: _panelEntry,
+                ),
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 

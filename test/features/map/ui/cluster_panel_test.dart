@@ -98,6 +98,25 @@ void main() {
       expect(api.lastIds, hasLength(50));
     });
 
+    testWidgets(
+        'large clusters render the list without a loaded/total count header',
+        (tester) async {
+      final api = _FakePagedPostsApi(
+        List.generate(50, (i) => buildPost(id: 'id$i', body: 'body $i')),
+      );
+      await _pump(
+        tester,
+        const [],
+        memberIds: List.generate(60, (i) => 'id$i'),
+        api: api,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('of 60'), findsNothing);
+      expect(find.text('body 0'), findsOneWidget);
+      expect(find.text('Load more'), findsOneWidget);
+    });
+
     testWidgets('dismiss collapses the whole panel stack, not just one level',
         (tester) async {
       final c = await _pump(tester, [buildPost(id: 'p1')]);

@@ -13,6 +13,7 @@ class PostList extends StatelessWidget {
     this.onPostDeleted,
     this.onPostEdited,
     this.onAuthorTap,
+    this.padding = EdgeInsets.zero,
   });
 
   final List<Post> posts;
@@ -23,12 +24,17 @@ class PostList extends StatelessWidget {
   final void Function(Post post)? onPostEdited;
   final void Function(String userId)? onAuthorTap;
 
+  /// Passed straight through to the underlying [ListView.separated] — kept on
+  /// the scrollable itself (not a wrapper around it) so the whole padded area
+  /// stays part of the list's own hit-test region for the scroll-edge handoff.
+  final EdgeInsetsGeometry padding;
+
   @override
   Widget build(BuildContext context) {
     return ListView.separated(
       controller: scrollController,
       physics: physics,
-      padding: EdgeInsets.zero,
+      padding: padding,
       itemCount: posts.length,
       separatorBuilder: (_, _) => const Divider(height: 1),
       itemBuilder: (context, index) => PostListItem(

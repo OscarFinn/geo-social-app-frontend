@@ -154,7 +154,50 @@ void main() {
         ),
       );
 
-      expect(find.byType(Image), findsOneWidget);
+      // skipOffstage: false — see the flush-layout test below for why.
+      expect(find.byType(Image, skipOffstage: false), findsOneWidget);
+    });
+
+    testWidgets(
+        'a photo post renders the image flush at the top, header directly under it',
+        (tester) async {
+      final photoPost = buildPost(
+        id: '1',
+        userId: 'u1',
+        username: 'alice',
+        body: 'hello world',
+        lat: 51.5074,
+        lng: -0.1278,
+        image: media('posts/some-key.jpg'),
+      );
+
+      await _pump(
+        tester,
+        _stats(),
+        post: photoPost,
+        imageResolver: (_, _) => MemoryImage(
+          Uint8List.fromList(kTransparentPixelBytes),
+        ),
+      );
+
+      // skipOffstage: false — a still-decoding MemoryImage lays out at zero
+      // height on the frames this harness pumps, and Flutter's SliverList
+      // onstage bookkeeping excludes a zero-extent leading child from the
+      // default finder. The ordering this test cares about doesn't depend on
+      // the decoded pixel height.
+      final imageDy =
+          tester.getTopLeft(find.byType(Image, skipOffstage: false)).dy;
+      final headerDy = tester.getTopLeft(find.text('alice')).dy;
+      expect(imageDy, lessThanOrEqualTo(headerDy));
+    });
+
+    testWidgets(
+        'a text-only post reserves 56px above the header so floating chrome '
+        "never sits on it", (tester) async {
+      await _pump(tester, _stats());
+
+      final headerDy = tester.getTopLeft(find.text('alice')).dy;
+      expect(headerDy, greaterThanOrEqualTo(56));
     });
   });
 }

@@ -15,7 +15,6 @@ class PostPanel extends StatefulWidget {
     this.onPostDeleted,
     this.onPostEdited,
     this.onAuthorTap,
-    this.sectionHeader,
     this.scrollController,
     this.topPadding = 0,
   });
@@ -29,7 +28,6 @@ class PostPanel extends StatefulWidget {
   final void Function(String postId)? onPostDeleted;
   final void Function(Post post)? onPostEdited;
   final void Function(String userId)? onAuthorTap;
-  final Widget? sectionHeader;
 
   /// The enclosing sheet's controller (scroll-edge handoff): dragging the
   /// list at its top edge moves the sheet. Null when the panel is not hosted
@@ -61,44 +59,34 @@ class _PostPanelState extends State<PostPanel> {
   Widget build(BuildContext context) {
     return ColoredBox(
       color: Theme.of(context).colorScheme.surface,
-      child: Column(
-        children: [
-          if (widget.sectionHeader != null) ...[
-            widget.sectionHeader!,
-            const Divider(height: 1),
-          ],
-          Expanded(
-            child: widget.posts.isEmpty
-                // Even the empty state is a scrollable so the sheet stays
-                // draggable through the scroll-edge handoff.
-                ? CustomScrollView(
-                    controller: _scrollController,
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    slivers: [
-                      SliverPadding(
-                        padding: EdgeInsets.only(top: widget.topPadding),
-                        sliver: const SliverFillRemaining(
-                          hasScrollBody: false,
-                          child: Center(child: Text('No posts here')),
-                        ),
-                      ),
-                    ],
-                  )
-                : Padding(
-                    padding: EdgeInsets.only(top: widget.topPadding),
-                    child: PostList(
-                      posts: widget.posts,
-                      scrollController: _scrollController,
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      onTap: widget.onTap,
-                      onPostDeleted: widget.onPostDeleted,
-                      onPostEdited: widget.onPostEdited,
-                      onAuthorTap: widget.onAuthorTap,
-                    ),
+      // Padding lives inside each scrollable's own layout (ListView.padding /
+      // SliverPadding), never as a wrapper around it — a wrapper would put
+      // the padded strip outside the scrollable's hit-test area, dead-zoning
+      // drags that should hand off to the enclosing sheet.
+      child: widget.posts.isEmpty
+          ? CustomScrollView(
+              controller: _scrollController,
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: [
+                SliverPadding(
+                  padding: EdgeInsets.only(top: widget.topPadding),
+                  sliver: const SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Center(child: Text('No posts here')),
                   ),
-          ),
-        ],
-      ),
+                ),
+              ],
+            )
+          : PostList(
+              posts: widget.posts,
+              scrollController: _scrollController,
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: EdgeInsets.only(top: widget.topPadding),
+              onTap: widget.onTap,
+              onPostDeleted: widget.onPostDeleted,
+              onPostEdited: widget.onPostEdited,
+              onAuthorTap: widget.onAuthorTap,
+            ),
     );
   }
 }

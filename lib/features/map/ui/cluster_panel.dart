@@ -97,7 +97,6 @@ class _ClusterPanelState extends ConsumerState<ClusterPanel> {
   }
 
   Widget _buildContent(PagedPostsState s, {required bool showsBack}) {
-    final showHeader = s.totalCount > kPostsByIdsLimit;
     return Stack(
       children: [
         Column(
@@ -108,9 +107,6 @@ class _ClusterPanelState extends ConsumerState<ClusterPanel> {
                 topPadding: _kChromeClearance,
                 onTap: (index) => _openPost(s, index),
                 scrollController: widget.scrollController,
-                sectionHeader: showHeader
-                    ? _CountHeader(loaded: s.posts.length, total: s.totalCount)
-                    : null,
                 onAuthorTap: (userId) => ref
                     .read(panelStackProvider.notifier)
                     .push(UserProfileEntry(userId)),
@@ -142,21 +138,6 @@ class _ClusterPanelState extends ConsumerState<ClusterPanel> {
       ],
     );
   }
-}
-
-class _CountHeader extends StatelessWidget {
-  const _CountHeader({required this.loaded, required this.total});
-  final int loaded;
-  final int total;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        child: Text(
-          'Top $loaded of $total',
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-      );
 }
 
 class _LoadMoreFooter extends StatelessWidget {

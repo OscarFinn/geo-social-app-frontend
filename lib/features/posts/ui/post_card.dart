@@ -48,13 +48,9 @@ class PostCard extends ConsumerWidget {
             physics: physics,
             padding: EdgeInsets.zero,
             children: [
-              _Header(
-                displayName: post.displayName ?? post.username,
-                visibility: post.visibility,
-                isOwnPost: isOwnPost,
-                onAuthorTap: onAuthorTap != null ? () => onAuthorTap!(post.userId) : null,
-              ),
               if (post.image case final image?)
+                // Flush against the top: the floating back/close chrome
+                // overlays the photo by design (§6).
                 Image(
                   image: ref.watch(postImageResolverProvider)(
                       image, MediaVariant.postFull),
@@ -67,7 +63,17 @@ class PostCard extends ConsumerWidget {
                     debugPrint('[media] post ${post.id} image failed: $error');
                     return const SizedBox.shrink();
                   },
-                ),
+                )
+              else
+                // Text posts have no photo for the floating chrome to overlay,
+                // so reserve clearance instead of letting it sit on the avatar.
+                const SizedBox(height: 56),
+              _Header(
+                displayName: post.displayName ?? post.username,
+                visibility: post.visibility,
+                isOwnPost: isOwnPost,
+                onAuthorTap: onAuthorTap != null ? () => onAuthorTap!(post.userId) : null,
+              ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 child: Text(post.body),

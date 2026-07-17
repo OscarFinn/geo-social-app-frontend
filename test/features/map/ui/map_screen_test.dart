@@ -594,5 +594,34 @@ void main() {
         },
       );
     });
+
+    group('collapse transit clipping', () {
+      testWidgets(
+        'the draggable sheet clips its child at/below the medium-detent '
+        'height (no RenderFlex overflow while collapsing)',
+        (tester) async {
+          final container = _containerWithLocation(51.5, -0.1);
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const MaterialApp(home: MapScreen()),
+            ),
+          );
+          await tester.pump();
+
+          container.read(panelStackProvider.notifier).push(const FriendsEntry());
+          await tester.pumpAndSettle();
+
+          final sheet = find.byKey(const ValueKey('panel-sheet'));
+          final overflowBox =
+              find.descendant(of: sheet, matching: find.byType(OverflowBox));
+          expect(overflowBox, findsOneWidget);
+          expect(
+            find.ancestor(of: overflowBox, matching: find.byType(ClipRect)),
+            findsOneWidget,
+          );
+        },
+      );
+    });
   });
 }
