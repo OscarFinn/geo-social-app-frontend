@@ -100,4 +100,107 @@ void main() {
       );
     });
   });
+
+  group('PanelUxPolicy.mapGesturesLive', () {
+    // Scene-never-live is enum-shaped behaviour no tunable controls, so the
+    // default constructor is fine here.
+    test('scene is never live, at every detent', () {
+      const policy = PanelUxPolicy();
+      for (final d in PanelDetent.values) {
+        expect(policy.mapGesturesLive(AnchorMode.scene, d), isFalse);
+      }
+    });
+
+    test('free and anchored are live only at the injected panLiveDetents', () {
+      const policy = PanelUxPolicy(panLiveDetents: {PanelDetent.medium});
+
+      expect(policy.mapGesturesLive(AnchorMode.free, PanelDetent.medium), isTrue);
+      expect(policy.mapGesturesLive(AnchorMode.free, PanelDetent.large), isFalse);
+      expect(policy.mapGesturesLive(AnchorMode.free, PanelDetent.full), isFalse);
+
+      expect(policy.mapGesturesLive(AnchorMode.anchored, PanelDetent.medium), isTrue);
+      expect(policy.mapGesturesLive(AnchorMode.anchored, PanelDetent.large), isFalse);
+      expect(policy.mapGesturesLive(AnchorMode.anchored, PanelDetent.full), isFalse);
+    });
+
+    test('a wider panLiveDetents set makes large live too', () {
+      const policy = PanelUxPolicy(
+        panLiveDetents: {PanelDetent.medium, PanelDetent.large},
+      );
+
+      expect(policy.mapGesturesLive(AnchorMode.free, PanelDetent.large), isTrue);
+      expect(policy.mapGesturesLive(AnchorMode.anchored, PanelDetent.large), isTrue);
+    });
+  });
+
+  group('PanelUxPolicy.mapTapYield', () {
+    test('scene never yields, at every detent', () {
+      const policy = PanelUxPolicy();
+      for (final d in PanelDetent.values) {
+        expect(policy.mapTapYield(AnchorMode.scene, d), isNull);
+      }
+    });
+
+    test(
+      'free/anchored at large or full yield to the injected target; medium '
+      'is already live so it does not yield',
+      () {
+        const policy = PanelUxPolicy(
+          panLiveDetents: {PanelDetent.medium},
+          mapTapYieldTarget: PanelDetent.medium,
+        );
+
+        expect(
+          policy.mapTapYield(AnchorMode.free, PanelDetent.large),
+          PanelDetent.medium,
+        );
+        expect(
+          policy.mapTapYield(AnchorMode.free, PanelDetent.full),
+          PanelDetent.medium,
+        );
+        expect(policy.mapTapYield(AnchorMode.free, PanelDetent.medium), isNull);
+
+        expect(
+          policy.mapTapYield(AnchorMode.anchored, PanelDetent.large),
+          PanelDetent.medium,
+        );
+        expect(
+          policy.mapTapYield(AnchorMode.anchored, PanelDetent.full),
+          PanelDetent.medium,
+        );
+        expect(
+          policy.mapTapYield(AnchorMode.anchored, PanelDetent.medium),
+          isNull,
+        );
+      },
+    );
+
+    test('no yield at a detent where gestures are already live', () {
+      const policy = PanelUxPolicy(
+        panLiveDetents: {PanelDetent.medium, PanelDetent.large},
+      );
+
+      expect(policy.mapTapYield(AnchorMode.free, PanelDetent.large), isNull);
+    });
+
+    test(
+      'a raised yield target only yields down from above it, never up',
+      () {
+        const policy = PanelUxPolicy(
+          panLiveDetents: {PanelDetent.medium},
+          mapTapYieldTarget: PanelDetent.large,
+        );
+
+        expect(
+          policy.mapTapYield(AnchorMode.free, PanelDetent.full),
+          PanelDetent.large,
+        );
+        // large == the target: stepping down would not move the sheet.
+        expect(policy.mapTapYield(AnchorMode.free, PanelDetent.large), isNull);
+        // medium is below the target and not live under this policy, but
+        // yielding to large would raise the sheet, not step it down.
+        expect(policy.mapTapYield(AnchorMode.free, PanelDetent.medium), isNull);
+      },
+    );
+  });
 }

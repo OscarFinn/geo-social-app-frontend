@@ -102,6 +102,23 @@ class PanelUxPolicy {
     if (below.isNotEmpty) return below.last;
     return supported.first;
   }
+
+  /// Whether map pan/zoom gestures are live under a top entry with [mode] at
+  /// [detent]. Scene surfaces disable them at every detent — the yielding
+  /// law's one exemption; free/anchored follow [panLiveDetents].
+  bool mapGesturesLive(AnchorMode mode, PanelDetent detent) =>
+      mode != AnchorMode.scene && panLiveDetents.contains(detent);
+
+  /// The detent a bare-map tap sends the sheet to under [mode] at [detent] —
+  /// the yielding law. Null means no yield: gestures are already live, the
+  /// surface is a scene (taps are scene actions, not attention bids), or the
+  /// yield would not step the sheet down.
+  PanelDetent? mapTapYield(AnchorMode mode, PanelDetent detent) {
+    if (mode == AnchorMode.scene) return null;
+    if (mapGesturesLive(mode, detent)) return null;
+    if (detent.index <= mapTapYieldTarget.index) return null;
+    return mapTapYieldTarget;
+  }
 }
 
 final panelUxPolicyProvider = Provider<PanelUxPolicy>(
