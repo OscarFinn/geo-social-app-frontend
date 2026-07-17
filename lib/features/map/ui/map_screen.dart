@@ -24,6 +24,7 @@ import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 import 'package:geo_social/core/navigation/panel_region.dart';
 import 'package:geo_social/core/media/image_urls.dart';
+import 'package:geo_social/core/media/post_image_resolver.dart';
 import '../../camera/photo_capture.dart';
 import '../../posts/create_post_provider.dart';
 import '../../posts/ui/post_compose_form.dart';
@@ -1384,10 +1385,13 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         width: double.infinity,
       );
     } else if (!photoCleared && existingImageUrl != null) {
-      media = Image.network(
-        postFullUrl(existingImageUrl)!,
+      final url = postFullUrl(existingImageUrl)!;
+      media = Image(
+        image: ref.watch(postImageResolverProvider)(url),
         fit: BoxFit.contain,
         width: double.infinity,
+        errorBuilder: (context, error, stackTrace) =>
+            const SizedBox.shrink(),
       );
     }
 

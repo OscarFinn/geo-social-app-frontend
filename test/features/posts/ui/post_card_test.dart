@@ -1,13 +1,28 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geo_social/core/media/post_image_resolver.dart';
 import 'package:geo_social/core/models/comment.dart';
+import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_stats.dart';
 import 'package:geo_social/features/posts/comments_provider.dart';
 import 'package:geo_social/core/stats/post_stats_provider.dart';
 import 'package:geo_social/features/posts/ui/post_card.dart';
 
 import '../../../support/fixtures.dart';
+
+/// The smallest possible valid PNG: a 1x1 transparent pixel. Used to give
+/// [MemoryImage] real bytes to decode without touching the network.
+const kTransparentPixelBytes = <int>[
+  0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+  0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+  0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
+  0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+  0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+  0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+];
 
 class _FakeCommentsApi implements CommentsApi {
   @override
@@ -40,9 +55,13 @@ Future<void> _pump(
   PostStats stats, {
   void Function(String userId)? onAuthorTap,
   ScrollController? scrollController,
+  Post? post,
+  ImageProvider Function(String url)? imageResolver,
 }) async {
   final container = ProviderContainer(overrides: [
     commentsApiProvider.overrideWithValue(_FakeCommentsApi()),
+    if (imageResolver != null)
+      postImageResolverProvider.overrideWithValue(imageResolver),
   ]);
   container.read(postStatsProvider('1').notifier).seed(stats);
   addTearDown(container.dispose);
@@ -51,7 +70,7 @@ Future<void> _pump(
     child: MaterialApp(
       home: Scaffold(
         body: PostCard(
-          post: _post,
+          post: post ?? _post,
           onAuthorTap: onAuthorTap,
           scrollController: scrollController,
         ),
@@ -109,6 +128,31 @@ void main() {
       addTearDown(controller.dispose);
       await _pump(tester, _stats(), scrollController: controller);
       expect(controller.hasClients, isTrue);
+    });
+
+    testWidgets(
+        'a post with a photo renders it through postImageResolverProvider, without touching the network',
+        (tester) async {
+      final photoPost = buildPost(
+        id: '1',
+        userId: 'u1',
+        username: 'alice',
+        body: 'hello world',
+        lat: 51.5074,
+        lng: -0.1278,
+        imageUrl: 'https://media.joinpatina.app/some-key.jpg',
+      );
+
+      await _pump(
+        tester,
+        _stats(),
+        post: photoPost,
+        imageResolver: (_) => MemoryImage(
+          Uint8List.fromList(kTransparentPixelBytes),
+        ),
+      );
+
+      expect(find.byType(Image), findsOneWidget);
     });
   });
 }
