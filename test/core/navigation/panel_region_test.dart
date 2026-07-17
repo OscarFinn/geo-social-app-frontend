@@ -79,5 +79,116 @@ void main() {
       expect(c.read(panelStackProvider), isEmpty);
       expect(find.text('profile'), findsNothing);
     });
+
+    // ── Panel identity (docs/ux-guidelines.md §9) ─────────────────────────────
+    //
+    // Replacing the top entry with a *different* entry of the same runtimeType
+    // must be a fresh panel (new initState), never a silently-reused Element —
+    // that reuse was the stale-cluster-list bug. Entry equality is value-based
+    // (ClusterEntry by seedId), so the key that decides "fresh vs reused" must
+    // be the entry's value, not its position in the tree.
+
+    ClusterEntry cluster(String seedId) => ClusterEntry(
+          seedId: seedId,
+          memberIds: const [],
+          lat: 0,
+          lng: 0,
+          seedLat: 0,
+          seedLng: 0,
+          openBin: 13,
+        );
+
+    testWidgets(
+      'swapping to a value-unequal entry of the same runtimeType re-initialises',
+      (tester) async {
+        final c = ProviderContainer();
+        addTearDown(c.dispose);
+        final initCounts = <String, int>{};
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: c,
+            child: MaterialApp(
+              home: PanelRegion(
+                builder: (context, entry, scrollController) {
+                  final id = (entry as ClusterEntry).seedId;
+                  return _InitProbe(
+                    probeId: id,
+                    onInit: () => initCounts[id] = (initCounts[id] ?? 0) + 1,
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+
+        c.read(panelStackProvider.notifier).push(cluster('a'));
+        await tester.pumpAndSettle();
+        expect(initCounts['a'], 1);
+
+        // A second, distinct cluster becomes the top directly (same runtimeType,
+        // different seedId) — without keying, Flutter's default reconciliation
+        // would reuse the same Element/State since the built widget's own
+        // runtimeType and key don't change, leaving 'b' unloaded.
+        c.read(panelStackProvider.notifier).push(cluster('b'));
+        await tester.pumpAndSettle();
+
+        expect(initCounts['b'], 1);
+        expect(initCounts['a'], 1); // unchanged — 'a' was not re-entered
+      },
+    );
+
+    testWidgets(
+      'an unrelated rebuild with the top entry unchanged does not re-initialise',
+      (tester) async {
+        final c = ProviderContainer();
+        addTearDown(c.dispose);
+        var inits = 0;
+
+        Widget tree() => UncontrolledProviderScope(
+              container: c,
+              child: MaterialApp(
+                home: PanelRegion(
+                  builder: (context, entry, scrollController) =>
+                      _InitProbe(probeId: 'a', onInit: () => inits++),
+                ),
+              ),
+            );
+
+        await tester.pumpWidget(tree());
+        c.read(panelStackProvider.notifier).push(cluster('a'));
+        await tester.pumpAndSettle();
+        expect(inits, 1);
+
+        // Rebuild the whole tree from a new root widget instance with the
+        // panel stack's top value unchanged (still ClusterEntry('a')) — an
+        // equal entry must keep its Element, not remount.
+        await tester.pumpWidget(tree());
+        await tester.pumpAndSettle();
+
+        expect(inits, 1);
+      },
+    );
   });
+}
+
+class _InitProbe extends StatefulWidget {
+  const _InitProbe({required this.probeId, required this.onInit});
+
+  final String probeId;
+  final VoidCallback onInit;
+
+  @override
+  State<_InitProbe> createState() => _InitProbeState();
+}
+
+class _InitProbeState extends State<_InitProbe> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onInit();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      Scaffold(body: Center(child: Text('probe:${widget.probeId}')));
 }

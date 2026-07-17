@@ -44,7 +44,15 @@ class PanelRegion extends ConsumerWidget {
         if (didPop) return;
         ref.read(panelStackProvider.notifier).pop();
       },
-      child: builder(context, top, scrollController),
+      // Keyed by the entry's own value (docs/ux-guidelines.md §9): entries
+      // compare equal by identity-carrying fields (ClusterEntry by seedId,
+      // UserProfileEntry by userId), so a *different* entry of the same
+      // runtimeType gets a fresh Element/State instead of silently reusing
+      // the outgoing one — the mechanism behind the stale-cluster-list bug.
+      child: KeyedSubtree(
+        key: ValueKey(top),
+        child: builder(context, top, scrollController),
+      ),
     );
   }
 }
