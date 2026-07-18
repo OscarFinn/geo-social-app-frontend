@@ -135,6 +135,11 @@ class _CardStackLayout extends StatelessWidget {
         Card(
           margin: EdgeInsets.zero,
           child: PostCard(
+            // Keyed by post id so paging mounts a fresh State rather than
+            // updating the outgoing one — the content detent's per-card view
+            // state (fullscreen toggle, tap-reveal) resets on paging because
+            // of this, not because PostCard resets it itself.
+            key: ValueKey(posts[index].id),
             post: posts[index],
             onDeleted: onPostDeleted,
             onEdited: onPostEdited,

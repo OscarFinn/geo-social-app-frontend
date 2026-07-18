@@ -1,7 +1,14 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geo_social/core/media/media_paths.dart';
+import 'package:geo_social/core/media/post_image_resolver.dart';
 import 'package:geo_social/core/models/post.dart';
+import 'package:geo_social/core/models/signed_media.dart';
+import 'package:geo_social/core/navigation/panel_detent_provider.dart';
+import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 import 'package:geo_social/features/posts/ui/card_stack.dart';
 
 import '../../../support/fixtures.dart';
@@ -17,6 +24,17 @@ List<Post> _posts(int count) => List.generate(
         lng: -0.1278,
       ),
     );
+
+/// Same fixture bytes as post_card_test.dart — a decodable 1x1 PNG so
+/// [MemoryImage] never touches the network.
+const _kTransparentPixelBytes = <int>[
+  0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+  0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+  0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
+  0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+  0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+  0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+];
 
 Widget _wrap(Widget child) =>
     ProviderScope(child: MaterialApp(home: Scaffold(body: child)));
@@ -132,6 +150,47 @@ void main() {
         )));
         expect(sheetController.hasClients, isTrue);
         expect(sheetController.positions, hasLength(1));
+      });
+    });
+
+    group('given the content detent with photo posts', () {
+      testWidgets(
+          'paging to a new sibling resets the fullscreen toggle to cover',
+          (tester) async {
+        final container = ProviderContainer(overrides: [
+          postImageResolverProvider.overrideWithValue(
+            (SignedMedia _, MediaVariant _) =>
+                MemoryImage(Uint8List.fromList(_kTransparentPixelBytes)),
+          ),
+        ]);
+        addTearDown(container.dispose);
+        container.read(panelDetentProvider.notifier).settle(PanelDetent.content);
+
+        final posts = [
+          buildPost(id: 'p0', image: media('posts/a.jpg')),
+          buildPost(id: 'p1', image: media('posts/b.jpg')),
+        ];
+        final controller = CardStackController();
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              home: Scaffold(
+                body: CardStack(posts: posts, controller: controller),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('content-fit-toggle')));
+        await tester.pump();
+        expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.contain);
+
+        controller.next();
+        await tester.pumpAndSettle();
+
+        expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.cover);
       });
     });
   });

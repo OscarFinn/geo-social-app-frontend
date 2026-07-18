@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -8,11 +10,24 @@ import 'package:geo_social/core/auth/auth_provider.dart';
 import 'package:geo_social/core/auth/guest_gate_helper.dart';
 import 'package:geo_social/core/media/media_paths.dart';
 import 'package:geo_social/core/media/post_image_resolver.dart';
+import 'package:geo_social/core/navigation/panel_detent_provider.dart';
+import 'package:geo_social/core/navigation/panel_scaffold.dart';
+import 'package:geo_social/core/navigation/panel_ux_policy.dart';
+import 'package:geo_social/core/stats/post_stats_provider.dart';
 import '../comments_provider.dart';
 import 'package:geo_social/core/utils/time_utils.dart';
 import 'post_action_bar.dart';
 
-class PostCard extends ConsumerWidget {
+/// How long the content-detent info bar (username/score/comment count) stays
+/// up after a reveal tap before auto-hiding.
+const _kContentInfoRevealTimeout = Duration(seconds: 3);
+
+/// A post's card, rendered two ways depending on [panelDetentProvider]'s
+/// settled value: today's full read (header, body, action bar, comments,
+/// comment input) at every detent except [PanelDetent.content], where it
+/// becomes a glanceable content window instead — the whole post, nothing
+/// about the discussion (docs/ux-guidelines.md §3).
+class PostCard extends ConsumerStatefulWidget {
   const PostCard({
     super.key,
     required this.post,
@@ -35,7 +50,49 @@ class PostCard extends ConsumerWidget {
   final ScrollPhysics? physics;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PostCard> createState() => _PostCardState();
+}
+
+class _PostCardState extends ConsumerState<PostCard> {
+  // Per-card view state (docs/ux-guidelines.md §3 content detent): reset by
+  // paging to a sibling because `CardStack` keys each `PostCard` by post id,
+  // which mounts a fresh State instance rather than updating this one.
+  BoxFit _photoFit = BoxFit.cover;
+  bool _infoRevealed = false;
+  Timer? _infoRevealTimer;
+
+  @override
+  void dispose() {
+    _infoRevealTimer?.cancel();
+    super.dispose();
+  }
+
+  void _toggleFit() => setState(
+        () => _photoFit =
+            _photoFit == BoxFit.cover ? BoxFit.contain : BoxFit.cover,
+      );
+
+  // Reveals the info bar and (re)starts its auto-hide timeout — shared by
+  // the first reveal and a tap while it's already shown, since both are
+  // "the user just looked, extend the window" in the same way.
+  void _revealInfo() {
+    setState(() => _infoRevealed = true);
+    _infoRevealTimer?.cancel();
+    _infoRevealTimer = Timer(_kContentInfoRevealTimeout, () {
+      if (mounted) setState(() => _infoRevealed = false);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final detent = ref.watch(panelDetentProvider);
+    return detent == PanelDetent.content
+        ? _buildContent(context, ref)
+        : _buildFull(context, ref);
+  }
+
+  Widget _buildFull(BuildContext context, WidgetRef ref) {
+    final post = widget.post;
     final commentsState = ref.watch(commentsProvider(post.id));
     final currentUserId = ref.watch(authProvider)?.userId;
     final isOwnPost = post.userId == currentUserId;
@@ -44,8 +101,8 @@ class PostCard extends ConsumerWidget {
       children: [
         Expanded(
           child: ListView(
-            controller: scrollController,
-            physics: physics,
+            controller: widget.scrollController,
+            physics: widget.physics,
             padding: EdgeInsets.zero,
             children: [
               if (post.image case final image?)
@@ -72,14 +129,20 @@ class PostCard extends ConsumerWidget {
                 displayName: post.displayName ?? post.username,
                 visibility: post.visibility,
                 isOwnPost: isOwnPost,
-                onAuthorTap: onAuthorTap != null ? () => onAuthorTap!(post.userId) : null,
+                onAuthorTap: widget.onAuthorTap != null
+                    ? () => widget.onAuthorTap!(post.userId)
+                    : null,
               ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 child: Text(post.body),
               ),
               _Timestamp(pinnedAt: post.pinnedAt, publishedAt: post.publishedAt),
-              PostActionBar(post: post, onDeleted: onDeleted, onEdited: onEdited),
+              PostActionBar(
+                post: post,
+                onDeleted: widget.onDeleted,
+                onEdited: widget.onEdited,
+              ),
               const Divider(),
               ...commentsState.when(
                 loading: () => [
@@ -128,6 +191,154 @@ class PostCard extends ConsumerWidget {
       ],
     );
   }
+
+  // The content detent's whole-window glance: a photo fills it edge to edge
+  // (toggleable fit) or a text post's body fills it clamped with a bottom
+  // fade — either way nothing about the discussion renders, and a tap
+  // reveals a transient info bar instead of a permanent header/action bar.
+  Widget _buildContent(BuildContext context, WidgetRef ref) {
+    final post = widget.post;
+    final hasPhoto = post.image != null;
+    final stats = ref.watch(postStatsProvider(post.id));
+    final scrimOpacity = ref.watch(panelUxPolicyProvider).chromeScrimOpacity;
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        GestureDetector(
+          key: const Key('content-card-tap-area'),
+          behavior: HitTestBehavior.opaque,
+          onTap: _revealInfo,
+          child: ColoredBox(
+            color: Colors.black,
+            child: hasPhoto
+                ? Image(
+                    image: ref.watch(postImageResolverProvider)(
+                        post.image!, MediaVariant.postFull),
+                    fit: _photoFit,
+                    width: double.infinity,
+                    height: double.infinity,
+                    errorBuilder: (context, error, stackTrace) {
+                      debugPrint(
+                          '[media] post ${post.id} image failed: $error');
+                      return const SizedBox.shrink();
+                    },
+                  )
+                : _ClampedBody(body: post.body),
+          ),
+        ),
+        // Siblings of the tap area, not descendants: each hit-tests on its
+        // own bounds, so tapping the toggle never also fires the reveal, and
+        // a tap that lands on the (non-interactive) info bar falls through
+        // to the tap area beneath it — which conveniently is the "reset the
+        // timeout" behaviour for free.
+        if (hasPhoto)
+          Positioned(
+            right: 8,
+            bottom: 8,
+            child: PanelChromeButton(
+              key: const Key('content-fit-toggle'),
+              icon: _photoFit == BoxFit.cover
+                  ? Icons.fullscreen
+                  : Icons.fullscreen_exit,
+              onPressed: _toggleFit,
+            ),
+          ),
+        if (_infoRevealed)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            // Display only: without this the bar's own box would absorb the
+            // tap and stop the fall-through described above.
+            child: IgnorePointer(
+              child: _ContentInfoBar(
+                key: const Key('content-info-bar'),
+                username: post.displayName ?? post.username,
+                score: stats?.score ?? 0,
+                commentCount: stats?.commentCount ?? 0,
+                scrimOpacity: scrimOpacity,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// A text post's body at the content detent: fills the window, clipped to it
+/// rather than scrollable, with a bottom fade standing in for the missing
+/// "read more" — the detent is a glance, not a reading surface.
+class _ClampedBody extends StatelessWidget {
+  const _ClampedBody({required this.body});
+
+  final String body;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.all(20),
+        child: ShaderMask(
+          shaderCallback: (rect) => const LinearGradient(
+            begin: Alignment.bottomCenter,
+            end: Alignment(0, 0.4),
+            colors: [Colors.transparent, Colors.black],
+          ).createShader(rect),
+          blendMode: BlendMode.dstIn,
+          child: Text(
+            body,
+            overflow: TextOverflow.clip,
+            style: Theme.of(context)
+                .textTheme
+                .bodyLarge
+                ?.copyWith(color: Colors.white),
+          ),
+        ),
+      );
+}
+
+/// The content detent's tap-reveal overlay — username, vote score and
+/// comment count, the same figures [PostActionBar] shows, translucent black
+/// at the policy's chrome scrim opacity (docs/ux-guidelines.md §6).
+class _ContentInfoBar extends StatelessWidget {
+  const _ContentInfoBar({
+    super.key,
+    required this.username,
+    required this.score,
+    required this.commentCount,
+    required this.scrimOpacity,
+  });
+
+  final String username;
+  final int score;
+  final int commentCount;
+  final double scrimOpacity;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        color: Colors.black.withValues(alpha: scrimOpacity),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                username,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const Icon(Icons.arrow_upward, size: 16, color: Colors.white),
+            const SizedBox(width: 4),
+            Text('$score', style: const TextStyle(color: Colors.white)),
+            const SizedBox(width: 12),
+            const Icon(Icons.comment_outlined, size: 16, color: Colors.white),
+            const SizedBox(width: 4),
+            Text('$commentCount', style: const TextStyle(color: Colors.white)),
+          ],
+        ),
+      );
 }
 
 class _Header extends StatelessWidget {

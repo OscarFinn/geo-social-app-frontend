@@ -9,6 +9,8 @@ import 'package:geo_social/core/models/comment.dart';
 import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_stats.dart';
 import 'package:geo_social/core/models/signed_media.dart';
+import 'package:geo_social/core/navigation/panel_detent_provider.dart';
+import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 import 'package:geo_social/features/posts/comments_provider.dart';
 import 'package:geo_social/core/stats/post_stats_provider.dart';
 import 'package:geo_social/features/posts/ui/post_card.dart';
@@ -44,6 +46,17 @@ final _post = buildPost(
   lng: -0.1278,
 );
 
+Post photoPost() => buildPost(
+      id: '1',
+      userId: 'u1',
+      username: 'alice',
+      body: 'hello world',
+      image: media('posts/some-key.jpg'),
+    );
+
+ImageProvider fakeImage(SignedMedia _, MediaVariant _) =>
+    MemoryImage(Uint8List.fromList(kTransparentPixelBytes));
+
 PostStats _stats({String? userVote}) => PostStats(
       postId: '1',
       upvotes: 3,
@@ -52,20 +65,22 @@ PostStats _stats({String? userVote}) => PostStats(
       userVote: userVote,
     );
 
-Future<void> _pump(
+Future<ProviderContainer> _pump(
   WidgetTester tester,
   PostStats stats, {
   void Function(String userId)? onAuthorTap,
   ScrollController? scrollController,
   Post? post,
   ImageProvider Function(SignedMedia media, MediaVariant variant)? imageResolver,
+  PanelDetent? detent,
 }) async {
   final container = ProviderContainer(overrides: [
     commentsApiProvider.overrideWithValue(_FakeCommentsApi()),
     if (imageResolver != null)
       postImageResolverProvider.overrideWithValue(imageResolver),
   ]);
-  container.read(postStatsProvider('1').notifier).seed(stats);
+  container.read(postStatsProvider((post ?? _post).id).notifier).seed(stats);
+  if (detent != null) container.read(panelDetentProvider.notifier).settle(detent);
   addTearDown(container.dispose);
   await tester.pumpWidget(UncontrolledProviderScope(
     container: container,
@@ -80,6 +95,7 @@ Future<void> _pump(
     ),
   ));
   await tester.pumpAndSettle();
+  return container;
 }
 
 Color? _iconColor(WidgetTester tester, Key key) {
@@ -198,6 +214,202 @@ void main() {
 
       final headerDy = tester.getTopLeft(find.text('alice')).dy;
       expect(headerDy, greaterThanOrEqualTo(56));
+    });
+  });
+
+  group('PostCard at the content detent', () {
+    testWidgets(
+        'hides the header, action bar, comments and the comment input',
+        (tester) async {
+      await _pump(
+        tester,
+        _stats(),
+        post: photoPost(),
+        imageResolver: fakeImage,
+        detent: PanelDetent.content,
+      );
+
+      expect(find.text('alice'), findsNothing);
+      expect(find.byKey(const Key('upvote-button')), findsNothing);
+      expect(find.byKey(const Key('downvote-button')), findsNothing);
+      expect(find.byType(TextField), findsNothing);
+    });
+
+    testWidgets('a photo renders edge to edge with BoxFit.cover by default',
+        (tester) async {
+      await _pump(
+        tester,
+        _stats(),
+        post: photoPost(),
+        imageResolver: fakeImage,
+        detent: PanelDetent.content,
+      );
+
+      expect(
+        tester.widget<Image>(find.byType(Image, skipOffstage: false)).fit,
+        BoxFit.cover,
+      );
+    });
+
+    testWidgets(
+        'the fullscreen toggle switches the photo to BoxFit.contain and back',
+        (tester) async {
+      await _pump(
+        tester,
+        _stats(),
+        post: photoPost(),
+        imageResolver: fakeImage,
+        detent: PanelDetent.content,
+      );
+
+      await tester.tap(find.byKey(const Key('content-fit-toggle')));
+      await tester.pump();
+      expect(
+        tester.widget<Image>(find.byType(Image, skipOffstage: false)).fit,
+        BoxFit.contain,
+      );
+
+      await tester.tap(find.byKey(const Key('content-fit-toggle')));
+      await tester.pump();
+      expect(
+        tester.widget<Image>(find.byType(Image, skipOffstage: false)).fit,
+        BoxFit.cover,
+      );
+    });
+
+    testWidgets('a text-only post shows no fullscreen toggle', (tester) async {
+      await _pump(tester, _stats(), detent: PanelDetent.content);
+      expect(find.byKey(const Key('content-fit-toggle')), findsNothing);
+    });
+
+    testWidgets('a text-only post still renders its body text, clamped',
+        (tester) async {
+      await _pump(tester, _stats(), detent: PanelDetent.content);
+      expect(find.text('hello world'), findsOneWidget);
+    });
+
+    testWidgets(
+        'tapping the card reveals a bottom info bar with username, score '
+        'and comment count', (tester) async {
+      await _pump(tester, _stats(), detent: PanelDetent.content);
+
+      expect(find.byKey(const Key('content-info-bar')), findsNothing);
+      await tester.tap(find.byKey(const Key('content-card-tap-area')));
+      await tester.pump();
+
+      expect(find.byKey(const Key('content-info-bar')), findsOneWidget);
+      expect(find.text('alice'), findsOneWidget);
+      // _stats(): upvotes 3, downvotes 1 → score 2; commentCount 4.
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('content-info-bar')),
+          matching: find.text('2'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('content-info-bar')),
+          matching: find.text('4'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('the info bar auto-hides after the reveal timeout',
+        (tester) async {
+      await _pump(tester, _stats(), detent: PanelDetent.content);
+      await tester.tap(find.byKey(const Key('content-card-tap-area')));
+      await tester.pump();
+      expect(find.byKey(const Key('content-info-bar')), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 4));
+      expect(find.byKey(const Key('content-info-bar')), findsNothing);
+    });
+
+    testWidgets('a tap while the info bar is shown resets the timeout',
+        (tester) async {
+      await _pump(tester, _stats(), detent: PanelDetent.content);
+      await tester.tap(find.byKey(const Key('content-card-tap-area')));
+      await tester.pump(const Duration(seconds: 2));
+      await tester.tap(find.byKey(const Key('content-card-tap-area')));
+      await tester.pump(const Duration(seconds: 2));
+
+      // 4s since the first tap, but only 2s since the resetting one.
+      expect(find.byKey(const Key('content-info-bar')), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.byKey(const Key('content-info-bar')), findsNothing);
+    });
+
+    testWidgets(
+        'a tap on the info bar itself falls through to the card and resets '
+        'the timeout — the bar must not be a dead zone', (tester) async {
+      await _pump(tester, _stats(), detent: PanelDetent.content);
+      await tester.tap(find.byKey(const Key('content-card-tap-area')));
+      await tester.pump(const Duration(seconds: 2));
+
+      // tapAt the bar's own centre, not tap(finder): the bar must not
+      // receive the pointer itself — falling through it is the behaviour
+      // under test.
+      await tester
+          .tapAt(tester.getCenter(find.byKey(const Key('content-info-bar'))));
+      await tester.pump(const Duration(seconds: 2));
+
+      // 4s since the reveal, but only 2s since the tap on the bar.
+      expect(find.byKey(const Key('content-info-bar')), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.byKey(const Key('content-info-bar')), findsNothing);
+    });
+
+    testWidgets(
+        'tapping the fullscreen toggle does not also reveal the info bar',
+        (tester) async {
+      await _pump(
+        tester,
+        _stats(),
+        post: photoPost(),
+        imageResolver: fakeImage,
+        detent: PanelDetent.content,
+      );
+
+      await tester.tap(find.byKey(const Key('content-fit-toggle')));
+      await tester.pump();
+
+      expect(find.byKey(const Key('content-info-bar')), findsNothing);
+    });
+
+    testWidgets(
+        'horizontal drags (paging swipes) do not reveal the info bar',
+        (tester) async {
+      await _pump(tester, _stats(), detent: PanelDetent.content);
+
+      await tester.fling(
+        find.byKey(const Key('content-card-tap-area')),
+        const Offset(-300, 0),
+        1000,
+      );
+      await tester.pump();
+
+      expect(find.byKey(const Key('content-info-bar')), findsNothing);
+    });
+  });
+
+  group('PostCard at large/full detents (content mode is not applied)', () {
+    testWidgets(
+        "renders today's full layout with no content-mode elements present",
+        (tester) async {
+      await _pump(
+        tester,
+        _stats(),
+        post: photoPost(),
+        imageResolver: fakeImage,
+      );
+
+      expect(find.byKey(const Key('content-fit-toggle')), findsNothing);
+      expect(find.byKey(const Key('content-info-bar')), findsNothing);
+      expect(find.text('alice'), findsOneWidget);
     });
   });
 }

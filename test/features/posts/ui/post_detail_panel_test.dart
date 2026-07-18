@@ -6,7 +6,9 @@ import 'package:geo_social/core/location/location_provider.dart';
 import 'package:geo_social/core/models/comment.dart';
 import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_stats.dart';
+import 'package:geo_social/core/navigation/panel_detent_provider.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
+import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 import 'package:geo_social/features/posts/comments_provider.dart';
 import 'package:geo_social/features/posts/paged_posts_provider.dart';
 import 'package:geo_social/features/posts/ui/post_detail_panel.dart';
@@ -321,6 +323,37 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(container.read(panelStackProvider), isEmpty);
+    });
+
+    testWidgets(
+        'the counter pill sits closer to the bottom at the content detent, '
+        'which has no comment input to clear', (tester) async {
+      final container = await _pump(
+        tester,
+        posts: [buildPost(id: 'p1'), buildPost(id: 'p2')],
+        entry: const PostDetailEntry(
+          postId: 'p1',
+          siblingIds: ['p1', 'p2'],
+          lat: 51.5,
+          lng: -0.1,
+        ),
+      );
+
+      Positioned counterPositioned() => tester.widget<Positioned>(
+            find
+                .ancestor(
+                  of: find.byKey(const Key('detail-counter')),
+                  matching: find.byType(Positioned),
+                )
+                .first,
+          );
+
+      final atLarge = counterPositioned().bottom;
+
+      container.read(panelDetentProvider.notifier).settle(PanelDetent.content);
+      await tester.pump();
+
+      expect(counterPositioned().bottom, lessThan(atLarge!));
     });
   });
 }

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:geo_social/core/location/location_provider.dart';
 import 'package:geo_social/core/models/post.dart';
+import 'package:geo_social/core/navigation/panel_detent_provider.dart';
 import 'package:geo_social/core/navigation/panel_scaffold.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/core/navigation/panel_ux_policy.dart';
@@ -86,6 +87,7 @@ class _PostDetailPanelState extends ConsumerState<PostDetailPanel> {
     final depth = ref.watch(panelStackProvider.select((s) => s.length));
     final policy = ref.watch(panelUxPolicyProvider);
     final showsBack = policy.showsBack(depth);
+    final detent = ref.watch(panelDetentProvider);
 
     return ColoredBox(
       color: Theme.of(context).colorScheme.surface,
@@ -96,6 +98,7 @@ class _PostDetailPanelState extends ConsumerState<PostDetailPanel> {
           s,
           showsBack: showsBack,
           chromeScrimOpacity: policy.chromeScrimOpacity,
+          detent: detent,
         ),
       ),
     );
@@ -105,6 +108,7 @@ class _PostDetailPanelState extends ConsumerState<PostDetailPanel> {
     PagedPostsState s, {
     required bool showsBack,
     required double chromeScrimOpacity,
+    required PanelDetent detent,
   }) {
     final byId = {for (final p in s.posts) p.id: p};
     final siblings = widget.entry.siblingIds
@@ -154,8 +158,9 @@ class _PostDetailPanelState extends ConsumerState<PostDetailPanel> {
         if (siblings.length > 1)
           Positioned(
             // Clears the comment input row pinned to the card's bottom edge;
-            // tuned by eye with the rest of the chrome.
-            bottom: 72,
+            // tuned by eye with the rest of the chrome. Content has no input
+            // to clear, so the pill can sit closer to the edge there.
+            bottom: detent == PanelDetent.content ? 12 : 72,
             left: 0,
             right: 0,
             // Display only — the pill sits over the card, never intercepts
