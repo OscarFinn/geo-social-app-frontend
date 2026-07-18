@@ -407,11 +407,11 @@ void main() {
       );
     });
 
-    test('PostDetailEntry supports [large, full] (reading, no compact peek)', () {
+    test('PostDetailEntry supports [content, large, full]', () {
       expect(
         const PostDetailEntry(postId: 'p1', siblingIds: [], lat: 0, lng: 0)
             .supportedDetents,
-        [PanelDetent.large, PanelDetent.full],
+        [PanelDetent.content, PanelDetent.large, PanelDetent.full],
       );
     });
   });

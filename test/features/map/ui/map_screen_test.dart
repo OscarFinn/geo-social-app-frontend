@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:geo_social/core/codec/wire_types.dart';
+import 'package:geo_social/core/models/comment.dart';
 import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_stats.dart';
@@ -16,6 +17,7 @@ import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 import 'package:geo_social/core/location/location_provider.dart';
 import 'package:geo_social/core/network/health.dart';
+import 'package:geo_social/features/posts/comments_provider.dart';
 import 'package:geo_social/features/posts/create_post_provider.dart';
 import 'package:geo_social/features/posts/paged_posts_provider.dart';
 import 'package:geo_social/features/map/map_api.dart';
@@ -105,6 +107,33 @@ class _NullPagedPostsApi implements PagedPostsApi {
   }) async => (const <Post>[], const <String, PostStats>{});
 }
 
+/// Resolves with a fixed, real post list — for tests that need a genuinely
+/// rendered [PostCard] (e.g. to drag its scrollable body), unlike
+/// [_NullPagedPostsApi]'s permanent not-found spinner.
+class _FakePagedPostsApi implements PagedPostsApi {
+  _FakePagedPostsApi(this.posts);
+  final List<Post> posts;
+
+  @override
+  Future<(List<Post>, Map<String, PostStats>)> getPostsByIds(
+    List<String> ids, {
+    required double lat,
+    required double lng,
+  }) async => (posts, const <String, PostStats>{});
+}
+
+/// [PostCard] watches `commentsProvider`, which fetches over the network on
+/// build — fake it so a test rendering real post content never touches a
+/// real socket.
+class _FakeCommentsApi implements CommentsApi {
+  @override
+  Future<List<Comment>> getComments(String postId) async => [];
+  @override
+  Future<String> addComment(String postId, String body) async => '';
+  @override
+  Future<void> deleteComment(String commentId) async {}
+}
+
 /// Resolves immediately with an empty profile — [ProfileEntry] renders the
 /// "other user" view when no auth override is present (userId is ''), which
 /// hits this seam; without a fake the real dio client leaves timers pending.
@@ -152,13 +181,24 @@ class _NullFriendsApi implements FriendsApi {
   Future<void> removeFriend(String userId) async {}
 }
 
-// Returns a container with a fixed GPS position via the FAB seam and the stream.
-ProviderContainer _containerWithLocation(double lat, double lng) {
+// Returns a container with a fixed GPS position via the FAB seam and the
+// stream. [pagedPostsApi]/[commentsApi], when given, replace the built-in
+// null fakes — a test that needs a real, renderable post (e.g. to drag its
+// scrollable body) supplies both, since a loaded [PostCard] watches comments
+// too.
+ProviderContainer _containerWithLocation(
+  double lat,
+  double lng, {
+  PagedPostsApi? pagedPostsApi,
+  CommentsApi? commentsApi,
+}) {
   final c = ProviderContainer(overrides: [
     getCurrentPositionProvider.overrideWithValue(() async => _pos(lat, lng)),
     locationProvider.overrideWith((ref) => Stream.value(_pos(lat, lng))),
     mapApiProvider.overrideWithValue(_NullMapApi()),
-    pagedPostsApiProvider.overrideWithValue(_NullPagedPostsApi()),
+    pagedPostsApiProvider.overrideWithValue(
+      pagedPostsApi ?? _NullPagedPostsApi(),
+    ),
     // A GPS stream value triggers a real sweep, which gates on a health probe
     // — fake it so the sweep never reaches a real socket in these tests.
     healthProbeProvider.overrideWithValue(
@@ -169,9 +209,23 @@ ProviderContainer _containerWithLocation(double lat, double lng) {
     // reaches a real dio client.
     usersApiProvider.overrideWithValue(_NullUsersApi()),
     friendsApiProvider.overrideWithValue(_NullFriendsApi()),
+    if (commentsApi != null) commentsApiProvider.overrideWithValue(commentsApi),
   ]);
   addTearDown(c.dispose);
   return c;
+}
+
+/// Post detail's content detent derives its fraction from the screen width
+/// (docs/ux-guidelines.md §3), so any test that pushes a [PostDetailEntry]
+/// onto a real [MapScreen] needs a portrait-shaped surface — the default
+/// flutter_test surface is landscape-shaped (800x600), which would make the
+/// content fraction the *largest* of the four and violate
+/// [DraggableScrollableSheet]'s ascending-snap-size invariant.
+void _setPortraitViewport(WidgetTester tester) {
+  tester.view.physicalSize = const Size(390, 844);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
 }
 
 /// Disposes the widget tree and pumps so the compose form's deferred body-save
@@ -579,6 +633,7 @@ void main() {
       testWidgets(
         'pushing a PostDetailEntry applies its lat/lng as map focus',
         (tester) async {
+          _setPortraitViewport(tester);
           final container = _containerWithLocation(51.5, -0.1);
           await tester.pumpWidget(
             UncontrolledProviderScope(
@@ -627,6 +682,88 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(container.read(panelDetentProvider), PanelDetent.medium);
+        },
+      );
+
+      testWidgets(
+        'a bare-map tap at large on post detail lands at content, not the '
+        'unsupported medium (docs/ux-guidelines.md §4: yield lands on a '
+        'detent the entry actually supports)',
+        (tester) async {
+          _setPortraitViewport(tester);
+          final container = _containerWithLocation(51.5, -0.1);
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const MaterialApp(home: MapScreen()),
+            ),
+          );
+          await tester.pump();
+
+          container.read(panelStackProvider.notifier).push(
+                const PostDetailEntry(
+                  postId: 'p1',
+                  siblingIds: ['p1'],
+                  lat: 51.5,
+                  lng: -0.1,
+                ),
+              );
+          // Bounded pumps only: with no matching post loaded, the panel body
+          // is a permanent "not found" spinner that pumpAndSettle can never
+          // settle over. 250ms covers the push's own settle animation.
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 250));
+          expect(container.read(panelDetentProvider), PanelDetent.large);
+
+          final onMapClick =
+              tester.widget<MapLibreMap>(find.byType(MapLibreMap)).onMapClick;
+          onMapClick!(const Point(0, 0), const LatLng(0, 0));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 250));
+
+          expect(container.read(panelDetentProvider), PanelDetent.content);
+        },
+      );
+    });
+
+    group('swipe below content collapses the stack (docs/ux-guidelines.md §5)', () {
+      testWidgets(
+        'dragging a loaded post-detail panel down past content collapses to browse',
+        (tester) async {
+          _setPortraitViewport(tester);
+          final post = buildPost(id: 'p1', body: 'swipe body');
+          final container = _containerWithLocation(
+            51.5,
+            -0.1,
+            pagedPostsApi: _FakePagedPostsApi([post]),
+            commentsApi: _FakeCommentsApi(),
+          );
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const MaterialApp(home: MapScreen()),
+            ),
+          );
+          await tester.pump();
+
+          container.read(panelStackProvider.notifier).push(
+                const PostDetailEntry(
+                  postId: 'p1',
+                  siblingIds: ['p1'],
+                  lat: 51.5,
+                  lng: -0.1,
+                ),
+              );
+          await tester.pumpAndSettle();
+          expect(find.text('swipe body'), findsOneWidget);
+
+          // A single large downward drag on the card body: the scroll-edge
+          // handoff (docs/ux-guidelines.md §6) hands it to the sheet, taking
+          // it well past content and through the sheet's true minChildSize.
+          await tester.drag(find.text('swipe body'), const Offset(0, 900));
+          await tester.pumpAndSettle();
+
+          expect(container.read(panelStackProvider), isEmpty);
         },
       );
     });

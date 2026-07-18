@@ -287,6 +287,7 @@ class PostDetailEntry extends PanelEntry {
 
   @override
   List<PanelDetent> get supportedDetents => const [
+    PanelDetent.content,
     PanelDetent.large,
     PanelDetent.full,
   ];

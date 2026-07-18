@@ -5,6 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 /// `docs/ux-guidelines.md` §3); the fraction is a derived tunable owned by
 /// [PanelUxPolicy], never by this enum.
 enum PanelDetent {
+  /// Pure content glance: a fixed-aspect window showing the whole post and
+  /// nothing about the discussion — no header, body chrome, action bar,
+  /// comments, or comment input. The map is fully live underneath, which is
+  /// the point of the detent.
+  content,
+
   /// Attention shared: the map band above the sheet stays genuinely usable.
   medium,
 
@@ -40,15 +46,22 @@ enum DetentMemoryScope { global, perEntryType }
 /// All values are constructor-settable tunables; tests inject explicit ones.
 class PanelUxPolicy {
   const PanelUxPolicy({
+    this.contentAspect = 1.0,
     this.mediumFraction = 0.5,
     this.largeFraction = 0.75,
     this.backButtonMinDepth = 2,
     this.showGrabber = true,
-    this.panLiveDetents = const {PanelDetent.medium},
+    this.panLiveDetents = const {PanelDetent.content, PanelDetent.medium},
     this.mapTapYieldTarget = PanelDetent.medium,
     this.detentMemory = DetentMemoryScope.global,
     this.chromeScrimOpacity = 0.4,
   });
+
+  /// Height/width ratio of the [PanelDetent.content] window — 1.0 is a
+  /// square. Paired with the live screen width at the host to derive the
+  /// sheet fraction, the same way [PanelDetent.full] is paired with the top
+  /// safe-area inset.
+  final double contentAspect;
 
   /// Sheet fraction at [PanelDetent.medium] — the "map band stays usable"
   /// contract, ≈ half the screen.
@@ -79,13 +92,18 @@ class PanelUxPolicy {
   final double chromeScrimOpacity;
 
   /// Resolves a detent to a sheet fraction. [PanelDetent.full] is not a fixed
-  /// fraction but "screen minus the top safe-area inset", so it needs the
-  /// current geometry.
+  /// fraction but "screen minus the top safe-area inset", and
+  /// [PanelDetent.content] is not a fixed fraction but "[contentAspect] times
+  /// the screen width" — both need the current geometry rather than a bare
+  /// const, so a screen shape that would make either wrong can never pass
+  /// silently.
   double fractionFor(
     PanelDetent detent, {
+    required double screenWidth,
     required double screenHeight,
     required double topInset,
   }) => switch (detent) {
+    PanelDetent.content => screenWidth * contentAspect / screenHeight,
     PanelDetent.medium => mediumFraction,
     PanelDetent.large => largeFraction,
     PanelDetent.full => (screenHeight - topInset) / screenHeight,

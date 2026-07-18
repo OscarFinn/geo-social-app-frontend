@@ -8,40 +8,109 @@ void main() {
 
     test('medium and large return the injected fractions', () {
       expect(
-        policy.fractionFor(PanelDetent.medium, screenHeight: 800, topInset: 40),
+        policy.fractionFor(
+          PanelDetent.medium,
+          screenWidth: 400,
+          screenHeight: 800,
+          topInset: 40,
+        ),
         0.4,
       );
       expect(
-        policy.fractionFor(PanelDetent.large, screenHeight: 800, topInset: 40),
+        policy.fractionFor(
+          PanelDetent.large,
+          screenWidth: 400,
+          screenHeight: 800,
+          topInset: 40,
+        ),
         0.8,
       );
     });
 
     test('full is the screen minus the top safe-area inset', () {
       expect(
-        policy.fractionFor(PanelDetent.full, screenHeight: 800, topInset: 40),
+        policy.fractionFor(
+          PanelDetent.full,
+          screenWidth: 400,
+          screenHeight: 800,
+          topInset: 40,
+        ),
         (800 - 40) / 800,
       );
     });
 
     test('full with no inset is the whole screen', () {
       expect(
-        policy.fractionFor(PanelDetent.full, screenHeight: 800, topInset: 0),
+        policy.fractionFor(
+          PanelDetent.full,
+          screenWidth: 400,
+          screenHeight: 800,
+          topInset: 0,
+        ),
         1.0,
       );
     });
 
-    test('detents order medium < large < full', () {
-      double f(PanelDetent d) =>
-          policy.fractionFor(d, screenHeight: 800, topInset: 40);
+    test('content is screen width times the injected aspect, over screen height', () {
+      const aspect = PanelUxPolicy(contentAspect: 0.6);
+      expect(
+        aspect.fractionFor(
+          PanelDetent.content,
+          screenWidth: 400,
+          screenHeight: 800,
+          topInset: 40,
+        ),
+        400 * 0.6 / 800,
+      );
+    });
+
+    test('content does not depend on topInset', () {
+      const aspect = PanelUxPolicy(contentAspect: 0.6);
+      expect(
+        aspect.fractionFor(
+          PanelDetent.content,
+          screenWidth: 400,
+          screenHeight: 800,
+          topInset: 0,
+        ),
+        aspect.fractionFor(
+          PanelDetent.content,
+          screenWidth: 400,
+          screenHeight: 800,
+          topInset: 40,
+        ),
+      );
+    });
+
+    test('detents order content < medium < large < full', () {
+      // A portrait-shaped screen and a sub-medium aspect keep the ordering
+      // meaningful — the fraction formula alone doesn't guarantee it for any
+      // input, only for the geometry the app actually runs in.
+      const aspect = PanelUxPolicy(
+        mediumFraction: 0.4,
+        largeFraction: 0.8,
+        contentAspect: 0.3,
+      );
+      double f(PanelDetent d) => aspect.fractionFor(
+        d,
+        screenWidth: 400,
+        screenHeight: 800,
+        topInset: 40,
+      );
+      expect(f(PanelDetent.content), lessThan(f(PanelDetent.medium)));
       expect(f(PanelDetent.medium), lessThan(f(PanelDetent.large)));
       expect(f(PanelDetent.large), lessThan(f(PanelDetent.full)));
     });
 
-    test('production defaults are sane fractions in (0, 1]', () {
+    test('production defaults are sane fractions in (0, 1] on a portrait screen', () {
       const defaults = PanelUxPolicy();
       for (final d in PanelDetent.values) {
-        final f = defaults.fractionFor(d, screenHeight: 800, topInset: 40);
+        final f = defaults.fractionFor(
+          d,
+          screenWidth: 400,
+          screenHeight: 800,
+          topInset: 40,
+        );
         expect(f, greaterThan(0));
         expect(f, lessThanOrEqualTo(1));
       }
@@ -131,6 +200,16 @@ void main() {
       expect(policy.mapGesturesLive(AnchorMode.free, PanelDetent.large), isTrue);
       expect(policy.mapGesturesLive(AnchorMode.anchored, PanelDetent.large), isTrue);
     });
+
+    test(
+      'the production default keeps the map live at content — the point of '
+      'the detent is a glanceable post over a usable map',
+      () {
+        const policy = PanelUxPolicy();
+        expect(policy.mapGesturesLive(AnchorMode.free, PanelDetent.content), isTrue);
+        expect(policy.mapGesturesLive(AnchorMode.anchored, PanelDetent.content), isTrue);
+      },
+    );
   });
 
   group('PanelUxPolicy.chromeScrimOpacity', () {

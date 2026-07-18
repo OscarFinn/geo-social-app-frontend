@@ -193,11 +193,13 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final stack = ref.read(panelStackProvider);
     if (stack.isEmpty) return;
     final policy = ref.read(panelUxPolicyProvider);
+    final screenWidth = MediaQuery.of(context).size.width;
     final screenHeight = MediaQuery.of(context).size.height;
     final topInset = MediaQuery.of(context).padding.top;
     for (final d in stack.last.supportedDetents) {
       final fraction = policy.fractionFor(
         d,
+        screenWidth: screenWidth,
         screenHeight: screenHeight,
         topInset: topInset,
       );
@@ -224,16 +226,19 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       .read(panelUxPolicyProvider)
       .fractionFor(
         ref.read(panelDetentProvider),
+        screenWidth: MediaQuery.of(context).size.width,
         screenHeight: MediaQuery.of(context).size.height,
         topInset: MediaQuery.of(context).padding.top,
       );
 
   Widget _buildDraggablePanel(PanelEntry top) {
     final policy = ref.read(panelUxPolicyProvider);
+    final screenWidth = MediaQuery.of(context).size.width;
     final screenHeight = MediaQuery.of(context).size.height;
     final topInset = MediaQuery.of(context).padding.top;
     double fractionOf(PanelDetent d) => policy.fractionFor(
       d,
+      screenWidth: screenWidth,
       screenHeight: screenHeight,
       topInset: topInset,
     );
@@ -257,13 +262,17 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       snapSizes: snapSizes,
       builder: (context, scrollController) => LayoutBuilder(
         builder: (context, constraints) {
-          // Below the medium detent the sheet is mid-dismissal: content holds
-          // its medium-height layout and gets clipped instead of being asked
-          // to shrink below its floor, so fixed-height rows (comment input,
-          // load-more footer) can never overflow during collapse. At/above
-          // medium this is a no-op (constraints.maxHeight >= mediumPx).
-          final mediumPx = fractionOf(PanelDetent.medium) * screenHeight;
-          final height = max(constraints.maxHeight, mediumPx);
+          // Below its smallest supported detent the sheet is mid-dismissal:
+          // content holds that detent's layout and gets clipped instead of
+          // being asked to shrink further, so fixed-height rows (comment
+          // input, load-more footer) can never overflow during collapse.
+          // At/above the floor this is a no-op (constraints.maxHeight >=
+          // floorPx). The floor is the entry's own smallest detent, not a
+          // global constant — post detail's content detent is smaller than
+          // medium, and forcing it up to medium's height would clip the
+          // photo's own floating chrome out of view.
+          final floorPx = fractionOf(top.supportedDetents.first) * screenHeight;
+          final height = max(constraints.maxHeight, floorPx);
           return ClipRect(
             child: OverflowBox(
               alignment: Alignment.topCenter,
@@ -420,11 +429,16 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final top = stack.last;
     final policy = ref.read(panelUxPolicyProvider);
     final detent = ref.read(panelDetentProvider);
-    final target = policy.mapTapYield(top.anchorMode, detent);
-    if (target == null) return;
+    final rawTarget = policy.mapTapYield(top.anchorMode, detent);
+    if (rawTarget == null) return;
+    // The policy's yield target is a cross-surface constant (medium) that a
+    // narrow-detent entry may not support — post detail has no medium, so
+    // this lands on the nearest supported detent below it instead (content).
+    final target = policy.clampDetent(rawTarget, top.supportedDetents);
 
     final fraction = policy.fractionFor(
       target,
+      screenWidth: MediaQuery.of(context).size.width,
       screenHeight: MediaQuery.of(context).size.height,
       topInset: MediaQuery.of(context).padding.top,
     );
@@ -1192,6 +1206,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         _sheetController.animateTo(
           policy.fractionFor(
             target,
+            screenWidth: MediaQuery.of(context).size.width,
             screenHeight: MediaQuery.of(context).size.height,
             topInset: MediaQuery.of(context).padding.top,
           ),
