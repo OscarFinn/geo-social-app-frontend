@@ -40,4 +40,36 @@ void main() {
       expect(emissions, [PanelDetent.medium, PanelDetent.full, PanelDetent.large]);
     });
   });
+
+  group('panelDetentRequestProvider', () {
+    test('starts null (no pending request)', () {
+      final c = _setup();
+      expect(c.read(panelDetentRequestProvider), isNull);
+    });
+
+    test('request sets the pending detent', () {
+      final c = _setup();
+      c.read(panelDetentRequestProvider.notifier).request(PanelDetent.large);
+      expect(c.read(panelDetentRequestProvider), PanelDetent.large);
+    });
+
+    test('clear resets to null', () {
+      final c = _setup();
+      c.read(panelDetentRequestProvider.notifier).request(PanelDetent.large);
+      c.read(panelDetentRequestProvider.notifier).clear();
+      expect(c.read(panelDetentRequestProvider), isNull);
+    });
+
+    test('requesting the same detent twice emits twice — each tap is a '
+        'fresh bid, not a state comparison', () {
+      final c = _setup();
+      final n = c.read(panelDetentRequestProvider.notifier);
+      final emissions = <PanelDetent?>[];
+      c.listen(panelDetentRequestProvider, (_, next) => emissions.add(next));
+      n.request(PanelDetent.large);
+      n.clear();
+      n.request(PanelDetent.large);
+      expect(emissions, [PanelDetent.large, null, PanelDetent.large]);
+    });
+  });
 }

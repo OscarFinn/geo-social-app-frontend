@@ -19,3 +19,23 @@ final panelDetentProvider = NotifierProvider<PanelDetentNotifier, PanelDetent>(
   PanelDetentNotifier.new,
   name: 'panelDetent',
 );
+
+/// A panel's one-shot bid to move the sheet to a specific detent — e.g. the
+/// content-detent action bar's comment count asking for room to read
+/// comments. The map host is the sole consumer: it animates the sheet
+/// controller to the (policy-clamped) target and calls [clear] once handled,
+/// so the state is null between bids rather than "the last requested detent".
+class PanelDetentRequestNotifier extends Notifier<PanelDetent?> {
+  @override
+  PanelDetent? build() => null;
+
+  void request(PanelDetent detent) => state = detent;
+
+  void clear() => state = null;
+}
+
+final panelDetentRequestProvider =
+    NotifierProvider<PanelDetentRequestNotifier, PanelDetent?>(
+  PanelDetentRequestNotifier.new,
+  name: 'panelDetentRequest',
+);

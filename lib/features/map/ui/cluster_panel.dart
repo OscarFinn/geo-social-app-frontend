@@ -75,6 +75,7 @@ class _ClusterPanelState extends ConsumerState<ClusterPanel> {
             siblingIds: [for (final p in s.posts) p.id],
             lat: post.lat,
             lng: post.lng,
+            hasPhoto: post.image != null,
           ),
         );
   }

@@ -144,7 +144,7 @@ void main() {
           stack.push(_entry('s1'));
           ghosts.pushLevel([_cluster('a')], excludingSeedId: 'nope');
           stack.push(
-            const PostDetailEntry(
+            const PostDetailEntry(hasPhoto: false, 
               postId: 'p1',
               siblingIds: ['p1'],
               lat: 51.5,
@@ -249,7 +249,7 @@ void main() {
               excludingSeedId: 's1',
             );
             stack.push(
-              const PostDetailEntry(
+              const PostDetailEntry(hasPhoto: false, 
                 postId: 'p1',
                 siblingIds: ['p1'],
                 lat: 51.5,

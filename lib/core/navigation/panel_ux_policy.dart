@@ -55,6 +55,7 @@ class PanelUxPolicy {
     this.mapTapYieldTarget = PanelDetent.medium,
     this.detentMemory = DetentMemoryScope.global,
     this.chromeScrimOpacity = 0.4,
+    this.contentTextMinFraction = 0.18,
   });
 
   /// Height/width ratio of the [PanelDetent.content] window — 1.0 is a
@@ -90,6 +91,12 @@ class PanelUxPolicy {
   /// Fill opacity of floating chrome circles — the §6 scrim treatment, tuned
   /// on device over photos.
   final double chromeScrimOpacity;
+
+  /// Floor for a text post's measured content-detent fraction (§3) — a very
+  /// short body still opens to a window this tall rather than collapsing
+  /// toward zero. The ceiling is the photo window's own fraction, not a
+  /// tunable: text never opens taller than a photo would.
+  final double contentTextMinFraction;
 
   /// Resolves a detent to a sheet fraction. [PanelDetent.full] is not a fixed
   /// fraction but "screen minus the top safe-area inset", and

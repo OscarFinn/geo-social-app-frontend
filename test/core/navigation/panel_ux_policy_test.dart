@@ -219,6 +219,18 @@ void main() {
     });
   });
 
+  group('PanelUxPolicy.contentTextMinFraction', () {
+    test('defaults to 0.18', () {
+      const policy = PanelUxPolicy();
+      expect(policy.contentTextMinFraction, 0.18);
+    });
+
+    test('is constructor-settable', () {
+      const policy = PanelUxPolicy(contentTextMinFraction: 0.25);
+      expect(policy.contentTextMinFraction, 0.25);
+    });
+  });
+
   group('PanelUxPolicy.mapTapYield', () {
     test('scene never yields, at every detent', () {
       const policy = PanelUxPolicy();

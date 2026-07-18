@@ -382,7 +382,7 @@ void main() {
           container.read(panelStackProvider.notifier)
             ..push(clusterEntry('s1'))
             ..push(
-              const PostDetailEntry(
+              const PostDetailEntry(hasPhoto: false, 
                 postId: 'p1',
                 siblingIds: ['p1'],
                 lat: 51.5,
@@ -443,7 +443,7 @@ void main() {
         container.read(panelStackProvider.notifier)
           ..push(clusterEntry('s1'))
           ..push(
-            const PostDetailEntry(
+            const PostDetailEntry(hasPhoto: false, 
               postId: 'p1',
               siblingIds: ['p1'],
               lat: 51.5,
@@ -461,7 +461,7 @@ void main() {
         container.read(panelStackProvider.notifier)
           ..push(clusterEntry('s1'))
           ..push(
-            const PostDetailEntry(
+            const PostDetailEntry(hasPhoto: false, 
               postId: 'p1',
               siblingIds: ['p1'],
               lat: 51.5,

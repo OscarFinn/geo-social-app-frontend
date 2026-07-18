@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -8,10 +9,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:geo_social/core/codec/wire_types.dart';
+import 'package:geo_social/core/media/media_paths.dart';
+import 'package:geo_social/core/media/post_image_resolver.dart';
 import 'package:geo_social/core/models/comment.dart';
 import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_stats.dart';
+import 'package:geo_social/core/models/signed_media.dart';
 import 'package:geo_social/core/navigation/panel_detent_provider.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/core/navigation/panel_ux_policy.dart';
@@ -20,6 +24,7 @@ import 'package:geo_social/core/network/health.dart';
 import 'package:geo_social/features/posts/comments_provider.dart';
 import 'package:geo_social/features/posts/create_post_provider.dart';
 import 'package:geo_social/features/posts/paged_posts_provider.dart';
+import 'package:geo_social/features/posts/ui/post_detail_panel.dart';
 import 'package:geo_social/features/map/map_api.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
 import 'package:geo_social/features/map/map_focus_provider.dart';
@@ -191,6 +196,7 @@ ProviderContainer _containerWithLocation(
   double lng, {
   PagedPostsApi? pagedPostsApi,
   CommentsApi? commentsApi,
+  ImageProvider Function(SignedMedia media, MediaVariant variant)? imageResolver,
 }) {
   final c = ProviderContainer(overrides: [
     getCurrentPositionProvider.overrideWithValue(() async => _pos(lat, lng)),
@@ -210,6 +216,8 @@ ProviderContainer _containerWithLocation(
     usersApiProvider.overrideWithValue(_NullUsersApi()),
     friendsApiProvider.overrideWithValue(_NullFriendsApi()),
     if (commentsApi != null) commentsApiProvider.overrideWithValue(commentsApi),
+    if (imageResolver != null)
+      postImageResolverProvider.overrideWithValue(imageResolver),
   ]);
   addTearDown(c.dispose);
   return c;
@@ -227,6 +235,20 @@ void _setPortraitViewport(WidgetTester tester) {
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
 }
+
+/// Same fixture bytes as post_card_test.dart — a decodable 1x1 PNG so
+/// [MemoryImage] never touches the network.
+const _kTransparentPixelBytes = <int>[
+  0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+  0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+  0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
+  0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+  0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+  0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+];
+
+ImageProvider _fakeImage(SignedMedia media, MediaVariant variant) =>
+    MemoryImage(Uint8List.fromList(_kTransparentPixelBytes));
 
 /// Disposes the widget tree and pumps so the compose form's deferred body-save
 /// fires, leaving no zero-duration timer pending past the test. Call at the end
@@ -644,7 +666,7 @@ void main() {
           await tester.pump();
 
           container.read(panelStackProvider.notifier).push(
-                const PostDetailEntry(
+                const PostDetailEntry(hasPhoto: false, 
                   postId: 'p1',
                   siblingIds: ['p1'],
                   lat: 51.6,
@@ -701,7 +723,7 @@ void main() {
           await tester.pump();
 
           container.read(panelStackProvider.notifier).push(
-                const PostDetailEntry(
+                const PostDetailEntry(hasPhoto: false, 
                   postId: 'p1',
                   siblingIds: ['p1'],
                   lat: 51.5,
@@ -747,7 +769,7 @@ void main() {
           await tester.pump();
 
           container.read(panelStackProvider.notifier).push(
-                const PostDetailEntry(
+                const PostDetailEntry(hasPhoto: false, 
                   postId: 'p1',
                   siblingIds: ['p1'],
                   lat: 51.5,
@@ -764,6 +786,211 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(container.read(panelStackProvider), isEmpty);
+        },
+      );
+    });
+
+    group('content-detent fraction is per-entry (defect 4)', () {
+      Future<double> pumpAndMeasureContentHeight(
+        WidgetTester tester, {
+        required bool hasPhoto,
+      }) async {
+        _setPortraitViewport(tester);
+        final post = buildPost(
+          id: 'p1',
+          body: 'short body',
+          image: hasPhoto ? media('posts/a.jpg') : null,
+        );
+        final container = _containerWithLocation(
+          51.5,
+          -0.1,
+          pagedPostsApi: _FakePagedPostsApi([post]),
+          commentsApi: _FakeCommentsApi(),
+          imageResolver: hasPhoto ? _fakeImage : null,
+        );
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(home: MapScreen()),
+          ),
+        );
+        await tester.pump();
+
+        container.read(panelStackProvider.notifier).push(
+              PostDetailEntry(
+                hasPhoto: hasPhoto,
+                postId: 'p1',
+                siblingIds: const ['p1'],
+                lat: 51.5,
+                lng: -0.1,
+              ),
+            );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+
+        // Same yield mechanism the existing "lands at content" test above
+        // uses: large has no live map gestures for an anchored surface, so
+        // a bare tap steps the sheet down.
+        final onMapClick =
+            tester.widget<MapLibreMap>(find.byType(MapLibreMap)).onMapClick;
+        onMapClick!(const Point(0, 0), const LatLng(0, 0));
+        await tester.pumpAndSettle();
+        expect(container.read(panelDetentProvider), PanelDetent.content);
+
+        return tester.getSize(find.byType(PostDetailPanel)).height;
+      }
+
+      testWidgets(
+        'a photo post opens the width-derived content window',
+        (tester) async {
+          final photoHeight =
+              await pumpAndMeasureContentHeight(tester, hasPhoto: true);
+          // screenWidth(390) * contentAspect(1.0), independent of screenHeight.
+          expect(photoHeight, closeTo(390, 1));
+        },
+      );
+
+      testWidgets(
+        'a text post opens a window well short of the photo window',
+        (tester) async {
+          final textHeight =
+              await pumpAndMeasureContentHeight(tester, hasPhoto: false);
+          // Well below the photo window's ~390px — proves the text branch,
+          // not merely a slightly different photo-window computation.
+          expect(textHeight, lessThan(250));
+        },
+      );
+
+      testWidgets(
+        'paging from a photo post to a text sibling while settled at '
+        'content re-animates the sheet to the new fraction',
+        (tester) async {
+          _setPortraitViewport(tester);
+          final photoPost = buildPost(id: 'p1', image: media('posts/a.jpg'));
+          final textPost = buildPost(id: 'p2', body: 'short body');
+          final container = _containerWithLocation(
+            51.5,
+            -0.1,
+            pagedPostsApi: _FakePagedPostsApi([photoPost, textPost]),
+            commentsApi: _FakeCommentsApi(),
+            imageResolver: _fakeImage,
+          );
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const MaterialApp(home: MapScreen()),
+            ),
+          );
+          await tester.pump();
+
+          container.read(panelStackProvider.notifier).push(
+                const PostDetailEntry(
+                  hasPhoto: true,
+                  postId: 'p1',
+                  siblingIds: ['p1', 'p2'],
+                  lat: 51.5,
+                  lng: -0.1,
+                ),
+              );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 250));
+
+          final onMapClick =
+              tester.widget<MapLibreMap>(find.byType(MapLibreMap)).onMapClick;
+          onMapClick!(const Point(0, 0), const LatLng(0, 0));
+          await tester.pumpAndSettle();
+          expect(container.read(panelDetentProvider), PanelDetent.content);
+
+          final photoHeight = tester.getSize(find.byType(PostDetailPanel)).height;
+
+          // Paging is replaceTop, not push — the length-keyed focus listener
+          // never fires for it, so re-animating the sheet needs its own path.
+          await tester.fling(
+            find.byKey(const Key('content-card-tap-area')),
+            const Offset(-300, 0),
+            1000,
+          );
+          await tester.pumpAndSettle();
+
+          final top = container.read(panelStackProvider).last as PostDetailEntry;
+          expect(top.postId, 'p2');
+
+          final textHeight = tester.getSize(find.byType(PostDetailPanel)).height;
+          expect(textHeight, lessThan(photoHeight));
+        },
+      );
+    });
+
+    group('content-detent action bar requests a detent (defect 8)', () {
+      testWidgets(
+        'a pending panelDetentRequestProvider bid animates the sheet, '
+        'settles it, and clears the request',
+        (tester) async {
+          _setPortraitViewport(tester);
+          final post = buildPost(id: 'p1', body: 'short body');
+          final container = _containerWithLocation(
+            51.5,
+            -0.1,
+            pagedPostsApi: _FakePagedPostsApi([post]),
+            commentsApi: _FakeCommentsApi(),
+          );
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const MaterialApp(home: MapScreen()),
+            ),
+          );
+          await tester.pump();
+
+          container.read(panelStackProvider.notifier).push(
+                const PostDetailEntry(
+                  hasPhoto: false,
+                  postId: 'p1',
+                  siblingIds: ['p1'],
+                  lat: 51.5,
+                  lng: -0.1,
+                ),
+              );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 250));
+          expect(container.read(panelDetentProvider), PanelDetent.large);
+
+          container
+              .read(panelDetentRequestProvider.notifier)
+              .request(PanelDetent.full);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+
+          expect(container.read(panelDetentProvider), PanelDetent.full);
+          expect(container.read(panelDetentRequestProvider), isNull);
+        },
+      );
+
+      testWidgets(
+        'a request for a detent the top entry does not support clamps to '
+        'the nearest one it does',
+        (tester) async {
+          final container = _containerWithLocation(51.5, -0.1);
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const MaterialApp(home: MapScreen()),
+            ),
+          );
+          await tester.pump();
+
+          // FriendsEntry supports [medium, large] only.
+          container.read(panelStackProvider.notifier).push(const FriendsEntry());
+          await tester.pumpAndSettle();
+          expect(container.read(panelDetentProvider), PanelDetent.large);
+
+          container
+              .read(panelDetentRequestProvider.notifier)
+              .request(PanelDetent.full);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+
+          expect(container.read(panelDetentProvider), PanelDetent.large);
         },
       );
     });

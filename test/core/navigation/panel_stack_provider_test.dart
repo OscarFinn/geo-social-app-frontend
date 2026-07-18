@@ -132,13 +132,13 @@ void main() {
   group('PostDetailEntry equality', () {
     test('same postId but different siblingIds/lat/lng are equal', () {
       expect(
-        const PostDetailEntry(
+        const PostDetailEntry(hasPhoto: false, 
           postId: 'p1',
           siblingIds: ['p1', 'p2'],
           lat: 1,
           lng: 1,
         ),
-        const PostDetailEntry(
+        const PostDetailEntry(hasPhoto: false, 
           postId: 'p1',
           siblingIds: ['p1', 'p2', 'p3'],
           lat: 2,
@@ -149,9 +149,9 @@ void main() {
 
     test('different postId is not equal', () {
       expect(
-        const PostDetailEntry(postId: 'p1', siblingIds: [], lat: 0, lng: 0),
+        const PostDetailEntry(hasPhoto: false, postId: 'p1', siblingIds: [], lat: 0, lng: 0),
         isNot(
-          const PostDetailEntry(postId: 'p2', siblingIds: [], lat: 0, lng: 0),
+          const PostDetailEntry(hasPhoto: false, postId: 'p2', siblingIds: [], lat: 0, lng: 0),
         ),
       );
     });
@@ -254,7 +254,7 @@ void main() {
       final c = _setup();
       final n = c.read(panelStackProvider.notifier);
       n.push(cluster('s1', ['a']));
-      n.push(const PostDetailEntry(postId: 'p1', siblingIds: [], lat: 0, lng: 0));
+      n.push(const PostDetailEntry(hasPhoto: false, postId: 'p1', siblingIds: [], lat: 0, lng: 0));
       n.replaceDrillRoot(cluster('s2', ['b']));
       expect(c.read(panelStackProvider), [cluster('s2', ['b'])]);
     });
@@ -263,14 +263,14 @@ void main() {
       final c = _setup();
       final n = c.read(panelStackProvider.notifier);
       n.push(cluster('s1', ['a']));
-      n.push(const PostDetailEntry(postId: 'p1', siblingIds: [], lat: 0, lng: 0));
+      n.push(const PostDetailEntry(hasPhoto: false, postId: 'p1', siblingIds: [], lat: 0, lng: 0));
       n.push(cluster('s2', ['b']));
       n.replaceDrillRoot(cluster('s3', ['c']));
       expect(
         c.read(panelStackProvider),
         [
           cluster('s1', ['a']),
-          const PostDetailEntry(postId: 'p1', siblingIds: [], lat: 0, lng: 0),
+          const PostDetailEntry(hasPhoto: false, postId: 'p1', siblingIds: [], lat: 0, lng: 0),
           cluster('s3', ['c']),
         ],
       );
@@ -362,7 +362,7 @@ void main() {
 
     test('post detail is anchored (about the post\'s pin)', () {
       expect(
-        const PostDetailEntry(postId: 'p1', siblingIds: [], lat: 0, lng: 0)
+        const PostDetailEntry(hasPhoto: false, postId: 'p1', siblingIds: [], lat: 0, lng: 0)
             .anchorMode,
         AnchorMode.anchored,
       );
@@ -409,7 +409,7 @@ void main() {
 
     test('PostDetailEntry supports [content, large, full]', () {
       expect(
-        const PostDetailEntry(postId: 'p1', siblingIds: [], lat: 0, lng: 0)
+        const PostDetailEntry(hasPhoto: false, postId: 'p1', siblingIds: [], lat: 0, lng: 0)
             .supportedDetents,
         [PanelDetent.content, PanelDetent.large, PanelDetent.full],
       );
@@ -443,7 +443,7 @@ void main() {
 
     test('PostDetailEntry opens at large (never straight to full-screen reading)', () {
       expect(
-        const PostDetailEntry(postId: 'p1', siblingIds: [], lat: 0, lng: 0)
+        const PostDetailEntry(hasPhoto: false, postId: 'p1', siblingIds: [], lat: 0, lng: 0)
             .initialDetent,
         PanelDetent.large,
       );
@@ -459,7 +459,7 @@ void main() {
         isTrue,
       );
       expect(
-        const PostDetailEntry(postId: 'p1', siblingIds: [], lat: 0, lng: 0)
+        const PostDetailEntry(hasPhoto: false, postId: 'p1', siblingIds: [], lat: 0, lng: 0)
             .honoursRememberedDetent,
         isTrue,
       );

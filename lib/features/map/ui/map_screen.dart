@@ -28,6 +28,8 @@ import 'package:geo_social/core/media/media_paths.dart';
 import 'package:geo_social/core/media/post_image_resolver.dart';
 import '../../camera/photo_capture.dart';
 import '../../posts/create_post_provider.dart';
+import '../../posts/paged_posts_provider.dart';
+import '../../posts/ui/post_card.dart';
 import '../../posts/ui/post_compose_form.dart';
 import '../../posts/ui/post_detail_panel.dart';
 import '../cluster_bin_provider.dart';
@@ -192,17 +194,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
     final stack = ref.read(panelStackProvider);
     if (stack.isEmpty) return;
-    final policy = ref.read(panelUxPolicyProvider);
-    final screenWidth = MediaQuery.of(context).size.width;
-    final screenHeight = MediaQuery.of(context).size.height;
-    final topInset = MediaQuery.of(context).padding.top;
     for (final d in stack.last.supportedDetents) {
-      final fraction = policy.fractionFor(
-        d,
-        screenWidth: screenWidth,
-        screenHeight: screenHeight,
-        topInset: topInset,
-      );
+      final fraction = _fractionFor(d, stack.last);
       if ((size - fraction).abs() < epsilon) {
         _writeOutsideBuild(
           () => ref.read(panelDetentProvider.notifier).settle(d),
@@ -222,26 +215,82 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     );
   }
 
-  double _fractionForCurrentDetent() => ref
-      .read(panelUxPolicyProvider)
-      .fractionFor(
-        ref.read(panelDetentProvider),
-        screenWidth: MediaQuery.of(context).size.width,
-        screenHeight: MediaQuery.of(context).size.height,
-        topInset: MediaQuery.of(context).padding.top,
-      );
-
-  Widget _buildDraggablePanel(PanelEntry top) {
+  // The single source of a detent's sheet fraction (screen-derived, per
+  // §PanelUxPolicy.fractionFor) — except PostDetailEntry's content detent,
+  // which is per-entry: a photo keeps the fixed contentAspect window, a text
+  // post gets a fraction measured from its own body. Every call site that
+  // used to call `policy.fractionFor` directly routes through here instead,
+  // so the sheet's snap sizes and the settle-detection loop can never
+  // disagree about what "content" means for a given entry.
+  double _fractionFor(PanelDetent d, PanelEntry? top) {
     final policy = ref.read(panelUxPolicyProvider);
     final screenWidth = MediaQuery.of(context).size.width;
     final screenHeight = MediaQuery.of(context).size.height;
     final topInset = MediaQuery.of(context).padding.top;
-    double fractionOf(PanelDetent d) => policy.fractionFor(
+    if (d == PanelDetent.content && top is PostDetailEntry) {
+      return _contentFractionForEntry(
+        top,
+        policy: policy,
+        screenWidth: screenWidth,
+        screenHeight: screenHeight,
+      );
+    }
+    return policy.fractionFor(
       d,
       screenWidth: screenWidth,
       screenHeight: screenHeight,
       topInset: topInset,
     );
+  }
+
+  // A photo keeps the existing width-derived window. A text post is sized to
+  // its own measured body height (attribution row + padding included),
+  // clamped between the policy's text floor and the photo window's own
+  // fraction — never taller than a photo would open. Falls back to the floor
+  // when the post body hasn't loaded yet (pagedPostsProvider not resolved to
+  // this postId): a real height can't be measured yet, and the floor is the
+  // smallest legitimate answer.
+  double _contentFractionForEntry(
+    PostDetailEntry entry, {
+    required PanelUxPolicy policy,
+    required double screenWidth,
+    required double screenHeight,
+  }) {
+    final photoFraction = policy.fractionFor(
+      PanelDetent.content,
+      screenWidth: screenWidth,
+      screenHeight: screenHeight,
+      topInset: 0, // content never depends on topInset
+    );
+    if (entry.hasPhoto) return photoFraction;
+
+    final loaded = ref.read(pagedPostsProvider).value;
+    final post = loaded?.posts.where((p) => p.id == entry.postId).firstOrNull;
+    if (post == null) return policy.contentTextMinFraction;
+
+    final style = Theme.of(context).textTheme.bodyLarge ?? kContentTextFallbackStyle;
+    return contentTextFraction(
+      body: post.body,
+      style: style,
+      screenWidth: screenWidth,
+      screenHeight: screenHeight,
+      policy: policy,
+      photoFraction: photoFraction,
+    );
+  }
+
+  double _fractionForCurrentDetent() {
+    final stack = ref.read(panelStackProvider);
+    return _fractionFor(
+      ref.read(panelDetentProvider),
+      stack.isEmpty ? null : stack.last,
+    );
+  }
+
+  Widget _buildDraggablePanel(PanelEntry top) {
+    final policy = ref.read(panelUxPolicyProvider);
+    final screenHeight = MediaQuery.of(context).size.height;
+    double fractionOf(PanelDetent d) => _fractionFor(d, top);
 
     final remembered = ref.read(panelDetentProvider);
     final initialDetent = top.honoursRememberedDetent
@@ -336,6 +385,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                 siblingIds: cluster.memberIds,
                 lat: cluster.seed.lat,
                 lng: cluster.seed.lng,
+                // A single-member cluster's seed *is* the lone post.
+                hasPhoto: cluster.seed.imageKey != null,
               ),
             );
       }
@@ -423,7 +474,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   // hands the map back, instead of being ignored. Re-derives the top entry
   // and detent rather than trusting the tap policy snapshot, since the tap
   // handler can fire after a stack/detent change invalidates it.
-  void _onMapTapYield() {
+  Future<void> _onMapTapYield() async {
     final stack = ref.read(panelStackProvider);
     if (stack.isEmpty) return;
     final top = stack.last;
@@ -436,19 +487,30 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     // this lands on the nearest supported detent below it instead (content).
     final target = policy.clampDetent(rawTarget, top.supportedDetents);
 
-    final fraction = policy.fractionFor(
-      target,
-      screenWidth: MediaQuery.of(context).size.width,
-      screenHeight: MediaQuery.of(context).size.height,
-      topInset: MediaQuery.of(context).padding.top,
-    );
+    await _animateAndSettle(target, top);
+  }
+
+  // Shared by every path that moves the sheet to a specific detent
+  // programmatically (yield, push, paging-at-content, a detent request):
+  // awaits the sheet's own animation before flipping panelDetentProvider,
+  // rather than settling immediately alongside starting it. PostCard reads
+  // panelDetentProvider to decide which of two structurally different
+  // ListViews to render (_buildFull vs _buildContent) — settling immediately
+  // swaps that structure out from under the sheet's controller mid-animation
+  // and stalls DraggableScrollableController.animateTo entirely (observed:
+  // zero ticks). Waiting for the animation to finish first means nothing
+  // touches the content scrollable until the sheet has already stopped
+  // moving.
+  Future<void> _animateAndSettle(PanelDetent target, PanelEntry top) async {
+    final fraction = _fractionFor(target, top);
     if (_sheetController.isAttached) {
-      _sheetController.animateTo(
+      await _sheetController.animateTo(
         fraction,
         duration: const Duration(milliseconds: 250),
         curve: Curves.easeOut,
       );
     }
+    if (!mounted) return;
     ref.read(panelDetentProvider.notifier).settle(target);
     _reframeToFocal(fraction);
   }
@@ -957,13 +1019,18 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             ),
           );
           // The publish landing is a lone post too — same detail-over-list
-          // model as the feature-tap branch above.
+          // model as the feature-tap branch above. A fresh compose's photo is
+          // on `cp.photo`; an edited draft's is on the original post (photos
+          // can only be removed during edit, never swapped — see
+          // CreatePostState.photoCleared).
           ref.read(panelStackProvider.notifier).push(
                 PostDetailEntry(
                   postId: id,
                   siblingIds: [id],
                   lat: lat,
                   lng: lng,
+                  hasPhoto: cp.photo != null ||
+                      (cp.originalDraft?.image != null && !cp.photoCleared),
                 ),
               );
         }
@@ -1202,19 +1269,52 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       final target = top.honoursRememberedDetent
           ? policy.clampDetent(remembered, top.supportedDetents)
           : top.initialDetent;
-      if (_sheetController.isAttached) {
+      _animateAndSettle(target, top);
+    });
+
+    // Paging within post detail (replaceTop) doesn't change stack length, so
+    // the push-settle listener above never fires for it — but a sibling can
+    // need a different content-detent fraction (photo vs text, or a longer
+    // body), so the sheet must re-animate when settled there.
+    // Deferred a frame: CardStack keys PostCard by post id, so paging mounts
+    // a fresh card (and a fresh content scrollable) on the very next
+    // rebuild — starting the sheet's animation before that rebuild lands
+    // hits the same stalled-ticker issue _animateAndSettle works around for
+    // the settle path (see its doc comment), just triggered by CardStack's
+    // own rebuild instead of a panelDetentProvider write.
+    ref.listen(panelStackProvider.select((s) => s.isEmpty ? null : s.last), (
+      prev,
+      curr,
+    ) {
+      if (prev is! PostDetailEntry || curr is! PostDetailEntry) return;
+      if (prev.postId == curr.postId) return;
+      if (ref.read(panelDetentProvider) != PanelDetent.content) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_sheetController.isAttached) return;
         _sheetController.animateTo(
-          policy.fractionFor(
-            target,
-            screenWidth: MediaQuery.of(context).size.width,
-            screenHeight: MediaQuery.of(context).size.height,
-            topInset: MediaQuery.of(context).padding.top,
-          ),
+          _fractionFor(PanelDetent.content, curr),
           duration: const Duration(milliseconds: 250),
           curve: Curves.easeOut,
         );
+      });
+    });
+
+    // A panel surface's bid to move the sheet to a specific detent (defect
+    // 8: the content-detent action bar's comment count asking for room to
+    // read) — mirrors the yield path's animate mechanism, clamped to the
+    // top entry's supported detents the same way a yield target is.
+    ref.listen(panelDetentRequestProvider, (_, requested) {
+      if (requested == null) return;
+      final stack = ref.read(panelStackProvider);
+      if (stack.isEmpty) {
+        ref.read(panelDetentRequestProvider.notifier).clear();
+        return;
       }
-      ref.read(panelDetentProvider.notifier).settle(target);
+      final top = stack.last;
+      final policy = ref.read(panelUxPolicyProvider);
+      final target = policy.clampDetent(requested, top.supportedDetents);
+      ref.read(panelDetentRequestProvider.notifier).clear();
+      _animateAndSettle(target, top);
     });
 
     ref.listen(panelStackProvider.select((s) => s.isEmpty), (_, isEmpty) {

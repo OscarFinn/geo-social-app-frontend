@@ -270,6 +270,7 @@ class PostDetailEntry extends PanelEntry {
     required this.siblingIds,
     required this.lat,
     required this.lng,
+    required this.hasPhoto,
   });
 
   final String postId;
@@ -281,6 +282,14 @@ class PostDetailEntry extends PanelEntry {
   /// The post's pin — the anchored focal point.
   final double lat;
   final double lng;
+
+  /// Whether the post has a photo — decides which content-detent window the
+  /// host frames (the photo's fixed aspect vs. a text post's measured body
+  /// height). Set at every construction site because the [Post] is already
+  /// in hand there; excluded from [==]/[hashCode] like [ClusterEntry]'s
+  /// `extentMetres` — it's a fact of the post, not part of this entry's
+  /// identity.
+  final bool hasPhoto;
 
   @override
   AnchorMode get anchorMode => AnchorMode.anchored;
