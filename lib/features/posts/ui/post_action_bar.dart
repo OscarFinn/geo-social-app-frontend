@@ -8,6 +8,15 @@ import 'package:geo_social/core/auth/guest_gate_helper.dart';
 import 'package:geo_social/core/stats/post_stats_provider.dart';
 import 'edit_post_sheet.dart';
 
+/// Casts (or retracts, on a repeat tap of the same direction) a vote via
+/// [postStatsProvider], gated behind [requireAuth] — the one vote mechanism
+/// shared by [PostActionBar] and the content-detent action bar, so the two
+/// surfaces can never diverge on what a vote tap does.
+Future<void> castVote(WidgetRef ref, String postId, String direction) async {
+  final ok = await requireAuth(ref, reason: 'vote on posts');
+  if (ok) ref.read(postStatsProvider(postId).notifier).vote(direction);
+}
+
 class PostActionBar extends ConsumerWidget {
   const PostActionBar({
     super.key,
@@ -86,10 +95,7 @@ class PostActionBar extends ConsumerWidget {
             Icons.arrow_upward,
             color: vote == 'up' ? Colors.orange : null,
           ),
-          onPressed: () async {
-            final ok = await requireAuth(ref, reason: 'vote on posts');
-            if (ok) ref.read(postStatsProvider(post.id).notifier).vote('up');
-          },
+          onPressed: () => castVote(ref, post.id, 'up'),
         ),
         Text('$score'),
         IconButton(
@@ -101,10 +107,7 @@ class PostActionBar extends ConsumerWidget {
             Icons.arrow_downward,
             color: vote == 'down' ? Colors.orange : null,
           ),
-          onPressed: () async {
-            final ok = await requireAuth(ref, reason: 'vote on posts');
-            if (ok) ref.read(postStatsProvider(post.id).notifier).vote('down');
-          },
+          onPressed: () => castVote(ref, post.id, 'down'),
         ),
       ],
     );

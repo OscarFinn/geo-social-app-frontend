@@ -21,6 +21,8 @@ class CardStack extends StatefulWidget {
     this.scrollController,
     this.physics,
     this.initialIndex = 0,
+    this.photoFit = BoxFit.cover,
+    this.onPhotoFitChanged,
   });
 
   final List<Post> posts;
@@ -36,6 +38,13 @@ class CardStack extends StatefulWidget {
   /// and the fan-out cards behind the top one are decorative and empty.
   final ScrollController? scrollController;
   final ScrollPhysics? physics;
+
+  /// Content-detent photo fit, threaded straight through to [PostCard] — a
+  /// controlled prop CardStack holds no state of its own for, so paging
+  /// (which mounts a fresh [PostCard] per card id) never resets it. Owned by
+  /// whatever hosts the stack (docs/ux-guidelines.md §3 paging session).
+  final BoxFit photoFit;
+  final ValueChanged<BoxFit>? onPhotoFitChanged;
 
   @override
   State<CardStack> createState() => _CardStackState();
@@ -98,6 +107,8 @@ class _CardStackState extends State<CardStack> {
         onAuthorTap: widget.onAuthorTap,
         scrollController: widget.scrollController,
         physics: widget.physics,
+        photoFit: widget.photoFit,
+        onPhotoFitChanged: widget.onPhotoFitChanged,
       ),
     );
   }
@@ -112,6 +123,8 @@ class _CardStackLayout extends StatelessWidget {
     this.onAuthorTap,
     this.scrollController,
     this.physics,
+    this.photoFit = BoxFit.cover,
+    this.onPhotoFitChanged,
   });
 
   final List<Post> posts;
@@ -121,6 +134,8 @@ class _CardStackLayout extends StatelessWidget {
   final void Function(String userId)? onAuthorTap;
   final ScrollController? scrollController;
   final ScrollPhysics? physics;
+  final BoxFit photoFit;
+  final ValueChanged<BoxFit>? onPhotoFitChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -146,6 +161,8 @@ class _CardStackLayout extends StatelessWidget {
             onAuthorTap: onAuthorTap,
             scrollController: scrollController,
             physics: physics,
+            photoFit: photoFit,
+            onPhotoFitChanged: onPhotoFitChanged,
           ),
         ),
       ],

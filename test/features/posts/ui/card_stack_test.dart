@@ -155,8 +155,8 @@ void main() {
 
     group('given the content detent with photo posts', () {
       testWidgets(
-          'paging to a new sibling resets the fullscreen toggle to cover',
-          (tester) async {
+          'photoFit is an external prop: paging to a new sibling leaves it '
+          'untouched — CardStack holds no fit state of its own', (tester) async {
         final container = ProviderContainer(overrides: [
           postImageResolverProvider.overrideWithValue(
             (SignedMedia _, MediaVariant _) =>
@@ -176,7 +176,49 @@ void main() {
             container: container,
             child: MaterialApp(
               home: Scaffold(
-                body: CardStack(posts: posts, controller: controller),
+                body: CardStack(
+                  posts: posts,
+                  controller: controller,
+                  photoFit: BoxFit.contain,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.contain);
+
+        controller.next();
+        await tester.pumpAndSettle();
+
+        expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.contain);
+      });
+
+      testWidgets(
+          'tapping the fullscreen toggle calls onPhotoFitChanged with the '
+          'flipped fit rather than mutating any internal state', (tester) async {
+        final container = ProviderContainer(overrides: [
+          postImageResolverProvider.overrideWithValue(
+            (SignedMedia _, MediaVariant _) =>
+                MemoryImage(Uint8List.fromList(_kTransparentPixelBytes)),
+          ),
+        ]);
+        addTearDown(container.dispose);
+        container.read(panelDetentProvider.notifier).settle(PanelDetent.content);
+
+        BoxFit? notified;
+        final controller = CardStackController();
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              home: Scaffold(
+                body: CardStack(
+                  posts: [buildPost(id: 'p0', image: media('posts/a.jpg'))],
+                  controller: controller,
+                  photoFit: BoxFit.cover,
+                  onPhotoFitChanged: (fit) => notified = fit,
+                ),
               ),
             ),
           ),
@@ -185,11 +227,9 @@ void main() {
 
         await tester.tap(find.byKey(const Key('content-fit-toggle')));
         await tester.pump();
-        expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.contain);
 
-        controller.next();
-        await tester.pumpAndSettle();
-
+        expect(notified, BoxFit.contain);
+        // Unchanged: CardStack/PostCard don't self-manage the value.
         expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.cover);
       });
     });

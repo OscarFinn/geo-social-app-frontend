@@ -10,6 +10,41 @@ import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 import '../../map/map_focus_provider.dart';
 import '../paged_posts_provider.dart';
 import 'card_stack.dart';
+import 'detail_dots.dart';
+
+/// Identifies one paging session for [photoFitProvider] — stable across
+/// paging (siblingIds is the same list the whole time) but distinct across
+/// genuinely different detail panels. Deliberately not the full
+/// [PostDetailEntry.siblingIds] list itself: that can run to tens of
+/// thousands of ids for a large cluster, and a family key must be cheap to
+/// hash/compare on every rebuild (mirrors [ClusterEntry.hashCode]'s same
+/// avoidance).
+typedef PagingSession = ({String? firstSiblingId, int siblingCount});
+
+PagingSession pagingSessionFor(PostDetailEntry entry) => (
+      firstSiblingId: entry.siblingIds.isEmpty ? null : entry.siblingIds.first,
+      siblingCount: entry.siblingIds.length,
+    );
+
+/// Content-detent photo fit for one paging session (docs/ux-guidelines.md
+/// §3): defaults to cover per fresh session; paging within the same session
+/// (same [PagingSession]) keeps whatever the user last chose. Scoped to
+/// [PostDetailPanel] rather than living in its State because [PanelRegion]
+/// keys panels by entry identity — a paging step's `replaceTop` changes the
+/// postId, which remounts a fresh [PostDetailPanel] State every time, so
+/// only provider state (not widget State) can actually survive it.
+class PhotoFitNotifier extends Notifier<BoxFit> {
+  @override
+  BoxFit build() => BoxFit.cover;
+
+  void set(BoxFit fit) => state = fit;
+}
+
+final photoFitProvider =
+    NotifierProvider.autoDispose.family<PhotoFitNotifier, BoxFit, PagingSession>(
+  (_) => PhotoFitNotifier(),
+  name: 'photoFit',
+);
 
 /// Panel content for a single post opened from a cluster list — the shared
 /// target of [PostDetailEntry]. Resolves its sibling posts from
@@ -76,6 +111,7 @@ class _PostDetailPanelState extends ConsumerState<PostDetailPanel> {
             siblingIds: widget.entry.siblingIds,
             lat: next.lat,
             lng: next.lng,
+            hasPhoto: next.image != null,
           ),
         );
     ref.read(mapFocusProvider.notifier).centreOnPosition(next.lat, next.lng);
@@ -97,7 +133,6 @@ class _PostDetailPanelState extends ConsumerState<PostDetailPanel> {
         data: (s) => _buildContent(
           s,
           showsBack: showsBack,
-          chromeScrimOpacity: policy.chromeScrimOpacity,
           detent: detent,
         ),
       ),
@@ -107,7 +142,6 @@ class _PostDetailPanelState extends ConsumerState<PostDetailPanel> {
   Widget _buildContent(
     PagedPostsState s, {
     required bool showsBack,
-    required double chromeScrimOpacity,
     required PanelDetent detent,
   }) {
     final byId = {for (final p in s.posts) p.id: p};
@@ -122,6 +156,9 @@ class _PostDetailPanelState extends ConsumerState<PostDetailPanel> {
       return const Center(child: CircularProgressIndicator());
     }
 
+    final fitSession = pagingSessionFor(widget.entry);
+    final photoFit = ref.watch(photoFitProvider(fitSession));
+
     return Stack(
       children: [
         // No top padding on the card (docs/ux-guidelines.md §6): the photo
@@ -134,6 +171,9 @@ class _PostDetailPanelState extends ConsumerState<PostDetailPanel> {
             onCardChanged: (i) => _onCardChanged(siblings, i),
             scrollController: widget.scrollController,
             physics: const AlwaysScrollableScrollPhysics(),
+            photoFit: photoFit,
+            onPhotoFitChanged: (fit) =>
+                ref.read(photoFitProvider(fitSession).notifier).set(fit),
           ),
         ),
         if (showsBack)
@@ -159,52 +199,25 @@ class _PostDetailPanelState extends ConsumerState<PostDetailPanel> {
           Positioned(
             // Clears the comment input row pinned to the card's bottom edge;
             // tuned by eye with the rest of the chrome. Content has no input
-            // to clear, so the pill can sit closer to the edge there.
-            bottom: detent == PanelDetent.content ? 12 : 72,
+            // to clear, so the dots can sit closer to the edge there — both
+            // also clear the bottom safe area.
+            bottom: (detent == PanelDetent.content ? 12.0 : 72.0) +
+                MediaQuery.of(context).padding.bottom,
             left: 0,
             right: 0,
-            // Display only — the pill sits over the card, never intercepts
-            // its gestures (paging fling, comment input).
-            child: IgnorePointer(
-              child: Center(
-                child: _CounterPill(
-                  index: index,
-                  total: siblings.length,
-                  scrimOpacity: chromeScrimOpacity,
-                ),
+            // Dots may sit behind the content-detent action bar when it's
+            // revealed (docs/ux-guidelines.md §6) — both float over the card,
+            // never intercepting its gestures (paging fling, comment input).
+            child: Center(
+              child: DetailDots(
+                key: const Key('detail-dots'),
+                total: siblings.length,
+                activeIndex: index,
+                showLoadingDot: index == siblings.length - 1 && s.hasMore,
               ),
             ),
           ),
       ],
     );
   }
-}
-
-/// The sibling position readout — a floating bottom-centre pill
-/// (docs/ux-guidelines.md §6), not a bottom bar: it's a modal counter for
-/// card view, not a navigation surface.
-class _CounterPill extends StatelessWidget {
-  const _CounterPill({
-    required this.index,
-    required this.total,
-    required this.scrimOpacity,
-  });
-
-  final int index;
-  final int total;
-  final double scrimOpacity;
-
-  @override
-  Widget build(BuildContext context) => Container(
-        key: const Key('detail-counter'),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: scrimOpacity),
-          borderRadius: BorderRadius.circular(999),
-        ),
-        child: Text(
-          '${index + 1} / $total',
-          style: const TextStyle(color: Colors.white),
-        ),
-      );
 }

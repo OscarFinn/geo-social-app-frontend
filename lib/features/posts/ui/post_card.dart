@@ -18,9 +18,66 @@ import '../comments_provider.dart';
 import 'package:geo_social/core/utils/time_utils.dart';
 import 'post_action_bar.dart';
 
-/// How long the content-detent info bar (username/score/comment count) stays
-/// up after a reveal tap before auto-hiding.
+/// How long the content-detent action bar (username/votes/comment count)
+/// stays up after a reveal (or a further interaction with it) before
+/// auto-hiding.
 const _kContentInfoRevealTimeout = Duration(seconds: 3);
+
+/// Fixed height of the content-detent action bar's own zone — the fit
+/// toggle reserves clearance above this so the two can never overlap
+/// regardless of reveal state (docs/ux-guidelines.md §6).
+const _kContentActionBarHeight = 48.0;
+
+/// Padding around a text post's content-detent render (attribution row +
+/// body together).
+const kContentTextPadding = EdgeInsets.all(20);
+
+/// Fixed height of the attribution row above a text post's body — fixed
+/// (rather than intrinsic) so map_screen.dart's content-fraction measurement
+/// can reserve exactly this much space and never drift from the real render.
+const kContentAttributionRowHeight = 24.0;
+
+/// Gap between the attribution row and the body below it.
+const kContentAttributionGap = 8.0;
+
+/// Fallback text style when the theme has no `bodyLarge` — keeps the render
+/// and map_screen.dart's measurement using the same value if that ever
+/// happens, rather than each guessing independently.
+const kContentTextFallbackStyle = TextStyle(fontSize: 16);
+
+/// Natural (unconstrained-height) layout height of [text] at [style] wrapped
+/// to [maxWidth] — the single measurement both the content-detent host
+/// sizing (map_screen.dart) and this file's overflow-fade check build on, so
+/// the two can never disagree about how tall a body "wants" to be.
+double measureTextHeight(String text, TextStyle style, double maxWidth) {
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: style),
+    textDirection: TextDirection.ltr,
+  )..layout(maxWidth: maxWidth);
+  return painter.height;
+}
+
+/// The sheet fraction a text post's content-detent window should snap to:
+/// enough to show the body at its natural height (attribution row and
+/// padding included) without the reading apparatus, clamped so a very short
+/// post doesn't collapse below [PanelUxPolicy.contentTextMinFraction] and a
+/// long one never grows past the photo window's own fraction.
+double contentTextFraction({
+  required String body,
+  required TextStyle style,
+  required double screenWidth,
+  required double screenHeight,
+  required PanelUxPolicy policy,
+  required double photoFraction,
+}) {
+  final bodyWidth = screenWidth - kContentTextPadding.horizontal;
+  final bodyHeight = measureTextHeight(body, style, bodyWidth);
+  final totalPx = kContentTextPadding.vertical +
+      kContentAttributionRowHeight +
+      kContentAttributionGap +
+      bodyHeight;
+  return (totalPx / screenHeight).clamp(policy.contentTextMinFraction, photoFraction);
+}
 
 /// A post's card, rendered two ways depending on [panelDetentProvider]'s
 /// settled value: today's full read (header, body, action bar, comments,
@@ -36,6 +93,8 @@ class PostCard extends ConsumerStatefulWidget {
     this.onAuthorTap,
     this.scrollController,
     this.physics,
+    this.photoFit = BoxFit.cover,
+    this.onPhotoFitChanged,
   });
 
   final Post post;
@@ -49,15 +108,19 @@ class PostCard extends ConsumerStatefulWidget {
   final ScrollController? scrollController;
   final ScrollPhysics? physics;
 
+  /// Content-detent photo fit — a controlled prop (docs/ux-guidelines.md §3):
+  /// PostCard holds no fit state of its own, so a host that keeps this value
+  /// stable across paging (e.g. PostDetailPanel's paging-session state) gets
+  /// a persistent fit choice for free. The toggle reports the flipped value
+  /// via [onPhotoFitChanged] rather than mutating anything locally.
+  final BoxFit photoFit;
+  final ValueChanged<BoxFit>? onPhotoFitChanged;
+
   @override
   ConsumerState<PostCard> createState() => _PostCardState();
 }
 
 class _PostCardState extends ConsumerState<PostCard> {
-  // Per-card view state (docs/ux-guidelines.md §3 content detent): reset by
-  // paging to a sibling because `CardStack` keys each `PostCard` by post id,
-  // which mounts a fresh State instance rather than updating this one.
-  BoxFit _photoFit = BoxFit.cover;
   bool _infoRevealed = false;
   Timer? _infoRevealTimer;
 
@@ -67,14 +130,13 @@ class _PostCardState extends ConsumerState<PostCard> {
     super.dispose();
   }
 
-  void _toggleFit() => setState(
-        () => _photoFit =
-            _photoFit == BoxFit.cover ? BoxFit.contain : BoxFit.cover,
+  void _toggleFit() => widget.onPhotoFitChanged?.call(
+        widget.photoFit == BoxFit.cover ? BoxFit.contain : BoxFit.cover,
       );
 
-  // Reveals the info bar and (re)starts its auto-hide timeout — shared by
-  // the first reveal and a tap while it's already shown, since both are
-  // "the user just looked, extend the window" in the same way.
+  // Reveals the action bar and (re)starts its auto-hide timeout — shared by
+  // the first reveal and any interaction while it's already shown, since
+  // both are "the user just looked, extend the window" in the same way.
   void _revealInfo() {
     setState(() => _infoRevealed = true);
     _infoRevealTimer?.cancel();
@@ -194,151 +256,278 @@ class _PostCardState extends ConsumerState<PostCard> {
 
   // The content detent's whole-window glance: a photo fills it edge to edge
   // (toggleable fit) or a text post's body fills it clamped with a bottom
-  // fade — either way nothing about the discussion renders, and a tap
-  // reveals a transient info bar instead of a permanent header/action bar.
+  // fade — either way nothing about the discussion renders. The base layer
+  // is a single-child ListView (docs/ux-guidelines.md §6): the child is
+  // sized to exactly fill the window, so there's nothing to scroll and every
+  // drag hands off to the enclosing sheet, exactly like _buildFull's ListView.
   Widget _buildContent(BuildContext context, WidgetRef ref) {
     final post = widget.post;
     final hasPhoto = post.image != null;
-    final stats = ref.watch(postStatsProvider(post.id));
     final scrimOpacity = ref.watch(panelUxPolicyProvider).chromeScrimOpacity;
+    final bottomInset = MediaQuery.of(context).padding.bottom;
+    final surface = Theme.of(context).colorScheme.surface;
 
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        GestureDetector(
-          key: const Key('content-card-tap-area'),
-          behavior: HitTestBehavior.opaque,
-          onTap: _revealInfo,
-          child: ColoredBox(
-            color: Colors.black,
-            child: hasPhoto
-                ? Image(
-                    image: ref.watch(postImageResolverProvider)(
-                        post.image!, MediaVariant.postFull),
-                    fit: _photoFit,
-                    width: double.infinity,
-                    height: double.infinity,
-                    errorBuilder: (context, error, stackTrace) {
-                      debugPrint(
-                          '[media] post ${post.id} image failed: $error');
-                      return const SizedBox.shrink();
-                    },
-                  )
-                : _ClampedBody(body: post.body),
-          ),
-        ),
-        // Siblings of the tap area, not descendants: each hit-tests on its
-        // own bounds, so tapping the toggle never also fires the reveal, and
-        // a tap that lands on the (non-interactive) info bar falls through
-        // to the tap area beneath it — which conveniently is the "reset the
-        // timeout" behaviour for free.
-        if (hasPhoto)
-          Positioned(
-            right: 8,
-            bottom: 8,
-            child: PanelChromeButton(
-              key: const Key('content-fit-toggle'),
-              icon: _photoFit == BoxFit.cover
-                  ? Icons.fullscreen
-                  : Icons.fullscreen_exit,
-              onPressed: _toggleFit,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            ListView(
+              controller: widget.scrollController,
+              physics: widget.physics,
+              padding: EdgeInsets.zero,
+              children: [
+                SizedBox(
+                  height: constraints.maxHeight,
+                  width: constraints.maxWidth,
+                  child: GestureDetector(
+                    key: const Key('content-card-tap-area'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _revealInfo,
+                    child: ColoredBox(
+                      key: const Key('content-window-background'),
+                      color: surface,
+                      child: hasPhoto
+                          ? Image(
+                              image: ref.watch(postImageResolverProvider)(
+                                  post.image!, MediaVariant.postFull),
+                              fit: widget.photoFit,
+                              // Contain rides the top edge rather than
+                              // centring in the letterbox (docs/ux-
+                              // guidelines.md §6); cover fills the frame so
+                              // alignment is moot and stays the default.
+                              alignment: widget.photoFit == BoxFit.contain
+                                  ? Alignment.topCenter
+                                  : Alignment.center,
+                              width: double.infinity,
+                              height: double.infinity,
+                              errorBuilder: (context, error, stackTrace) {
+                                debugPrint(
+                                    '[media] post ${post.id} image failed: $error');
+                                return const SizedBox.shrink();
+                              },
+                            )
+                          : _TextContent(
+                              post: post,
+                              availableWidth: constraints.maxWidth,
+                              availableHeight: constraints.maxHeight,
+                            ),
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ),
-        if (_infoRevealed)
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            // Display only: without this the bar's own box would absorb the
-            // tap and stop the fall-through described above.
-            child: IgnorePointer(
-              child: _ContentInfoBar(
-                key: const Key('content-info-bar'),
-                username: post.displayName ?? post.username,
-                score: stats?.score ?? 0,
-                commentCount: stats?.commentCount ?? 0,
-                scrimOpacity: scrimOpacity,
+            // Siblings of the ListView, not descendants: each hit-tests on
+            // its own bounds, so tapping the toggle never also fires the
+            // reveal.
+            if (hasPhoto)
+              Positioned(
+                right: 8,
+                bottom: bottomInset + _kContentActionBarHeight + 8,
+                child: PanelChromeButton(
+                  key: const Key('content-fit-toggle'),
+                  icon: widget.photoFit == BoxFit.cover
+                      ? Icons.fullscreen
+                      : Icons.fullscreen_exit,
+                  onPressed: _toggleFit,
+                ),
               ),
-            ),
-          ),
-      ],
+            if (_infoRevealed)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: bottomInset,
+                // The bar is interactive — any touch within it, whether or
+                // not it lands on one of its own controls,
+                // extends the reveal window. Listener observes the pointer
+                // without competing in the gesture arena, so it never
+                // interferes with the bar's own buttons.
+                child: Listener(
+                  behavior: HitTestBehavior.translucent,
+                  onPointerDown: (_) => _revealInfo(),
+                  child: SizedBox(
+                    height: _kContentActionBarHeight,
+                    child: _ContentActionBar(
+                      key: const Key('content-action-bar'),
+                      post: post,
+                      onAuthorTap: widget.onAuthorTap,
+                      scrimOpacity: scrimOpacity,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }
 
-/// A text post's body at the content detent: fills the window, clipped to it
-/// rather than scrollable, with a bottom fade standing in for the missing
-/// "read more" — the detent is a glance, not a reading surface.
-class _ClampedBody extends StatelessWidget {
-  const _ClampedBody({required this.body});
+/// A text post's content-detent render: a compact attribution row (same look
+/// as list items) above the body, clamped to the window with a bottom fade
+/// applied only when the body doesn't fit — map_screen.dart sizes the window
+/// to fit it exactly except when a long body is clamped to the photo
+/// window's own height ceiling.
+class _TextContent extends StatelessWidget {
+  const _TextContent({
+    required this.post,
+    required this.availableWidth,
+    required this.availableHeight,
+  });
 
-  final String body;
+  final Post post;
+  final double availableWidth;
+  final double availableHeight;
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.all(20),
-        child: ShaderMask(
-          shaderCallback: (rect) => const LinearGradient(
-            begin: Alignment.bottomCenter,
-            end: Alignment(0, 0.4),
-            colors: [Colors.transparent, Colors.black],
-          ).createShader(rect),
-          blendMode: BlendMode.dstIn,
-          child: Text(
-            body,
-            overflow: TextOverflow.clip,
-            style: Theme.of(context)
-                .textTheme
-                .bodyLarge
-                ?.copyWith(color: Colors.white),
+  Widget build(BuildContext context) {
+    final style =
+        Theme.of(context).textTheme.bodyLarge ?? kContentTextFallbackStyle;
+    final bodyWidth = availableWidth - kContentTextPadding.horizontal;
+    final nonBodyHeight = kContentTextPadding.vertical +
+        kContentAttributionRowHeight +
+        kContentAttributionGap;
+    final bodyHeight = measureTextHeight(post.body, style, bodyWidth);
+    final overflows = bodyHeight > (availableHeight - nonBodyHeight);
+
+    final bodyText = Text(
+      post.body,
+      maxLines: null,
+      overflow: TextOverflow.clip,
+      style: style,
+    );
+
+    return Padding(
+      padding: kContentTextPadding,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            key: const Key('content-text-attribution'),
+            height: kContentAttributionRowHeight,
+            child: Row(
+              children: [
+                const CircleAvatar(radius: 12, child: Icon(Icons.person, size: 12)),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    post.displayName ?? post.username,
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-      );
+          const SizedBox(height: kContentAttributionGap),
+          Expanded(
+            child: ClipRect(
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: overflows
+                    ? ShaderMask(
+                        key: const Key('content-text-fade'),
+                        shaderCallback: (rect) => const LinearGradient(
+                          begin: Alignment.bottomCenter,
+                          end: Alignment(0, 0.6),
+                          colors: [Colors.transparent, Colors.black],
+                        ).createShader(rect),
+                        blendMode: BlendMode.dstIn,
+                        child: bodyText,
+                      )
+                    : bodyText,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
-/// The content detent's tap-reveal overlay — username, vote score and
-/// comment count, the same figures [PostActionBar] shows, translucent black
-/// at the policy's chrome scrim opacity (docs/ux-guidelines.md §6).
-class _ContentInfoBar extends StatelessWidget {
-  const _ContentInfoBar({
+/// The content detent's tap-revealed action bar (docs/ux-guidelines.md §6):
+/// username tap routes through [onAuthorTap]; up/down vote and comment count
+/// use the exact same mechanism as [PostActionBar] ([castVote],
+/// [postStatsProvider]) — this bar is a different visual treatment of the
+/// same actions, not a second implementation of them.
+class _ContentActionBar extends ConsumerWidget {
+  const _ContentActionBar({
     super.key,
-    required this.username,
-    required this.score,
-    required this.commentCount,
+    required this.post,
+    required this.onAuthorTap,
     required this.scrimOpacity,
   });
 
-  final String username;
-  final int score;
-  final int commentCount;
+  final Post post;
+  final void Function(String userId)? onAuthorTap;
   final double scrimOpacity;
 
   @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        color: Colors.black.withValues(alpha: scrimOpacity),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                username,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                ),
-                overflow: TextOverflow.ellipsis,
-              ),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final stats = ref.watch(postStatsProvider(post.id));
+    final score = stats?.score ?? 0;
+    final vote = stats?.userVote;
+    final commentCount = stats?.commentCount ?? 0;
+    final username = post.displayName ?? post.username;
+
+    final usernameText = Text(
+      username,
+      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+      overflow: TextOverflow.ellipsis,
+    );
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      color: Colors.black.withValues(alpha: scrimOpacity),
+      child: Row(
+        children: [
+          Expanded(
+            child: onAuthorTap != null
+                ? GestureDetector(
+                    key: const Key('content-author-tap-area'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => onAuthorTap!(post.userId),
+                    child: usernameText,
+                  )
+                : usernameText,
+          ),
+          IconButton(
+            key: const Key('content-upvote-button'),
+            iconSize: 20,
+            icon: Icon(
+              Icons.arrow_upward,
+              color: vote == 'up' ? Colors.orange : Colors.white,
             ),
-            const Icon(Icons.arrow_upward, size: 16, color: Colors.white),
-            const SizedBox(width: 4),
-            Text('$score', style: const TextStyle(color: Colors.white)),
-            const SizedBox(width: 12),
-            const Icon(Icons.comment_outlined, size: 16, color: Colors.white),
-            const SizedBox(width: 4),
-            Text('$commentCount', style: const TextStyle(color: Colors.white)),
-          ],
-        ),
-      );
+            onPressed: () => castVote(ref, post.id, 'up'),
+          ),
+          Text('$score', style: const TextStyle(color: Colors.white)),
+          IconButton(
+            key: const Key('content-downvote-button'),
+            iconSize: 20,
+            icon: Icon(
+              Icons.arrow_downward,
+              color: vote == 'down' ? Colors.orange : Colors.white,
+            ),
+            onPressed: () => castVote(ref, post.id, 'down'),
+          ),
+          GestureDetector(
+            key: const Key('content-comment-count-tap-area'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () =>
+                ref.read(panelDetentRequestProvider.notifier).request(PanelDetent.large),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.comment_outlined, size: 16, color: Colors.white),
+                const SizedBox(width: 4),
+                Text('$commentCount', style: const TextStyle(color: Colors.white)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _Header extends StatelessWidget {

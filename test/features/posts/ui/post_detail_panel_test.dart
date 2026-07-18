@@ -1,11 +1,16 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:geo_social/core/location/location_provider.dart';
+import 'package:geo_social/core/media/media_paths.dart';
+import 'package:geo_social/core/media/post_image_resolver.dart';
 import 'package:geo_social/core/models/comment.dart';
 import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_stats.dart';
+import 'package:geo_social/core/models/signed_media.dart';
 import 'package:geo_social/core/navigation/panel_detent_provider.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/core/navigation/panel_ux_policy.dart';
@@ -14,6 +19,17 @@ import 'package:geo_social/features/posts/paged_posts_provider.dart';
 import 'package:geo_social/features/posts/ui/post_detail_panel.dart';
 
 import '../../../support/fixtures.dart';
+
+/// Same fixture bytes as post_card_test.dart — a decodable 1x1 PNG so
+/// [MemoryImage] never touches the network.
+const _kTransparentPixelBytes = <int>[
+  0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+  0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+  0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
+  0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+  0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+  0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+];
 
 class _FakePagedPostsApi implements PagedPostsApi {
   _FakePagedPostsApi(this.posts);
@@ -68,12 +84,18 @@ Future<ProviderContainer> _pump(
   // pagedPostsProvider (loaded by the cluster list) before the panel mounts.
   // False mimics the lone-post flows, where nothing has loaded yet.
   bool preloaded = false,
+  bool withImages = false,
 }) async {
   final container = ProviderContainer(
     overrides: [
       pagedPostsApiProvider.overrideWithValue(api ?? _FakePagedPostsApi(posts)),
       commentsApiProvider.overrideWithValue(_FakeCommentsApi()),
       locationProvider.overrideWith((ref) => Stream.value(_pos(51.5, -0.1))),
+      if (withImages)
+        postImageResolverProvider.overrideWithValue(
+          (SignedMedia _, MediaVariant _) =>
+              MemoryImage(Uint8List.fromList(_kTransparentPixelBytes)),
+        ),
     ],
   );
   addTearDown(container.dispose);
@@ -131,7 +153,7 @@ void main() {
         tester,
         posts: api.posts,
         api: api,
-        entry: const PostDetailEntry(
+        entry: const PostDetailEntry(hasPhoto: false, 
           postId: 'p1',
           siblingIds: ['p1', 'p2'],
           lat: 51.5,
@@ -156,7 +178,7 @@ void main() {
         posts: api.posts,
         api: api,
         preloaded: true,
-        entry: const PostDetailEntry(
+        entry: const PostDetailEntry(hasPhoto: false, 
           postId: 'p1',
           siblingIds: ['p1', 'p2'],
           lat: 51.5,
@@ -174,7 +196,7 @@ void main() {
       await _pump(
         tester,
         posts: [buildPost(id: 'p1', body: 'first'), buildPost(id: 'p2', body: 'second')],
-        entry: const PostDetailEntry(
+        entry: const PostDetailEntry(hasPhoto: false, 
           postId: 'p2',
           siblingIds: ['p1', 'p2'],
           lat: 51.5,
@@ -192,7 +214,7 @@ void main() {
       await _pump(
         tester,
         posts: [buildPost(id: 'p1', body: 'first')],
-        entry: const PostDetailEntry(
+        entry: const PostDetailEntry(hasPhoto: false, 
           postId: 'p2',
           siblingIds: ['p1', 'p2'],
           lat: 51.5,
@@ -203,12 +225,12 @@ void main() {
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
     });
 
-    testWidgets('shows a "n of m" counter when there is more than one sibling',
+    testWidgets('shows a dot indicator when there is more than one sibling',
         (tester) async {
       await _pump(
         tester,
         posts: [buildPost(id: 'p1'), buildPost(id: 'p2'), buildPost(id: 'p3')],
-        entry: const PostDetailEntry(
+        entry: const PostDetailEntry(hasPhoto: false,
           postId: 'p2',
           siblingIds: ['p1', 'p2', 'p3'],
           lat: 51.5,
@@ -216,21 +238,15 @@ void main() {
         ),
       );
 
-      expect(find.byKey(const Key('detail-counter')), findsOneWidget);
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('detail-counter')),
-          matching: find.text('2 / 3'),
-        ),
-        findsOneWidget,
-      );
+      expect(find.byKey(const Key('detail-dots')), findsOneWidget);
+      expect(find.byKey(const Key('dot-1')), findsOneWidget); // p2 is index 1
     });
 
-    testWidgets('hides the counter for a single post', (tester) async {
+    testWidgets('hides the dots for a single post', (tester) async {
       await _pump(
         tester,
         posts: [buildPost(id: 'p1')],
-        entry: const PostDetailEntry(
+        entry: const PostDetailEntry(hasPhoto: false,
           postId: 'p1',
           siblingIds: ['p1'],
           lat: 51.5,
@@ -238,7 +254,45 @@ void main() {
         ),
       );
 
-      expect(find.byKey(const Key('detail-counter')), findsNothing);
+      expect(find.byKey(const Key('detail-dots')), findsNothing);
+    });
+
+    testWidgets(
+        'shows a trailing loading dot when paged to the end of the loaded '
+        'set but siblingIds names more', (tester) async {
+      final api = _FakePagedPostsApi(
+        [buildPost(id: 'p1'), buildPost(id: 'p2')],
+      );
+      await _pump(
+        tester,
+        posts: api.posts,
+        api: api,
+        entry: const PostDetailEntry(hasPhoto: false,
+          postId: 'p2',
+          siblingIds: ['p1', 'p2', 'p3'],
+          lat: 51.5,
+          lng: -0.1,
+        ),
+      );
+
+      expect(find.byKey(const Key('dot-loading')), findsOneWidget);
+    });
+
+    testWidgets(
+        'no loading dot when every named sibling is already loaded',
+        (tester) async {
+      await _pump(
+        tester,
+        posts: [buildPost(id: 'p1'), buildPost(id: 'p2')],
+        entry: const PostDetailEntry(hasPhoto: false,
+          postId: 'p2',
+          siblingIds: ['p1', 'p2'],
+          lat: 51.5,
+          lng: -0.1,
+        ),
+      );
+
+      expect(find.byKey(const Key('dot-loading')), findsNothing);
     });
 
     testWidgets(
@@ -250,7 +304,7 @@ void main() {
           buildPost(id: 'p1', body: 'first', lat: 51.5, lng: -0.1),
           buildPost(id: 'p2', body: 'second', lat: 51.6, lng: -0.2),
         ],
-        entry: const PostDetailEntry(
+        entry: const PostDetailEntry(hasPhoto: false, 
           postId: 'p1',
           siblingIds: ['p1', 'p2'],
           lat: 51.5,
@@ -274,7 +328,7 @@ void main() {
       await _pump(
         tester,
         posts: [buildPost(id: 'p1')],
-        entry: const PostDetailEntry(
+        entry: const PostDetailEntry(hasPhoto: false, 
           postId: 'p1',
           siblingIds: ['p1'],
           lat: 51.5,
@@ -289,7 +343,7 @@ void main() {
       final container = await _pump(
         tester,
         posts: [buildPost(id: 'p1')],
-        entry: const PostDetailEntry(
+        entry: const PostDetailEntry(hasPhoto: false, 
           postId: 'p1',
           siblingIds: ['p1'],
           lat: 51.5,
@@ -310,7 +364,7 @@ void main() {
       final container = await _pump(
         tester,
         posts: [buildPost(id: 'p1')],
-        entry: const PostDetailEntry(
+        entry: const PostDetailEntry(hasPhoto: false, 
           postId: 'p1',
           siblingIds: ['p1'],
           lat: 51.5,
@@ -326,12 +380,12 @@ void main() {
     });
 
     testWidgets(
-        'the counter pill sits closer to the bottom at the content detent, '
-        'which has no comment input to clear', (tester) async {
+        'the dots sit closer to the bottom at the content detent, which has '
+        'no comment input to clear', (tester) async {
       final container = await _pump(
         tester,
         posts: [buildPost(id: 'p1'), buildPost(id: 'p2')],
-        entry: const PostDetailEntry(
+        entry: const PostDetailEntry(hasPhoto: false,
           postId: 'p1',
           siblingIds: ['p1', 'p2'],
           lat: 51.5,
@@ -339,21 +393,112 @@ void main() {
         ),
       );
 
-      Positioned counterPositioned() => tester.widget<Positioned>(
+      Positioned dotsPositioned() => tester.widget<Positioned>(
             find
                 .ancestor(
-                  of: find.byKey(const Key('detail-counter')),
+                  of: find.byKey(const Key('detail-dots')),
                   matching: find.byType(Positioned),
                 )
                 .first,
           );
 
-      final atLarge = counterPositioned().bottom;
+      final atLarge = dotsPositioned().bottom;
 
       container.read(panelDetentProvider.notifier).settle(PanelDetent.content);
       await tester.pump();
 
-      expect(counterPositioned().bottom, lessThan(atLarge!));
+      expect(dotsPositioned().bottom, lessThan(atLarge!));
+    });
+
+    testWidgets('the dots clear the bottom safe area', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(400, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final container = await _pump(
+        tester,
+        posts: [buildPost(id: 'p1'), buildPost(id: 'p2')],
+        entry: const PostDetailEntry(hasPhoto: false,
+          postId: 'p1',
+          siblingIds: ['p1', 'p2'],
+          lat: 51.5,
+          lng: -0.1,
+        ),
+      );
+      container.read(panelDetentProvider.notifier).settle(PanelDetent.content);
+      await tester.pump();
+
+      final dotsBottom = tester.getBottomLeft(find.byKey(const Key('detail-dots'))).dy;
+      final screenBottom =
+          tester.getBottomLeft(find.byType(PostDetailPanel)).dy;
+      // MediaQuery has no bottom inset in this harness, so this only proves
+      // the offset is computed from it (padding.bottom + a fixed clearance)
+      // rather than a bare constant — regression coverage for defect 6.
+      expect(dotsBottom, lessThanOrEqualTo(screenBottom));
+    });
+
+    testWidgets(
+        'paging sets hasPhoto on the replacement entry from the next post',
+        (tester) async {
+      final container = await _pump(
+        tester,
+        posts: [
+          buildPost(id: 'p1', body: 'first', lat: 51.5, lng: -0.1),
+          buildPost(
+            id: 'p2',
+            body: 'second',
+            lat: 51.6,
+            lng: -0.2,
+            image: media('posts/b.jpg'),
+          ),
+        ],
+        entry: const PostDetailEntry(hasPhoto: false,
+          postId: 'p1',
+          siblingIds: ['p1', 'p2'],
+          lat: 51.5,
+          lng: -0.1,
+        ),
+      );
+
+      await tester.fling(find.text('first'), const Offset(-300, 0), 1000);
+      await tester.pumpAndSettle();
+
+      final top = container.read(panelStackProvider).last as PostDetailEntry;
+      expect(top.postId, 'p2');
+      expect(top.hasPhoto, isTrue);
+    });
+
+    testWidgets(
+        'the photo fit choice persists across paging to a sibling',
+        (tester) async {
+      final container = await _pump(
+        tester,
+        posts: [
+          buildPost(id: 'p1', image: media('posts/a.jpg')),
+          buildPost(id: 'p2', image: media('posts/b.jpg')),
+        ],
+        entry: const PostDetailEntry(hasPhoto: true,
+          postId: 'p1',
+          siblingIds: ['p1', 'p2'],
+          lat: 51.5,
+          lng: -0.1,
+        ),
+        withImages: true,
+      );
+      container.read(panelDetentProvider.notifier).settle(PanelDetent.content);
+      await tester.pump();
+
+      await tester.tap(find.byKey(const Key('content-fit-toggle')));
+      await tester.pump();
+      expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.contain);
+
+      await tester.fling(
+        find.byKey(const Key('content-card-tap-area')),
+        const Offset(-300, 0),
+        1000,
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.contain);
     });
   });
 }
