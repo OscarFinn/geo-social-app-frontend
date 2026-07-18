@@ -131,8 +131,10 @@ void main() {
         final controller = CardStackController();
         await tester.pumpWidget(
             _wrap(CardStack(posts: _posts(2), controller: controller)));
+        // A point on the card body itself (not the comment input, whose
+        // visibility is now scroll-driven and not guaranteed present yet).
         await tester.fling(
-            find.byIcon(Icons.send), const Offset(0, 300), 1000);
+            find.text('post body 0'), const Offset(0, 300), 1000);
         await tester.pump();
         expect(find.text('post body 0'), findsOneWidget);
       });
@@ -153,10 +155,10 @@ void main() {
       });
     });
 
-    group('given the content detent with photo posts', () {
+    group('given medium content mode with photo posts', () {
       testWidgets(
-          'photoFit is an external prop: paging to a new sibling leaves it '
-          'untouched — CardStack holds no fit state of its own', (tester) async {
+          'mode is an external prop: paging to a new sibling leaves it '
+          'untouched — CardStack holds no mode state of its own', (tester) async {
         final container = ProviderContainer(overrides: [
           postImageResolverProvider.overrideWithValue(
             (SignedMedia _, MediaVariant _) =>
@@ -164,7 +166,7 @@ void main() {
           ),
         ]);
         addTearDown(container.dispose);
-        container.read(panelDetentProvider.notifier).settle(PanelDetent.content);
+        container.read(panelDetentProvider.notifier).settle(PanelDetent.medium);
 
         final posts = [
           buildPost(id: 'p0', image: media('posts/a.jpg')),
@@ -179,24 +181,24 @@ void main() {
                 body: CardStack(
                   posts: posts,
                   controller: controller,
-                  photoFit: BoxFit.contain,
+                  mode: PostDetailMode.regular,
                 ),
               ),
             ),
           ),
         );
         await tester.pumpAndSettle();
-        expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.contain);
+        expect(find.byKey(const Key('content-card-tap-area')), findsNothing);
 
         controller.next();
         await tester.pumpAndSettle();
 
-        expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.contain);
+        expect(find.byKey(const Key('content-card-tap-area')), findsNothing);
       });
 
       testWidgets(
-          'tapping the fullscreen toggle calls onPhotoFitChanged with the '
-          'flipped fit rather than mutating any internal state', (tester) async {
+          'tapping the mode toggle calls onModeChanged with the flipped mode '
+          'rather than mutating any internal state', (tester) async {
         final container = ProviderContainer(overrides: [
           postImageResolverProvider.overrideWithValue(
             (SignedMedia _, MediaVariant _) =>
@@ -204,9 +206,9 @@ void main() {
           ),
         ]);
         addTearDown(container.dispose);
-        container.read(panelDetentProvider.notifier).settle(PanelDetent.content);
+        container.read(panelDetentProvider.notifier).settle(PanelDetent.medium);
 
-        BoxFit? notified;
+        PostDetailMode? notified;
         final controller = CardStackController();
         await tester.pumpWidget(
           UncontrolledProviderScope(
@@ -216,8 +218,7 @@ void main() {
                 body: CardStack(
                   posts: [buildPost(id: 'p0', image: media('posts/a.jpg'))],
                   controller: controller,
-                  photoFit: BoxFit.cover,
-                  onPhotoFitChanged: (fit) => notified = fit,
+                  onModeChanged: (mode) => notified = mode,
                 ),
               ),
             ),
@@ -225,12 +226,13 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const Key('content-fit-toggle')));
+        await tester.tap(find.byKey(const Key('post-detail-mode-toggle')));
         await tester.pump();
 
-        expect(notified, BoxFit.contain);
-        // Unchanged: CardStack/PostCard don't self-manage the value.
-        expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.cover);
+        expect(notified, PostDetailMode.regular);
+        // Unchanged: CardStack/PostCard don't self-manage the value — the
+        // content tap area is still present since the prop was never fed back.
+        expect(find.byKey(const Key('content-card-tap-area')), findsOneWidget);
       });
     });
   });

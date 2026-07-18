@@ -404,7 +404,7 @@ void main() {
 
       final atLarge = dotsPositioned().bottom;
 
-      container.read(panelDetentProvider.notifier).settle(PanelDetent.content);
+      container.read(panelDetentProvider.notifier).settle(PanelDetent.medium);
       await tester.pump();
 
       expect(dotsPositioned().bottom, lessThan(atLarge!));
@@ -424,7 +424,7 @@ void main() {
           lng: -0.1,
         ),
       );
-      container.read(panelDetentProvider.notifier).settle(PanelDetent.content);
+      container.read(panelDetentProvider.notifier).settle(PanelDetent.medium);
       await tester.pump();
 
       final dotsBottom = tester.getBottomLeft(find.byKey(const Key('detail-dots'))).dy;
@@ -434,6 +434,96 @@ void main() {
       // the offset is computed from it (padding.bottom + a fixed clearance)
       // rather than a bare constant — regression coverage for defect 6.
       expect(dotsBottom, lessThanOrEqualTo(screenBottom));
+    });
+
+    testWidgets(
+        'a text post at content mode lays its whole block out above the dots '
+        'band — a short body must not push the stats row under the dots',
+        (tester) async {
+      final container = await _pump(
+        tester,
+        posts: [
+          buildPost(id: 'p1', body: 'one line'),
+          buildPost(id: 'p2'),
+        ],
+        entry: const PostDetailEntry(hasPhoto: false,
+          postId: 'p1',
+          siblingIds: ['p1', 'p2'],
+          lat: 51.5,
+          lng: -0.1,
+        ),
+      );
+      container.read(panelDetentProvider.notifier).settle(PanelDetent.medium);
+      await tester.pump();
+
+      final statsBottom = tester
+          .getBottomLeft(find.byKey(const Key('content-text-upvote-button')))
+          .dy;
+      final dotsScrimTop = tester
+          .getTopLeft(find.ancestor(
+            of: find.byKey(const Key('detail-dots')),
+            matching: find.byType(DecoratedBox),
+          ))
+          .dy;
+      expect(statsBottom, lessThanOrEqualTo(dotsScrimTop));
+    });
+
+    group('the dots sit on a scrim for legibility over any content (defect: fix 4)', () {
+      testWidgets(
+          'a text post (plain theme surface behind) still gets the scrim backing',
+          (tester) async {
+        await _pump(
+          tester,
+          posts: [buildPost(id: 'p1'), buildPost(id: 'p2')],
+          entry: const PostDetailEntry(hasPhoto: false,
+            postId: 'p1',
+            siblingIds: ['p1', 'p2'],
+            lat: 51.5,
+            lng: -0.1,
+          ),
+        );
+
+        final decoratedBox = tester.widget<DecoratedBox>(
+          find.ancestor(
+            of: find.byKey(const Key('detail-dots')),
+            matching: find.byType(DecoratedBox),
+          ),
+        );
+        final decoration = decoratedBox.decoration as BoxDecoration;
+        expect(
+          decoration.color,
+          Colors.black.withValues(alpha: const PanelUxPolicy().chromeScrimOpacity),
+        );
+      });
+
+      testWidgets('a photo post gets the identical scrim backing', (tester) async {
+        await _pump(
+          tester,
+          posts: [
+            buildPost(id: 'p1', image: media('posts/a.jpg')),
+            buildPost(id: 'p2'),
+          ],
+          entry: const PostDetailEntry(hasPhoto: true,
+            postId: 'p1',
+            siblingIds: ['p1', 'p2'],
+            lat: 51.5,
+            lng: -0.1,
+          ),
+          withImages: true,
+        );
+
+        final decoratedBox = tester.widget<DecoratedBox>(
+          find.ancestor(
+            of: find.byKey(const Key('detail-dots')),
+            matching: find.byType(DecoratedBox),
+          ),
+        );
+        final decoration = decoratedBox.decoration as BoxDecoration;
+        expect(
+          decoration.color,
+          Colors.black.withValues(alpha: const PanelUxPolicy().chromeScrimOpacity),
+        );
+      });
     });
 
     testWidgets(
@@ -468,7 +558,7 @@ void main() {
     });
 
     testWidgets(
-        'the photo fit choice persists across paging to a sibling',
+        'the mode choice persists across paging to a sibling',
         (tester) async {
       final container = await _pump(
         tester,
@@ -484,21 +574,24 @@ void main() {
         ),
         withImages: true,
       );
-      container.read(panelDetentProvider.notifier).settle(PanelDetent.content);
+      container.read(panelDetentProvider.notifier).settle(PanelDetent.medium);
       await tester.pump();
 
-      await tester.tap(find.byKey(const Key('content-fit-toggle')));
+      // Toggling out of content mode's default leaves regular mode's clamped
+      // full card rendered — the content-only tap area is gone once that
+      // happens.
+      await tester.tap(find.byKey(const Key('post-detail-mode-toggle')));
       await tester.pump();
-      expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.contain);
+      expect(find.byKey(const Key('content-card-tap-area')), findsNothing);
 
       await tester.fling(
-        find.byKey(const Key('content-card-tap-area')),
+        find.text('alice'),
         const Offset(-300, 0),
         1000,
       );
       await tester.pumpAndSettle();
 
-      expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.contain);
+      expect(find.byKey(const Key('content-card-tap-area')), findsNothing);
     });
   });
 }

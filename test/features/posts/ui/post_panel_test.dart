@@ -11,6 +11,7 @@ Future<void> _pump(
   void Function(int index)? onTap,
   ScrollController? scrollController,
   double topPadding = 0,
+  String? initialScrollPostId,
 }) =>
     tester.pumpWidget(
       ProviderScope(
@@ -21,6 +22,7 @@ Future<void> _pump(
               onTap: onTap ?? (_) {},
               scrollController: scrollController,
               topPadding: topPadding,
+              initialScrollPostId: initialScrollPostId,
             ),
           ),
         ),
@@ -127,6 +129,59 @@ void main() {
       await tester.pump();
 
       expect(controller.offset, greaterThan(0));
+    });
+  });
+
+  group('PostPanel initial scroll target', () {
+    testWidgets(
+        'a target beyond the visible window jumps the list forward',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(400, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+
+      await _pump(
+        tester,
+        posts: List.generate(30, (i) => buildPost(id: 'id$i', body: 'body $i')),
+        scrollController: controller,
+        initialScrollPostId: 'id15',
+      );
+      await tester.pump();
+
+      expect(controller.offset, greaterThan(0));
+    });
+
+    testWidgets('a target naming the first post leaves the offset at 0',
+        (tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+
+      await _pump(
+        tester,
+        posts: List.generate(30, (i) => buildPost(id: 'id$i', body: 'body $i')),
+        scrollController: controller,
+        initialScrollPostId: 'id0',
+      );
+      await tester.pump();
+
+      expect(controller.offset, 0);
+    });
+
+    testWidgets('a target id absent from posts leaves the offset at 0',
+        (tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+
+      await _pump(
+        tester,
+        posts: List.generate(30, (i) => buildPost(id: 'id$i', body: 'body $i')),
+        scrollController: controller,
+        initialScrollPostId: 'not-a-real-id',
+      );
+      await tester.pump();
+
+      expect(controller.offset, 0);
     });
   });
 }

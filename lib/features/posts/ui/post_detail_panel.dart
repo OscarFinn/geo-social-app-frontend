@@ -12,7 +12,7 @@ import '../paged_posts_provider.dart';
 import 'card_stack.dart';
 import 'detail_dots.dart';
 
-/// Identifies one paging session for [photoFitProvider] — stable across
+/// Identifies one paging session for [postDetailModeProvider] — stable across
 /// paging (siblingIds is the same list the whole time) but distinct across
 /// genuinely different detail panels. Deliberately not the full
 /// [PostDetailEntry.siblingIds] list itself: that can run to tens of
@@ -26,24 +26,25 @@ PagingSession pagingSessionFor(PostDetailEntry entry) => (
       siblingCount: entry.siblingIds.length,
     );
 
-/// Content-detent photo fit for one paging session (docs/ux-guidelines.md
-/// §3): defaults to cover per fresh session; paging within the same session
-/// (same [PagingSession]) keeps whatever the user last chose. Scoped to
-/// [PostDetailPanel] rather than living in its State because [PanelRegion]
-/// keys panels by entry identity — a paging step's `replaceTop` changes the
-/// postId, which remounts a fresh [PostDetailPanel] State every time, so
-/// only provider state (not widget State) can actually survive it.
-class PhotoFitNotifier extends Notifier<BoxFit> {
+/// Post detail's mode for one paging session (docs/ux-guidelines.md §3):
+/// defaults to [PostDetailMode.content] per fresh session; paging within the
+/// same session (same [PagingSession]) keeps whatever the user last chose.
+/// Scoped to [PostDetailPanel] rather than living in its State because
+/// [PanelRegion] keys panels by entry identity — a paging step's
+/// `replaceTop` changes the postId, which remounts a fresh [PostDetailPanel]
+/// State every time, so only provider state (not widget State) can actually
+/// survive it.
+class PostDetailModeNotifier extends Notifier<PostDetailMode> {
   @override
-  BoxFit build() => BoxFit.cover;
+  PostDetailMode build() => PostDetailMode.content;
 
-  void set(BoxFit fit) => state = fit;
+  void set(PostDetailMode mode) => state = mode;
 }
 
-final photoFitProvider =
-    NotifierProvider.autoDispose.family<PhotoFitNotifier, BoxFit, PagingSession>(
-  (_) => PhotoFitNotifier(),
-  name: 'photoFit',
+final postDetailModeProvider = NotifierProvider.autoDispose
+    .family<PostDetailModeNotifier, PostDetailMode, PagingSession>(
+  (_) => PostDetailModeNotifier(),
+  name: 'postDetailMode',
 );
 
 /// Panel content for a single post opened from a cluster list — the shared
@@ -114,7 +115,9 @@ class _PostDetailPanelState extends ConsumerState<PostDetailPanel> {
             hasPhoto: next.image != null,
           ),
         );
-    ref.read(mapFocusProvider.notifier).centreOnPosition(next.lat, next.lng);
+    ref
+        .read(mapFocusProvider.notifier)
+        .centreOnPosition(next.lat, next.lng, postId: next.id);
   }
 
   @override
@@ -134,6 +137,7 @@ class _PostDetailPanelState extends ConsumerState<PostDetailPanel> {
           s,
           showsBack: showsBack,
           detent: detent,
+          policy: policy,
         ),
       ),
     );
@@ -143,6 +147,7 @@ class _PostDetailPanelState extends ConsumerState<PostDetailPanel> {
     PagedPostsState s, {
     required bool showsBack,
     required PanelDetent detent,
+    required PanelUxPolicy policy,
   }) {
     final byId = {for (final p in s.posts) p.id: p};
     final siblings = widget.entry.siblingIds
@@ -156,8 +161,8 @@ class _PostDetailPanelState extends ConsumerState<PostDetailPanel> {
       return const Center(child: CircularProgressIndicator());
     }
 
-    final fitSession = pagingSessionFor(widget.entry);
-    final photoFit = ref.watch(photoFitProvider(fitSession));
+    final pagingSession = pagingSessionFor(widget.entry);
+    final mode = ref.watch(postDetailModeProvider(pagingSession));
 
     return Stack(
       children: [
@@ -171,9 +176,9 @@ class _PostDetailPanelState extends ConsumerState<PostDetailPanel> {
             onCardChanged: (i) => _onCardChanged(siblings, i),
             scrollController: widget.scrollController,
             physics: const AlwaysScrollableScrollPhysics(),
-            photoFit: photoFit,
-            onPhotoFitChanged: (fit) =>
-                ref.read(photoFitProvider(fitSession).notifier).set(fit),
+            mode: mode,
+            onModeChanged: (m) =>
+                ref.read(postDetailModeProvider(pagingSession).notifier).set(m),
           ),
         ),
         if (showsBack)
@@ -198,10 +203,12 @@ class _PostDetailPanelState extends ConsumerState<PostDetailPanel> {
         if (siblings.length > 1)
           Positioned(
             // Clears the comment input row pinned to the card's bottom edge;
-            // tuned by eye with the rest of the chrome. Content has no input
-            // to clear, so the dots can sit closer to the edge there — both
-            // also clear the bottom safe area.
-            bottom: (detent == PanelDetent.content ? 12.0 : 72.0) +
+            // tuned by eye with the rest of the chrome. Medium never shows
+            // that row (content mode has none; regular mode's clamped
+            // height keeps comments below the fold — docs/ux-guidelines.md
+            // §5), so the dots can sit closer to the edge there — both also
+            // clear the bottom safe area.
+            bottom: (detent == PanelDetent.medium ? 12.0 : 72.0) +
                 MediaQuery.of(context).padding.bottom,
             left: 0,
             right: 0,
@@ -209,11 +216,25 @@ class _PostDetailPanelState extends ConsumerState<PostDetailPanel> {
             // revealed (docs/ux-guidelines.md §6) — both float over the card,
             // never intercepting its gestures (paging fling, comment input).
             child: Center(
-              child: DetailDots(
-                key: const Key('detail-dots'),
-                total: siblings.length,
-                activeIndex: index,
-                showLoadingDot: index == siblings.length - 1 && s.hasMore,
+              // The same chrome-scrim treatment PanelChromeButton gives the
+              // back/close/toggle circles — without it the dots are plain
+              // white and only read against a dark-enough photo; a text
+              // post's plain theme surface behind them made them
+              // effectively invisible (defect 4).
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: policy.chromeScrimOpacity),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  child: DetailDots(
+                    key: const Key('detail-dots'),
+                    total: siblings.length,
+                    activeIndex: index,
+                    showLoadingDot: index == siblings.length - 1 && s.hasMore,
+                  ),
+                ),
               ),
             ),
           ),

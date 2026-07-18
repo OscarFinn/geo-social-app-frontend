@@ -89,6 +89,47 @@ void main() {
       expect(state.extentMetres, 120);
     });
 
+    test('centreOnPosition with a postId sets primaryId', () {
+      final container = _container();
+      addTearDown(container.dispose);
+
+      container
+          .read(mapFocusProvider.notifier)
+          .centreOnPosition(51.5, -0.1, postId: 'p1');
+
+      expect(container.read(mapFocusProvider).primaryId, 'p1');
+    });
+
+    test('setPrimaryId overwrites only primaryId, preserving lat/lng/extent', () {
+      final container = _container();
+      addTearDown(container.dispose);
+
+      container
+          .read(mapFocusProvider.notifier)
+          .centreOnPosition(51.5, -0.1, extentMetres: 50);
+      container.read(mapFocusProvider.notifier).setPrimaryId('p1');
+
+      final state = container.read(mapFocusProvider);
+      expect(state.lat, 51.5);
+      expect(state.lng, -0.1);
+      expect(state.extentMetres, 50);
+      expect(state.primaryId, 'p1');
+    });
+
+    test('setPrimaryId(null) clears it without touching other fields', () {
+      final container = _container();
+      addTearDown(container.dispose);
+
+      container
+          .read(mapFocusProvider.notifier)
+          .centreOnPosition(51.5, -0.1, postId: 'p1');
+      container.read(mapFocusProvider.notifier).setPrimaryId(null);
+
+      final state = container.read(mapFocusProvider);
+      expect(state.primaryId, isNull);
+      expect(state.lat, 51.5);
+    });
+
     test('centreOnPost never carries an extent', () {
       final container = _container();
       addTearDown(container.dispose);

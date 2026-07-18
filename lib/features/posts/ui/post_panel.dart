@@ -17,6 +17,7 @@ class PostPanel extends StatefulWidget {
     this.onAuthorTap,
     this.scrollController,
     this.topPadding = 0,
+    this.initialScrollPostId,
   });
 
   final List<Post> posts;
@@ -38,6 +39,9 @@ class PostPanel extends StatefulWidget {
   /// content can clear a host's floating chrome (docs/ux-guidelines.md §6)
   /// instead of starting flush under it.
   final double topPadding;
+
+  /// Forwarded to [PostList.initialScrollPostId] — see there.
+  final String? initialScrollPostId;
 
   @override
   State<PostPanel> createState() => _PostPanelState();
@@ -86,6 +90,7 @@ class _PostPanelState extends State<PostPanel> {
               onPostDeleted: widget.onPostDeleted,
               onPostEdited: widget.onPostEdited,
               onAuthorTap: widget.onAuthorTap,
+              initialScrollPostId: widget.initialScrollPostId,
             ),
     );
   }

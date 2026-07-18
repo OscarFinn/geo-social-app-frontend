@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:geo_social/core/models/post.dart';
 import './post_card.dart';
 
+export './post_card.dart' show PostDetailMode;
+
 class CardStackController {
   _CardStackState? _state;
 
@@ -21,8 +23,8 @@ class CardStack extends StatefulWidget {
     this.scrollController,
     this.physics,
     this.initialIndex = 0,
-    this.photoFit = BoxFit.cover,
-    this.onPhotoFitChanged,
+    this.mode = PostDetailMode.content,
+    this.onModeChanged,
   });
 
   final List<Post> posts;
@@ -39,12 +41,12 @@ class CardStack extends StatefulWidget {
   final ScrollController? scrollController;
   final ScrollPhysics? physics;
 
-  /// Content-detent photo fit, threaded straight through to [PostCard] — a
+  /// Medium's active mode, threaded straight through to [PostCard] — a
   /// controlled prop CardStack holds no state of its own for, so paging
   /// (which mounts a fresh [PostCard] per card id) never resets it. Owned by
   /// whatever hosts the stack (docs/ux-guidelines.md §3 paging session).
-  final BoxFit photoFit;
-  final ValueChanged<BoxFit>? onPhotoFitChanged;
+  final PostDetailMode mode;
+  final ValueChanged<PostDetailMode>? onModeChanged;
 
   @override
   State<CardStack> createState() => _CardStackState();
@@ -107,8 +109,8 @@ class _CardStackState extends State<CardStack> {
         onAuthorTap: widget.onAuthorTap,
         scrollController: widget.scrollController,
         physics: widget.physics,
-        photoFit: widget.photoFit,
-        onPhotoFitChanged: widget.onPhotoFitChanged,
+        mode: widget.mode,
+        onModeChanged: widget.onModeChanged,
       ),
     );
   }
@@ -123,8 +125,8 @@ class _CardStackLayout extends StatelessWidget {
     this.onAuthorTap,
     this.scrollController,
     this.physics,
-    this.photoFit = BoxFit.cover,
-    this.onPhotoFitChanged,
+    this.mode = PostDetailMode.content,
+    this.onModeChanged,
   });
 
   final List<Post> posts;
@@ -134,8 +136,8 @@ class _CardStackLayout extends StatelessWidget {
   final void Function(String userId)? onAuthorTap;
   final ScrollController? scrollController;
   final ScrollPhysics? physics;
-  final BoxFit photoFit;
-  final ValueChanged<BoxFit>? onPhotoFitChanged;
+  final PostDetailMode mode;
+  final ValueChanged<PostDetailMode>? onModeChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -161,8 +163,8 @@ class _CardStackLayout extends StatelessWidget {
             onAuthorTap: onAuthorTap,
             scrollController: scrollController,
             physics: physics,
-            photoFit: photoFit,
-            onPhotoFitChanged: onPhotoFitChanged,
+            mode: mode,
+            onModeChanged: onModeChanged,
           ),
         ),
       ],

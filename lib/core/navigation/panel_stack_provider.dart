@@ -283,9 +283,9 @@ class PostDetailEntry extends PanelEntry {
   final double lat;
   final double lng;
 
-  /// Whether the post has a photo — decides which content-detent window the
-  /// host frames (the photo's fixed aspect vs. a text post's measured body
-  /// height). Set at every construction site because the [Post] is already
+  /// Whether the post has a photo — decides which medium content-mode window
+  /// the host frames (the photo's fixed aspect vs. a text post's measured
+  /// body height). Set at every construction site because the [Post] is already
   /// in hand there; excluded from [==]/[hashCode] like [ClusterEntry]'s
   /// `extentMetres` — it's a fact of the post, not part of this entry's
   /// identity.
@@ -293,16 +293,6 @@ class PostDetailEntry extends PanelEntry {
 
   @override
   AnchorMode get anchorMode => AnchorMode.anchored;
-
-  @override
-  List<PanelDetent> get supportedDetents => const [
-    PanelDetent.content,
-    PanelDetent.large,
-    PanelDetent.full,
-  ];
-
-  @override
-  PanelDetent get initialDetent => PanelDetent.large;
 
   // Identity is postId-only: paging swaps in a new entry rather than
   // mutating this one, mirroring ClusterEntry's seedId-only keying.

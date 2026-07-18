@@ -681,6 +681,106 @@ void main() {
       );
     });
 
+    group(
+        'post-detail pop preserves the last-viewed post for list scroll-restore',
+        () {
+      testWidgets(
+        'popping from post detail back to its cluster preserves the '
+        'last-viewed post id as mapFocus.primaryId',
+        (tester) async {
+          final container = _containerWithLocation(51.5, -0.1);
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const MaterialApp(home: MapScreen()),
+            ),
+          );
+          await tester.pump();
+
+          container.read(panelStackProvider.notifier).push(
+                const ClusterEntry(
+                  seedId: 's1',
+                  memberIds: ['a', 'b'],
+                  lat: 51.5,
+                  lng: -0.1,
+                  seedLat: 51.5,
+                  seedLng: -0.1,
+                ),
+              );
+          await tester.pump();
+          container.read(panelStackProvider.notifier).push(
+                const PostDetailEntry(
+                  hasPhoto: false,
+                  postId: 'b',
+                  siblingIds: ['a', 'b'],
+                  lat: 51.5,
+                  lng: -0.1,
+                ),
+              );
+          await tester.pump();
+          expect(container.read(mapFocusProvider).primaryId, 'b');
+
+          container.read(panelStackProvider.notifier).pop();
+          await tester.pump();
+
+          expect(container.read(mapFocusProvider).primaryId, 'b');
+        },
+      );
+
+      testWidgets(
+        'a fresh drill into an unrelated cluster does not inherit a stale '
+        'post id from an earlier detail view',
+        (tester) async {
+          final container = _containerWithLocation(51.5, -0.1);
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const MaterialApp(home: MapScreen()),
+            ),
+          );
+          await tester.pump();
+
+          container.read(panelStackProvider.notifier).push(
+                const ClusterEntry(
+                  seedId: 's1',
+                  memberIds: ['a'],
+                  lat: 51.5,
+                  lng: -0.1,
+                  seedLat: 51.5,
+                  seedLng: -0.1,
+                ),
+              );
+          await tester.pump();
+          container.read(panelStackProvider.notifier).push(
+                const PostDetailEntry(
+                  hasPhoto: false,
+                  postId: 'a',
+                  siblingIds: ['a'],
+                  lat: 51.5,
+                  lng: -0.1,
+                ),
+              );
+          await tester.pump();
+          container.read(panelStackProvider.notifier).collapse();
+          await tester.pump();
+
+          container.read(panelStackProvider.notifier).push(
+                const ClusterEntry(
+                  seedId: 's2',
+                  memberIds: ['c'],
+                  lat: 51.5,
+                  lng: -0.1,
+                  seedLat: 51.6,
+                  seedLng: -0.2,
+                ),
+              );
+          await tester.pump();
+
+          expect(container.read(mapFocusProvider).primaryId, isNull);
+        },
+      );
+    });
+
     group('empty-map tap yield (docs/ux-guidelines.md §4)', () {
       testWidgets(
         'a bare-map tap at large on a free surface lands the sheet at medium',
@@ -708,9 +808,10 @@ void main() {
       );
 
       testWidgets(
-        'a bare-map tap at large on post detail lands at content, not the '
-        'unsupported medium (docs/ux-guidelines.md §4: yield lands on a '
-        'detent the entry actually supports)',
+        'a bare-map tap at large on post detail lands at medium, same as '
+        'every other entry — post detail supports medium directly now, so '
+        "the yield target's clamp (docs/ux-guidelines.md §4) never needs to "
+        'step it down further',
         (tester) async {
           _setPortraitViewport(tester);
           final container = _containerWithLocation(51.5, -0.1);
@@ -743,14 +844,14 @@ void main() {
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 250));
 
-          expect(container.read(panelDetentProvider), PanelDetent.content);
+          expect(container.read(panelDetentProvider), PanelDetent.medium);
         },
       );
     });
 
-    group('swipe below content collapses the stack (docs/ux-guidelines.md §5)', () {
+    group('swipe below medium collapses the stack (docs/ux-guidelines.md §5)', () {
       testWidgets(
-        'dragging a loaded post-detail panel down past content collapses to browse',
+        'dragging a loaded post-detail panel down past medium collapses to browse',
         (tester) async {
           _setPortraitViewport(tester);
           final post = buildPost(id: 'p1', body: 'swipe body');
@@ -781,7 +882,7 @@ void main() {
 
           // A single large downward drag on the card body: the scroll-edge
           // handoff (docs/ux-guidelines.md §6) hands it to the sheet, taking
-          // it well past content and through the sheet's true minChildSize.
+          // it well past medium and through the sheet's true minChildSize.
           await tester.drag(find.text('swipe body'), const Offset(0, 900));
           await tester.pumpAndSettle();
 
@@ -790,7 +891,7 @@ void main() {
       );
     });
 
-    group('content-detent fraction is per-entry (defect 4)', () {
+    group("medium's content-mode fraction is per-entry (defect 4)", () {
       Future<double> pumpAndMeasureContentHeight(
         WidgetTester tester, {
         required bool hasPhoto,
@@ -828,14 +929,16 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
 
-        // Same yield mechanism the existing "lands at content" test above
+        // Same yield mechanism the existing "lands at medium" test above
         // uses: large has no live map gestures for an anchored surface, so
-        // a bare tap steps the sheet down.
+        // a bare tap steps the sheet down. Mode defaults to content on a
+        // fresh paging session, so medium's fraction here is the dynamic
+        // content-mode window this group is testing.
         final onMapClick =
             tester.widget<MapLibreMap>(find.byType(MapLibreMap)).onMapClick;
         onMapClick!(const Point(0, 0), const LatLng(0, 0));
         await tester.pumpAndSettle();
-        expect(container.read(panelDetentProvider), PanelDetent.content);
+        expect(container.read(panelDetentProvider), PanelDetent.medium);
 
         return tester.getSize(find.byType(PostDetailPanel)).height;
       }
@@ -863,7 +966,7 @@ void main() {
 
       testWidgets(
         'paging from a photo post to a text sibling while settled at '
-        'content re-animates the sheet to the new fraction',
+        'medium (content mode) re-animates the sheet to the new fraction',
         (tester) async {
           _setPortraitViewport(tester);
           final photoPost = buildPost(id: 'p1', image: media('posts/a.jpg'));
@@ -899,7 +1002,7 @@ void main() {
               tester.widget<MapLibreMap>(find.byType(MapLibreMap)).onMapClick;
           onMapClick!(const Point(0, 0), const LatLng(0, 0));
           await tester.pumpAndSettle();
-          expect(container.read(panelDetentProvider), PanelDetent.content);
+          expect(container.read(panelDetentProvider), PanelDetent.medium);
 
           final photoHeight = tester.getSize(find.byType(PostDetailPanel)).height;
 
@@ -921,7 +1024,7 @@ void main() {
       );
     });
 
-    group('content-detent action bar requests a detent (defect 8)', () {
+    group('content-mode action bar requests a detent (defect 8)', () {
       testWidgets(
         'a pending panelDetentRequestProvider bid animates the sheet, '
         'settles it, and clears the request',
@@ -957,11 +1060,11 @@ void main() {
 
           container
               .read(panelDetentRequestProvider.notifier)
-              .request(PanelDetent.full);
+              .request(PanelDetent.medium);
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 300));
 
-          expect(container.read(panelDetentProvider), PanelDetent.full);
+          expect(container.read(panelDetentProvider), PanelDetent.medium);
           expect(container.read(panelDetentRequestProvider), isNull);
         },
       );
@@ -979,18 +1082,21 @@ void main() {
           );
           await tester.pump();
 
-          // FriendsEntry supports [medium, large] only.
-          container.read(panelStackProvider.notifier).push(const FriendsEntry());
+          // AuthGateEntry supports [medium] only — the shrunk enum leaves it
+          // as one of the few entries with a genuinely restricted set.
+          container
+              .read(panelStackProvider.notifier)
+              .push(const AuthGateEntry(reason: 'vote'));
           await tester.pumpAndSettle();
-          expect(container.read(panelDetentProvider), PanelDetent.large);
+          expect(container.read(panelDetentProvider), PanelDetent.medium);
 
           container
               .read(panelDetentRequestProvider.notifier)
-              .request(PanelDetent.full);
+              .request(PanelDetent.large);
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 300));
 
-          expect(container.read(panelDetentProvider), PanelDetent.large);
+          expect(container.read(panelDetentProvider), PanelDetent.medium);
         },
       );
     });

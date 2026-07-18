@@ -216,31 +216,28 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   }
 
   // The single source of a detent's sheet fraction (screen-derived, per
-  // §PanelUxPolicy.fractionFor) — except PostDetailEntry's content detent,
-  // which is per-entry: a photo keeps the fixed contentAspect window, a text
-  // post gets a fraction measured from its own body. Every call site that
-  // used to call `policy.fractionFor` directly routes through here instead,
-  // so the sheet's snap sizes and the settle-detection loop can never
-  // disagree about what "content" means for a given entry.
+  // §PanelUxPolicy.fractionFor) — except PostDetailEntry's medium fraction,
+  // which is per-entry AND mode-dependent: content mode keeps the dynamic
+  // window (a photo's fixed contentAspect window, or a text post's measured
+  // body), regular mode is the policy's flat mediumFraction like everything
+  // else. Every call site that used to call `policy.fractionFor` directly
+  // routes through here instead, so the sheet's snap sizes and the settle-
+  // detection loop can never disagree about what medium means for a given
+  // entry.
   double _fractionFor(PanelDetent d, PanelEntry? top) {
     final policy = ref.read(panelUxPolicyProvider);
-    final screenWidth = MediaQuery.of(context).size.width;
-    final screenHeight = MediaQuery.of(context).size.height;
-    final topInset = MediaQuery.of(context).padding.top;
-    if (d == PanelDetent.content && top is PostDetailEntry) {
-      return _contentFractionForEntry(
-        top,
-        policy: policy,
-        screenWidth: screenWidth,
-        screenHeight: screenHeight,
-      );
+    if (d == PanelDetent.medium && top is PostDetailEntry) {
+      final mode = ref.read(postDetailModeProvider(pagingSessionFor(top)));
+      if (mode == PostDetailMode.content) {
+        return _contentFractionForEntry(
+          top,
+          policy: policy,
+          screenWidth: MediaQuery.of(context).size.width,
+          screenHeight: MediaQuery.of(context).size.height,
+        );
+      }
     }
-    return policy.fractionFor(
-      d,
-      screenWidth: screenWidth,
-      screenHeight: screenHeight,
-      topInset: topInset,
-    );
+    return policy.fractionFor(d);
   }
 
   // A photo keeps the existing width-derived window. A text post is sized to
@@ -256,12 +253,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     required double screenWidth,
     required double screenHeight,
   }) {
-    final photoFraction = policy.fractionFor(
-      PanelDetent.content,
-      screenWidth: screenWidth,
-      screenHeight: screenHeight,
-      topInset: 0, // content never depends on topInset
-    );
+    final photoFraction = screenWidth * policy.contentAspect / screenHeight;
     if (entry.hasPhoto) return photoFraction;
 
     final loaded = ref.read(pagedPostsProvider).value;
@@ -1076,17 +1068,29 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   // Camera focal point for the entry revealed on top of the stack — shared by
   // the push and pop branches of the panel-stack listener so the mapping
-  // can't drift between the two.
-  void _applyRevealedFocus(PanelEntry entry) {
+  // can't drift between the two. [preservePrimaryId] carries the outgoing
+  // focus's primaryId through into a revealed ClusterEntry rather than
+  // clearing it — set only on a pop (the push branch below always leaves it
+  // false), and only actually preserves anything when the entry popped off
+  // was a PostDetailEntry, since that's the only thing that ever sets
+  // primaryId. [mapFocusProvider]'s primaryId is already kept correctly
+  // in sync with whichever sibling is on screen during paging (see
+  // PostDetailPanel._onCardChanged) — reading it live here rather than
+  // tracking a duplicate field means a pop always preserves whichever post
+  // was actually last viewed, paging included.
+  void _applyRevealedFocus(PanelEntry entry, {bool preservePrimaryId = false}) {
     switch (entry) {
       case ClusterEntry(:final seedLat, :final seedLng, :final extentMetres):
+        final preservedId =
+            preservePrimaryId ? ref.read(mapFocusProvider).primaryId : null;
         ref.read(mapFocusProvider.notifier).centreOnPosition(
               seedLat,
               seedLng,
               extentMetres: extentMetres,
+              postId: preservedId,
             );
-      case PostDetailEntry(:final lat, :final lng):
-        ref.read(mapFocusProvider.notifier).centreOnPosition(lat, lng);
+      case PostDetailEntry(:final lat, :final lng, :final postId):
+        ref.read(mapFocusProvider.notifier).centreOnPosition(lat, lng, postId: postId);
       case ProfileEntry() || UserProfileEntry():
         final pos = ref.read(locationProvider).value;
         if (pos != null) {
@@ -1251,7 +1255,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         if (stack.isEmpty) {
           ref.read(mapFocusProvider.notifier).clear();
         } else {
-          _applyRevealedFocus(stack.last);
+          _applyRevealedFocus(stack.last, preservePrimaryId: true);
         }
         return;
       }
@@ -1274,8 +1278,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
     // Paging within post detail (replaceTop) doesn't change stack length, so
     // the push-settle listener above never fires for it — but a sibling can
-    // need a different content-detent fraction (photo vs text, or a longer
-    // body), so the sheet must re-animate when settled there.
+    // need a different medium fraction (photo vs text content-mode window,
+    // or a longer body), so the sheet must re-animate when settled there.
     // Deferred a frame: CardStack keys PostCard by post id, so paging mounts
     // a fresh card (and a fresh content scrollable) on the very next
     // rebuild — starting the sheet's animation before that rebuild lands
@@ -1288,11 +1292,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     ) {
       if (prev is! PostDetailEntry || curr is! PostDetailEntry) return;
       if (prev.postId == curr.postId) return;
-      if (ref.read(panelDetentProvider) != PanelDetent.content) return;
+      if (ref.read(panelDetentProvider) != PanelDetent.medium) return;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !_sheetController.isAttached) return;
         _sheetController.animateTo(
-          _fractionFor(PanelDetent.content, curr),
+          _fractionFor(PanelDetent.medium, curr),
           duration: const Duration(milliseconds: 250),
           curve: Curves.easeOut,
         );

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_stats.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
+import 'package:geo_social/features/map/map_focus_provider.dart';
 import 'package:geo_social/features/posts/paged_posts_provider.dart';
 import 'package:geo_social/features/map/ui/cluster_panel.dart';
 import 'package:geo_social/features/posts/ui/post_panel.dart';
@@ -199,6 +200,52 @@ void main() {
       expect(top.siblingIds, ['p1', 'p2']);
       expect(top.lat, 51.6);
       expect(top.lng, -0.2);
+    });
+
+    testWidgets(
+        'a mapFocusProvider primaryId set before mount is forwarded to PostPanel as the scroll target',
+        (tester) async {
+      final posts = List.generate(30, (i) => buildPost(id: 'id$i', body: 'body $i'));
+      final api = _FakePagedPostsApi(posts);
+      final container = ProviderContainer(
+        overrides: [pagedPostsApiProvider.overrideWithValue(api)],
+      );
+      addTearDown(container.dispose);
+      container.read(mapFocusProvider.notifier).centreOnPosition(
+            51.5,
+            -0.1,
+            postId: 'id10',
+          );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            home: Scaffold(
+              body: ClusterPanel(
+                memberIds: ['id10'],
+                lat: 51.5,
+                lng: -0.1,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final panel = tester.widget<PostPanel>(find.byType(PostPanel));
+      expect(panel.initialScrollPostId, 'id10');
+    });
+
+    testWidgets(
+        'no prior mapFocusProvider state: PostPanel gets a null scroll target',
+        (tester) async {
+      final c = await _pump(tester, [buildPost(id: 'p1'), buildPost(id: 'p2')]);
+      await tester.pumpAndSettle();
+
+      expect(c.read(mapFocusProvider).primaryId, isNull);
+      final panel = tester.widget<PostPanel>(find.byType(PostPanel));
+      expect(panel.initialScrollPostId, isNull);
     });
   });
 }

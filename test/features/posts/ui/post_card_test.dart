@@ -28,7 +28,7 @@ class _AuthenticatedNotifier extends AuthNotifier {
   AuthState? build() => const AuthState(accessToken: 'tok', userId: 'me');
 }
 
-/// Answers every request 200 OK — the content-detent vote buttons hit the
+/// Answers every request 200 OK — the content-mode vote buttons hit the
 /// same global `dio` singleton PostActionBar's votes do (no Riverpod seam
 /// exists for it yet), so a real request would hang/fail and the optimistic
 /// vote would revert under the notifier's own error handling.
@@ -56,13 +56,28 @@ const kTransparentPixelBytes = <int>[
 ];
 
 class _FakeCommentsApi implements CommentsApi {
+  _FakeCommentsApi([this.comments = const []]);
+  final List<Comment> comments;
+
   @override
-  Future<List<Comment>> getComments(String postId) async => [];
+  Future<List<Comment>> getComments(String postId) async => comments;
   @override
   Future<String> addComment(String postId, String body) async => '';
   @override
   Future<void> deleteComment(String commentId) async {}
 }
+
+List<Comment> _manyComments(int n) => List.generate(
+      n,
+      (i) => Comment(
+        id: 'c$i',
+        postId: '1',
+        userId: 'u$i',
+        username: 'user$i',
+        body: 'comment number $i, long enough to take up a real line of text',
+        createdAt: DateTime.now().toUtc(),
+      ),
+    );
 
 final _post = buildPost(
   id: '1',
@@ -100,14 +115,15 @@ Future<ProviderContainer> _pump(
   Post? post,
   ImageProvider Function(SignedMedia media, MediaVariant variant)? imageResolver,
   PanelDetent? detent,
-  BoxFit photoFit = BoxFit.cover,
-  ValueChanged<BoxFit>? onPhotoFitChanged,
+  PostDetailMode mode = PostDetailMode.content,
+  ValueChanged<PostDetailMode>? onModeChanged,
   bool authenticated = false,
   double bottomSafeArea = 0,
   double? height,
+  List<Comment> comments = const [],
 }) async {
   final container = ProviderContainer(overrides: [
-    commentsApiProvider.overrideWithValue(_FakeCommentsApi()),
+    commentsApiProvider.overrideWithValue(_FakeCommentsApi(comments)),
     if (imageResolver != null)
       postImageResolverProvider.overrideWithValue(imageResolver),
     if (authenticated) authProvider.overrideWith(_AuthenticatedNotifier.new),
@@ -119,8 +135,8 @@ Future<ProviderContainer> _pump(
     post: post ?? _post,
     onAuthorTap: onAuthorTap,
     scrollController: scrollController,
-    photoFit: photoFit,
-    onPhotoFitChanged: onPhotoFitChanged,
+    mode: mode,
+    onModeChanged: onModeChanged,
   );
   await tester.pumpWidget(UncontrolledProviderScope(
     container: container,
@@ -196,23 +212,11 @@ void main() {
     testWidgets(
         'a post with a photo renders it through postImageResolverProvider, without touching the network',
         (tester) async {
-      final photoPost = buildPost(
-        id: '1',
-        userId: 'u1',
-        username: 'alice',
-        body: 'hello world',
-        lat: 51.5074,
-        lng: -0.1278,
-        image: media('posts/some-key.jpg'),
-      );
-
       await _pump(
         tester,
         _stats(),
-        post: photoPost,
-        imageResolver: (_, _) => MemoryImage(
-          Uint8List.fromList(kTransparentPixelBytes),
-        ),
+        post: photoPost(),
+        imageResolver: fakeImage,
       );
 
       // skipOffstage: false — see the flush-layout test below for why.
@@ -222,23 +226,11 @@ void main() {
     testWidgets(
         'a photo post renders the image flush at the top, header directly under it',
         (tester) async {
-      final photoPost = buildPost(
-        id: '1',
-        userId: 'u1',
-        username: 'alice',
-        body: 'hello world',
-        lat: 51.5074,
-        lng: -0.1278,
-        image: media('posts/some-key.jpg'),
-      );
-
       await _pump(
         tester,
         _stats(),
-        post: photoPost,
-        imageResolver: (_, _) => MemoryImage(
-          Uint8List.fromList(kTransparentPixelBytes),
-        ),
+        post: photoPost(),
+        imageResolver: fakeImage,
       );
 
       // skipOffstage: false — a still-decoding MemoryImage lays out at zero
@@ -262,7 +254,7 @@ void main() {
     });
   });
 
-  group('PostCard at the content detent', () {
+  group('PostCard at medium in content mode', () {
     testWidgets(
         'hides the header, action bar, comments and the comment input',
         (tester) async {
@@ -271,7 +263,7 @@ void main() {
         _stats(),
         post: photoPost(),
         imageResolver: fakeImage,
-        detent: PanelDetent.content,
+        detent: PanelDetent.medium,
       );
 
       expect(find.text('alice'), findsNothing);
@@ -287,21 +279,27 @@ void main() {
         final controller = ScrollController();
         addTearDown(controller.dispose);
         await _pump(tester, _stats(),
-            scrollController: controller, detent: PanelDetent.content);
+            scrollController: controller, detent: PanelDetent.medium);
         expect(controller.hasClients, isTrue);
       });
 
       testWidgets(
           'the base layer is a ListView, not a bare Stack — drags hand off '
           'to the sheet', (tester) async {
-        await _pump(tester, _stats(), detent: PanelDetent.content);
+        await _pump(tester, _stats(), detent: PanelDetent.medium);
         expect(find.byType(ListView), findsOneWidget);
       });
 
       testWidgets(
           'a vertical drag on the tap area does not reveal the action bar '
           '(it is a scroll gesture, not a local tap)', (tester) async {
-        await _pump(tester, _stats(), detent: PanelDetent.content);
+        await _pump(
+          tester,
+          _stats(),
+          post: photoPost(),
+          imageResolver: fakeImage,
+          detent: PanelDetent.medium,
+        );
 
         await tester.fling(
           find.byKey(const Key('content-card-tap-area')),
@@ -314,88 +312,164 @@ void main() {
       });
     });
 
-    group('photo fit (defects 3, 7)', () {
-      testWidgets('photoFit is a controlled prop: rendered fit follows it directly',
+    group('mode toggle (photo cover-fills; toggling switches to regular)', () {
+      testWidgets('a photo renders cover-filled, centred — no per-user fit choice',
           (tester) async {
         await _pump(
           tester,
           _stats(),
           post: photoPost(),
           imageResolver: fakeImage,
-          detent: PanelDetent.content,
-          photoFit: BoxFit.contain,
+          detent: PanelDetent.medium,
         );
 
-        expect(
-          tester.widget<Image>(find.byType(Image, skipOffstage: false)).fit,
-          BoxFit.contain,
-        );
+        final image = tester.widget<Image>(find.byType(Image, skipOffstage: false));
+        expect(image.fit, BoxFit.cover);
+        expect(image.alignment, Alignment.center);
       });
 
       testWidgets(
-          'tapping the fullscreen toggle calls onPhotoFitChanged with the '
-          'flipped fit rather than mutating internal state', (tester) async {
-        BoxFit? notified;
+          'tapping the mode toggle calls onModeChanged with regular rather '
+          'than mutating internal state', (tester) async {
+        PostDetailMode? notified;
         await _pump(
           tester,
           _stats(),
           post: photoPost(),
           imageResolver: fakeImage,
-          detent: PanelDetent.content,
-          onPhotoFitChanged: (fit) => notified = fit,
+          detent: PanelDetent.medium,
+          onModeChanged: (mode) => notified = mode,
         );
 
-        await tester.tap(find.byKey(const Key('content-fit-toggle')));
+        await tester.tap(find.byKey(const Key('post-detail-mode-toggle')));
         await tester.pump();
 
-        expect(notified, BoxFit.contain);
-        expect(
-          tester.widget<Image>(find.byType(Image, skipOffstage: false)).fit,
-          BoxFit.cover,
+        expect(notified, PostDetailMode.regular);
+        // Unchanged: PostCard doesn't self-manage mode.
+        expect(find.byKey(const Key('content-card-tap-area')), findsOneWidget);
+      });
+
+      testWidgets(
+          'a text-only post also shows the mode toggle — both post types get it',
+          (tester) async {
+        await _pump(tester, _stats(), detent: PanelDetent.medium);
+        expect(find.byKey(const Key('post-detail-mode-toggle')), findsOneWidget);
+      });
+
+      testWidgets(
+          'tapping the toggle on a text post also requests regular mode',
+          (tester) async {
+        PostDetailMode? notified;
+        await _pump(
+          tester,
+          _stats(),
+          detent: PanelDetent.medium,
+          onModeChanged: (mode) => notified = mode,
         );
+
+        await tester.tap(find.byKey(const Key('post-detail-mode-toggle')));
+        await tester.pump();
+
+        expect(notified, PostDetailMode.regular);
+      });
+    });
+
+    group('mode toggle sits at a fixed position (defect: fix 5)', () {
+      testWidgets('sits at top: 56, right: 8, sheet-relative', (tester) async {
+        await _pump(tester, _stats(), detent: PanelDetent.medium, height: 400);
+
+        final topLeft =
+            tester.getTopLeft(find.byKey(const Key('post-detail-mode-toggle')));
+        final windowTopLeft = tester.getTopLeft(find.byType(PostCard));
+        final windowTopRight = tester.getTopRight(find.byType(PostCard));
+        final toggleRight =
+            tester.getTopRight(find.byKey(const Key('post-detail-mode-toggle'))).dx;
+
+        expect(topLeft.dy - windowTopLeft.dy, kFloatingChromeClearance);
+        expect(windowTopRight.dx - toggleRight, 8);
       });
 
-      testWidgets('a text-only post shows no fullscreen toggle', (tester) async {
-        await _pump(tester, _stats(), detent: PanelDetent.content);
-        expect(find.byKey(const Key('content-fit-toggle')), findsNothing);
-      });
-
-      testWidgets('contain fit rides the top edge of the window', (tester) async {
+      testWidgets(
+          'a photo post keeps the same toggle position across content and regular mode',
+          (tester) async {
         await _pump(
           tester,
           _stats(),
           post: photoPost(),
           imageResolver: fakeImage,
-          detent: PanelDetent.content,
-          photoFit: BoxFit.contain,
+          detent: PanelDetent.medium,
+          mode: PostDetailMode.content,
+          height: 400,
         );
+        final contentPos =
+            tester.getTopLeft(find.byKey(const Key('post-detail-mode-toggle')));
 
-        expect(
-          tester.widget<Image>(find.byType(Image, skipOffstage: false)).alignment,
-          Alignment.topCenter,
-        );
-      });
-
-      testWidgets('cover fit stays centred', (tester) async {
         await _pump(
           tester,
           _stats(),
           post: photoPost(),
           imageResolver: fakeImage,
-          detent: PanelDetent.content,
+          detent: PanelDetent.medium,
+          mode: PostDetailMode.regular,
+          height: 400,
         );
+        final regularPos =
+            tester.getTopLeft(find.byKey(const Key('post-detail-mode-toggle')));
 
-        expect(
-          tester.widget<Image>(find.byType(Image, skipOffstage: false)).alignment,
-          Alignment.center,
+        expect(contentPos, regularPos);
+      });
+
+      testWidgets(
+          'a text post keeps the same toggle position across content and regular mode',
+          (tester) async {
+        await _pump(
+          tester,
+          _stats(),
+          detent: PanelDetent.medium,
+          mode: PostDetailMode.content,
+          height: 400,
         );
+        final contentPos =
+            tester.getTopLeft(find.byKey(const Key('post-detail-mode-toggle')));
+
+        await _pump(
+          tester,
+          _stats(),
+          detent: PanelDetent.medium,
+          mode: PostDetailMode.regular,
+          height: 400,
+        );
+        final regularPos =
+            tester.getTopLeft(find.byKey(const Key('post-detail-mode-toggle')));
+
+        expect(contentPos, regularPos);
+      });
+
+      testWidgets('a photo post and a text post get the identical toggle position',
+          (tester) async {
+        await _pump(
+          tester,
+          _stats(),
+          post: photoPost(),
+          imageResolver: fakeImage,
+          detent: PanelDetent.medium,
+          height: 400,
+        );
+        final photoPos =
+            tester.getTopLeft(find.byKey(const Key('post-detail-mode-toggle')));
+
+        await _pump(tester, _stats(), detent: PanelDetent.medium, height: 400);
+        final textPos =
+            tester.getTopLeft(find.byKey(const Key('post-detail-mode-toggle')));
+
+        expect(photoPos, textPos);
       });
     });
 
     group('theme and attribution (defect 5)', () {
       testWidgets('the window background is the theme surface colour, not black',
           (tester) async {
-        await _pump(tester, _stats(), detent: PanelDetent.content);
+        await _pump(tester, _stats(), detent: PanelDetent.medium);
 
         final scaffoldContext = tester.element(find.byType(Scaffold));
         final surface = Theme.of(scaffoldContext).colorScheme.surface;
@@ -407,14 +481,14 @@ void main() {
 
       testWidgets('a text-only post still renders its body text, clamped',
           (tester) async {
-        await _pump(tester, _stats(), detent: PanelDetent.content);
+        await _pump(tester, _stats(), detent: PanelDetent.medium);
         expect(find.text('hello world'), findsOneWidget);
       });
 
       testWidgets(
-          'a text-only post body is not white-on-black — it uses the theme style',
+          'a text-only post is not white-on-black — it uses the theme style',
           (tester) async {
-        await _pump(tester, _stats(), detent: PanelDetent.content);
+        await _pump(tester, _stats(), detent: PanelDetent.medium);
         final text = tester.widget<Text>(find.text('hello world'));
         expect(text.style?.color, isNot(Colors.white));
       });
@@ -422,7 +496,7 @@ void main() {
       testWidgets(
           'a text-only post shows a compact attribution row above the body',
           (tester) async {
-        await _pump(tester, _stats(), detent: PanelDetent.content);
+        await _pump(tester, _stats(), detent: PanelDetent.medium);
 
         final attribution = find.byKey(const Key('content-text-attribution'));
         expect(attribution, findsOneWidget);
@@ -442,7 +516,7 @@ void main() {
           tester,
           _stats(),
           post: buildPost(id: '1', body: 'short body'),
-          detent: PanelDetent.content,
+          detent: PanelDetent.medium,
           height: 400,
         );
         expect(find.byKey(const Key('content-text-fade')), findsNothing);
@@ -455,37 +529,104 @@ void main() {
           tester,
           _stats(),
           post: buildPost(id: '1', body: longBody),
-          detent: PanelDetent.content,
-          height: 140,
+          detent: PanelDetent.medium,
+          // Tall enough to comfortably fit the fixed attribution/timestamp/
+          // stats rows plus the top chrome clearance, short enough that the
+          // long body itself still overflows.
+          height: 260,
         );
         expect(find.byKey(const Key('content-text-fade')), findsOneWidget);
       });
     });
 
-    group('safe area and overlap (defect 6)', () {
-      testWidgets('the fit toggle sits above the bottom safe area', (tester) async {
+    group('static info block, no tap-reveal (defect: fix 2 + fix 3)', () {
+      testWidgets(
+          'the attribution row starts below the floating chrome, unlike the old '
+          'edge-to-edge render', (tester) async {
+        await _pump(tester, _stats(), detent: PanelDetent.medium, height: 400);
+
+        final attributionTop =
+            tester.getTopLeft(find.byKey(const Key('content-text-attribution'))).dy;
+        final windowTop = tester.getTopLeft(find.byType(PostCard)).dy;
+        expect(attributionTop - windowTop, greaterThanOrEqualTo(kFloatingChromeClearance));
+      });
+
+      testWidgets(
+          'attribution, body, timestamp and the stats row are all visible without tapping',
+          (tester) async {
+        await _pump(tester, _stats(), detent: PanelDetent.medium, height: 400);
+
+        expect(find.text('alice'), findsOneWidget);
+        expect(find.text('hello world'), findsOneWidget);
+        expect(find.byKey(const Key('content-text-upvote-button')), findsOneWidget);
+        expect(find.byKey(const Key('content-text-downvote-button')), findsOneWidget);
+        // _stats(): upvotes 3, downvotes 1 → score 2; commentCount 4.
+        expect(find.text('2'), findsOneWidget);
+        expect(find.text('4'), findsOneWidget);
+      });
+
+      testWidgets('tapping the card does nothing — nothing is hidden to reveal',
+          (tester) async {
+        await _pump(tester, _stats(), detent: PanelDetent.medium, height: 400);
+
+        await tester.tap(find.byKey(const Key('content-card-tap-area')));
+        await tester.pump(const Duration(seconds: 4)); // past the photo auto-hide timeout
+
+        expect(find.byKey(const Key('content-action-bar')), findsNothing);
+        // Still there — nothing was ever hidden to begin with.
+        expect(find.text('hello world'), findsOneWidget);
+        expect(find.byKey(const Key('content-text-upvote-button')), findsOneWidget);
+      });
+
+      testWidgets(
+          'tapping the text stats row upvote casts a vote using the shared vote mechanism',
+          (tester) async {
+        network_client.dio.httpClientAdapter = _FakeHttpAdapter();
         await _pump(
           tester,
           _stats(),
-          post: photoPost(),
-          imageResolver: fakeImage,
-          detent: PanelDetent.content,
-          bottomSafeArea: 34,
+          detent: PanelDetent.medium,
           height: 400,
+          authenticated: true,
         );
+        expect(_iconColor(tester, const Key('content-text-upvote-button')), isNull);
 
-        final toggleBottom =
-            tester.getBottomLeft(find.byKey(const Key('content-fit-toggle'))).dy;
-        final windowBottom = tester.getBottomLeft(find.byType(PostCard)).dy;
-        expect(toggleBottom, lessThanOrEqualTo(windowBottom - 34));
+        await tester.tap(find.byKey(const Key('content-text-upvote-button')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+
+        expect(_iconColor(tester, const Key('content-text-upvote-button')), Colors.orange);
       });
 
+      testWidgets(
+          'tapping the text stats row downvote casts a vote using the shared vote mechanism',
+          (tester) async {
+        network_client.dio.httpClientAdapter = _FakeHttpAdapter();
+        await _pump(
+          tester,
+          _stats(),
+          detent: PanelDetent.medium,
+          height: 400,
+          authenticated: true,
+        );
+
+        await tester.tap(find.byKey(const Key('content-text-downvote-button')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+
+        expect(_iconColor(tester, const Key('content-text-downvote-button')), Colors.orange);
+      });
+    });
+
+    group('safe area and overlap (defect 6)', () {
       testWidgets('the revealed action bar sits above the bottom safe area',
           (tester) async {
         await _pump(
           tester,
           _stats(),
-          detent: PanelDetent.content,
+          post: photoPost(),
+          imageResolver: fakeImage,
+          detent: PanelDetent.medium,
           bottomSafeArea: 34,
           height: 400,
         );
@@ -498,30 +639,36 @@ void main() {
         expect(barBottom, lessThanOrEqualTo(windowBottom - 34));
       });
 
-      testWidgets('the fit toggle never overlaps the revealed action bar',
+      testWidgets('the mode toggle never overlaps the revealed action bar',
           (tester) async {
         await _pump(
           tester,
           _stats(),
           post: photoPost(),
           imageResolver: fakeImage,
-          detent: PanelDetent.content,
+          detent: PanelDetent.medium,
           height: 400,
         );
         await tester.tap(find.byKey(const Key('content-card-tap-area')));
         await tester.pump();
 
-        final toggleRect = tester.getRect(find.byKey(const Key('content-fit-toggle')));
+        final toggleRect = tester.getRect(find.byKey(const Key('post-detail-mode-toggle')));
         final barRect = tester.getRect(find.byKey(const Key('content-action-bar')));
         expect(toggleRect.overlaps(barRect), isFalse);
       });
     });
 
-    group('reveal/auto-hide', () {
+    group('reveal/auto-hide (photo posts only — see fix 2 + fix 3 for text)', () {
       testWidgets(
           'tapping the card reveals an action bar with username, score '
           'and comment count', (tester) async {
-        await _pump(tester, _stats(), detent: PanelDetent.content);
+        await _pump(
+          tester,
+          _stats(),
+          post: photoPost(),
+          imageResolver: fakeImage,
+          detent: PanelDetent.medium,
+        );
 
         expect(find.byKey(const Key('content-action-bar')), findsNothing);
         await tester.tap(find.byKey(const Key('content-card-tap-area')));
@@ -537,7 +684,13 @@ void main() {
 
       testWidgets('the action bar auto-hides after the reveal timeout',
           (tester) async {
-        await _pump(tester, _stats(), detent: PanelDetent.content);
+        await _pump(
+          tester,
+          _stats(),
+          post: photoPost(),
+          imageResolver: fakeImage,
+          detent: PanelDetent.medium,
+        );
         await tester.tap(find.byKey(const Key('content-card-tap-area')));
         await tester.pump();
         expect(find.byKey(const Key('content-action-bar')), findsOneWidget);
@@ -548,7 +701,13 @@ void main() {
 
       testWidgets('a tap while the action bar is shown resets the timeout',
           (tester) async {
-        await _pump(tester, _stats(), detent: PanelDetent.content);
+        await _pump(
+          tester,
+          _stats(),
+          post: photoPost(),
+          imageResolver: fakeImage,
+          detent: PanelDetent.medium,
+        );
         await tester.tap(find.byKey(const Key('content-card-tap-area')));
         await tester.pump(const Duration(seconds: 2));
         await tester.tap(find.byKey(const Key('content-card-tap-area')));
@@ -562,17 +721,17 @@ void main() {
       });
 
       testWidgets(
-          'tapping the fullscreen toggle does not also reveal the action bar',
+          'tapping the mode toggle does not also reveal the action bar',
           (tester) async {
         await _pump(
           tester,
           _stats(),
           post: photoPost(),
           imageResolver: fakeImage,
-          detent: PanelDetent.content,
+          detent: PanelDetent.medium,
         );
 
-        await tester.tap(find.byKey(const Key('content-fit-toggle')));
+        await tester.tap(find.byKey(const Key('post-detail-mode-toggle')));
         await tester.pump();
 
         expect(find.byKey(const Key('content-action-bar')), findsNothing);
@@ -581,7 +740,13 @@ void main() {
       testWidgets(
           'horizontal drags (paging swipes) do not reveal the action bar',
           (tester) async {
-        await _pump(tester, _stats(), detent: PanelDetent.content);
+        await _pump(
+          tester,
+          _stats(),
+          post: photoPost(),
+          imageResolver: fakeImage,
+          detent: PanelDetent.medium,
+        );
 
         await tester.fling(
           find.byKey(const Key('content-card-tap-area')),
@@ -594,18 +759,20 @@ void main() {
       });
     });
 
-    group('action bar is interactive (defect 8)', () {
+    group('action bar is interactive (defect 8) — photo posts only', () {
       testWidgets(
           'has no blocking IgnorePointer — the bar is interactive now',
           (tester) async {
-        await _pump(tester, _stats(), detent: PanelDetent.content);
+        await _pump(
+          tester,
+          _stats(),
+          post: photoPost(),
+          imageResolver: fakeImage,
+          detent: PanelDetent.medium,
+        );
         await tester.tap(find.byKey(const Key('content-card-tap-area')));
         await tester.pump();
 
-        // ignoring: true is the one that actually blocks a tap — a harmless
-        // ignoring: false instance from unrelated framework scaffolding
-        // (Focus/Shortcuts, etc.) higher up the tree is not what defect 8
-        // removed.
         final blockingIgnorePointer =
             find.byWidgetPredicate((w) => w is IgnorePointer && w.ignoring);
         expect(
@@ -623,7 +790,9 @@ void main() {
         await _pump(
           tester,
           _stats(),
-          detent: PanelDetent.content,
+          post: photoPost(),
+          imageResolver: fakeImage,
+          detent: PanelDetent.medium,
           onAuthorTap: (id) => tappedId = id,
         );
         await tester.tap(find.byKey(const Key('content-card-tap-area')));
@@ -638,12 +807,16 @@ void main() {
       testWidgets('tapping upvote casts a vote using the shared vote mechanism',
           (tester) async {
         network_client.dio.httpClientAdapter = _FakeHttpAdapter();
-        await _pump(tester, _stats(), detent: PanelDetent.content, authenticated: true);
+        await _pump(
+          tester,
+          _stats(),
+          post: photoPost(),
+          imageResolver: fakeImage,
+          detent: PanelDetent.medium,
+          authenticated: true,
+        );
         await tester.tap(find.byKey(const Key('content-card-tap-area')));
         await tester.pump();
-        // Unvoted state is white (the bar's scrim colour scheme), not the
-        // unstyled null PostActionBar uses on its light background — the
-        // shared mechanism is the vote call, not the icon's idle colour.
         expect(_iconColor(tester, const Key('content-upvote-button')), Colors.white);
 
         await tester.tap(find.byKey(const Key('content-upvote-button')));
@@ -658,7 +831,14 @@ void main() {
       testWidgets('tapping downvote casts a vote using the shared vote mechanism',
           (tester) async {
         network_client.dio.httpClientAdapter = _FakeHttpAdapter();
-        await _pump(tester, _stats(), detent: PanelDetent.content, authenticated: true);
+        await _pump(
+          tester,
+          _stats(),
+          post: photoPost(),
+          imageResolver: fakeImage,
+          detent: PanelDetent.medium,
+          authenticated: true,
+        );
         await tester.tap(find.byKey(const Key('content-card-tap-area')));
         await tester.pump();
 
@@ -671,7 +851,13 @@ void main() {
 
       testWidgets('tapping the comment count requests the large detent',
           (tester) async {
-        final container = await _pump(tester, _stats(), detent: PanelDetent.content);
+        final container = await _pump(
+          tester,
+          _stats(),
+          post: photoPost(),
+          imageResolver: fakeImage,
+          detent: PanelDetent.medium,
+        );
         await tester.tap(find.byKey(const Key('content-card-tap-area')));
         await tester.pump();
 
@@ -683,7 +869,14 @@ void main() {
 
       testWidgets('any interaction with the bar resets the auto-hide timeout',
           (tester) async {
-        await _pump(tester, _stats(), detent: PanelDetent.content, authenticated: true);
+        await _pump(
+          tester,
+          _stats(),
+          post: photoPost(),
+          imageResolver: fakeImage,
+          detent: PanelDetent.medium,
+          authenticated: true,
+        );
         await tester.tap(find.byKey(const Key('content-card-tap-area')));
         await tester.pump(const Duration(seconds: 2));
 
@@ -699,9 +892,130 @@ void main() {
     });
   });
 
-  group('PostCard at large/full detents (content mode is not applied)', () {
+  group('PostCard at medium in regular mode (clamped whole-post layout)', () {
+    testWidgets('renders header, body and action bar — the regular card',
+        (tester) async {
+      await _pump(
+        tester,
+        _stats(),
+        detent: PanelDetent.medium,
+        mode: PostDetailMode.regular,
+      );
+
+      expect(find.text('alice'), findsOneWidget);
+      expect(find.text('hello world'), findsOneWidget);
+      expect(find.byKey(const Key('upvote-button')), findsOneWidget);
+      expect(find.byKey(const Key('content-card-tap-area')), findsNothing);
+      expect(find.byKey(const Key('content-upvote-button')), findsNothing);
+    });
+
+    testWidgets('shows the mode toggle, switching back to content',
+        (tester) async {
+      PostDetailMode? notified;
+      await _pump(
+        tester,
+        _stats(),
+        detent: PanelDetent.medium,
+        mode: PostDetailMode.regular,
+        onModeChanged: (mode) => notified = mode,
+      );
+
+      await tester.tap(find.byKey(const Key('post-detail-mode-toggle')));
+      await tester.pump();
+
+      expect(notified, PostDetailMode.content);
+    });
+
+    testWidgets('a tall photo shrinks to guarantee the footer its minimum height',
+        (tester) async {
+      await _pump(
+        tester,
+        _stats(),
+        post: photoPost(),
+        imageResolver: fakeImage,
+        detent: PanelDetent.medium,
+        mode: PostDetailMode.regular,
+        height: 300,
+      );
+
+      final image = tester.widget<Image>(find.byType(Image, skipOffstage: false));
+      // 300 total, footer guaranteed kRegularMediumFooterMinHeight — the
+      // photo gets whatever's left, never more.
+      expect(image.height, lessThanOrEqualTo(300 - kRegularMediumFooterMinHeight));
+      expect(image.alignment, Alignment.topCenter);
+      expect(image.fit, BoxFit.contain);
+    });
+
+    testWidgets('the photo never shrinks below its own minimum height',
+        (tester) async {
+      await _pump(
+        tester,
+        _stats(),
+        post: photoPost(),
+        imageResolver: fakeImage,
+        detent: PanelDetent.medium,
+        mode: PostDetailMode.regular,
+        height: 150, // too short to fit both minimums comfortably
+      );
+
+      final image = tester.widget<Image>(find.byType(Image, skipOffstage: false));
+      expect(image.height, greaterThanOrEqualTo(kRegularMediumPhotoMinHeight));
+    });
+
+    testWidgets('a long caption is ellipsis-clamped instead of pushing the photo down',
+        (tester) async {
+      final longBody = List.generate(200, (i) => 'word$i').join(' ');
+      await _pump(
+        tester,
+        _stats(),
+        post: buildPost(id: '1', body: longBody, image: media('posts/a.jpg')),
+        imageResolver: fakeImage,
+        detent: PanelDetent.medium,
+        mode: PostDetailMode.regular,
+        height: 300,
+      );
+
+      final bodyText = tester.widget<Text>(find.text(longBody));
+      expect(bodyText.maxLines, kRegularMediumBodyMaxLines);
+      expect(bodyText.overflow, TextOverflow.ellipsis);
+    });
+
+    testWidgets('a text post body is also clamped at regular medium',
+        (tester) async {
+      final longBody = List.generate(200, (i) => 'word$i').join(' ');
+      await _pump(
+        tester,
+        _stats(),
+        post: buildPost(id: '1', body: longBody),
+        detent: PanelDetent.medium,
+        mode: PostDetailMode.regular,
+        height: 300,
+      );
+
+      final bodyText = tester.widget<Text>(find.text(longBody));
+      expect(bodyText.maxLines, kRegularMediumBodyMaxLines);
+    });
+
+    testWidgets('the comment input does not show without scrolling comments into view',
+        (tester) async {
+      await _pump(
+        tester,
+        _stats(),
+        detent: PanelDetent.medium,
+        mode: PostDetailMode.regular,
+        comments: _manyComments(20),
+        // Shorter than the header/body/numbers block above the comments
+        // divider, so the divider starts below the fold.
+        height: 150,
+      );
+
+      expect(find.byType(TextField), findsNothing);
+    });
+  });
+
+  group('PostCard at large (no mode)', () {
     testWidgets(
-        "renders today's full layout with no content-mode elements present",
+        "renders today's full layout with no content-mode or mode-toggle elements",
         (tester) async {
       await _pump(
         tester,
@@ -710,9 +1024,109 @@ void main() {
         imageResolver: fakeImage,
       );
 
+      expect(find.byKey(const Key('post-detail-mode-toggle')), findsNothing);
       expect(find.byKey(const Key('content-fit-toggle')), findsNothing);
-      expect(find.byKey(const Key('content-info-bar')), findsNothing);
       expect(find.text('alice'), findsOneWidget);
+    });
+
+    group('comment input is comments-visibility-driven (defect: kill detent-based gating)', () {
+      testWidgets('hidden while the comments section is scrolled out of view',
+          (tester) async {
+        await _pump(
+          tester,
+          _stats(),
+          comments: _manyComments(30),
+          // Shorter than the header/body/numbers block above the comments
+          // divider, so the divider starts below the fold.
+          height: 150,
+        );
+
+        expect(find.byType(TextField), findsNothing);
+      });
+
+      testWidgets('appears once the comments section scrolls into the viewport',
+          (tester) async {
+        await _pump(
+          tester,
+          _stats(),
+          comments: _manyComments(30),
+          height: 150,
+        );
+        expect(find.byType(TextField), findsNothing);
+
+        // A modest scroll that brings the comments divider just into view —
+        // not all the way to the list's end, which would scroll the divider
+        //'s RenderObject out of the ListView's keep-alive range entirely.
+        await tester.drag(find.byType(ListView), const Offset(0, -170));
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.byType(TextField), findsOneWidget);
+      });
+
+      testWidgets('a short comment list that already fits the viewport shows the input immediately',
+          (tester) async {
+        await _pump(
+          tester,
+          _stats(),
+          comments: const [],
+          height: 2000, // tall enough that the (empty) comments section is on screen
+        );
+
+        expect(find.byType(TextField), findsOneWidget);
+      });
+    });
+
+    group('the comment input reserves scroll clearance (defect: fix 1)', () {
+      testWidgets(
+          'a tight viewport still lets the empty state fully clear the input bar',
+          (tester) async {
+        // Measure the empty state's natural (unconstrained) bottom first,
+        // then re-pump with only a little slack below it — too little for
+        // the input bar to fit without the list reserving room for it.
+        await _pump(tester, _stats(), comments: const []);
+        final naturalBottom = tester.getBottomLeft(find.text('No comments yet')).dy;
+
+        await _pump(
+          tester,
+          _stats(),
+          comments: const [],
+          height: naturalBottom + 20,
+        );
+        expect(find.byKey(const Key('comment-input-bar')), findsOneWidget);
+
+        // The fix makes the extra scroll room available — it doesn't
+        // auto-scroll on mount, so drag to the true end before checking.
+        await tester.drag(find.byType(ListView), const Offset(0, -3000));
+        await tester.pump();
+        await tester.pump();
+
+        final emptyBottom = tester.getBottomLeft(find.text('No comments yet')).dy;
+        final barTop = tester.getTopLeft(find.byKey(const Key('comment-input-bar'))).dy;
+        expect(emptyBottom, lessThanOrEqualTo(barTop));
+      });
+
+      testWidgets(
+          'scrolling to the end clears the last comment above the input bar',
+          (tester) async {
+        final comments = _manyComments(5);
+        await _pump(tester, _stats(), comments: comments);
+
+        await tester.drag(find.byType(ListView), const Offset(0, -300));
+        await tester.pump();
+        await tester.pump();
+        expect(find.byKey(const Key('comment-input-bar')), findsOneWidget);
+
+        // A single non-fling drag moves 1:1 with the pointer and clamps at
+        // the true end — no ballistic settle to wait out.
+        await tester.drag(find.byType(ListView), const Offset(0, -3000));
+        await tester.pump();
+        await tester.pump();
+
+        final lastCommentBottom = tester.getBottomLeft(find.text(comments.last.body)).dy;
+        final barTop = tester.getTopLeft(find.byKey(const Key('comment-input-bar'))).dy;
+        expect(lastCommentBottom, lessThanOrEqualTo(barTop));
+      });
     });
   });
 }

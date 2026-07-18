@@ -43,9 +43,18 @@ class ClusterPanel extends ConsumerStatefulWidget {
 }
 
 class _ClusterPanelState extends ConsumerState<ClusterPanel> {
+  /// Snapshot of "where the user last was" at mount, not watched — a fresh
+  /// [ClusterPanel] State is created every time this becomes the top panel
+  /// entry again (see [PanelRegion]), and this is only meaningful as a
+  /// one-time restore target, not something that should re-fire the jump if
+  /// [mapFocusProvider] changes later while this panel happens to stay
+  /// mounted.
+  late final String? _initialScrollPostId;
+
   @override
   void initState() {
     super.initState();
+    _initialScrollPostId = ref.read(mapFocusProvider).primaryId;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       ref.read(pagedPostsProvider.notifier).load(
@@ -108,6 +117,7 @@ class _ClusterPanelState extends ConsumerState<ClusterPanel> {
                 topPadding: _kChromeClearance,
                 onTap: (index) => _openPost(s, index),
                 scrollController: widget.scrollController,
+                initialScrollPostId: _initialScrollPostId,
                 onAuthorTap: (userId) => ref
                     .read(panelStackProvider.notifier)
                     .push(UserProfileEntry(userId)),

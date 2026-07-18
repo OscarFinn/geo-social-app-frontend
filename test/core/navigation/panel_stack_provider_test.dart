@@ -407,11 +407,11 @@ void main() {
       );
     });
 
-    test('PostDetailEntry supports [content, large, full]', () {
+    test('PostDetailEntry supports [medium, large] (the default set)', () {
       expect(
         const PostDetailEntry(hasPhoto: false, postId: 'p1', siblingIds: [], lat: 0, lng: 0)
             .supportedDetents,
-        [PanelDetent.content, PanelDetent.large, PanelDetent.full],
+        [PanelDetent.medium, PanelDetent.large],
       );
     });
   });
@@ -441,7 +441,7 @@ void main() {
       expect(const AuthGateEntry(reason: 'vote').initialDetent, PanelDetent.medium);
     });
 
-    test('PostDetailEntry opens at large (never straight to full-screen reading)', () {
+    test('PostDetailEntry opens at large (the last of its supported detents)', () {
       expect(
         const PostDetailEntry(hasPhoto: false, postId: 'p1', siblingIds: [], lat: 0, lng: 0)
             .initialDetent,

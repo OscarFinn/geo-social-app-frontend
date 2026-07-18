@@ -80,9 +80,30 @@ class MapFocusNotifier extends Notifier<MapFocus> {
   /// profile and cluster panels. [extentMetres], when given, asks the camera
   /// to zoom so a circle of that radius around [lat]/[lng] fits the visible
   /// band — a cluster drill framing its scope; omitted, this is a plain pan
-  /// at whatever zoom the camera already has.
-  void centreOnPosition(double lat, double lng, {double? extentMetres}) {
-    state = MapFocus(lat: lat, lng: lng, extentMetres: extentMetres);
+  /// at whatever zoom the camera already has. [postId], when given, is
+  /// carried as [MapFocus.primaryId] — post detail keeps this in sync with
+  /// whichever sibling is on screen so a pop back to the list beneath it can
+  /// restore scroll position to the same post (see [setPrimaryId]).
+  void centreOnPosition(
+    double lat,
+    double lng, {
+    double? extentMetres,
+    String? postId,
+  }) {
+    state = MapFocus(lat: lat, lng: lng, extentMetres: extentMetres, primaryId: postId);
+  }
+
+  /// Overwrites [MapFocus.primaryId] only, leaving camera/highlight state
+  /// untouched — used to hand a just-closed post detail's last-viewed post
+  /// id to the list revealed beneath it, without re-deriving a fresh focus.
+  void setPrimaryId(String? postId) {
+    state = MapFocus(
+      lat: state.lat,
+      lng: state.lng,
+      extentMetres: state.extentMetres,
+      primaryId: postId,
+      highlightIds: state.highlightIds,
+    );
   }
 
   /// List mode: record which post ids are visible in the viewport.

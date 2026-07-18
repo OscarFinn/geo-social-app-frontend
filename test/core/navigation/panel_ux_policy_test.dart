@@ -7,113 +7,35 @@ void main() {
     const policy = PanelUxPolicy(mediumFraction: 0.4, largeFraction: 0.8);
 
     test('medium and large return the injected fractions', () {
+      expect(policy.fractionFor(PanelDetent.medium), 0.4);
+      expect(policy.fractionFor(PanelDetent.large), 0.8);
+    });
+
+    test('detents order medium < large', () {
+      const aspect = PanelUxPolicy(mediumFraction: 0.4, largeFraction: 0.8);
       expect(
-        policy.fractionFor(
-          PanelDetent.medium,
-          screenWidth: 400,
-          screenHeight: 800,
-          topInset: 40,
-        ),
-        0.4,
-      );
-      expect(
-        policy.fractionFor(
-          PanelDetent.large,
-          screenWidth: 400,
-          screenHeight: 800,
-          topInset: 40,
-        ),
-        0.8,
+        aspect.fractionFor(PanelDetent.medium),
+        lessThan(aspect.fractionFor(PanelDetent.large)),
       );
     });
 
-    test('full is the screen minus the top safe-area inset', () {
-      expect(
-        policy.fractionFor(
-          PanelDetent.full,
-          screenWidth: 400,
-          screenHeight: 800,
-          topInset: 40,
-        ),
-        (800 - 40) / 800,
-      );
-    });
-
-    test('full with no inset is the whole screen', () {
-      expect(
-        policy.fractionFor(
-          PanelDetent.full,
-          screenWidth: 400,
-          screenHeight: 800,
-          topInset: 0,
-        ),
-        1.0,
-      );
-    });
-
-    test('content is screen width times the injected aspect, over screen height', () {
-      const aspect = PanelUxPolicy(contentAspect: 0.6);
-      expect(
-        aspect.fractionFor(
-          PanelDetent.content,
-          screenWidth: 400,
-          screenHeight: 800,
-          topInset: 40,
-        ),
-        400 * 0.6 / 800,
-      );
-    });
-
-    test('content does not depend on topInset', () {
-      const aspect = PanelUxPolicy(contentAspect: 0.6);
-      expect(
-        aspect.fractionFor(
-          PanelDetent.content,
-          screenWidth: 400,
-          screenHeight: 800,
-          topInset: 0,
-        ),
-        aspect.fractionFor(
-          PanelDetent.content,
-          screenWidth: 400,
-          screenHeight: 800,
-          topInset: 40,
-        ),
-      );
-    });
-
-    test('detents order content < medium < large < full', () {
-      // A portrait-shaped screen and a sub-medium aspect keep the ordering
-      // meaningful — the fraction formula alone doesn't guarantee it for any
-      // input, only for the geometry the app actually runs in.
-      const aspect = PanelUxPolicy(
-        mediumFraction: 0.4,
-        largeFraction: 0.8,
-        contentAspect: 0.3,
-      );
-      double f(PanelDetent d) => aspect.fractionFor(
-        d,
-        screenWidth: 400,
-        screenHeight: 800,
-        topInset: 40,
-      );
-      expect(f(PanelDetent.content), lessThan(f(PanelDetent.medium)));
-      expect(f(PanelDetent.medium), lessThan(f(PanelDetent.large)));
-      expect(f(PanelDetent.large), lessThan(f(PanelDetent.full)));
-    });
-
-    test('production defaults are sane fractions in (0, 1] on a portrait screen', () {
+    test('production defaults are sane fractions in (0, 1]', () {
       const defaults = PanelUxPolicy();
       for (final d in PanelDetent.values) {
-        final f = defaults.fractionFor(
-          d,
-          screenWidth: 400,
-          screenHeight: 800,
-          topInset: 40,
-        );
+        final f = defaults.fractionFor(d);
         expect(f, greaterThan(0));
         expect(f, lessThanOrEqualTo(1));
       }
+    });
+  });
+
+  group('PanelUxPolicy.contentAspect', () {
+    // contentAspect/contentTextMinFraction now parameterize medium's content
+    // mode (owned by map_screen.dart's per-entry fraction math) rather than a
+    // detent of their own — the policy still carries the tunables themselves.
+    test('is constructor-settable', () {
+      const policy = PanelUxPolicy(contentAspect: 0.6);
+      expect(policy.contentAspect, 0.6);
     });
   });
 
@@ -144,27 +66,9 @@ void main() {
       );
     });
 
-    test('an unsupported detent clamps down to the nearest supported one', () {
-      // Leaving a full-detent post for a cluster list lands at large.
-      expect(
-        policy.clampDetent(
-          PanelDetent.full,
-          const [PanelDetent.medium, PanelDetent.large],
-        ),
-        PanelDetent.large,
-      );
-    });
-
     test('an unsupported detent below the set clamps up to the smallest', () {
       expect(
         policy.clampDetent(PanelDetent.medium, const [PanelDetent.large]),
-        PanelDetent.large,
-      );
-      expect(
-        policy.clampDetent(
-          PanelDetent.medium,
-          const [PanelDetent.large, PanelDetent.full],
-        ),
         PanelDetent.large,
       );
     });
@@ -185,11 +89,9 @@ void main() {
 
       expect(policy.mapGesturesLive(AnchorMode.free, PanelDetent.medium), isTrue);
       expect(policy.mapGesturesLive(AnchorMode.free, PanelDetent.large), isFalse);
-      expect(policy.mapGesturesLive(AnchorMode.free, PanelDetent.full), isFalse);
 
       expect(policy.mapGesturesLive(AnchorMode.anchored, PanelDetent.medium), isTrue);
       expect(policy.mapGesturesLive(AnchorMode.anchored, PanelDetent.large), isFalse);
-      expect(policy.mapGesturesLive(AnchorMode.anchored, PanelDetent.full), isFalse);
     });
 
     test('a wider panLiveDetents set makes large live too', () {
@@ -202,12 +104,12 @@ void main() {
     });
 
     test(
-      'the production default keeps the map live at content — the point of '
-      'the detent is a glanceable post over a usable map',
+      'the production default keeps the map live at medium — every entry '
+      'supports medium now, so the clamp in mapTapYield stays quiet there',
       () {
         const policy = PanelUxPolicy();
-        expect(policy.mapGesturesLive(AnchorMode.free, PanelDetent.content), isTrue);
-        expect(policy.mapGesturesLive(AnchorMode.anchored, PanelDetent.content), isTrue);
+        expect(policy.mapGesturesLive(AnchorMode.free, PanelDetent.medium), isTrue);
+        expect(policy.mapGesturesLive(AnchorMode.anchored, PanelDetent.medium), isTrue);
       },
     );
   });
@@ -240,8 +142,8 @@ void main() {
     });
 
     test(
-      'free/anchored at large or full yield to the injected target; medium '
-      'is already live so it does not yield',
+      'free/anchored at large yield to the injected target; medium is '
+      'already live so it does not yield',
       () {
         const policy = PanelUxPolicy(
           panLiveDetents: {PanelDetent.medium},
@@ -252,18 +154,10 @@ void main() {
           policy.mapTapYield(AnchorMode.free, PanelDetent.large),
           PanelDetent.medium,
         );
-        expect(
-          policy.mapTapYield(AnchorMode.free, PanelDetent.full),
-          PanelDetent.medium,
-        );
         expect(policy.mapTapYield(AnchorMode.free, PanelDetent.medium), isNull);
 
         expect(
           policy.mapTapYield(AnchorMode.anchored, PanelDetent.large),
-          PanelDetent.medium,
-        );
-        expect(
-          policy.mapTapYield(AnchorMode.anchored, PanelDetent.full),
           PanelDetent.medium,
         );
         expect(
@@ -282,22 +176,21 @@ void main() {
     });
 
     test(
-      'a raised yield target only yields down from above it, never up',
+      // Since every entry now supports medium, the target-not-supported case
+      // this used to guard against (post detail landing below its floor)
+      // can no longer happen — the clamp in map_screen.dart's yield path
+      // stays defined but never actually clamps down anymore.
+      'the yield target is medium regardless of the losing detent',
       () {
         const policy = PanelUxPolicy(
-          panLiveDetents: {PanelDetent.medium},
-          mapTapYieldTarget: PanelDetent.large,
+          panLiveDetents: {},
+          mapTapYieldTarget: PanelDetent.medium,
         );
 
         expect(
-          policy.mapTapYield(AnchorMode.free, PanelDetent.full),
-          PanelDetent.large,
+          policy.mapTapYield(AnchorMode.free, PanelDetent.large),
+          PanelDetent.medium,
         );
-        // large == the target: stepping down would not move the sheet.
-        expect(policy.mapTapYield(AnchorMode.free, PanelDetent.large), isNull);
-        // medium is below the target and not live under this policy, but
-        // yielding to large would raise the sheet, not step it down.
-        expect(policy.mapTapYield(AnchorMode.free, PanelDetent.medium), isNull);
       },
     );
   });

@@ -3,7 +3,18 @@ import 'package:flutter/material.dart';
 import 'package:geo_social/core/models/post.dart';
 import 'post_list_item.dart';
 
-class PostList extends StatelessWidget {
+/// Estimated rendered height of one [PostListItem] (author row + 2-line
+/// clamped body + action bar + padding) — used only to compute the
+/// [PostList.initialScrollPostId] jump offset, never for actual layout;
+/// items stay intrinsic-height in the list itself.
+const _kEstimatedItemExtent = 120.0;
+
+/// Divider height between items — kept as a named constant so it stays in
+/// sync between the [Divider] below and the jump-offset formula that
+/// accounts for it.
+const _kDividerHeight = 1.0;
+
+class PostList extends StatefulWidget {
   const PostList({
     super.key,
     required this.posts,
@@ -14,6 +25,7 @@ class PostList extends StatelessWidget {
     this.onPostEdited,
     this.onAuthorTap,
     this.padding = EdgeInsets.zero,
+    this.initialScrollPostId,
   });
 
   final List<Post> posts;
@@ -29,20 +41,57 @@ class PostList extends StatelessWidget {
   /// stays part of the list's own hit-test region for the scroll-edge handoff.
   final EdgeInsetsGeometry padding;
 
+  /// Post id to jump-scroll to once, on first mount — an estimated-offset
+  /// jump (target index × [_kEstimatedItemExtent]) used to restore roughly
+  /// where the user left off when this list is remounted fresh after a
+  /// post-detail pop. Null, not found, or already-first-item skips the jump.
+  final String? initialScrollPostId;
+
+  @override
+  State<PostList> createState() => _PostListState();
+}
+
+class _PostListState extends State<PostList> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _jumpToInitialScrollTarget();
+    });
+  }
+
+  void _jumpToInitialScrollTarget() {
+    final targetId = widget.initialScrollPostId;
+    if (targetId == null) return;
+
+    final index = widget.posts.indexWhere((post) => post.id == targetId);
+    if (index <= 0) return;
+
+    final controller = widget.scrollController;
+    if (!controller.hasClients || !controller.position.hasContentDimensions) {
+      return;
+    }
+
+    final top = widget.padding.resolve(TextDirection.ltr).top;
+    final estimated = top + index * (_kEstimatedItemExtent + _kDividerHeight);
+    controller.jumpTo(estimated.clamp(0.0, controller.position.maxScrollExtent));
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListView.separated(
-      controller: scrollController,
-      physics: physics,
-      padding: padding,
-      itemCount: posts.length,
-      separatorBuilder: (_, _) => const Divider(height: 1),
+      controller: widget.scrollController,
+      physics: widget.physics,
+      padding: widget.padding,
+      itemCount: widget.posts.length,
+      separatorBuilder: (_, _) => const Divider(height: _kDividerHeight),
       itemBuilder: (context, index) => PostListItem(
-        post: posts[index],
-        onTap: () => onTap(index),
-        onDeleted: onPostDeleted,
-        onEdited: onPostEdited,
-        onAuthorTap: onAuthorTap,
+        post: widget.posts[index],
+        onTap: () => widget.onTap(index),
+        onDeleted: widget.onPostDeleted,
+        onEdited: widget.onPostEdited,
+        onAuthorTap: widget.onAuthorTap,
       ),
     );
   }

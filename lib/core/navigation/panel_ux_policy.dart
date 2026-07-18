@@ -5,22 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 /// `docs/ux-guidelines.md` §3); the fraction is a derived tunable owned by
 /// [PanelUxPolicy], never by this enum.
 enum PanelDetent {
-  /// Pure content glance: a fixed-aspect window showing the whole post and
-  /// nothing about the discussion — no header, body chrome, action bar,
-  /// comments, or comment input. The map is fully live underneath, which is
-  /// the point of the detent.
-  content,
-
   /// Attention shared: the map band above the sheet stays genuinely usable.
   medium,
 
   /// Panel owns attention: the map is a context strip keeping the focal
   /// cluster legible.
   large,
-
-  /// Reading: the map band is zero; the sheet rises to the top safe-area
-  /// inset but stays a sheet. Post-detail content only.
-  full,
 }
 
 /// What a panel is about, spatially — declared per entry, interpreted by the
@@ -51,21 +41,22 @@ class PanelUxPolicy {
     this.largeFraction = 0.75,
     this.backButtonMinDepth = 2,
     this.showGrabber = true,
-    this.panLiveDetents = const {PanelDetent.content, PanelDetent.medium},
+    this.panLiveDetents = const {PanelDetent.medium},
     this.mapTapYieldTarget = PanelDetent.medium,
     this.detentMemory = DetentMemoryScope.global,
     this.chromeScrimOpacity = 0.4,
     this.contentTextMinFraction = 0.18,
   });
 
-  /// Height/width ratio of the [PanelDetent.content] window — 1.0 is a
-  /// square. Paired with the live screen width at the host to derive the
-  /// sheet fraction, the same way [PanelDetent.full] is paired with the top
-  /// safe-area inset.
+  /// Height/width ratio of post detail's medium-content-mode window — 1.0 is
+  /// a square. Paired with the live screen width at the host (map_screen.dart)
+  /// to derive the sheet fraction for a photo post in content mode.
   final double contentAspect;
 
   /// Sheet fraction at [PanelDetent.medium] — the "map band stays usable"
-  /// contract, ≈ half the screen.
+  /// contract, ≈ half the screen. Post detail's own medium fraction is
+  /// per-entry (see map_screen.dart `_fractionFor`) rather than this flat
+  /// value, since content mode there is a dynamic window, not a fixed band.
   final double mediumFraction;
 
   /// Sheet fraction at [PanelDetent.large] — the "map is a context strip"
@@ -83,7 +74,9 @@ class PanelUxPolicy {
   final Set<PanelDetent> panLiveDetents;
 
   /// Where a map tap sends the sheet when tapped at a detent whose gestures
-  /// are not live — the yielding law's landing detent.
+  /// are not live — the yielding law's landing detent. Every entry now
+  /// supports medium, so [clampDetent] never needs to step this target down
+  /// further, but the clamp stays in the yield path as a quiet safety net.
   final PanelDetent mapTapYieldTarget;
 
   final DetentMemoryScope detentMemory;
@@ -92,36 +85,27 @@ class PanelUxPolicy {
   /// on device over photos.
   final double chromeScrimOpacity;
 
-  /// Floor for a text post's measured content-detent fraction (§3) — a very
-  /// short body still opens to a window this tall rather than collapsing
-  /// toward zero. The ceiling is the photo window's own fraction, not a
-  /// tunable: text never opens taller than a photo would.
+  /// Floor for a text post's measured medium-content-mode fraction (§3) — a
+  /// very short body still opens to a window this tall rather than
+  /// collapsing toward zero. The ceiling is the photo window's own fraction,
+  /// not a tunable: text never opens taller than a photo would.
   final double contentTextMinFraction;
 
-  /// Resolves a detent to a sheet fraction. [PanelDetent.full] is not a fixed
-  /// fraction but "screen minus the top safe-area inset", and
-  /// [PanelDetent.content] is not a fixed fraction but "[contentAspect] times
-  /// the screen width" — both need the current geometry rather than a bare
-  /// const, so a screen shape that would make either wrong can never pass
-  /// silently.
-  double fractionFor(
-    PanelDetent detent, {
-    required double screenWidth,
-    required double screenHeight,
-    required double topInset,
-  }) => switch (detent) {
-    PanelDetent.content => screenWidth * contentAspect / screenHeight,
+  /// Resolves a detent to a sheet fraction — both remaining detents are flat
+  /// tunables. Post detail's medium fraction is a per-entry exception (a
+  /// dynamic content-mode window or this same flat value in regular mode)
+  /// computed by map_screen.dart's `_fractionFor`, not by this method.
+  double fractionFor(PanelDetent detent) => switch (detent) {
     PanelDetent.medium => mediumFraction,
     PanelDetent.large => largeFraction,
-    PanelDetent.full => (screenHeight - topInset) / screenHeight,
   };
 
   bool showsBack(int stackDepth) => stackDepth >= backButtonMinDepth;
 
   /// Clamps a remembered detent to an entry's supported set: kept when
   /// supported, otherwise the nearest supported detent below it, otherwise
-  /// the smallest supported (so full-detent reading never leaks into a
-  /// cluster list, and a too-small memory rises to the entry's floor).
+  /// the smallest supported (so a too-small memory rises to the entry's
+  /// floor).
   PanelDetent clampDetent(
     PanelDetent remembered,
     List<PanelDetent> supported,

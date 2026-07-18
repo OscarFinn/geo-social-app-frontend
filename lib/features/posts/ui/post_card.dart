@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,19 +19,56 @@ import '../comments_provider.dart';
 import 'package:geo_social/core/utils/time_utils.dart';
 import 'post_action_bar.dart';
 
-/// How long the content-detent action bar (username/votes/comment count)
+/// Which of medium's two layouts a post detail card shows (docs/ux-
+/// guidelines.md §3) — irrelevant at [PanelDetent.large], which always
+/// renders the one regular card with no mode of its own. Lives here (not in
+/// post_detail_panel.dart, which owns the paging-session-scoped provider for
+/// it) because [PostCard] and [CardStack] are its leaf consumers and both
+/// sit below post_detail_panel.dart in the import graph.
+enum PostDetailMode {
+  /// Pure content glance. A photo fills a fixed-aspect window with nothing
+  /// about the discussion until tapped (§6). A text post has no photo to
+  /// hide anything behind, so its measured body renders alongside its full
+  /// static info block instead — attribution, timestamp, and the
+  /// vote/comment-count row, none of it tap-revealed (§3, §6).
+  content,
+
+  /// The standard card, clamped to guarantee the whole post (photo + footer,
+  /// or header + body + numbers) fits medium's height.
+  regular,
+}
+
+/// How long the content-mode action bar (username/votes/comment count)
 /// stays up after a reveal (or a further interaction with it) before
 /// auto-hiding.
 const _kContentInfoRevealTimeout = Duration(seconds: 3);
 
-/// Fixed height of the content-detent action bar's own zone — the fit
-/// toggle reserves clearance above this so the two can never overlap
-/// regardless of reveal state (docs/ux-guidelines.md §6).
+/// Fixed height of the content-mode action bar's own zone — sized so it
+/// never crowds the fixed-position mode toggle above it regardless of reveal
+/// state (docs/ux-guidelines.md §6).
 const _kContentActionBarHeight = 48.0;
 
-/// Padding around a text post's content-detent render (attribution row +
-/// body together).
+/// Vertical clearance reserved at the top of a card render so the floating
+/// back/close/mode-toggle chrome (drawn by post_detail_panel.dart, above the
+/// card) never sits over the post's own attribution. A photo fills this
+/// space naturally by bleeding under the chrome; any render with no photo —
+/// a text post's regular-mode header or its content-mode attribution row —
+/// reserves it explicitly. The mode toggle itself anchors here too (§6): one
+/// fixed position for every mode/post-type combination, rather than a
+/// position computed from photo height or reveal state.
+const kFloatingChromeClearance = 56.0;
+
+/// Padding around a text post's content-mode render (attribution row + body
+/// together).
 const kContentTextPadding = EdgeInsets.all(20);
+
+/// Fixed height of the comment input's own row, excluding the hairline
+/// divider above it and the bottom safe-area padding below it. The input
+/// itself is pinned to this height and the scroll content's tail clearance
+/// reserves the same constant (plus that divider and padding) below the
+/// comments, so the two can never drift apart and the last comment always
+/// scrolls fully clear of the floating bar.
+const kCommentInputRowHeight = 56.0;
 
 /// Fixed height of the attribution row above a text post's body — fixed
 /// (rather than intrinsic) so map_screen.dart's content-fraction measurement
@@ -40,15 +78,51 @@ const kContentAttributionRowHeight = 24.0;
 /// Gap between the attribution row and the body below it.
 const kContentAttributionGap = 8.0;
 
+/// Fixed height of a text post's static content-mode timestamp row — fixed
+/// (rather than intrinsic) for the same reason [kContentAttributionRowHeight]
+/// is: map_screen.dart's content-fraction measurement needs an exact number.
+const kContentTimestampRowHeight = 20.0;
+
+/// Fixed height of a text post's static content-mode upvote/downvote/
+/// comment-count row — see [kContentTimestampRowHeight].
+const kContentStatsRowHeight = 28.0;
+
+/// Height of the band a text post's content-mode render keeps clear below
+/// its stats row so the floating sibling-dots overlay never lands on the
+/// block. Derived from where post_detail_panel.dart floats the dots at
+/// medium: 12px above the bottom safe area plus the dots' scrimmed
+/// footprint (an 8px active dot inside 6px vertical scrim padding) — retune
+/// this alongside any change to that positioning or the two silently drift.
+/// Reserved unconditionally: PostCard doesn't know the sibling count, and a
+/// window whose height changed with it would defeat the fixed measured
+/// sizing (see [contentTextFraction]). Photo posts reserve nothing — dots
+/// over the photo is the accepted look.
+const kContentDotsBandClearance = 32.0;
+
 /// Fallback text style when the theme has no `bodyLarge` — keeps the render
 /// and map_screen.dart's measurement using the same value if that ever
 /// happens, rather than each guessing independently.
 const kContentTextFallbackStyle = TextStyle(fontSize: 16);
 
+/// Minimum height regular-medium mode guarantees the footer (header +
+/// caption + action bar) below a photo — a tall photo shrinks before this
+/// floor is crossed (docs/ux-guidelines.md §3, "regular-medium layout
+/// guarantees the whole post").
+const kRegularMediumFooterMinHeight = 140.0;
+
+/// Minimum height regular-medium mode guarantees a photo — a long caption is
+/// ellipsis-clamped before this floor is crossed.
+const kRegularMediumPhotoMinHeight = 96.0;
+
+/// Line clamp applied to the body/caption text at regular medium, so it can
+/// never grow tall enough to crush the photo (or, for a text post, so the
+/// numbers row stays reachable without scrolling).
+const kRegularMediumBodyMaxLines = 2;
+
 /// Natural (unconstrained-height) layout height of [text] at [style] wrapped
-/// to [maxWidth] — the single measurement both the content-detent host
-/// sizing (map_screen.dart) and this file's overflow-fade check build on, so
-/// the two can never disagree about how tall a body "wants" to be.
+/// to [maxWidth] — the single measurement both the content-mode host sizing
+/// (map_screen.dart) and this file's overflow-fade check build on, so the
+/// two can never disagree about how tall a body "wants" to be.
 double measureTextHeight(String text, TextStyle style, double maxWidth) {
   final painter = TextPainter(
     text: TextSpan(text: text, style: style),
@@ -57,8 +131,8 @@ double measureTextHeight(String text, TextStyle style, double maxWidth) {
   return painter.height;
 }
 
-/// The sheet fraction a text post's content-detent window should snap to:
-/// enough to show the body at its natural height (attribution row and
+/// The sheet fraction a text post's medium-content-mode window should snap
+/// to: enough to show the body at its natural height (attribution row and
 /// padding included) without the reading apparatus, clamped so a very short
 /// post doesn't collapse below [PanelUxPolicy.contentTextMinFraction] and a
 /// long one never grows past the photo window's own fraction.
@@ -72,18 +146,23 @@ double contentTextFraction({
 }) {
   final bodyWidth = screenWidth - kContentTextPadding.horizontal;
   final bodyHeight = measureTextHeight(body, style, bodyWidth);
-  final totalPx = kContentTextPadding.vertical +
+  final totalPx = kFloatingChromeClearance +
+      kContentTextPadding.vertical +
       kContentAttributionRowHeight +
       kContentAttributionGap +
+      kContentTimestampRowHeight +
+      kContentStatsRowHeight +
+      kContentDotsBandClearance +
       bodyHeight;
   return (totalPx / screenHeight).clamp(policy.contentTextMinFraction, photoFraction);
 }
 
-/// A post's card, rendered two ways depending on [panelDetentProvider]'s
-/// settled value: today's full read (header, body, action bar, comments,
-/// comment input) at every detent except [PanelDetent.content], where it
-/// becomes a glanceable content window instead — the whole post, nothing
-/// about the discussion (docs/ux-guidelines.md §3).
+/// A post's card, rendered differently depending on [panelDetentProvider]'s
+/// settled value and, at medium, [mode]: [PanelDetent.large] always renders
+/// today's full read (header, body, action bar, comments, comment input);
+/// [PanelDetent.medium] renders either the pure content glance ([mode] ==
+/// [PostDetailMode.content]) or the same full read clamped to guarantee the
+/// whole post fits ([PostDetailMode.regular]) — docs/ux-guidelines.md §3.
 class PostCard extends ConsumerStatefulWidget {
   const PostCard({
     super.key,
@@ -93,8 +172,8 @@ class PostCard extends ConsumerStatefulWidget {
     this.onAuthorTap,
     this.scrollController,
     this.physics,
-    this.photoFit = BoxFit.cover,
-    this.onPhotoFitChanged,
+    this.mode = PostDetailMode.content,
+    this.onModeChanged,
   });
 
   final Post post;
@@ -108,13 +187,13 @@ class PostCard extends ConsumerStatefulWidget {
   final ScrollController? scrollController;
   final ScrollPhysics? physics;
 
-  /// Content-detent photo fit — a controlled prop (docs/ux-guidelines.md §3):
-  /// PostCard holds no fit state of its own, so a host that keeps this value
-  /// stable across paging (e.g. PostDetailPanel's paging-session state) gets
-  /// a persistent fit choice for free. The toggle reports the flipped value
-  /// via [onPhotoFitChanged] rather than mutating anything locally.
-  final BoxFit photoFit;
-  final ValueChanged<BoxFit>? onPhotoFitChanged;
+  /// Medium's active mode — a controlled prop (docs/ux-guidelines.md §3):
+  /// PostCard holds no mode state of its own, so a host that keeps this
+  /// value stable across paging (e.g. PostDetailPanel's paging-session
+  /// state) gets a persistent mode choice for free. The toggle reports the
+  /// flipped value via [onModeChanged] rather than mutating anything locally.
+  final PostDetailMode mode;
+  final ValueChanged<PostDetailMode>? onModeChanged;
 
   @override
   ConsumerState<PostCard> createState() => _PostCardState();
@@ -124,15 +203,21 @@ class _PostCardState extends ConsumerState<PostCard> {
   bool _infoRevealed = false;
   Timer? _infoRevealTimer;
 
+  // Comments-visibility-driven comment input (docs/ux-guidelines.md §5):
+  // the pinned input renders only while the comments section is actually
+  // on screen inside the scrolled viewport, checked via these two render
+  // object positions rather than a detent/mode rule.
+  final _viewportKey = GlobalKey();
+  final _commentsAnchorKey = GlobalKey();
+  bool _commentInputVisible = false;
+
   @override
   void dispose() {
     _infoRevealTimer?.cancel();
     super.dispose();
   }
 
-  void _toggleFit() => widget.onPhotoFitChanged?.call(
-        widget.photoFit == BoxFit.cover ? BoxFit.contain : BoxFit.cover,
-      );
+  void _switchMode(PostDetailMode mode) => widget.onModeChanged?.call(mode);
 
   // Reveals the action bar and (re)starts its auto-hide timeout — shared by
   // the first reveal and any interaction while it's already shown, since
@@ -145,121 +230,257 @@ class _PostCardState extends ConsumerState<PostCard> {
     });
   }
 
+  // Deferred to a post-frame callback rather than read synchronously: a
+  // scroll notification fires as soon as the position value changes, before
+  // the render tree's own layout pass has applied that new offset — reading
+  // render object geometry right away would see the *previous* frame's
+  // positions.
+  bool _handleScrollNotification(ScrollNotification notification) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _updateCommentInputVisibility();
+    });
+    return false;
+  }
+
+  // Whether the comments-section anchor currently intersects the visible
+  // viewport — recomputed after every scroll notification and once per
+  // build so late-arriving comments or an already-short list are picked up
+  // without requiring an actual scroll gesture.
+  void _updateCommentInputVisibility() {
+    final viewportBox = _viewportKey.currentContext?.findRenderObject() as RenderBox?;
+    final anchorBox = _commentsAnchorKey.currentContext?.findRenderObject() as RenderBox?;
+    // Scrolled far enough past the anchor that the list has recycled its
+    // render object entirely (ListView only keeps children near the
+    // viewport mounted) reads the same as "never built" — the input stays
+    // hidden rather than guessing. In practice a comment thread long enough
+    // to hit this is already well past the point of using the pinned input.
+    var visible = false;
+    if (viewportBox != null &&
+        viewportBox.attached &&
+        anchorBox != null &&
+        anchorBox.attached) {
+      final anchorTop = anchorBox.localToGlobal(Offset.zero, ancestor: viewportBox).dy;
+      visible = anchorTop < viewportBox.size.height && anchorTop + anchorBox.size.height > 0;
+    }
+    if (visible == _commentInputVisible) return;
+    setState(() => _commentInputVisible = visible);
+  }
+
   @override
   Widget build(BuildContext context) {
     final detent = ref.watch(panelDetentProvider);
-    return detent == PanelDetent.content
-        ? _buildContent(context, ref)
-        : _buildFull(context, ref);
+    if (detent == PanelDetent.medium && widget.mode == PostDetailMode.content) {
+      return _buildContent(context, ref);
+    }
+    return _buildFull(context, ref, clamped: detent == PanelDetent.medium);
   }
 
-  Widget _buildFull(BuildContext context, WidgetRef ref) {
+  // Today's full read. At large ([clamped] false) this is unchanged. At
+  // medium in regular mode ([clamped] true) the same structure renders with
+  // two guarantees layered on (docs/ux-guidelines.md §3): a photo's height is
+  // capped so the footer below it never drops under
+  // [kRegularMediumFooterMinHeight], and the body/caption is ellipsis-clamped
+  // to [kRegularMediumBodyMaxLines] so it can never crush the photo below
+  // [kRegularMediumPhotoMinHeight]. Comments still sit below the footer in
+  // the same scrollable — clamped medium's short height just means they
+  // rarely scroll into view, which is what naturally keeps the comment input
+  // (governed uniformly by comments-visibility, see [_updateCommentInputVisibility])
+  // from showing there.
+  Widget _buildFull(BuildContext context, WidgetRef ref, {required bool clamped}) {
     final post = widget.post;
     final commentsState = ref.watch(commentsProvider(post.id));
     final currentUserId = ref.watch(authProvider)?.userId;
     final isOwnPost = post.userId == currentUserId;
+    final hasPhoto = post.image != null;
 
-    return Column(
-      children: [
-        Expanded(
-          child: ListView(
-            controller: widget.scrollController,
-            physics: widget.physics,
-            padding: EdgeInsets.zero,
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _updateCommentInputVisibility();
+    });
+
+    // The comment input floats over the list rather than sitting beside it
+    // as a Column sibling — its own visibility is driven by where the list
+    // has scrolled to (see _updateCommentInputVisibility), and a sibling
+    // row's appearing/disappearing would change the Expanded viewport's
+    // height, which the visibility check reads: a feedback loop that never
+    // settles. An overlay keeps the viewport's size — and so _viewportKey's
+    // measurement — independent of the input's own visibility.
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final photoHeight = clamped && hasPhoto
+            ? max(
+                kRegularMediumPhotoMinHeight,
+                constraints.maxHeight - kRegularMediumFooterMinHeight,
+              )
+            : null;
+
+        return NotificationListener<ScrollNotification>(
+          onNotification: _handleScrollNotification,
+          child: Stack(
+            key: _viewportKey,
             children: [
-              if (post.image case final image?)
-                // Flush against the top: the floating back/close chrome
-                // overlays the photo by design (§6).
-                Image(
-                  image: ref.watch(postImageResolverProvider)(
-                      image, MediaVariant.postFull),
-                  fit: BoxFit.contain,
-                  width: double.infinity,
-                  errorBuilder: (context, error, stackTrace) {
-                    // Loud in the console, invisible in the UI: a silently
-                    // hidden photo is indistinguishable from "no photo",
-                    // which makes media failures undiagnosable.
-                    debugPrint('[media] post ${post.id} image failed: $error');
-                    return const SizedBox.shrink();
-                  },
-                )
-              else
-                // Text posts have no photo for the floating chrome to overlay,
-                // so reserve clearance instead of letting it sit on the avatar.
-                const SizedBox(height: 56),
-              _Header(
-                displayName: post.displayName ?? post.username,
-                visibility: post.visibility,
-                isOwnPost: isOwnPost,
-                onAuthorTap: widget.onAuthorTap != null
-                    ? () => widget.onAuthorTap!(post.userId)
-                    : null,
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                child: Text(post.body),
-              ),
-              _Timestamp(pinnedAt: post.pinnedAt, publishedAt: post.publishedAt),
-              PostActionBar(
-                post: post,
-                onDeleted: widget.onDeleted,
-                onEdited: widget.onEdited,
-              ),
-              const Divider(),
-              ...commentsState.when(
-                loading: () => [
-                  const Center(child: Padding(
-                    padding: EdgeInsets.all(16),
-                    child: CircularProgressIndicator(),
-                  )),
-                ],
-                error: (_, _) => [
-                  const Padding(
-                    padding: EdgeInsets.all(16),
-                    child: Text('Could not load comments'),
-                  ),
-                ],
-                data: (comments) => comments.isEmpty
-                    ? [
+              Positioned.fill(
+                child: ListView(
+                  controller: widget.scrollController,
+                  physics: widget.physics,
+                  padding: EdgeInsets.zero,
+                  children: [
+                    if (post.image case final image?)
+                      // Flush against the top: the floating back/close
+                      // chrome overlays the photo by design (§6).
+                      Image(
+                        image: ref.watch(postImageResolverProvider)(
+                            image, MediaVariant.postFull),
+                        fit: BoxFit.contain,
+                        alignment: clamped ? Alignment.topCenter : Alignment.center,
+                        width: double.infinity,
+                        height: photoHeight,
+                        errorBuilder: (context, error, stackTrace) {
+                          // Loud in the console, invisible in the UI: a
+                          // silently hidden photo is indistinguishable
+                          // from "no photo", which makes media failures
+                          // undiagnosable.
+                          debugPrint('[media] post ${post.id} image failed: $error');
+                          return const SizedBox.shrink();
+                        },
+                      )
+                    else
+                      // Text posts have no photo for the floating chrome
+                      // to overlay, so reserve clearance instead of
+                      // letting it sit on the avatar.
+                      const SizedBox(height: kFloatingChromeClearance),
+                    _Header(
+                      displayName: post.displayName ?? post.username,
+                      visibility: post.visibility,
+                      isOwnPost: isOwnPost,
+                      onAuthorTap: widget.onAuthorTap != null
+                          ? () => widget.onAuthorTap!(post.userId)
+                          : null,
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      child: Text(
+                        post.body,
+                        maxLines: clamped ? kRegularMediumBodyMaxLines : null,
+                        overflow: clamped ? TextOverflow.ellipsis : TextOverflow.clip,
+                      ),
+                    ),
+                    _Timestamp(pinnedAt: post.pinnedAt, publishedAt: post.publishedAt),
+                    PostActionBar(
+                      post: post,
+                      onDeleted: widget.onDeleted,
+                      onEdited: widget.onEdited,
+                    ),
+                    Divider(key: _commentsAnchorKey),
+                    ...commentsState.when(
+                      loading: () => [
+                        const Center(child: Padding(
+                          padding: EdgeInsets.all(16),
+                          child: CircularProgressIndicator(),
+                        )),
+                      ],
+                      error: (_, _) => [
                         const Padding(
                           padding: EdgeInsets.all(16),
-                          child: Text('No comments yet'),
+                          child: Text('Could not load comments'),
                         ),
-                      ]
-                    : [
-                        for (final c in comments)
-                          _CommentItem(
-                            comment: c,
-                            canDelete: isOwnPost || c.userId == currentUserId,
-                            onDelete: () => ref
-                                .read(commentsProvider(post.id).notifier)
-                                .deleteComment(c.id),
-                          ),
                       ],
+                      data: (comments) => comments.isEmpty
+                          ? [
+                              const Padding(
+                                padding: EdgeInsets.all(16),
+                                child: Text('No comments yet'),
+                              ),
+                            ]
+                          : [
+                              for (final c in comments)
+                                _CommentItem(
+                                  comment: c,
+                                  canDelete: isOwnPost || c.userId == currentUserId,
+                                  onDelete: () => ref
+                                      .read(commentsProvider(post.id).notifier)
+                                      .deleteComment(c.id),
+                                ),
+                            ],
+                    ),
+                    // Tail clearance matching the floating input bar's own
+                    // height (docs/ux-guidelines.md §5) — the bar sits over
+                    // the list rather than beside it (see the class doc
+                    // above), so without this the list's own scroll extent
+                    // never accounts for it and the last comment can get
+                    // stuck underneath, unreachable by scrolling.
+                    if (_commentInputVisible)
+                      SizedBox(
+                        height: kCommentInputRowHeight +
+                            1 + // the divider above the input row
+                            MediaQuery.of(context).padding.bottom,
+                      ),
+                  ],
+                ),
               ),
+              // The mode toggle only exists at medium — large's regular card
+              // has no mode of its own. Fixed position regardless of photo
+              // vs. text or mode (§6, defect: fix 5) — see
+              // kFloatingChromeClearance.
+              if (clamped)
+                Positioned(
+                  right: 8,
+                  top: kFloatingChromeClearance,
+                  child: PanelChromeButton(
+                    key: const Key('post-detail-mode-toggle'),
+                    icon: Icons.fullscreen_exit,
+                    onPressed: () => _switchMode(PostDetailMode.content),
+                  ),
+                ),
+              if (_commentInputVisible)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: Material(
+                    key: const Key('comment-input-bar'),
+                    color: Theme.of(context).colorScheme.surface,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Divider(height: 1),
+                        Padding(
+                          padding: EdgeInsets.only(
+                              bottom: MediaQuery.of(context).padding.bottom),
+                          child: SizedBox(
+                            height: kCommentInputRowHeight,
+                            child: _CommentInput(
+                              onSubmit: (body) async {
+                                final ok = await requireAuth(ref,
+                                    reason: 'comment on posts');
+                                if (ok) {
+                                  await ref
+                                      .read(commentsProvider(post.id).notifier)
+                                      .addComment(body);
+                                }
+                              },
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
             ],
           ),
-        ),
-        const Divider(height: 1),
-        Padding(
-          padding: EdgeInsets.only(bottom: MediaQuery.of(context).padding.bottom),
-          child: _CommentInput(
-            onSubmit: (body) async {
-              final ok = await requireAuth(ref, reason: 'comment on posts');
-              if (ok) await ref.read(commentsProvider(post.id).notifier).addComment(body);
-            },
-          ),
-        ),
-      ],
+        );
+      },
     );
   }
 
-  // The content detent's whole-window glance: a photo fills it edge to edge
-  // (toggleable fit) or a text post's body fills it clamped with a bottom
-  // fade — either way nothing about the discussion renders. The base layer
-  // is a single-child ListView (docs/ux-guidelines.md §6): the child is
-  // sized to exactly fill the window, so there's nothing to scroll and every
-  // drag hands off to the enclosing sheet, exactly like _buildFull's ListView.
+  // The content mode's whole-window glance: a photo fills it edge to edge
+  // (always cover — the per-user fit choice this used to carry died with
+  // the fit concept, docs/ux-guidelines.md §3), nothing about the discussion
+  // until tapped; a text post's body renders with its full static info block
+  // instead (docs/ux-guidelines.md §3) — there's no photo to hide anything
+  // behind, so nothing here is tap-revealed. The base layer is a
+  // single-child ListView (docs/ux-guidelines.md §6): the child is sized to
+  // exactly fill the window, so there's nothing to scroll and every drag
+  // hands off to the enclosing sheet, exactly like _buildFull's ListView.
   Widget _buildContent(BuildContext context, WidgetRef ref) {
     final post = widget.post;
     final hasPhoto = post.image != null;
@@ -283,7 +504,10 @@ class _PostCardState extends ConsumerState<PostCard> {
                   child: GestureDetector(
                     key: const Key('content-card-tap-area'),
                     behavior: HitTestBehavior.opaque,
-                    onTap: _revealInfo,
+                    // Text posts show their info statically — nothing to
+                    // reveal, so no tap handler and no auto-hide timer ever
+                    // starts for them (defect: fix 3).
+                    onTap: hasPhoto ? _revealInfo : null,
                     child: ColoredBox(
                       key: const Key('content-window-background'),
                       color: surface,
@@ -291,14 +515,8 @@ class _PostCardState extends ConsumerState<PostCard> {
                           ? Image(
                               image: ref.watch(postImageResolverProvider)(
                                   post.image!, MediaVariant.postFull),
-                              fit: widget.photoFit,
-                              // Contain rides the top edge rather than
-                              // centring in the letterbox (docs/ux-
-                              // guidelines.md §6); cover fills the frame so
-                              // alignment is moot and stays the default.
-                              alignment: widget.photoFit == BoxFit.contain
-                                  ? Alignment.topCenter
-                                  : Alignment.center,
+                              fit: BoxFit.cover,
+                              alignment: Alignment.center,
                               width: double.infinity,
                               height: double.infinity,
                               errorBuilder: (context, error, stackTrace) {
@@ -319,19 +537,19 @@ class _PostCardState extends ConsumerState<PostCard> {
             ),
             // Siblings of the ListView, not descendants: each hit-tests on
             // its own bounds, so tapping the toggle never also fires the
-            // reveal.
-            if (hasPhoto)
-              Positioned(
-                right: 8,
-                bottom: bottomInset + _kContentActionBarHeight + 8,
-                child: PanelChromeButton(
-                  key: const Key('content-fit-toggle'),
-                  icon: widget.photoFit == BoxFit.cover
-                      ? Icons.fullscreen
-                      : Icons.fullscreen_exit,
-                  onPressed: _toggleFit,
-                ),
+            // reveal. Both post types get the mode toggle now — content
+            // mode is symmetric between photo and text (docs/ux-guidelines
+            // §3), unlike the old fit toggle which was photo-only. Fixed
+            // position regardless of photo vs. text (§6, defect: fix 5).
+            Positioned(
+              right: 8,
+              top: kFloatingChromeClearance,
+              child: PanelChromeButton(
+                key: const Key('post-detail-mode-toggle'),
+                icon: Icons.fullscreen,
+                onPressed: () => _switchMode(PostDetailMode.regular),
               ),
+            ),
             if (_infoRevealed)
               Positioned(
                 left: 0,
@@ -363,10 +581,14 @@ class _PostCardState extends ConsumerState<PostCard> {
   }
 }
 
-/// A text post's content-detent render: a compact attribution row (same look
-/// as list items) above the body, clamped to the window with a bottom fade
-/// applied only when the body doesn't fit — map_screen.dart sizes the window
-/// to fit it exactly except when a long body is clamped to the photo
+/// A text post's content-mode render — the full info block, statically (§3,
+/// defect: fix 2 + fix 3): top chrome clearance, a compact attribution row
+/// (same look as list items), the body clamped to the window with a bottom
+/// fade applied only when it doesn't fit, a timestamp, a stats row, and a
+/// clear band below for the floating sibling dots
+/// ([kContentDotsBandClearance]) — nothing tap-revealed, since nothing here
+/// is hidden. map_screen.dart sizes the window to fit this exactly (see
+/// [contentTextFraction]) except when a long body is clamped to the photo
 /// window's own height ceiling.
 class _TextContent extends StatelessWidget {
   const _TextContent({
@@ -384,9 +606,13 @@ class _TextContent extends StatelessWidget {
     final style =
         Theme.of(context).textTheme.bodyLarge ?? kContentTextFallbackStyle;
     final bodyWidth = availableWidth - kContentTextPadding.horizontal;
-    final nonBodyHeight = kContentTextPadding.vertical +
+    final nonBodyHeight = kFloatingChromeClearance +
+        kContentTextPadding.vertical +
         kContentAttributionRowHeight +
-        kContentAttributionGap;
+        kContentAttributionGap +
+        kContentTimestampRowHeight +
+        kContentStatsRowHeight +
+        kContentDotsBandClearance;
     final bodyHeight = measureTextHeight(post.body, style, bodyWidth);
     final overflows = bodyHeight > (availableHeight - nonBodyHeight);
 
@@ -397,55 +623,139 @@ class _TextContent extends StatelessWidget {
       style: style,
     );
 
-    return Padding(
-      padding: kContentTextPadding,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            key: const Key('content-text-attribution'),
-            height: kContentAttributionRowHeight,
-            child: Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Reserves room for the floating back/close/mode-toggle chrome above
+        // (docs/ux-guidelines.md §6) — mirrors _buildFull's text-post spacer.
+        const SizedBox(height: kFloatingChromeClearance),
+        Expanded(
+          child: Padding(
+            padding: kContentTextPadding,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const CircleAvatar(radius: 12, child: Icon(Icons.person, size: 12)),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    post.displayName ?? post.username,
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                    overflow: TextOverflow.ellipsis,
+                SizedBox(
+                  key: const Key('content-text-attribution'),
+                  height: kContentAttributionRowHeight,
+                  child: Row(
+                    children: [
+                      const CircleAvatar(radius: 12, child: Icon(Icons.person, size: 12)),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          post.displayName ?? post.username,
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
+                const SizedBox(height: kContentAttributionGap),
+                Expanded(
+                  child: ClipRect(
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: overflows
+                          ? ShaderMask(
+                              key: const Key('content-text-fade'),
+                              shaderCallback: (rect) => const LinearGradient(
+                                begin: Alignment.bottomCenter,
+                                end: Alignment(0, 0.6),
+                                colors: [Colors.transparent, Colors.black],
+                              ).createShader(rect),
+                              blendMode: BlendMode.dstIn,
+                              child: bodyText,
+                            )
+                          : bodyText,
+                    ),
+                  ),
+                ),
+                SizedBox(
+                  height: kContentTimestampRowHeight,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      formatRelative(post.pinnedAt),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ),
+                SizedBox(
+                  height: kContentStatsRowHeight,
+                  child: _TextStatsRow(postId: post.id),
+                ),
+                // Keeps the whole block above the floating sibling-dots
+                // overlay — see kContentDotsBandClearance.
+                const SizedBox(height: kContentDotsBandClearance),
               ],
             ),
           ),
-          const SizedBox(height: kContentAttributionGap),
-          Expanded(
-            child: ClipRect(
-              child: Align(
-                alignment: Alignment.topLeft,
-                child: overflows
-                    ? ShaderMask(
-                        key: const Key('content-text-fade'),
-                        shaderCallback: (rect) => const LinearGradient(
-                          begin: Alignment.bottomCenter,
-                          end: Alignment(0, 0.6),
-                          colors: [Colors.transparent, Colors.black],
-                        ).createShader(rect),
-                        blendMode: BlendMode.dstIn,
-                        child: bodyText,
-                      )
-                    : bodyText,
-              ),
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
 
-/// The content detent's tap-revealed action bar (docs/ux-guidelines.md §6):
+/// A text post's static content-mode stats row (docs/ux-guidelines.md §3,
+/// defect: fix 3): upvote/downvote and comment count, themed rather than the
+/// photo bar's white-on-scrim treatment — nothing here needs contrast
+/// against a photo. Reuses [castVote] and [postStatsProvider], the same
+/// mechanism [PostActionBar] and the photo content bar use, so a vote here
+/// can never diverge from either.
+class _TextStatsRow extends ConsumerWidget {
+  const _TextStatsRow({required this.postId});
+
+  final String postId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final stats = ref.watch(postStatsProvider(postId));
+    final score = stats?.score ?? 0;
+    final vote = stats?.userVote;
+    final commentCount = stats?.commentCount ?? 0;
+
+    return Row(
+      children: [
+        IconButton(
+          key: const Key('content-text-upvote-button'),
+          iconSize: 20,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(),
+          icon: Icon(
+            Icons.arrow_upward,
+            color: vote == 'up' ? Colors.orange : null,
+          ),
+          onPressed: () => castVote(ref, postId, 'up'),
+        ),
+        const SizedBox(width: 4),
+        Text('$score'),
+        const SizedBox(width: 12),
+        IconButton(
+          key: const Key('content-text-downvote-button'),
+          iconSize: 20,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(),
+          icon: Icon(
+            Icons.arrow_downward,
+            color: vote == 'down' ? Colors.orange : null,
+          ),
+          onPressed: () => castVote(ref, postId, 'down'),
+        ),
+        const SizedBox(width: 16),
+        const Icon(Icons.comment_outlined, size: 16),
+        const SizedBox(width: 4),
+        Text('$commentCount'),
+      ],
+    );
+  }
+}
+
+/// The content mode's tap-revealed action bar (docs/ux-guidelines.md §6):
 /// username tap routes through [onAuthorTap]; up/down vote and comment count
 /// use the exact same mechanism as [PostActionBar] ([castVote],
 /// [postStatsProvider]) — this bar is a different visual treatment of the
