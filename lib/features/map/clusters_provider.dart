@@ -374,6 +374,7 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
         'projectTree=${t.projectTreeMs.toStringAsFixed(1)}ms '
         'sort=${t.sortMs.toStringAsFixed(1)}ms '
         'greedy=${t.greedyMs.toStringAsFixed(1)}ms '
+        'assign=${t.assignMs.toStringAsFixed(1)}ms '
         'indexHit=${t.indexCacheHit} rankHit=${t.rankCacheHit} $disposition',
       );
     }

@@ -103,16 +103,23 @@ void main() {
       expect(_seededBy(clusters, 'b').memberIds, isNot(contains('p')));
     });
 
-    test('an already-claimed point is not stolen by a later, closer seed', () {
-      // p is closer to b but a (higher rank) is also in range and claims first.
-      final points = [
-        _pt('a', east: 0, north: 0, score: 10),
-        _pt('b', east: 60, north: 0, score: 5),
-        _pt('p', east: 45, north: 0, score: 1),
-      ];
-      final clusters = _cluster(points, radiusMetres: 50);
-      expect(_seededBy(clusters, 'a').memberIds, contains('p'));
-    });
+    test(
+      'a point nearer to a second site is reassigned to it under nearest-site membership',
+      () {
+        // Site sweep still claims p for a first (45m, within R of a, and b
+        // is 60m from a — out of range — so b seeds separately). But p sits
+        // only 15m from b: nearest-site membership reassigns it there,
+        // regardless of which site's sweep turn reached it first.
+        final points = [
+          _pt('a', east: 0, north: 0, score: 10),
+          _pt('b', east: 60, north: 0, score: 5),
+          _pt('p', east: 45, north: 0, score: 1),
+        ];
+        final clusters = _cluster(points, radiusMetres: 50);
+        expect(_seededBy(clusters, 'a').memberIds, ['a']);
+        expect(_seededBy(clusters, 'b').memberIds, ['b', 'p']);
+      },
+    );
 
     test('equal scores → the more-recent published_at seeds first', () {
       final points = [
@@ -267,35 +274,293 @@ void main() {
         expect(claimed.toSet(), points.map((p) => p.id).toSet());
         expect(claimed.length, points.length, reason: 'no point in two clusters');
 
-        final seedIds = clusters.map((c) => c.seed.id).toList();
         for (final c in clusters) {
-          // The seed is a member, and is listed first (highest-ranked member).
+          // The seed is the cell's leader: a member, and listed first
+          // (lowest-rank member — see the dedicated no-inversion tests
+          // below for the general property).
           expect(c.memberIds, contains(c.seed.id));
           expect(c.memberIds.first, c.seed.id);
           expect(c.count, c.memberIds.length);
 
-          for (final m in c.memberIds) {
-            if (m == c.seed.id) continue;
-            // Every non-seed member is within R of its seed.
-            expect(distById(c.seed.id, m, points), lessThanOrEqualTo(r + 1e-6));
-          }
-          // Spread is the farthest member distance.
+          // Spread is the farthest member distance from the leader.
           final maxMember = c.memberIds
               .map((m) => distById(c.seed.id, m, points))
               .fold<double>(0, max);
           expect(c.spread, closeTo(maxMember, 1e-6));
         }
 
-        // No two seeds are within R of each other → R/2-capped markers can't overlap.
-        for (var i = 0; i < seedIds.length; i++) {
-          for (var j = i + 1; j < seedIds.length; j++) {
-            expect(distById(seedIds[i], seedIds[j], points),
-                greaterThan(r - 1e-6),
-                reason: 'seeds ${seedIds[i]} and ${seedIds[j]} too close');
+        // What no longer holds under nearest-site membership, and is
+        // pinned elsewhere instead: "every member within R of its seed"
+        // and "no two seeds within R of each other" were properties of the
+        // *site* (guaranteed by the greedy separation/coverage sweep) —
+        // see the `selectSites` and site-relative-bounds groups below.
+        // The leader is not the site, so neither bound holds against
+        // `c.seed` here (plan §1.8 Q1: adjacent leaders can land within R
+        // of each other).
+      }
+    });
+  });
+
+  group('selectSites', () {
+    test('pins the exact site set for a hand-built fixture (seeding unchanged)', () {
+      // a claims p (40m, within 50m R); b sits 80m from a — out of reach —
+      // and is unclaimed when its turn comes, so it seeds separately. This
+      // is the exact site set the pre-split single-loop clusterer produced
+      // for this fixture.
+      final points = [
+        _pt('a', east: 0, north: 0, score: 10),
+        _pt('b', east: 80, north: 0, score: 5),
+        _pt('p', east: 40, north: 0, score: 1),
+      ];
+      final cols = _columns(points);
+      final index = buildClusterIndex(cols, _baseLat, _baseLng);
+      final order = buildRankOrder(cols, ClusterSort.score);
+      final sites = selectSites(index: index, rankOrder: order, radiusMetres: 50);
+      expect([for (final i in sites) cols.ids[i]], ['a', 'b']);
+    });
+
+    test('chain fixture: no chained absorption in the site sweep either', () {
+      final points = [
+        _pt('a', east: 0, north: 0, score: 10),
+        _pt('b', east: 40, north: 0, score: 5),
+        _pt('c', east: 80, north: 0, score: 1),
+      ];
+      final cols = _columns(points);
+      final index = buildClusterIndex(cols, _baseLat, _baseLng);
+      final order = buildRankOrder(cols, ClusterSort.score);
+      final sites = selectSites(index: index, rankOrder: order, radiusMetres: 50);
+      expect([for (final i in sites) cols.ids[i]], ['a', 'c']);
+    });
+
+    test(
+      'respects scope exactly as the old single-loop seeding did: '
+      'out-of-scope points can neither seed nor be claimed',
+      () {
+        final points = [
+          _pt('a', east: 0, north: 0, score: 5),
+          _pt('out', east: 10, north: 0, score: 100),
+          _pt('c', east: 10, north: 10, score: 1),
+        ];
+        final cols = _columns(points);
+        final index = buildClusterIndex(cols, _baseLat, _baseLng);
+        final order = buildRankOrder(cols, ClusterSort.score);
+        final aIdx = points.indexWhere((p) => p.id == 'a');
+        final cIdx = points.indexWhere((p) => p.id == 'c');
+        final sites = selectSites(
+          index: index,
+          rankOrder: order,
+          radiusMetres: 50,
+          scope: [aIdx, cIdx],
+        );
+        expect([for (final i in sites) cols.ids[i]], ['a']);
+      },
+    );
+
+    test('sites are pairwise more than R apart, across randomised trials', () {
+      final rng = Random(3);
+      for (var trial = 0; trial < 30; trial++) {
+        final n = rng.nextInt(60);
+        final points = List<_Row>.generate(
+          n,
+          (i) => _pt(
+            'p$i',
+            east: rng.nextDouble() * 600 - 300,
+            north: rng.nextDouble() * 600 - 300,
+            score: rng.nextInt(10),
+          ),
+        );
+        final cols = _columns(points);
+        const r = 80.0;
+        final index = buildClusterIndex(cols, _baseLat, _baseLng);
+        final order = buildRankOrder(cols, ClusterSort.score);
+        final sites = selectSites(index: index, rankOrder: order, radiusMetres: r);
+        for (var i = 0; i < sites.length; i++) {
+          for (var j = i + 1; j < sites.length; j++) {
+            final dx = index.coords[2 * sites[i]] - index.coords[2 * sites[j]];
+            final dy =
+                index.coords[2 * sites[i] + 1] - index.coords[2 * sites[j] + 1];
+            expect(
+              sqrt(dx * dx + dy * dy),
+              greaterThan(r - 1e-6),
+              reason: 'sites ${sites[i]} and ${sites[j]} too close',
+            );
           }
         }
       }
     });
+  });
+
+  group('A/B/C/D worked example (plan §1.5)', () {
+    test(
+      'nearest-site membership splits {A} and {B, C, D}, second cell led by B',
+      () {
+        final points = [
+          _pt('A', east: 0, north: 0, score: 50),
+          _pt('D', east: 30, north: 0, score: 10),
+          _pt('B', east: 40, north: 0, score: 40),
+          _pt('C', east: 50, north: 0, score: 30),
+        ];
+        final clusters = _cluster(points, radiusMetres: 45);
+
+        expect(clusters, hasLength(2));
+        expect(clusters.map((c) => c.seed.id).toList(), ['A', 'B']);
+        expect(_seededBy(clusters, 'A').memberIds, ['A']);
+        expect(_seededBy(clusters, 'A').count, 1);
+        // B outranks C and D (its co-members) and outranks the site C too —
+        // B, not C, is the marker for this cell.
+        expect(_seededBy(clusters, 'B').memberIds, ['B', 'C', 'D']);
+        expect(_seededBy(clusters, 'B').count, 3);
+      },
+    );
+  });
+
+  group('leader — no-inversion property', () {
+    test(
+      'leader is the min-rank member of every emitted cell, even when a '
+      'non-site member outranks its site',
+      () {
+        // Site sweep: Z (rank 0) claims Y (40m, within 45m R); X (50m from
+        // Z) is out of Z's reach and seeds separately. Sites = {Z, X}.
+        // Nearest-site: Y is 40m from Z but only 10m from X, so it lands in
+        // X's cell — where its score (60) outranks X's (50). The leader
+        // must be Y, not the site X.
+        final points = [
+          _pt('Z', east: 0, north: 0, score: 100),
+          _pt('Y', east: 40, north: 0, score: 60),
+          _pt('X', east: 50, north: 0, score: 50),
+        ];
+        final clusters = _cluster(points, radiusMetres: 45);
+
+        expect(clusters, hasLength(2));
+        expect(_seededBy(clusters, 'Z').memberIds, ['Z']);
+        final xCell = clusters.firstWhere((c) => c.memberIds.contains('X'));
+        expect(xCell.seed.id, 'Y');
+        expect(xCell.memberIds, ['Y', 'X']);
+      },
+    );
+
+    test('every emitted cell leader is its min-rank member, across randomised trials', () {
+      final rng = Random(9);
+      for (var trial = 0; trial < 20; trial++) {
+        final n = rng.nextInt(60) + 1;
+        final points = List<_Row>.generate(
+          n,
+          (i) => _pt(
+            'p$i',
+            east: rng.nextDouble() * 400 - 200,
+            north: rng.nextDouble() * 400 - 200,
+            score: rng.nextInt(10),
+          ),
+        );
+        final cols = _columns(points);
+        const r = 60.0;
+        final index = buildClusterIndex(cols, _baseLat, _baseLng);
+        final order = buildRankOrder(cols, ClusterSort.score);
+        final rows = greedyClusterRows(index: index, rankOrder: order, radiusMetres: r);
+        for (var c = 0; c < rows.seedRows.length; c++) {
+          final memberSlice = rows.memberRows.sublist(
+            rows.memberOffsets[c],
+            rows.memberOffsets[c + 1],
+          );
+          final minRankMember = memberSlice.reduce(
+            (a, b) => order.rank[a] < order.rank[b] ? a : b,
+          );
+          expect(
+            rows.seedRows[c],
+            minRankMember,
+            reason: 'cell $c leader must be its min-rank member',
+          );
+        }
+      }
+    });
+  });
+
+  group('greedyClusterRows — determinism', () {
+    test('identical input yields byte-identical ClusterRows', () {
+      final points = generateSyntheticNearPoints(n: 500, seed: 55);
+      final index = buildClusterIndex(points, _baseLat, _baseLng);
+      final order = buildRankOrder(points, ClusterSort.score);
+      final first = greedyClusterRows(index: index, rankOrder: order, radiusMetres: 60);
+      final second = greedyClusterRows(index: index, rankOrder: order, radiusMetres: 60);
+
+      expect(first.seedRows, second.seedRows);
+      expect(first.memberRows, second.memberRows);
+      expect(first.memberOffsets, second.memberOffsets);
+      expect(first.spreads, second.spreads);
+    });
+  });
+
+  group('assignToNearestSite / greedyClusterRows — site-relative bounds', () {
+    test('every member lies within R of its cluster\'s site, across randomised trials', () {
+      final rng = Random(21);
+      for (var trial = 0; trial < 20; trial++) {
+        final n = rng.nextInt(60);
+        final points = List<_Row>.generate(
+          n,
+          (i) => _pt(
+            'p$i',
+            east: rng.nextDouble() * 600 - 300,
+            north: rng.nextDouble() * 600 - 300,
+            score: rng.nextInt(10),
+          ),
+        );
+        final cols = _columns(points);
+        const r = 80.0;
+        final index = buildClusterIndex(cols, _baseLat, _baseLng);
+        final order = buildRankOrder(cols, ClusterSort.score);
+        final siteRows = selectSites(index: index, rankOrder: order, radiusMetres: r);
+        final rows = greedyClusterRows(index: index, rankOrder: order, radiusMetres: r);
+
+        expect(rows.seedRows.length, siteRows.length, reason: 'cell count == site count');
+        for (var c = 0; c < siteRows.length; c++) {
+          final siteIdx = siteRows[c];
+          final sx = index.coords[2 * siteIdx];
+          final sy = index.coords[2 * siteIdx + 1];
+          for (var j = rows.memberOffsets[c]; j < rows.memberOffsets[c + 1]; j++) {
+            final m = rows.memberRows[j];
+            final dx = index.coords[2 * m] - sx;
+            final dy = index.coords[2 * m + 1] - sy;
+            expect(sqrt(dx * dx + dy * dy), lessThanOrEqualTo(r + 1e-6));
+          }
+        }
+      }
+    });
+  });
+
+  group('greedyCluster — scoped nearest-site + leader', () {
+    test(
+      'nearest-site reassignment and leader selection apply within scope, '
+      'ignoring out-of-scope points',
+      () {
+        final points = [
+          _pt('a', east: 0, north: 0, score: 10),
+          _pt('b', east: 60, north: 0, score: 5),
+          _pt('p', east: 45, north: 0, score: 1),
+          _pt('out', east: 1000, north: 0, score: 100),
+        ];
+        final cols = _columns(points);
+        final index = buildClusterIndex(cols, _baseLat, _baseLng);
+        final order = buildRankOrder(cols, ClusterSort.score);
+        final aIdx = points.indexWhere((p) => p.id == 'a');
+        final bIdx = points.indexWhere((p) => p.id == 'b');
+        final pIdx = points.indexWhere((p) => p.id == 'p');
+
+        final clusters = greedyCluster(
+          points: cols,
+          index: index,
+          rankOrder: order,
+          radiusMetres: 50,
+          scope: [aIdx, bIdx, pIdx],
+        );
+
+        expect(clusters, hasLength(2));
+        expect(_seededBy(clusters, 'a').memberIds, ['a']);
+        // p (45m from a, 15m from b) is nearer b — reassigned under
+        // nearest-site, same as the unscoped case; 'out' never seeds or is
+        // claimed despite outranking everything.
+        expect(_seededBy(clusters, 'b').memberIds, ['b', 'p']);
+      },
+    );
   });
 
   group('greedyCluster — scoped', () {

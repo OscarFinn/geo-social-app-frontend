@@ -151,12 +151,18 @@ class ClusterErrorReply extends ClusterWorkerReply {
 /// `0` on a cache hit (the phase didn't run); [greedyMs] always reflects
 /// real work because the greedy pass itself is never cached — a request's
 /// radius or [ClusterRequest.scopeRows] can differ from the last call even
-/// when its index/rank inputs didn't.
+/// when its index/rank inputs didn't. [greedyMs] is the full two-sweep
+/// total (site selection + nearest-site assignment, see
+/// [greedyClusterRows]); [assignMs] isolates just the second sweep — site
+/// kd-tree build, nearest-site query, leader selection, and emit — so the
+/// nearest-site rework's added cost is visible apart from the (unchanged)
+/// site-selection sweep it's layered on top of.
 class ClusterTimings {
   const ClusterTimings({
     required this.projectTreeMs,
     required this.sortMs,
     required this.greedyMs,
+    required this.assignMs,
     required this.indexCacheHit,
     required this.rankCacheHit,
   });
@@ -164,6 +170,7 @@ class ClusterTimings {
   final double projectTreeMs;
   final double sortMs;
   final double greedyMs;
+  final double assignMs;
   final bool indexCacheHit;
   final bool rankCacheHit;
 }
@@ -305,14 +312,28 @@ class ClusterWorkerSession {
     }
     _rankOrders[request.sort] = rankOrder;
 
-    final greedyStopwatch = Stopwatch()..start();
-    final rows = greedyClusterRows(
+    // Timed as two separate calls rather than through the greedyClusterRows
+    // convenience wrapper, so assignMs measures only the second sweep while
+    // greedyMs (their sum) stays the same total the old single-call timing
+    // reported.
+    final selectStopwatch = Stopwatch()..start();
+    final siteRows = selectSites(
       index: index,
       rankOrder: rankOrder,
       radiusMetres: request.radiusMetres,
       scope: request.scopeRows,
     );
-    greedyStopwatch.stop();
+    selectStopwatch.stop();
+
+    final assignStopwatch = Stopwatch()..start();
+    final rows = assignToNearestSite(
+      index: index,
+      rankOrder: rankOrder,
+      siteRows: siteRows,
+      radiusMetres: request.radiusMetres,
+      scope: request.scopeRows,
+    );
+    assignStopwatch.stop();
 
     return ClusterReply(
       requestId: request.requestId,
@@ -321,7 +342,10 @@ class ClusterWorkerSession {
       timings: ClusterTimings(
         projectTreeMs: indexStopwatch.elapsedMicroseconds / 1000,
         sortMs: sortStopwatch.elapsedMicroseconds / 1000,
-        greedyMs: greedyStopwatch.elapsedMicroseconds / 1000,
+        greedyMs: (selectStopwatch.elapsedMicroseconds +
+                assignStopwatch.elapsedMicroseconds) /
+            1000,
+        assignMs: assignStopwatch.elapsedMicroseconds / 1000,
         indexCacheHit: indexCacheHit,
         rankCacheHit: rankCacheHit,
       ),

@@ -125,11 +125,169 @@ RankOrder buildRankOrderTyped({
   });
 }
 
-/// Greedy pass over a pre-built [index] and [rankOrder], emitting row
-/// indices rather than materialized [MarkerCluster]s — the split that lets
-/// a clustering worker run the sweep without ever touching
-/// [NearPointColumns] (and its non-isolate-crossable `List<String>` ids
-/// beyond what [rankOrder] already captured).
+/// Selects the greedy **site** set: walking [rankOrder] highest-ranked
+/// first, each still-unclaimed in-scope point becomes a site and claims
+/// every unclaimed in-scope point within [radiusMetres] of itself (no
+/// chained absorption) — the sweep the single-pass clusterer used to pick
+/// its seeds, kept as its own unit so the site set can be pinned
+/// byte-identical to that behaviour. Discards the sweep's provisional
+/// member grouping; only [assignToNearestSite] turns sites into cells.
+///
+/// Two properties fall out of this sweep and nothing else needs to build
+/// them separately: sites end up pairwise more than [radiusMetres] apart (a
+/// site claims everything within R, so no later point inside that disc can
+/// itself become a site), and every in-scope point ends up within R of some
+/// site (a point within R of no existing site would itself have become
+/// one). Coverage is what makes nearest-site assignment always defined.
+///
+/// [scope] narrows the sweep to a subset of point indices — out-of-scope
+/// points can neither seed nor be claimed — exactly as [greedyClusterRows]'s
+/// own [scope] does. `null` (the default) sweeps the whole set.
+///
+/// Callers must ensure [index] and [rankOrder] were built from the same
+/// point set.
+Int32List selectSites({
+  required ClusterIndex index,
+  required RankOrder rankOrder,
+  required double radiusMetres,
+  List<int>? scope,
+}) {
+  return span('cluster.selectSites', () {
+    final n = index.coords.length ~/ 2;
+    // Scoped: claimed starts all-true (nothing seeds/absorbs) then scope
+    // indices are opened up — so claimed keeps meaning exactly "claimed
+    // during this sweep" rather than doubling as an out-of-scope marker.
+    final claimed = List<bool>.filled(n, scope != null);
+    if (scope != null) {
+      for (final i in scope) {
+        claimed[i] = false;
+      }
+    }
+
+    final siteRows = <int>[];
+    for (final seedIdx in rankOrder.order) {
+      if (claimed[seedIdx]) continue;
+      final sx = index.coords[2 * seedIdx];
+      final sy = index.coords[2 * seedIdx + 1];
+
+      final members = index.tree.within(sx, sy, radiusMetres, claimed);
+      for (final idx in members) {
+        claimed[idx] = true;
+      }
+      siteRows.add(seedIdx);
+    }
+    return Int32List.fromList(siteRows);
+  });
+}
+
+/// Assigns every in-scope point to its nearest [siteRows] site and emits
+/// the resulting cells — the second of [greedyClusterRows]'s two sweeps.
+///
+/// Builds a compact kd-tree over just the site coordinates, then for each
+/// in-scope point queries sites within [radiusMetres] and keeps the closest
+/// by squared distance, tie-broken by the site's own rank position
+/// ([RankOrder.rank] is already a total order, so no separate id tiebreak is
+/// needed). [selectSites]'s coverage guarantee means every in-scope point
+/// has at least one candidate; a point with none indicates [siteRows] and
+/// [scope] weren't built from the same sweep as this call.
+///
+/// Groups points by assigned site, emitting cells in site-discovery (rank)
+/// order. Within a cell, the emitted seed is the **leader** — the member
+/// with the lowest rank, which can be a different point from the site
+/// itself when a higher-ranked point elsewhere lands in this cell by
+/// proximity — and [ClusterRows.spreads] measures leader-to-farthest-member
+/// distance (not site-to-member).
+///
+/// [scope] must be the same scope [siteRows] was selected under.
+ClusterRows assignToNearestSite({
+  required ClusterIndex index,
+  required RankOrder rankOrder,
+  required Int32List siteRows,
+  required double radiusMetres,
+  List<int>? scope,
+}) {
+  return span('cluster.assign', () {
+    final s = siteRows.length;
+    final siteCoords = Float64List(s * 2);
+    for (var i = 0; i < s; i++) {
+      siteCoords[2 * i] = index.coords[2 * siteRows[i]];
+      siteCoords[2 * i + 1] = index.coords[2 * siteRows[i] + 1];
+    }
+    final siteTree = KdTree(siteCoords);
+
+    final buckets = List.generate(s, (_) => <int>[]);
+    final n = index.coords.length ~/ 2;
+    final points = scope ?? List<int>.generate(n, (i) => i);
+    for (final p in points) {
+      final px = index.coords[2 * p];
+      final py = index.coords[2 * p + 1];
+      final candidates = siteTree.within(px, py, radiusMetres);
+      assert(
+        candidates.isNotEmpty,
+        'point $p has no site within radiusMetres — siteRows/scope must '
+        'come from selectSites over the same sweep',
+      );
+
+      var bestSlot = -1;
+      var bestDSq = double.infinity;
+      var bestRank = 0;
+      for (final slot in candidates) {
+        final dx = siteCoords[2 * slot] - px;
+        final dy = siteCoords[2 * slot + 1] - py;
+        final dSq = dx * dx + dy * dy;
+        final rank = rankOrder.rank[siteRows[slot]];
+        if (bestSlot == -1 || dSq < bestDSq || (dSq == bestDSq && rank < bestRank)) {
+          bestSlot = slot;
+          bestDSq = dSq;
+          bestRank = rank;
+        }
+      }
+      buckets[bestSlot].add(p);
+    }
+
+    final seedRows = <int>[];
+    final memberRows = <int>[];
+    final memberOffsets = <int>[0];
+    final spreads = <double>[];
+
+    for (var slot = 0; slot < s; slot++) {
+      final members = buckets[slot]
+        ..sort((a, b) => rankOrder.rank[a].compareTo(rankOrder.rank[b]));
+      final leader = members.first;
+      final lx = index.coords[2 * leader];
+      final ly = index.coords[2 * leader + 1];
+
+      var maxSq = 0.0;
+      for (final idx in members) {
+        final dx = index.coords[2 * idx] - lx;
+        final dy = index.coords[2 * idx + 1] - ly;
+        final dSq = dx * dx + dy * dy;
+        if (dSq > maxSq) maxSq = dSq;
+      }
+
+      seedRows.add(leader);
+      memberRows.addAll(members);
+      memberOffsets.add(memberRows.length);
+      spreads.add(maxSq == 0 ? 0 : sqrt(maxSq));
+    }
+
+    return ClusterRows(
+      seedRows: Int32List.fromList(seedRows),
+      memberRows: Int32List.fromList(memberRows),
+      memberOffsets: Int32List.fromList(memberOffsets),
+      spreads: Float64List.fromList(spreads),
+    );
+  });
+}
+
+/// Rank-seeded greedy site selection ([selectSites]) followed by
+/// nearest-site assignment ([assignToNearestSite]) — the full two-sweep
+/// pass, emitting row indices rather than materialized [MarkerCluster]s.
+/// The split lets a clustering worker time the two sweeps separately (see
+/// `ClusterTimings.assignMs`) while this combined entry point still runs
+/// the whole pass without ever touching [NearPointColumns] (and its
+/// non-isolate-crossable `List<String>` ids beyond what [rankOrder] already
+/// captured).
 ///
 /// [scope] narrows the sweep to a subset of point indices — out-of-scope
 /// points can neither seed nor be absorbed, letting one shared [index]/tree
@@ -146,52 +304,18 @@ ClusterRows greedyClusterRows({
   List<int>? scope,
 }) {
   return span('cluster.greedy', () {
-    final n = index.coords.length ~/ 2;
-    // Scoped: claimed starts all-true (nothing seeds/absorbs) then scope
-    // indices are opened up — so claimed keeps meaning exactly "claimed
-    // during this sweep" rather than doubling as an out-of-scope marker.
-    final claimed = List<bool>.filled(n, scope != null);
-    if (scope != null) {
-      for (final i in scope) {
-        claimed[i] = false;
-      }
-    }
-
-    final seedRows = <int>[];
-    final memberRows = <int>[];
-    final memberOffsets = <int>[0];
-    final spreads = <double>[];
-
-    for (final seedIdx in rankOrder.order) {
-      if (claimed[seedIdx]) continue;
-      final sx = index.coords[2 * seedIdx];
-      final sy = index.coords[2 * seedIdx + 1];
-
-      final members = index.tree.within(sx, sy, radiusMetres, claimed);
-      for (final idx in members) {
-        claimed[idx] = true;
-      }
-      members.sort((a, b) => rankOrder.rank[a].compareTo(rankOrder.rank[b]));
-
-      var maxSq = 0.0;
-      for (final idx in members) {
-        final dx = index.coords[2 * idx] - sx;
-        final dy = index.coords[2 * idx + 1] - sy;
-        final dSq = dx * dx + dy * dy;
-        if (dSq > maxSq) maxSq = dSq;
-      }
-
-      seedRows.add(seedIdx);
-      memberRows.addAll(members);
-      memberOffsets.add(memberRows.length);
-      spreads.add(maxSq == 0 ? 0 : sqrt(maxSq));
-    }
-
-    return ClusterRows(
-      seedRows: Int32List.fromList(seedRows),
-      memberRows: Int32List.fromList(memberRows),
-      memberOffsets: Int32List.fromList(memberOffsets),
-      spreads: Float64List.fromList(spreads),
+    final siteRows = selectSites(
+      index: index,
+      rankOrder: rankOrder,
+      radiusMetres: radiusMetres,
+      scope: scope,
+    );
+    return assignToNearestSite(
+      index: index,
+      rankOrder: rankOrder,
+      siteRows: siteRows,
+      radiusMetres: radiusMetres,
+      scope: scope,
     );
   });
 }
