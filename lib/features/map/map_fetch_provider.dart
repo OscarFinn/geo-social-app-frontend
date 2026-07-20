@@ -198,14 +198,15 @@ class MapNotifier extends Notifier<MapState> {
       return;
     }
 
-    final filtered = _filterToDisc(state.near, position);
-
     if (dist > kMovementThresholdMetres) {
-      if (!identical(filtered, state.near)) {
-        _set(state.copyWith(near: filtered));
-      }
       _deltaSweep(position, lastFetch);
-    } else if (!identical(filtered, state.near)) {
+      return;
+    }
+
+    // A sub-threshold move fires no sweep, so it can't ride a sweep's own
+    // start-filter — trim the trailing edge immediately instead.
+    final filtered = _filterToDisc(state.near, position);
+    if (!identical(filtered, state.near)) {
       _set(state.copyWith(near: filtered));
     }
   }
@@ -243,7 +244,19 @@ class MapNotifier extends Notifier<MapState> {
     // triggered when lastFetchPosition is non-null — always has a cursor.
     final since = isDelta ? _since! : null;
 
-    _set(state.copyWith(isSweeping: true, sweepPosition: position));
+    // Evicted here, once per sweep, ahead of the first band's await: a full
+    // sweep's per-band ring-replace only reaches points inside some band's
+    // own annulus, so a point past every band (the old city after a
+    // teleport) would otherwise survive indefinitely. filterWhere returns
+    // the same instance when nothing's out of range, so an in-disc sweep
+    // leaves near untouched and never needlessly clears the cluster memo.
+    _set(
+      state.copyWith(
+        isSweeping: true,
+        sweepPosition: position,
+        near: _filterToDisc(state.near, position),
+      ),
+    );
 
     var inner = 0.0;
     int? firstBaseTime;
@@ -340,9 +353,6 @@ class MapNotifier extends Notifier<MapState> {
 
           if (isDelta) {
             _applyDeltaBand(band);
-            if (bandIndex == 0) {
-              _set(state.copyWith(near: _filterToDisc(state.near, position)));
-            }
           } else {
             _applyFullBand(
               centre: position,
