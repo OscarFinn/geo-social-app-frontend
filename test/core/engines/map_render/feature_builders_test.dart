@@ -1,0 +1,108 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
+import 'package:geo_social/core/engines/map_render/feature_builders.dart';
+import 'package:geo_social/core/models/near_point.dart';
+import 'package:geo_social/core/models/post_type.dart';
+import 'package:geo_social/core/models/visibility.dart';
+
+NearPoint _seed(String id) => NearPoint(
+      id: id,
+      lat: 51.5,
+      lng: -0.1,
+      score: 0,
+      publishedAt: DateTime.utc(2026, 1, 1),
+      visibility: Visibility.public,
+      isFriend: false,
+      isOwn: false,
+      postType: PostType.textOnly,
+    );
+
+const _kTriangleHull = [
+  (lat: 51.0, lng: -0.1),
+  (lat: 51.1, lng: -0.1),
+  (lat: 51.1, lng: 0.0),
+];
+
+MarkerCluster _cluster(
+  String id, {
+  int count = 1,
+  double spread = 0,
+  List<({double lat, double lng})> hull = const [],
+  ({double lat, double lng}) centroid = const (lat: 52.0, lng: -0.2),
+}) =>
+    MarkerCluster(
+      seed: _seed(id),
+      count: count,
+      radiusMetres: 100,
+      spread: spread,
+      memberIds: [id],
+      hull: hull,
+      centroid: centroid,
+    );
+
+void main() {
+  group('clusterFeature', () {
+    test('geometry is the centroid, not the seed', () {
+      final c = _cluster('a', centroid: const (lat: 52.0, lng: -0.2));
+      final f = clusterFeature(c, 51.5);
+      expect(f['geometry'], {
+        'type': 'Point',
+        'coordinates': [-0.2, 52.0],
+      });
+    });
+
+    test('hulled is true when the cluster carries a hull', () {
+      final c = _cluster('a', hull: _kTriangleHull);
+      final f = clusterFeature(c, 51.5);
+      expect(f['properties']['hulled'], isTrue);
+    });
+
+    test('hulled is false for a degenerate/fallback cluster', () {
+      final c = _cluster('a');
+      final f = clusterFeature(c, 51.5);
+      expect(f['properties']['hulled'], isFalse);
+    });
+
+    test('count, postType, hl and id are preserved unchanged', () {
+      final c = _cluster('a', count: 3);
+      final f = clusterFeature(c, 51.5, highlightIds: {'a'});
+      expect(f['id'], 'a');
+      expect(f['properties']['count'], '3');
+      expect(f['properties']['postType'], 'text_only');
+      expect(f['properties']['hl'], hlInList);
+    });
+  });
+
+  group('clusterHullFeature', () {
+    test('emits a closed Polygon ring from the hull, vertex order preserved', () {
+      final c = _cluster('a', hull: _kTriangleHull);
+      final f = clusterHullFeature(c);
+      expect(f['geometry']['type'], 'Polygon');
+      final ring = (f['geometry']['coordinates'] as List).first as List;
+      expect(ring, [
+        [-0.1, 51.0],
+        [-0.1, 51.1],
+        [0.0, 51.1],
+        [-0.1, 51.0], // closed — first vertex repeated
+      ]);
+    });
+
+    test('id is the seed id', () {
+      final c = _cluster('xyz', hull: _kTriangleHull);
+      expect(clusterHullFeature(c)['id'], 'xyz');
+    });
+
+    test('hl reflects primary/highlight state', () {
+      final c = _cluster('a', hull: _kTriangleHull);
+      expect(clusterHullFeature(c)['properties']['hl'], hlDefault);
+      expect(
+        clusterHullFeature(c, highlightIds: {'a'})['properties']['hl'],
+        hlInList,
+      );
+      expect(
+        clusterHullFeature(c, primaryId: 'a')['properties']['hl'],
+        hlPrimary,
+      );
+    });
+  });
+}

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:geo_social/core/observability/instrumentation.dart';
 import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/engines/clustering/cluster_rows.dart';
+import 'package:geo_social/core/engines/clustering/convex_hull.dart';
 import 'package:geo_social/core/engines/clustering/kd_tree.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/clustering/projection.dart';
@@ -198,6 +199,12 @@ Int32List selectSites({
 /// proximity — and [ClusterRows.spreads] measures leader-to-farthest-member
 /// distance (not site-to-member).
 ///
+/// Also computes each cell's convex hull and marker-label centroid: a
+/// non-degenerate hull (≥ 3 non-collinear members) gets its true area
+/// centroid ([polygonCentroid]); a degenerate cell (too few members, or
+/// fully collinear) has no drawable hull, so the centroid falls back to the
+/// plain mean of member points instead.
+///
 /// [scope] must be the same scope [siteRows] was selected under.
 ClusterRows assignToNearestSite({
   required ClusterIndex index,
@@ -240,6 +247,11 @@ ClusterRows assignToNearestSite({
     final memberRows = <int>[];
     final memberOffsets = <int>[0];
     final spreads = <double>[];
+    final hullLats = <double>[];
+    final hullLngs = <double>[];
+    final hullOffsets = <int>[0];
+    final centroidLats = <double>[];
+    final centroidLngs = <double>[];
 
     for (var slot = 0; slot < s; slot++) {
       final members = buckets[slot]
@@ -249,12 +261,42 @@ ClusterRows assignToNearestSite({
       final ly = index.coords[2 * leader + 1];
 
       var maxSq = 0.0;
+      final memberPts = <Point<double>>[];
       for (final idx in members) {
-        final dx = index.coords[2 * idx] - lx;
-        final dy = index.coords[2 * idx + 1] - ly;
+        final mx = index.coords[2 * idx];
+        final my = index.coords[2 * idx + 1];
+        memberPts.add(Point<double>(mx, my));
+        final dx = mx - lx;
+        final dy = my - ly;
         final dSq = dx * dx + dy * dy;
         if (dSq > maxSq) maxSq = dSq;
       }
+
+      final hull = convexHull(memberPts);
+      Point<double> centroidProj;
+      if (hull.length >= 3) {
+        centroidProj = polygonCentroid(hull);
+        for (final v in hull) {
+          final ll = index.projection.unproject(v.x, v.y);
+          hullLats.add(ll.lat);
+          hullLngs.add(ll.lng);
+        }
+      } else {
+        // Too few members, or fully collinear — no polygon area to take a
+        // centroid of. Fall back to the plain mean of every member point
+        // (not just the hull's, which for a collinear run is only the two
+        // extreme endpoints).
+        var sumX = 0.0, sumY = 0.0;
+        for (final p in memberPts) {
+          sumX += p.x;
+          sumY += p.y;
+        }
+        centroidProj = Point<double>(sumX / memberPts.length, sumY / memberPts.length);
+      }
+      hullOffsets.add(hullLats.length);
+      final centroidLL = index.projection.unproject(centroidProj.x, centroidProj.y);
+      centroidLats.add(centroidLL.lat);
+      centroidLngs.add(centroidLL.lng);
 
       seedRows.add(leader);
       memberRows.addAll(members);
@@ -267,6 +309,11 @@ ClusterRows assignToNearestSite({
       memberRows: Int32List.fromList(memberRows),
       memberOffsets: Int32List.fromList(memberOffsets),
       spreads: Float64List.fromList(spreads),
+      hullLats: Float64List.fromList(hullLats),
+      hullLngs: Float64List.fromList(hullLngs),
+      hullOffsets: Int32List.fromList(hullOffsets),
+      centroidLats: Float64List.fromList(centroidLats),
+      centroidLngs: Float64List.fromList(centroidLngs),
     );
   });
 }

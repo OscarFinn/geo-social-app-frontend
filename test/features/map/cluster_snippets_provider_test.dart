@@ -48,6 +48,8 @@ MarkerCluster _cluster(String seedId) => MarkerCluster(
       radiusMetres: 50,
       spread: 0,
       memberIds: [seedId],
+      hull: const [],
+      centroid: const (lat: 51.5, lng: -0.1),
     );
 
 // Extends the real notifier type so overrideWith type-checks, but skips its

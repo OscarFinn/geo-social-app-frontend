@@ -88,4 +88,41 @@ void main() {
       });
     });
   });
+
+  group('polygonCentroid', () {
+    test('a unit square → its centre', () {
+      final square = [
+        const Point(0.0, 0.0),
+        const Point(1.0, 0.0),
+        const Point(1.0, 1.0),
+        const Point(0.0, 1.0),
+      ];
+      final c = polygonCentroid(square);
+      expect(c.x, closeTo(0.5, 1e-9));
+      expect(c.y, closeTo(0.5, 1e-9));
+    });
+
+    test('a triangle → the mean of its three vertices', () {
+      final triangle = [
+        const Point(0.0, 0.0),
+        const Point(4.0, 0.0),
+        const Point(0.0, 3.0),
+      ];
+      final c = polygonCentroid(triangle);
+      expect(c.x, closeTo((0.0 + 4.0 + 0.0) / 3, 1e-9));
+      expect(c.y, closeTo((0.0 + 0.0 + 3.0) / 3, 1e-9));
+    });
+
+    test('an axis-offset rectangle → its known centre', () {
+      final rect = [
+        const Point(10.0, 20.0),
+        const Point(16.0, 20.0),
+        const Point(16.0, 24.0),
+        const Point(10.0, 24.0),
+      ];
+      final c = polygonCentroid(rect);
+      expect(c.x, closeTo(13.0, 1e-9));
+      expect(c.y, closeTo(22.0, 1e-9));
+    });
+  });
 }

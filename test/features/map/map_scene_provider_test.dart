@@ -54,6 +54,8 @@ MarkerCluster _cluster(String id) => MarkerCluster(
       radiusMetres: 100,
       spread: 0,
       memberIds: [id],
+      hull: const [],
+      centroid: const (lat: 51.5, lng: -0.1),
     );
 
 FarCell _farCell(String id, {double lat = 51.5, double lng = -0.1}) => FarCell(

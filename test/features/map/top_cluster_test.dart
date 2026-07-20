@@ -26,6 +26,8 @@ MarkerCluster _cluster(NearPoint seed) => MarkerCluster(
       radiusMetres: 100,
       spread: 0,
       memberIds: [seed.id],
+      hull: const [],
+      centroid: (lat: seed.lat, lng: seed.lng),
     );
 
 MarkerCluster _clusterN(String id, int count) => MarkerCluster(
@@ -34,6 +36,8 @@ MarkerCluster _clusterN(String id, int count) => MarkerCluster(
       radiusMetres: 100,
       spread: 0,
       memberIds: [for (var i = 0; i < count; i++) '$id-$i'],
+      hull: const [],
+      centroid: const (lat: 51.5, lng: -0.1),
     );
 
 void main() {

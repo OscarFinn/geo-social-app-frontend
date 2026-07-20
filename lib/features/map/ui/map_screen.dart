@@ -9,15 +9,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
-import 'package:geo_social/core/engines/clustering/convex_hull.dart';
-import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
-import 'package:geo_social/core/engines/clustering/projection.dart';
 import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
 import 'package:geo_social/core/engines/map_render/map_scene_renderer.dart';
 import 'package:geo_social/core/engines/map_render/radius_expression.dart';
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
 import 'package:geo_social/core/models/near_point.dart';
-import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
@@ -81,26 +77,6 @@ const _kDrillFitFloorMetres = 20.0;
 // on-screen and tappable during drill exploration, instead of the camera
 // slamming in on a tight cluster with no way back to its siblings.
 const _kDrillFitZoomEnabled = false;
-
-// Debug-only: draws each live/ghost cluster's true member-hull footprint as
-// a translucent fill beneath the marker layers, so gerrymandered shapes are
-// visible under any clustering system (keyed on memberIds, not seed
-// position). Off unless the harness passes --dart-define=DEBUG_HULLS=true.
-const kDebugClusterHulls = bool.fromEnvironment('DEBUG_HULLS');
-
-// Per-cluster colour cycle for the debug hull overlay, indexed by cluster
-// position so adjacent cells stay visually distinct. Opaque here: the fill
-// layer drops it to translucent via fillOpacity while the outline layer uses
-// it at full strength for a hard boundary edge. Collapse to a single-entry
-// list for one flat colour.
-const _kDebugHullColors = [
-  'rgb(224, 92, 92)',
-  'rgb(74, 144, 226)',
-  'rgb(80, 200, 120)',
-  'rgb(240, 200, 80)',
-  'rgb(155, 89, 182)',
-  'rgb(64, 200, 200)',
-];
 
 // Injectable seam so tests can supply a fixed location without a plugin.
 typedef GetCurrentPositionFn = Future<Position> Function();
@@ -415,7 +391,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   ) {
     if (ref.read(createPostProvider).active) return;
 
-    if (layerId == kClustersLayer) {
+    if (layerId == kClustersLayer || layerId == kClusterHullLayer) {
       final cluster = ref
           .read(clustersProvider)
           .where((c) => c.seed.id == id)
@@ -448,7 +424,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               ),
             );
       }
-    } else if (layerId == kGhostClustersLayer) {
+    } else if (layerId == kGhostClustersLayer || layerId == kGhostClusterHullLayer) {
       final levels = ref.read(drillGhostsProvider);
       if (levels.isEmpty) return;
       final ghost =
@@ -656,6 +632,24 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         enableInteraction: false,
       );
 
+      await c.addGeoJsonSource(kGhostClusterHullSource, empty);
+      // Ghost hull layers first, then the ghost circle, then the live hull
+      // layers, then the live circle — the whole ghost stratum stays beneath
+      // the whole live stratum (style paint order == call order). Dimmed like
+      // the ghost circle: interactive fill (a tap transfers the drill root),
+      // flat neutral outline — ghosts carry no `hl`, so no highlight match.
+      await c.addFillLayer(
+        kGhostClusterHullSource,
+        kGhostClusterHullLayer,
+        const FillLayerProperties(fillColor: '#111111', fillOpacity: 0.10),
+      );
+      await c.addLineLayer(
+        kGhostClusterHullSource,
+        kGhostClusterHullOutlineLayer,
+        const LineLayerProperties(lineColor: '#666666', lineWidth: 2.0),
+        enableInteraction: false,
+      );
+
       await c.addGeoJsonSource(kGhostClustersSource, empty);
       // Added before the live clusters layer so it paints underneath — the
       // scoped-out context a drill leaves visible. Interactive (a tap
@@ -674,35 +668,43 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           circlePitchAlignment: 'map',
           circlePitchScale: 'map',
         ),
+        // Fallback-only: a hulled ghost cell's tap target is its hull fill,
+        // not this circle (mirrors kClustersLayer's own filter below).
+        filter: [
+          '!',
+          ['get', 'hulled'],
+        ],
       );
 
-      if (kDebugClusterHulls) {
-        await c.addGeoJsonSource(kClusterHullSource, empty);
-        // Added before the live clusters layer (same insert-before-via-
-        // call-order convention as kFarLayer/kGhostClustersLayer above), so
-        // both hull layers paint below kClustersLayer — the true member-hull
-        // footprint sits under the marker layers instead of over them.
-        await c.addFillLayer(
-          kClusterHullSource,
-          kClusterHullLayer,
-          FillLayerProperties(
-            fillColor: [Expressions.get, 'color'],
-            fillOpacity: 0.25,
-          ),
-          enableInteraction: false,
-        );
-        // A hard, full-strength outline over the translucent fill so cell
-        // boundaries read clearly where neighbouring hulls meet.
-        await c.addLineLayer(
-          kClusterHullSource,
-          kClusterHullOutlineLayer,
-          LineLayerProperties(
-            lineColor: [Expressions.get, 'color'],
-            lineWidth: 2.0,
-          ),
-          enableInteraction: false,
-        );
-      }
+      await c.addGeoJsonSource(kClusterHullSource, empty);
+      // Added before the live clusters layer (same insert-before-via-
+      // call-order convention as kFarLayer/kGhostClustersLayer above), so
+      // both hull layers paint below kClustersLayer — the marker itself
+      // sits on top of its own hull fill, not the other way round.
+      await c.addFillLayer(
+        kClusterHullSource,
+        kClusterHullLayer,
+        const FillLayerProperties(fillColor: '#111111', fillOpacity: 0.18),
+      );
+      // A hard outline over the translucent fill, coloured like the circle so
+      // the in-list/primary highlight survives on hulled cells.
+      await c.addLineLayer(
+        kClusterHullSource,
+        kClusterHullOutlineLayer,
+        LineLayerProperties(
+          lineWidth: 2.0,
+          lineColor: [
+            Expressions.match,
+            [Expressions.get, 'hl'],
+            2,
+            '#E05C5C',
+            1,
+            '#666666',
+            '#111111',
+          ],
+        ),
+        enableInteraction: false,
+      );
 
       await c.addGeoJsonSource(kClustersSource, empty);
       // Smooth GPU circles laid flat on the map plane (pitch-alignment: map),
@@ -724,6 +726,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           circlePitchAlignment: 'map',
           circlePitchScale: 'map',
         ),
+        // Fallback-only: a hulled cell's tap target and paint are its hull
+        // fill (kClusterHullLayer), not this circle.
+        filter: [
+          '!',
+          ['get', 'hulled'],
+        ],
       );
       await c.addSymbolLayer(
         kClustersSource,
@@ -792,7 +800,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         setState(() => _styleLoaded = true);
         final scene = ref.read(mapSceneProvider);
         _renderer?.apply(scene);
-        if (kDebugClusterHulls) _updateClusterHulls(scene);
         // Centre on the user if location arrived before the style finished loading.
         if (!_hasCentredOnUser) {
           final pos = ref.read(locationProvider).value;
@@ -810,43 +817,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     } catch (e, st) {
       debugPrint('[STYLE] ERROR: $e\n$st');
     }
-  }
-
-  // Debug hull overlay only (kDebugClusterHulls): rebuilds kClusterHullSource
-  // from [scene]'s live clusters and ghost stratum, straight on the
-  // controller — kept off the MapSceneRenderer/MapScene path so the whole
-  // overlay can be deleted by removing this method, its call sites, and the
-  // flag. Correctness over speed: rebuilds the id→row map every call.
-  void _updateClusterHulls(MapScene scene) {
-    final near = ref.read(mapDataProvider).near;
-    final sweep = ref.read(mapDataProvider).sweepPosition;
-    if (sweep == null || near.isEmpty) {
-      _controller?.setGeoJsonSource(kClusterHullSource, {
-        'type': 'FeatureCollection',
-        'features': <Map<String, dynamic>>[],
-      });
-      return;
-    }
-    final rowForId = <String, int>{
-      for (var i = 0; i < near.ids.length; i++) near.ids[i]: i,
-    };
-    final projection = LocalProjection(sweep.latitude, sweep.longitude);
-    final features = <Map<String, dynamic>>[];
-    var index = 0;
-    for (final c in scene.clusters) {
-      final f = _clusterHullFeature(c, index, rowForId, near, projection);
-      if (f != null) features.add(f);
-      index++;
-    }
-    for (final c in scene.ghostClusters) {
-      final f = _clusterHullFeature(c, index, rowForId, near, projection);
-      if (f != null) features.add(f);
-      index++;
-    }
-    _controller?.setGeoJsonSource(kClusterHullSource, {
-      'type': 'FeatureCollection',
-      'features': features,
-    });
   }
 
   // ── Camera ─────────────────────────────────────────────────────────────────
@@ -1286,7 +1256,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     ref.listen(mapSceneProvider, (_, scene) {
       if (!_styleLoaded) return;
       _renderer?.apply(scene);
-      if (kDebugClusterHulls) _updateClusterHulls(scene);
     });
 
     ref.listen(mapDirectorProvider, (prev, director) {
@@ -1860,49 +1829,6 @@ class _ControllerGeoJsonSink implements GeoJsonSink {
   @override
   Future<void> setGeoJson(String sourceId, Map<String, dynamic> fc) =>
       _controller.setGeoJsonSource(sourceId, fc);
-}
-
-// ── Debug hull overlay (kDebugClusterHulls) ─────────────────────────────────
-
-/// Builds a GeoJSON Polygon feature from [cluster]'s member hull, or null if
-/// fewer than 3 members resolve to a row in [near] (via [rowForId]) or the
-/// resolved points turn out collinear — a degenerate hull can't fill.
-/// [colorIndex] picks this feature's colour from [_kDebugHullColors].
-Map<String, dynamic>? _clusterHullFeature(
-  MarkerCluster cluster,
-  int colorIndex,
-  Map<String, int> rowForId,
-  NearPointColumns near,
-  LocalProjection projection,
-) {
-  final points = <Point<double>>[];
-  for (final id in cluster.memberIds) {
-    final row = rowForId[id];
-    if (row == null) continue;
-    points.add(projection.project(near.lats[row], near.lngs[row]));
-  }
-  if (points.length < 3) return null;
-
-  final hull = convexHull(points);
-  if (hull.length < 3) return null;
-
-  final ring = <List<double>>[];
-  for (final p in hull) {
-    final ll = projection.unproject(p.x, p.y);
-    ring.add([ll.lng, ll.lat]);
-  }
-  ring.add(ring.first); // GeoJSON polygon rings must close.
-
-  return {
-    'type': 'Feature',
-    'geometry': {
-      'type': 'Polygon',
-      'coordinates': [ring],
-    },
-    'properties': {
-      'color': _kDebugHullColors[colorIndex % _kDebugHullColors.length],
-    },
-  };
 }
 
 // ── Test seam ─────────────────────────────────────────────────────────────

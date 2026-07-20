@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/clustering/cluster_rows.dart';
+import 'package:geo_social/core/engines/clustering/convex_hull.dart';
 import 'package:geo_social/core/engines/clustering/greedy_clusterer.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/clustering/projection.dart';
@@ -75,6 +76,45 @@ List<MarkerCluster> _cluster(
 
 MarkerCluster _seededBy(List<MarkerCluster> clusters, String id) =>
     clusters.firstWhere((c) => c.seed.id == id);
+
+/// True when every consecutive vertex triple in [ring] is a strict left turn
+/// — a convex polygon in CCW order with no collinear or duplicate vertices,
+/// which is exactly what `convexHull` guarantees for a real (≥3-vertex) hull.
+bool _isConvexCcw(List<Point<double>> ring) {
+  for (var i = 0; i < ring.length; i++) {
+    final a = ring[i];
+    final b = ring[(i + 1) % ring.length];
+    final c = ring[(i + 2) % ring.length];
+    final cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    if (cross <= 0) return false;
+  }
+  return true;
+}
+
+/// True when [p] lies inside or exactly on the boundary of the convex, CCW
+/// polygon [hull] — small epsilon to absorb the lat/lng round-trip's float
+/// error.
+bool _insideOrOnConvexHull(Point<double> p, List<Point<double>> hull) {
+  for (var i = 0; i < hull.length; i++) {
+    final a = hull[i];
+    final b = hull[(i + 1) % hull.length];
+    final cross = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+    if (cross < -1e-6) return false;
+  }
+  return true;
+}
+
+/// True when [p] lies strictly inside the convex, CCW polygon [hull] — on
+/// the boundary or outside both return false.
+bool _strictlyInsideConvexHull(Point<double> p, List<Point<double>> hull) {
+  for (var i = 0; i < hull.length; i++) {
+    final a = hull[i];
+    final b = hull[(i + 1) % hull.length];
+    final cross = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+    if (cross <= 0) return false;
+  }
+  return true;
+}
 
 void main() {
   group('clusterPoints — behaviour', () {
@@ -724,6 +764,8 @@ void main() {
         expect(a[i].radiusMetres, b[i].radiusMetres, reason: 'cluster $i radius');
         expect(a[i].spread, closeTo(b[i].spread, 1e-9), reason: 'cluster $i spread');
         expect(a[i].memberIds, b[i].memberIds, reason: 'cluster $i memberIds');
+        expect(a[i].hull, b[i].hull, reason: 'cluster $i hull');
+        expect(a[i].centroid, b[i].centroid, reason: 'cluster $i centroid');
       }
     }
 
@@ -974,5 +1016,149 @@ void main() {
       expect(materializeClusters(cols, rows, 50), expected);
       expect(expected, isEmpty);
     });
+  });
+
+  group('hull + centroid — non-degenerate cell', () {
+    test(
+      'a >=3-member non-collinear cell has a hull that is convex, CCW, and '
+      'contains every member; its centroid equals polygonCentroid of the '
+      'hull and lies inside it',
+      () {
+        // 'center' outranks and absorbs the four points around it. The
+        // diamond they form has 'center' as an interior point, so the hull
+        // must drop it and keep exactly the four outer vertices.
+        final points = [
+          _pt('center', east: 0, north: 0, score: 100),
+          _pt('n', east: 0, north: 40, score: 1),
+          _pt('e', east: 40, north: 0, score: 1),
+          _pt('s', east: 0, north: -40, score: 1),
+          _pt('w', east: -40, north: 0, score: 1),
+        ];
+        final clusters = _cluster(points, radiusMetres: 60);
+        expect(clusters, hasLength(1));
+        final cluster = clusters.single;
+
+        expect(cluster.hull.length, greaterThanOrEqualTo(3));
+
+        final proj = LocalProjection(_baseLat, _baseLng);
+        final hullMetres = [
+          for (final v in cluster.hull) proj.project(v.lat, v.lng),
+        ];
+        expect(_isConvexCcw(hullMetres), isTrue);
+
+        for (final row in points) {
+          final m = proj.project(row.lat, row.lng);
+          expect(
+            _insideOrOnConvexHull(m, hullMetres),
+            isTrue,
+            reason: '${row.id} must be inside or on the hull',
+          );
+        }
+
+        final expectedCentroid = polygonCentroid(hullMetres);
+        final centroidMetres = proj.project(
+          cluster.centroid.lat,
+          cluster.centroid.lng,
+        );
+        expect(centroidMetres.x, closeTo(expectedCentroid.x, 1e-6));
+        expect(centroidMetres.y, closeTo(expectedCentroid.y, 1e-6));
+        expect(_insideOrOnConvexHull(centroidMetres, hullMetres), isTrue);
+      },
+    );
+  });
+
+  group('hull + centroid — disjointness', () {
+    test(
+      "no member of one cell lies strictly inside another cell's hull "
+      '(two well-separated non-collinear triangles)',
+      () {
+        final points = [
+          _pt('A', east: 0, north: 0, score: 100),
+          _pt('P1', east: 0, north: 30, score: 5),
+          _pt('P2', east: 30, north: 10, score: 5),
+          _pt('B', east: 100, north: 0, score: 90),
+          _pt('Q1', east: 100, north: -30, score: 5),
+          _pt('Q2', east: 70, north: -10, score: 5),
+        ];
+        final clusters = _cluster(points, radiusMetres: 40);
+        expect(clusters, hasLength(2));
+        // Both cells are non-collinear triangles — a real, non-degenerate hull.
+        expect(clusters.every((c) => c.hull.length == 3), isTrue);
+
+        final proj = LocalProjection(_baseLat, _baseLng);
+        for (final cell in clusters) {
+          final hullMetres = [
+            for (final v in cell.hull) proj.project(v.lat, v.lng),
+          ];
+          for (final other in clusters) {
+            if (identical(other, cell)) continue;
+            for (final id in other.memberIds) {
+              final row = points.firstWhere((p) => p.id == id);
+              final m = proj.project(row.lat, row.lng);
+              expect(
+                _strictlyInsideConvexHull(m, hullMetres),
+                isFalse,
+                reason:
+                    '$id must not lie strictly inside ${cell.seed.id}\'s hull',
+              );
+            }
+          }
+        }
+      },
+    );
+  });
+
+  group('hull + centroid — degenerate cells', () {
+    test(
+      'a 1-member cluster has an empty hull and centroid == the member\'s '
+      'own coord',
+      () {
+        final points = [_pt('solo', east: 0, north: 0, score: 5)];
+        final clusters = _cluster(points, radiusMetres: 50);
+        final c = clusters.single;
+        expect(c.hull, isEmpty);
+        expect(c.centroid.lat, closeTo(points.single.lat, 1e-9));
+        expect(c.centroid.lng, closeTo(points.single.lng, 1e-9));
+      },
+    );
+
+    test(
+      'a 2-member cluster has an empty hull and centroid == the midpoint',
+      () {
+        final points = [
+          _pt('a', east: 0, north: 0, score: 10),
+          _pt('b', east: 20, north: 0, score: 1),
+        ];
+        final clusters = _cluster(points, radiusMetres: 50);
+        expect(clusters, hasLength(1));
+        final c = clusters.single;
+        expect(c.hull, isEmpty);
+
+        final proj = LocalProjection(_baseLat, _baseLng);
+        final centroidMetres = proj.project(c.centroid.lat, c.centroid.lng);
+        expect(centroidMetres.x, closeTo(10, 1e-6));
+        expect(centroidMetres.y, closeTo(0, 1e-6));
+      },
+    );
+
+    test(
+      '3 collinear members have an empty hull and centroid == their mean',
+      () {
+        final points = [
+          _pt('a', east: 0, north: 0, score: 10),
+          _pt('b', east: 20, north: 0, score: 5),
+          _pt('c', east: 40, north: 0, score: 1),
+        ];
+        final clusters = _cluster(points, radiusMetres: 50);
+        expect(clusters, hasLength(1));
+        final c = clusters.single;
+        expect(c.hull, isEmpty);
+
+        final proj = LocalProjection(_baseLat, _baseLng);
+        final centroidMetres = proj.project(c.centroid.lat, c.centroid.lng);
+        expect(centroidMetres.x, closeTo(20, 1e-6)); // mean of 0, 20, 40
+        expect(centroidMetres.y, closeTo(0, 1e-6));
+      },
+    );
   });
 }

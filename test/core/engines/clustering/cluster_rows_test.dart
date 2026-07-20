@@ -3,7 +3,9 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/clustering/cluster_rows.dart';
+import 'package:geo_social/core/engines/clustering/convex_hull.dart';
 import 'package:geo_social/core/engines/clustering/greedy_clusterer.dart';
+import 'package:geo_social/core/engines/clustering/projection.dart';
 import 'package:geo_social/core/models/near_point_columns.dart';
 
 import '../../../support/synthetic_near_points.dart';
@@ -78,6 +80,31 @@ void _expectWellFormed(ClusterRows rows) {
       reason: 'row $row claimed by more than one cluster',
     );
   }
+
+  // Hull/centroid arrays follow the same derived-non-row-data discipline as
+  // spreads: one centroid per cluster, and a hullOffsets slice per cluster
+  // that's either empty (degenerate/fallback) or a real (>=3-vertex) polygon.
+  expect(rows.centroidLats.length, c);
+  expect(rows.centroidLngs.length, c);
+  expect(rows.hullOffsets.length, c + 1);
+  expect(rows.hullOffsets.first, 0);
+  expect(rows.hullOffsets.last, rows.hullLats.length);
+  expect(rows.hullLngs.length, rows.hullLats.length);
+  for (var i = 1; i < rows.hullOffsets.length; i++) {
+    expect(
+      rows.hullOffsets[i],
+      greaterThanOrEqualTo(rows.hullOffsets[i - 1]),
+      reason: 'hullOffsets must be monotonic',
+    );
+  }
+  for (var i = 0; i < c; i++) {
+    final hullLen = rows.hullOffsets[i + 1] - rows.hullOffsets[i];
+    expect(
+      hullLen == 0 || hullLen >= 3,
+      isTrue,
+      reason: 'cluster $i hull must be empty (degenerate) or a real polygon',
+    );
+  }
 }
 
 void main() {
@@ -149,6 +176,30 @@ void main() {
       // 'a', the farthest member — distinct from radiusMetres (the 50m
       // absorption radius it was built at, not the footprint it covers).
       expect(clusters.single.spread, closeTo(20, 1e-6));
+
+      // a/b/c form a non-collinear right triangle, so the hull is the full
+      // triangle itself — no interior point to drop.
+      expect(rows.hullOffsets, [0, 3]);
+      expect(clusters.single.hull, hasLength(3));
+
+      final proj = LocalProjection(_baseLat, _baseLng);
+      final hullMetres = [
+        for (final v in clusters.single.hull) proj.project(v.lat, v.lng),
+      ];
+      bool hasVertexNear(double x, double y) => hullMetres.any(
+            (p) => (p.x - x).abs() < 1e-6 && (p.y - y).abs() < 1e-6,
+          );
+      expect(hasVertexNear(0, 0), isTrue, reason: "expected a's position");
+      expect(hasVertexNear(20, 0), isTrue, reason: "expected b's position");
+      expect(hasVertexNear(0, 20), isTrue, reason: "expected c's position");
+
+      final expectedCentroid = polygonCentroid(hullMetres);
+      final centroidMetres = proj.project(
+        clusters.single.centroid.lat,
+        clusters.single.centroid.lng,
+      );
+      expect(centroidMetres.x, closeTo(expectedCentroid.x, 1e-6));
+      expect(centroidMetres.y, closeTo(expectedCentroid.y, 1e-6));
     });
 
     test("multiple clusters keep each other's slices independent", () {

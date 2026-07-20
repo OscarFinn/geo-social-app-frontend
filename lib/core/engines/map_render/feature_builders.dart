@@ -16,6 +16,9 @@ int _hlFor(String id, Set<String> highlightIds, String? primaryId) =>
     ? hlInList
     : hlDefault;
 
+/// The label feature (count + post-type letter, and the fallback circle for
+/// a degenerate/hull-less cell) — drawn at the hull's centroid, not the
+/// seed, so it stays centred over the marker regardless of which member led.
 Map<String, dynamic> clusterFeature(
   MarkerCluster c,
   double centerLat, {
@@ -29,14 +32,39 @@ Map<String, dynamic> clusterFeature(
     'id': id,
     'geometry': {
       'type': 'Point',
-      'coordinates': [c.seed.lng, c.seed.lat],
+      'coordinates': [c.centroid.lng, c.centroid.lat],
     },
     'properties': {
       if (c.count > 1) 'count': c.count.toString(),
       'coverPx': coverPxFromMetres(c.spread, centerLat),
       'hl': hl,
       'postType': c.seed.postType.toJson(),
+      'hulled': c.hull.isNotEmpty,
     },
+  };
+}
+
+/// The hull-fill marker itself — a closed `Polygon` from [c]'s hull ring.
+/// Only ever called for a cell with a non-empty hull; a degenerate cell has
+/// no polygon to draw and falls back to [clusterFeature]'s circle instead.
+Map<String, dynamic> clusterHullFeature(
+  MarkerCluster c, {
+  Set<String> highlightIds = const {},
+  String? primaryId,
+}) {
+  final id = c.seed.id;
+  final ring = [
+    for (final v in c.hull) [v.lng, v.lat],
+    [c.hull.first.lng, c.hull.first.lat],
+  ];
+  return {
+    'type': 'Feature',
+    'id': id,
+    'geometry': {
+      'type': 'Polygon',
+      'coordinates': [ring],
+    },
+    'properties': {'hl': _hlFor(id, highlightIds, primaryId)},
   };
 }
 
