@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
+import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
 import 'package:geo_social/core/engines/map_render/map_scene_renderer.dart';
 import 'package:geo_social/core/engines/map_render/radius_expression.dart';
@@ -72,11 +73,21 @@ const _kDrillFitPaddingFactor = 1.4;
 // Tunable.
 const _kDrillFitFloorMetres = 20.0;
 
-// Interim (measurement-harness) gate on the drill-in zoom fit: while false,
-// a drill only pans, never zooms — keeps browse zoom so ghost cells stay
-// on-screen and tappable during drill exploration, instead of the camera
-// slamming in on a tight cluster with no way back to its siblings.
-const _kDrillFitZoomEnabled = false;
+/// Radius in metres from [c]'s centroid to its farthest member — what a drill
+/// fits the camera to, now that the marker sits at the centroid. The farthest
+/// member is always an extreme point, hence a hull vertex, so the max
+/// centroid-to-vertex distance is exact. Falls back to [MarkerCluster.spread]
+/// (leader-to-farthest) for a hull-less cell (1–2 members), where the fit
+/// floor dominates anyway.
+double _cellFitExtentMetres(MarkerCluster c) {
+  if (c.hull.isEmpty) return c.spread;
+  var maxMetres = 0.0;
+  for (final v in c.hull) {
+    final d = distanceMetres(c.centroid.lat, c.centroid.lng, v.lat, v.lng);
+    if (d > maxMetres) maxMetres = d;
+  }
+  return maxMetres;
+}
 
 // Injectable seam so tests can supply a fixed location without a plugin.
 typedef GetCurrentPositionFn = Future<Position> Function();
@@ -214,10 +225,19 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     for (final d in stack.last.supportedDetents) {
       final fraction = _fractionFor(d, stack.last);
       if ((size - fraction).abs() < epsilon) {
+        // A detent change reframes — re-centre and refit the zoom for the new
+        // band, as if the entry had opened at this detent. Settling onto the
+        // current detent (a drag that returns to where it was) only re-applies
+        // insets, so a jiggle never animates the camera.
+        final detentChanged = ref.read(panelDetentProvider) != d;
         _writeOutsideBuild(
           () => ref.read(panelDetentProvider.notifier).settle(d),
         );
-        _applyPanelInsets(fraction);
+        if (detentChanged) {
+          _reframeToFocal(fraction);
+        } else {
+          _applyPanelInsets(fraction);
+        }
         break;
       }
     }
@@ -406,7 +426,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           lng: pos.longitude,
           seedLat: cluster.seed.lat,
           seedLng: cluster.seed.lng,
-          extentMetres: cluster.spread,
+          centroidLat: cluster.centroid.lat,
+          centroidLng: cluster.centroid.lng,
+          extentMetres: _cellFitExtentMetres(cluster),
         ),
       );
       // A lone post (single-member cluster) opens straight into detail, with
@@ -439,7 +461,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           lng: pos.longitude,
           seedLat: ghost.seed.lat,
           seedLng: ghost.seed.lng,
-          extentMetres: ghost.spread,
+          centroidLat: ghost.centroid.lat,
+          centroidLng: ghost.centroid.lng,
+          extentMetres: _cellFitExtentMetres(ghost),
         ),
       );
     }
@@ -479,8 +503,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     ref.read(drillGhostsProvider.notifier).retarget(entry.seedId);
     ref.read(panelStackProvider.notifier).replaceDrillRoot(entry);
     ref.read(mapFocusProvider.notifier).centreOnPosition(
-          entry.seedLat,
-          entry.seedLng,
+          entry.centroidLat ?? entry.seedLat,
+          entry.centroidLng ?? entry.seedLng,
           extentMetres: entry.extentMetres,
         );
   }
@@ -561,7 +585,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final lng = director.focalLng;
     if (lat == null || lng == null) return;
     final extent = director.focalExtentMetres;
-    if (extent == null || !_kDrillFitZoomEnabled) {
+    if (extent == null) {
       _controller?.animateCamera(CameraUpdate.newLatLng(LatLng(lat, lng)));
       return;
     }
@@ -1183,12 +1207,18 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   // was actually last viewed, paging included.
   void _applyRevealedFocus(PanelEntry entry, {bool preservePrimaryId = false}) {
     switch (entry) {
-      case ClusterEntry(:final seedLat, :final seedLng, :final extentMetres):
+      case ClusterEntry(
+          :final seedLat,
+          :final seedLng,
+          :final centroidLat,
+          :final centroidLng,
+          :final extentMetres
+        ):
         final preservedId =
             preservePrimaryId ? ref.read(mapFocusProvider).primaryId : null;
         ref.read(mapFocusProvider.notifier).centreOnPosition(
-              seedLat,
-              seedLng,
+              centroidLat ?? seedLat,
+              centroidLng ?? seedLng,
               extentMetres: extentMetres,
               postId: preservedId,
             );
@@ -1888,7 +1918,9 @@ class MapScreenTestHooks {
         lng: pos.longitude,
         seedLat: target.seed.lat,
         seedLng: target.seed.lng,
-        extentMetres: target.spread,
+        centroidLat: target.centroid.lat,
+        centroidLng: target.centroid.lng,
+        extentMetres: _cellFitExtentMetres(target),
       ),
     );
     if (target.memberIds.length == 1) {
@@ -1933,7 +1965,9 @@ class MapScreenTestHooks {
         lng: pos.longitude,
         seedLat: ghost.seed.lat,
         seedLng: ghost.seed.lng,
-        extentMetres: ghost.spread,
+        centroidLat: ghost.centroid.lat,
+        centroidLng: ghost.centroid.lng,
+        extentMetres: _cellFitExtentMetres(ghost),
       ),
     );
     await _ref.read(clustersProvider.notifier).whenSettled();
