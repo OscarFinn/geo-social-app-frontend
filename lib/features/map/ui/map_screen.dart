@@ -9,11 +9,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
+import 'package:geo_social/core/engines/clustering/convex_hull.dart';
+import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
+import 'package:geo_social/core/engines/clustering/projection.dart';
 import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
 import 'package:geo_social/core/engines/map_render/map_scene_renderer.dart';
 import 'package:geo_social/core/engines/map_render/radius_expression.dart';
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
 import 'package:geo_social/core/models/near_point.dart';
+import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
@@ -39,6 +43,8 @@ import '../map_fetch_provider.dart';
 import '../map_scene_provider.dart';
 import '../map_director_provider.dart';
 import '../map_focus_provider.dart';
+import '../map_sort_provider.dart';
+import '../top_cluster.dart';
 import './cluster_panel.dart';
 import './filter_sheet.dart';
 import '../../profile/ui/drafts_screen.dart';
@@ -70,6 +76,32 @@ const _kDrillFitPaddingFactor = 1.4;
 // Tunable.
 const _kDrillFitFloorMetres = 20.0;
 
+// Interim (measurement-harness) gate on the drill-in zoom fit: while false,
+// a drill only pans, never zooms — keeps browse zoom so ghost cells stay
+// on-screen and tappable during drill exploration, instead of the camera
+// slamming in on a tight cluster with no way back to its siblings.
+const _kDrillFitZoomEnabled = false;
+
+// Debug-only: draws each live/ghost cluster's true member-hull footprint as
+// a translucent fill beneath the marker layers, so gerrymandered shapes are
+// visible under any clustering system (keyed on memberIds, not seed
+// position). Off unless the harness passes --dart-define=DEBUG_HULLS=true.
+const kDebugClusterHulls = bool.fromEnvironment('DEBUG_HULLS');
+
+// Per-cluster colour cycle for the debug hull overlay, indexed by cluster
+// position so adjacent cells stay visually distinct. Opaque here: the fill
+// layer drops it to translucent via fillOpacity while the outline layer uses
+// it at full strength for a hard boundary edge. Collapse to a single-entry
+// list for one flat colour.
+const _kDebugHullColors = [
+  'rgb(224, 92, 92)',
+  'rgb(74, 144, 226)',
+  'rgb(80, 200, 120)',
+  'rgb(240, 200, 80)',
+  'rgb(155, 89, 182)',
+  'rgb(64, 200, 200)',
+];
+
 // Injectable seam so tests can supply a fixed location without a plugin.
 typedef GetCurrentPositionFn = Future<Position> Function();
 
@@ -87,6 +119,7 @@ class MapScreen extends ConsumerStatefulWidget {
   const MapScreen({
     super.key,
     this.onMapReadyForTest,
+    this.onTestHooksReady,
     this.showUserLocation = true,
   });
 
@@ -95,6 +128,14 @@ class MapScreen extends ConsumerStatefulWidget {
   /// Never set in production.
   @visibleForTesting
   final void Function(MapLibreMapController controller)? onMapReadyForTest;
+
+  /// Test seam: called once with a [MapScreenTestHooks] bound to this
+  /// screen's state, alongside [onMapReadyForTest] — lets an integration
+  /// test drive a drill programmatically instead of through native-map
+  /// hit-testing, which real feature taps don't route through reliably on
+  /// the platform view. Never set in production.
+  @visibleForTesting
+  final void Function(MapScreenTestHooks hooks)? onTestHooksReady;
 
   /// Test seam: set false to suppress the user-location layer and its native
   /// permission request, so a screenshot run needs no location grant and no
@@ -338,6 +379,31 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _renderer = MapSceneRenderer(_ControllerGeoJsonSink(controller));
     controller.onFeatureTapped.add(_onFeatureTapped);
     widget.onMapReadyForTest?.call(controller);
+    widget.onTestHooksReady?.call(
+      MapScreenTestHooks(
+        ref,
+        _pushDrillEntry,
+        _transferDrillRoot,
+        _settleTopToMedium,
+      ),
+    );
+  }
+
+  /// Jumps the top panel entry to its medium detent (the interactive
+  /// counterpart is [_animateAndSettle]). The harness settles inside
+  /// `tester.runAsync`, where Flutter frames aren't pumped, so an awaited
+  /// Ticker-driven `animateTo` would never advance and would hang the run — a
+  /// `jumpTo` is instant and needs no frame pump. The camera reframe is native
+  /// (maplibre), so it runs regardless.
+  Future<void> _settleTopToMedium() async {
+    final stack = ref.read(panelStackProvider);
+    if (stack.isEmpty) return;
+    final fraction = _fractionFor(PanelDetent.medium, stack.last);
+    if (_sheetController.isAttached) {
+      _sheetController.jumpTo(fraction);
+    }
+    ref.read(panelDetentProvider.notifier).settle(PanelDetent.medium);
+    _reframeToFocal(fraction);
   }
 
   void _onFeatureTapped(
@@ -519,7 +585,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final lng = director.focalLng;
     if (lat == null || lng == null) return;
     final extent = director.focalExtentMetres;
-    if (extent == null) {
+    if (extent == null || !_kDrillFitZoomEnabled) {
       _controller?.animateCamera(CameraUpdate.newLatLng(LatLng(lat, lng)));
       return;
     }
@@ -610,6 +676,34 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         ),
       );
 
+      if (kDebugClusterHulls) {
+        await c.addGeoJsonSource(kClusterHullSource, empty);
+        // Added before the live clusters layer (same insert-before-via-
+        // call-order convention as kFarLayer/kGhostClustersLayer above), so
+        // both hull layers paint below kClustersLayer — the true member-hull
+        // footprint sits under the marker layers instead of over them.
+        await c.addFillLayer(
+          kClusterHullSource,
+          kClusterHullLayer,
+          FillLayerProperties(
+            fillColor: [Expressions.get, 'color'],
+            fillOpacity: 0.25,
+          ),
+          enableInteraction: false,
+        );
+        // A hard, full-strength outline over the translucent fill so cell
+        // boundaries read clearly where neighbouring hulls meet.
+        await c.addLineLayer(
+          kClusterHullSource,
+          kClusterHullOutlineLayer,
+          LineLayerProperties(
+            lineColor: [Expressions.get, 'color'],
+            lineWidth: 2.0,
+          ),
+          enableInteraction: false,
+        );
+      }
+
       await c.addGeoJsonSource(kClustersSource, empty);
       // Smooth GPU circles laid flat on the map plane (pitch-alignment: map),
       // so they foreshorten with tilt instead of billboarding at the camera.
@@ -696,7 +790,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
       if (mounted) {
         setState(() => _styleLoaded = true);
-        _renderer?.apply(ref.read(mapSceneProvider));
+        final scene = ref.read(mapSceneProvider);
+        _renderer?.apply(scene);
+        if (kDebugClusterHulls) _updateClusterHulls(scene);
         // Centre on the user if location arrived before the style finished loading.
         if (!_hasCentredOnUser) {
           final pos = ref.read(locationProvider).value;
@@ -714,6 +810,43 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     } catch (e, st) {
       debugPrint('[STYLE] ERROR: $e\n$st');
     }
+  }
+
+  // Debug hull overlay only (kDebugClusterHulls): rebuilds kClusterHullSource
+  // from [scene]'s live clusters and ghost stratum, straight on the
+  // controller — kept off the MapSceneRenderer/MapScene path so the whole
+  // overlay can be deleted by removing this method, its call sites, and the
+  // flag. Correctness over speed: rebuilds the id→row map every call.
+  void _updateClusterHulls(MapScene scene) {
+    final near = ref.read(mapDataProvider).near;
+    final sweep = ref.read(mapDataProvider).sweepPosition;
+    if (sweep == null || near.isEmpty) {
+      _controller?.setGeoJsonSource(kClusterHullSource, {
+        'type': 'FeatureCollection',
+        'features': <Map<String, dynamic>>[],
+      });
+      return;
+    }
+    final rowForId = <String, int>{
+      for (var i = 0; i < near.ids.length; i++) near.ids[i]: i,
+    };
+    final projection = LocalProjection(sweep.latitude, sweep.longitude);
+    final features = <Map<String, dynamic>>[];
+    var index = 0;
+    for (final c in scene.clusters) {
+      final f = _clusterHullFeature(c, index, rowForId, near, projection);
+      if (f != null) features.add(f);
+      index++;
+    }
+    for (final c in scene.ghostClusters) {
+      final f = _clusterHullFeature(c, index, rowForId, near, projection);
+      if (f != null) features.add(f);
+      index++;
+    }
+    _controller?.setGeoJsonSource(kClusterHullSource, {
+      'type': 'FeatureCollection',
+      'features': features,
+    });
   }
 
   // ── Camera ─────────────────────────────────────────────────────────────────
@@ -1151,7 +1284,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     });
 
     ref.listen(mapSceneProvider, (_, scene) {
-      if (_styleLoaded) _renderer?.apply(scene);
+      if (!_styleLoaded) return;
+      _renderer?.apply(scene);
+      if (kDebugClusterHulls) _updateClusterHulls(scene);
     });
 
     ref.listen(mapDirectorProvider, (prev, director) {
@@ -1725,4 +1860,161 @@ class _ControllerGeoJsonSink implements GeoJsonSink {
   @override
   Future<void> setGeoJson(String sourceId, Map<String, dynamic> fc) =>
       _controller.setGeoJsonSource(sourceId, fc);
+}
+
+// ── Debug hull overlay (kDebugClusterHulls) ─────────────────────────────────
+
+/// Builds a GeoJSON Polygon feature from [cluster]'s member hull, or null if
+/// fewer than 3 members resolve to a row in [near] (via [rowForId]) or the
+/// resolved points turn out collinear — a degenerate hull can't fill.
+/// [colorIndex] picks this feature's colour from [_kDebugHullColors].
+Map<String, dynamic>? _clusterHullFeature(
+  MarkerCluster cluster,
+  int colorIndex,
+  Map<String, int> rowForId,
+  NearPointColumns near,
+  LocalProjection projection,
+) {
+  final points = <Point<double>>[];
+  for (final id in cluster.memberIds) {
+    final row = rowForId[id];
+    if (row == null) continue;
+    points.add(projection.project(near.lats[row], near.lngs[row]));
+  }
+  if (points.length < 3) return null;
+
+  final hull = convexHull(points);
+  if (hull.length < 3) return null;
+
+  final ring = <List<double>>[];
+  for (final p in hull) {
+    final ll = projection.unproject(p.x, p.y);
+    ring.add([ll.lng, ll.lat]);
+  }
+  ring.add(ring.first); // GeoJSON polygon rings must close.
+
+  return {
+    'type': 'Feature',
+    'geometry': {
+      'type': 'Polygon',
+      'coordinates': [ring],
+    },
+    'properties': {
+      'color': _kDebugHullColors[colorIndex % _kDebugHullColors.length],
+    },
+  };
+}
+
+// ── Test seam ─────────────────────────────────────────────────────────────
+
+/// Drives a live [MapScreen] the way a user's taps would, bypassing native-
+/// map hit-testing (see [MapScreen.onTestHooksReady]). Takes [_pushDrillEntry]
+/// and [_transferDrillRoot] as closures rather than the owning state object,
+/// so this public class never has to name that state's private type.
+@visibleForTesting
+class MapScreenTestHooks {
+  MapScreenTestHooks(
+    this._ref,
+    this._pushDrillEntry,
+    this._transferDrillRoot,
+    this._settleToMedium,
+  );
+
+  final WidgetRef _ref;
+  final void Function(ClusterEntry entry) _pushDrillEntry;
+  final void Function(ClusterEntry entry) _transferDrillRoot;
+  final Future<void> Function() _settleToMedium;
+
+  /// Seed ids of a rank spread of drillable clusters (see
+  /// [rankSpreadClusters]) — highest-ranked first. The harness drills the
+  /// first and hops the rest so one run shows shape quality degrade from clean
+  /// (top rank) to gerrymandered (low rank).
+  List<String> rankSpreadSeedIds() => [
+        for (final c in rankSpreadClusters(_ref.read(clustersProvider)))
+          c.seed.id,
+      ];
+
+  /// Drills into the highest-ranked cluster under the live sort.
+  Future<void> drillIntoTopCluster() async {
+    final top = topRankedCluster(
+      _ref.read(clustersProvider),
+      _ref.read(mapSortProvider),
+    );
+    if (top != null) await drillIntoCluster(top.seed.id);
+  }
+
+  /// Drills into the cluster seeded by [seedId] exactly as a real tap on it
+  /// would (mirrors [_MapScreenState._onFeatureTapped]'s [kClustersLayer]
+  /// branch, including the single-member lone-post push), then awaits the
+  /// subdivision landing. No-op if no live cluster carries [seedId].
+  Future<void> drillIntoCluster(String seedId) async {
+    final target = _ref
+        .read(clustersProvider)
+        .where((c) => c.seed.id == seedId)
+        .firstOrNull;
+    final pos = _ref.read(locationProvider).value;
+    if (target == null || pos == null) return;
+    _pushDrillEntry(
+      ClusterEntry(
+        seedId: target.seed.id,
+        memberIds: target.memberIds,
+        lat: pos.latitude,
+        lng: pos.longitude,
+        seedLat: target.seed.lat,
+        seedLng: target.seed.lng,
+        extentMetres: target.spread,
+      ),
+    );
+    if (target.memberIds.length == 1) {
+      _ref.read(panelStackProvider.notifier).push(
+            PostDetailEntry(
+              postId: target.memberIds.single,
+              siblingIds: target.memberIds,
+              lat: target.seed.lat,
+              lng: target.seed.lng,
+              hasPhoto: target.seed.imageKey != null,
+            ),
+          );
+    }
+    await _ref.read(clustersProvider.notifier).whenSettled();
+  }
+
+  /// Seed ids of the current top ghost level, in that level's order; empty
+  /// if no drill is open.
+  List<String> currentGhostSeedIds() {
+    final levels = _ref.read(drillGhostsProvider);
+    if (levels.isEmpty) return const [];
+    return [for (final c in levels.last.clusters) c.seed.id];
+  }
+
+  /// Transfers the drill root to the top-level ghost seeded by [seedId],
+  /// exactly as a real ghost tap would (mirrors
+  /// [_MapScreenState._onFeatureTapped]'s [kGhostClustersLayer] branch),
+  /// then awaits the subdivision landing. No-op if [seedId] isn't in the
+  /// current top ghost level.
+  Future<void> transferToGhost(String seedId) async {
+    final levels = _ref.read(drillGhostsProvider);
+    if (levels.isEmpty) return;
+    final ghost =
+        levels.last.clusters.where((c) => c.seed.id == seedId).firstOrNull;
+    final pos = _ref.read(locationProvider).value;
+    if (ghost == null || pos == null) return;
+    _transferDrillRoot(
+      ClusterEntry(
+        seedId: ghost.seed.id,
+        memberIds: ghost.memberIds,
+        lat: pos.latitude,
+        lng: pos.longitude,
+        seedLat: ghost.seed.lat,
+        seedLng: ghost.seed.lng,
+        extentMetres: ghost.spread,
+      ),
+    );
+    await _ref.read(clustersProvider.notifier).whenSettled();
+  }
+
+  /// Settles the open drill panel to its medium detent — the harness frames
+  /// the drill scene here so more of the map (sub-clusters and ghosts) is
+  /// visible above the sheet than at the default (large) opening detent.
+  Future<void> settleToMedium() => _settleToMedium();
 }
