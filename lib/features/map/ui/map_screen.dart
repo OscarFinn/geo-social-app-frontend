@@ -14,6 +14,7 @@ import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
 import 'package:geo_social/core/engines/map_render/map_scene_renderer.dart';
 import 'package:geo_social/core/engines/map_render/radius_expression.dart';
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
+import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
 import 'package:geo_social/core/models/near_point.dart';
 import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_type.dart';
@@ -33,6 +34,7 @@ import '../../posts/paged_posts_provider.dart';
 import '../../posts/ui/post_card.dart';
 import '../../posts/ui/post_compose_form.dart';
 import '../../posts/ui/post_detail_panel.dart';
+import '../camera_viewport_provider.dart';
 import '../cluster_bin_provider.dart';
 import '../clusters_provider.dart';
 import '../drill_ghosts_provider.dart';
@@ -72,6 +74,12 @@ const _kDrillFitPaddingFactor = 1.4;
 // spread, instead of the camera slamming to its closest possible zoom.
 // Tunable.
 const _kDrillFitFloorMetres = 20.0;
+
+// How far past the visible region the viewport cull's pad extends, as a
+// fraction of the region's own span — covers how far a fling travels before
+// idle fires, so only a fling past the pad shows a momentary edge. Judged on
+// device, not pinned by any test. Tunable.
+const kCullPadFraction = 0.25;
 
 /// Radius in metres from [c]'s centroid to its farthest member — what a drill
 /// fits the camera to, now that the marker sits at the centroid. The farthest
@@ -867,6 +875,18 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             viewportRatio: 1.0,
           ),
         );
+
+    final region = await _controller!.getVisibleRegion();
+    if (!mounted) return;
+    final bounds = (
+      minLat: region.southwest.latitude,
+      maxLat: region.northeast.latitude,
+      minLng: region.southwest.longitude,
+      maxLng: region.northeast.longitude,
+    );
+    ref
+        .read(cameraViewportProvider.notifier)
+        .update(padBounds(bounds, kCullPadFraction));
   }
 
   void _recentre() {

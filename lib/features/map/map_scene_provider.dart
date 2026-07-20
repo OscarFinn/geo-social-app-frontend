@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/clustering/projection.dart';
 import 'package:geo_social/core/engines/map_render/map_scene.dart';
+import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
 import 'package:geo_social/core/models/far_cell.dart';
+import './camera_viewport_provider.dart';
 import './clusters_provider.dart';
 import './drill_ghosts_provider.dart';
 import './last_known_position_provider.dart';
@@ -66,13 +68,20 @@ final mapSceneProvider = Provider<MapScene>(
     // This renderer paints the first feature on top and ignores circleSortKey,
     // so order nearer clusters first — radius grows with depth, so a smaller
     // radius means nearer. Nearer, tighter clusters then occlude farther ones.
-    final clusters = ref.watch(clustersProvider).toList()
+    var clusters = ref.watch(clustersProvider).toList()
       ..sort((a, b) => a.radiusMetres.compareTo(b.radiusMetres));
     // Only while a drill is active — a stale ghost stack left over after the
     // drill closed must not leak back onto the scene.
-    final ghostClusters = director.drillScope != null
+    var ghostClusters = director.drillScope != null
         ? ref.watch(drillGhostTopLevelProvider)
         : const <MarkerCluster>[];
+    // Null means pre-first-idle: nothing culled yet, so every cluster passes
+    // through rather than the first frame rendering blank.
+    final viewport = ref.watch(cameraViewportProvider);
+    if (viewport != null) {
+      clusters = cullClustersToBounds(clusters, viewport);
+      ghostClusters = cullClustersToBounds(ghostClusters, viewport);
+    }
     return MapScene(
       clusters: clusters,
       ghostClusters: ghostClusters,
