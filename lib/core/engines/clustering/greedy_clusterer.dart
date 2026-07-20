@@ -184,12 +184,12 @@ Int32List selectSites({
 /// the resulting cells — the second of [greedyClusterRows]'s two sweeps.
 ///
 /// Builds a compact kd-tree over just the site coordinates, then for each
-/// in-scope point queries sites within [radiusMetres] and keeps the closest
-/// by squared distance, tie-broken by the site's own rank position
-/// ([RankOrder.rank] is already a total order, so no separate id tiebreak is
-/// needed). [selectSites]'s coverage guarantee means every in-scope point
-/// has at least one candidate; a point with none indicates [siteRows] and
-/// [scope] weren't built from the same sweep as this call.
+/// in-scope point runs a single allocation-free [KdTree.nearest] query
+/// against it, tie-broken by the site's own rank position ([RankOrder.rank]
+/// is already a total order, so no separate id tiebreak is needed).
+/// [selectSites]'s coverage guarantee means every in-scope point has at
+/// least one site within [radiusMetres]; a query returning `-1` indicates
+/// [siteRows] and [scope] weren't built from the same sweep as this call.
 ///
 /// Groups points by assigned site, emitting cells in site-discovery (rank)
 /// order. Within a cell, the emitted seed is the **leader** — the member
@@ -214,6 +214,12 @@ ClusterRows assignToNearestSite({
       siteCoords[2 * i + 1] = index.coords[2 * siteRows[i] + 1];
     }
     final siteTree = KdTree(siteCoords);
+    // Slot-indexed (not point-index-indexed) so it lines up with what
+    // `nearest` returns — a site tree index, i.e. a position in `siteRows`.
+    final siteRank = Int32List(s);
+    for (var i = 0; i < s; i++) {
+      siteRank[i] = rankOrder.rank[siteRows[i]];
+    }
 
     final buckets = List.generate(s, (_) => <int>[]);
     final n = index.coords.length ~/ 2;
@@ -221,28 +227,13 @@ ClusterRows assignToNearestSite({
     for (final p in points) {
       final px = index.coords[2 * p];
       final py = index.coords[2 * p + 1];
-      final candidates = siteTree.within(px, py, radiusMetres);
+      final slot = siteTree.nearest(px, py, radiusMetres, tieBreak: siteRank);
       assert(
-        candidates.isNotEmpty,
+        slot != -1,
         'point $p has no site within radiusMetres — siteRows/scope must '
         'come from selectSites over the same sweep',
       );
-
-      var bestSlot = -1;
-      var bestDSq = double.infinity;
-      var bestRank = 0;
-      for (final slot in candidates) {
-        final dx = siteCoords[2 * slot] - px;
-        final dy = siteCoords[2 * slot + 1] - py;
-        final dSq = dx * dx + dy * dy;
-        final rank = rankOrder.rank[siteRows[slot]];
-        if (bestSlot == -1 || dSq < bestDSq || (dSq == bestDSq && rank < bestRank)) {
-          bestSlot = slot;
-          bestDSq = dSq;
-          bestRank = rank;
-        }
-      }
-      buckets[bestSlot].add(p);
+      buckets[slot].add(p);
     }
 
     final seedRows = <int>[];
