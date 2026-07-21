@@ -35,20 +35,26 @@ extension ClusterIndexGeometry on ClusterIndex {
 
 // ── Hull shape gates ─────────────────────────────────────────────────────────
 
+/// A hull vertex whose removal changes the ring's area by less than this
+/// fraction of the whole hull's area isn't a real corner — how the corner
+/// gate sees through epsilon bevels and chamfers that inflate the raw
+/// vertex count of a shape that still reads as a triangle.
+const double kMinHullCornerAreaFraction = 0.08;
+
 /// Minimum hull width-to-diameter ratio a hull must clear to render as a
 /// shape rather than a sliver; below this the cell falls back to no hull
 /// (the circle marker) regardless of size.
-const double kMinHullAspect = 0.25;
+const double kMinHullAspect = 0.35;
 
 /// Hull diameter floor, as a fraction of the pass's `radiusMetres`, below
 /// which a shape-sound hull is too small to read at its real size and is
 /// inflated for display instead.
-const double kMinHullExtentFraction = 0.2;
+const double kMinHullExtentFraction = 0.3;
 
 /// Ceiling on how far [kMinHullExtentFraction] may inflate a hull before the
 /// shape reads as magnified point-noise and the cell falls back to no hull
 /// instead.
-const double kMaxHullInflation = 3.0;
+const double kMaxHullInflation = 4.0;
 
 /// Traversal order and reverse-lookup for rank-seeded greedy.
 typedef RankOrder = ({
@@ -127,10 +133,14 @@ RankOrder buildRankOrderTyped({
           case ClusterSort.score:
             final byScore = scores[b] - scores[a];
             if (byScore != 0) return byScore;
-            final byEpoch = publishedAtSeconds[b].compareTo(publishedAtSeconds[a]);
+            final byEpoch = publishedAtSeconds[b].compareTo(
+              publishedAtSeconds[a],
+            );
             if (byEpoch != 0) return byEpoch;
           case ClusterSort.recency:
-            final byEpoch = publishedAtSeconds[b].compareTo(publishedAtSeconds[a]);
+            final byEpoch = publishedAtSeconds[b].compareTo(
+              publishedAtSeconds[a],
+            );
             if (byEpoch != 0) return byEpoch;
         }
         return ids[a].compareTo(ids[b]);
@@ -198,13 +208,57 @@ Int32List selectSites({
   });
 }
 
+/// True when [hull] keeps at least four vertices under effective-area
+/// simplification: repeatedly drop the vertex whose removal changes the
+/// ring's area least — for a convex ring exactly the triangle (prev, v,
+/// next); ties break to the lowest index for determinism — while that
+/// change stays below [areaThreshold], stopping the moment the smallest
+/// change clears the threshold (true) or the ring would drop below four
+/// (false). Self-limiting cost: an honest quad or pentagon stops after one
+/// or two scans; O(h²) worst case on tiny h.
+bool _hasFourSignificantCorners(
+  List<Point<double>> hull,
+  double areaThreshold,
+) {
+  final ring = [...hull];
+  while (true) {
+    var minIdx = 0;
+    var minArea = double.infinity;
+    for (var i = 0; i < ring.length; i++) {
+      final prev = ring[(i + ring.length - 1) % ring.length];
+      final v = ring[i];
+      final next = ring[(i + 1) % ring.length];
+      final area =
+          ((v.x - prev.x) * (next.y - prev.y) -
+                  (v.y - prev.y) * (next.x - prev.x))
+              .abs() /
+          2;
+      if (area < minArea) {
+        minArea = area;
+        minIdx = i;
+      }
+    }
+    if (minArea >= areaThreshold) return true;
+    if (ring.length == 4) return false;
+    ring.removeAt(minIdx);
+  }
+}
+
 /// Evaluates the three hull shape gates against [hull]'s vertices, in
 /// order, and returns the display scale a sound hull should be emitted at
 /// (`1.0` unless it's sound but too small, in which case it's inflated), or
 /// `null` when [hull] fails a gate and the cell must fall back to no hull:
 ///
-/// 1. Vertex count below 4 can't bound a shape distinct from its own
-///    diameter (a 3-vertex hull is just a triangle read as a shard).
+/// 1. Corner gate: fewer than 4 *significant* vertices can't bound a shape
+///    distinct from a triangle read as a shard. Raw count below 4 fails
+///    immediately; otherwise [_hasFourSignificantCorners] decides, since
+///    `convexHull` only drops exactly-collinear points — a vertex epsilon
+///    off an edge, or a corner chamfered into two near-coincident
+///    vertices, passes the raw count but still draws as a triangle. The
+///    threshold base is the **original** hull area, fixed across drops,
+///    and the count is all the simplification is for: the emitted hull
+///    stays the full vertex set (insignificant vertices don't change how
+///    the shape reads), and the gates below measure the full hull too.
 /// 2. Aspect: `width / diameter < minHullAspect` reads as a sliver, where
 ///    diameter is the farthest vertex pair (brute force — hull vertex
 ///    counts are small enough that rotating calipers isn't warranted) and
@@ -217,11 +271,22 @@ Int32List selectSites({
 double? _hullGateScale(
   List<Point<double>> hull, {
   required double radiusMetres,
+  required double minHullCornerAreaFraction,
   required double minHullAspect,
   required double minHullExtentFraction,
   required double maxHullInflation,
 }) {
   if (hull.length < 4) return null;
+
+  // Shoelace; convexHull's CCW contract makes the sum non-negative.
+  var doubleArea = 0.0;
+  for (var i = 0; i < hull.length; i++) {
+    final p0 = hull[i];
+    final p1 = hull[(i + 1) % hull.length];
+    doubleArea += p0.x * p1.y - p1.x * p0.y;
+  }
+  final areaThreshold = minHullCornerAreaFraction * doubleArea / 2;
+  if (!_hasFourSignificantCorners(hull, areaThreshold)) return null;
 
   var maxDSq = 0.0;
   var ai = 0, bi = 1;
@@ -290,14 +355,16 @@ double? _hullGateScale(
 /// callers need no separate flag to tell the two apart.
 ///
 /// [scope] must be the same scope [siteRows] was selected under.
-/// [minHullAspect], [minHullExtentFraction], and [maxHullInflation] gate and
-/// scale each cell's hull — see [_hullGateScale].
+/// [minHullCornerAreaFraction], [minHullAspect], [minHullExtentFraction],
+/// and [maxHullInflation] gate and scale each cell's hull — see
+/// [_hullGateScale].
 ClusterRows assignToNearestSite({
   required ClusterIndex index,
   required RankOrder rankOrder,
   required Int32List siteRows,
   required double radiusMetres,
   List<int>? scope,
+  double minHullCornerAreaFraction = kMinHullCornerAreaFraction,
   double minHullAspect = kMinHullAspect,
   double minHullExtentFraction = kMinHullExtentFraction,
   double maxHullInflation = kMaxHullInflation,
@@ -373,6 +440,7 @@ ClusterRows assignToNearestSite({
         final scale = _hullGateScale(
           hull,
           radiusMetres: radiusMetres,
+          minHullCornerAreaFraction: minHullCornerAreaFraction,
           minHullAspect: minHullAspect,
           minHullExtentFraction: minHullExtentFraction,
           maxHullInflation: maxHullInflation,
@@ -397,11 +465,17 @@ ClusterRows assignToNearestSite({
           sumX += p.x;
           sumY += p.y;
         }
-        centroidProj = Point<double>(sumX / memberPts.length, sumY / memberPts.length);
+        centroidProj = Point<double>(
+          sumX / memberPts.length,
+          sumY / memberPts.length,
+        );
         hullScales.add(1.0);
       }
       hullOffsets.add(hullLats.length);
-      final centroidLL = index.projection.unproject(centroidProj.x, centroidProj.y);
+      final centroidLL = index.projection.unproject(
+        centroidProj.x,
+        centroidProj.y,
+      );
       centroidLats.add(centroidLL.lat);
       centroidLngs.add(centroidLL.lng);
 
@@ -442,14 +516,15 @@ ClusterRows assignToNearestSite({
 /// scoping existed.
 ///
 /// Callers must ensure [index] and [rankOrder] were built from the same
-/// point set. [minHullAspect], [minHullExtentFraction], and
-/// [maxHullInflation] pass straight through to [assignToNearestSite] — see
-/// its doc for what they gate.
+/// point set. [minHullCornerAreaFraction], [minHullAspect],
+/// [minHullExtentFraction], and [maxHullInflation] pass straight through to
+/// [assignToNearestSite] — see its doc for what they gate.
 ClusterRows greedyClusterRows({
   required ClusterIndex index,
   required RankOrder rankOrder,
   required double radiusMetres,
   List<int>? scope,
+  double minHullCornerAreaFraction = kMinHullCornerAreaFraction,
   double minHullAspect = kMinHullAspect,
   double minHullExtentFraction = kMinHullExtentFraction,
   double maxHullInflation = kMaxHullInflation,
@@ -467,6 +542,7 @@ ClusterRows greedyClusterRows({
       siteRows: siteRows,
       radiusMetres: radiusMetres,
       scope: scope,
+      minHullCornerAreaFraction: minHullCornerAreaFraction,
       minHullAspect: minHullAspect,
       minHullExtentFraction: minHullExtentFraction,
       maxHullInflation: maxHullInflation,

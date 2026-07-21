@@ -535,6 +535,7 @@ void main() {
         index: index,
         rankOrder: order,
         radiusMetres: 60,
+        minHullCornerAreaFraction: 0.03,
         minHullAspect: 0.3,
         minHullExtentFraction: 0.15,
         maxHullInflation: 2.5,
@@ -543,6 +544,7 @@ void main() {
         index: index,
         rankOrder: order,
         radiusMetres: 60,
+        minHullCornerAreaFraction: 0.03,
         minHullAspect: 0.3,
         minHullExtentFraction: 0.15,
         maxHullInflation: 2.5,
@@ -1122,6 +1124,7 @@ void main() {
           index: index,
           rankOrder: order,
           radiusMetres: 40,
+          minHullCornerAreaFraction: 0.05,
           minHullAspect: 0.3,
           minHullExtentFraction: 0.15,
           maxHullInflation: 2.0,
@@ -1208,7 +1211,7 @@ void main() {
   });
 
   group('hull shape gates', () {
-    group('vertex gate', () {
+    group('corner gate', () {
       test(
         '4-member cell with one interior point (triangle hull) emits no '
         "hull; centroid is the triangle's area centroid, not the member mean",
@@ -1226,6 +1229,7 @@ void main() {
             index: index,
             rankOrder: order,
             radiusMetres: 55,
+            minHullCornerAreaFraction: 0.05,
             minHullAspect: 0.3,
             minHullExtentFraction: 0.15,
             maxHullInflation: 2.0,
@@ -1247,6 +1251,142 @@ void main() {
           expect(centroidMetres.y, closeTo(20, 1e-6));
         },
       );
+
+      test(
+        'beveled triangle (4 vertices, one epsilon off an edge) → no hull '
+        'under an explicit corner-area fraction',
+        () {
+          // d sits 0.5m outside edge a-b: a legal 4-vertex hull whose
+          // fourth vertex carves only 15m² of the ~1815m² hull — a triangle
+          // in everything but raw count.
+          final points = [
+            _pt('a', east: 0, north: 0, score: 100),
+            _pt('b', east: 60, north: 0, score: 1),
+            _pt('c', east: 0, north: 60, score: 1),
+            _pt('d', east: 30, north: -0.5, score: 1),
+          ];
+          final cols = _columns(points);
+          final index = buildClusterIndex(cols, _baseLat, _baseLng);
+          final order = buildRankOrder(cols, ClusterSort.score);
+          final rows = greedyClusterRows(
+            index: index,
+            rankOrder: order,
+            radiusMetres: 70,
+            minHullCornerAreaFraction: 0.05,
+            minHullAspect: 0.3,
+            minHullExtentFraction: 0.15,
+            maxHullInflation: 2.0,
+          );
+
+          expect(rows.seedRows, hasLength(1));
+          expect(rows.hullOffsets[1] - rows.hullOffsets[0], 0);
+          expect(rows.hullScales.single, 1.0);
+        },
+      );
+
+      test(
+        'the same beveled fixture with fraction 0 → hull emitted (pins the '
+        'parameter, not the tuning)',
+        () {
+          final points = [
+            _pt('a', east: 0, north: 0, score: 100),
+            _pt('b', east: 60, north: 0, score: 1),
+            _pt('c', east: 0, north: 60, score: 1),
+            _pt('d', east: 30, north: -0.5, score: 1),
+          ];
+          final cols = _columns(points);
+          final index = buildClusterIndex(cols, _baseLat, _baseLng);
+          final order = buildRankOrder(cols, ClusterSort.score);
+          final rows = greedyClusterRows(
+            index: index,
+            rankOrder: order,
+            radiusMetres: 70,
+            minHullCornerAreaFraction: 0.0,
+            minHullAspect: 0.3,
+            minHullExtentFraction: 0.15,
+            maxHullInflation: 2.0,
+          );
+
+          expect(rows.hullOffsets[1] - rows.hullOffsets[0], 4);
+          expect(rows.hullScales.single, 1.0);
+        },
+      );
+
+      test(
+        'chamfered triangle (5 vertices, one corner cut by two '
+        'near-coincident vertices) → no hull',
+        () {
+          // Corner (60,0) of triangle a-(60,0)-c is cut between p and r,
+          // with q bulging 0.3m outside the chamfer line — a legal
+          // 5-vertex hull. q's removal (~0.5m²) simplifies first, then p's
+          // (~79m²) is still under 5% of the ~1795m² hull with the ring at
+          // 4, so the shape counts as the triangle it reads as.
+          final points = [
+            _pt('a', east: 0, north: 0, score: 100),
+            _pt('p', east: 56, north: 0, score: 1),
+            _pt('q', east: 56.87, north: 1.30, score: 1),
+            _pt('r', east: 57.17, north: 2.83, score: 1),
+            _pt('c', east: 0, north: 60, score: 1),
+          ];
+          final cols = _columns(points);
+          final index = buildClusterIndex(cols, _baseLat, _baseLng);
+          final order = buildRankOrder(cols, ClusterSort.score);
+          final rows = greedyClusterRows(
+            index: index,
+            rankOrder: order,
+            radiusMetres: 70,
+            minHullCornerAreaFraction: 0.05,
+            minHullAspect: 0.3,
+            minHullExtentFraction: 0.15,
+            maxHullInflation: 2.0,
+          );
+
+          expect(rows.seedRows, hasLength(1));
+          expect(rows.hullOffsets[1] - rows.hullOffsets[0], 0);
+          expect(rows.hullScales.single, 1.0);
+        },
+      );
+
+      test(
+        'honest square under the same explicit fraction → hull emitted, '
+        'all vertices kept in the drawn ring',
+        () {
+          final points = [
+            _pt('a', east: 0, north: 0, score: 100),
+            _pt('b', east: 40, north: 0, score: 1),
+            _pt('c', east: 40, north: 40, score: 1),
+            _pt('d', east: 0, north: 40, score: 1),
+          ];
+          final cols = _columns(points);
+          final index = buildClusterIndex(cols, _baseLat, _baseLng);
+          final order = buildRankOrder(cols, ClusterSort.score);
+          final rows = greedyClusterRows(
+            index: index,
+            rankOrder: order,
+            radiusMetres: 60,
+            minHullCornerAreaFraction: 0.05,
+            minHullAspect: 0.3,
+            minHullExtentFraction: 0.15,
+            maxHullInflation: 2.0,
+          );
+
+          expect(rows.hullOffsets[1] - rows.hullOffsets[0], 4);
+          expect(rows.hullScales.single, 1.0);
+
+          final proj = LocalProjection(_baseLat, _baseLng);
+          final hullMetres = [
+            for (var j = rows.hullOffsets[0]; j < rows.hullOffsets[1]; j++)
+              proj.project(rows.hullLats[j], rows.hullLngs[j]),
+          ];
+          bool hasVertexNear(double x, double y) => hullMetres.any(
+            (p) => (p.x - x).abs() < 1e-6 && (p.y - y).abs() < 1e-6,
+          );
+          expect(hasVertexNear(0, 0), isTrue);
+          expect(hasVertexNear(40, 0), isTrue);
+          expect(hasVertexNear(40, 40), isTrue);
+          expect(hasVertexNear(0, 40), isTrue);
+        },
+      );
     });
 
     group('aspect gate', () {
@@ -1258,6 +1398,7 @@ void main() {
           index: index,
           rankOrder: order,
           radiusMetres: 110,
+          minHullCornerAreaFraction: 0.05,
           minHullAspect: 0.15,
           minHullExtentFraction: 0.15,
           maxHullInflation: 2.0,
@@ -1277,6 +1418,7 @@ void main() {
             index: index,
             rankOrder: order,
             radiusMetres: 110,
+            minHullCornerAreaFraction: 0.05,
             minHullAspect: 0.05,
             minHullExtentFraction: 0.15,
             maxHullInflation: 2.0,
@@ -1304,6 +1446,7 @@ void main() {
             index: index,
             rankOrder: order,
             radiusMetres: 50,
+            minHullCornerAreaFraction: 0.05,
             minHullAspect: 0.3,
             minHullExtentFraction: 0.2,
             maxHullInflation: 2.0,
@@ -1347,6 +1490,7 @@ void main() {
             index: index,
             rankOrder: order,
             radiusMetres: 50,
+            minHullCornerAreaFraction: 0.05,
             minHullAspect: 0.3,
             minHullExtentFraction: 0.2, // floor = 10, diameter ~= 1.414
             maxHullInflation: 2.0, // required scale ~= 7.07, far past the cap
@@ -1376,6 +1520,7 @@ void main() {
           rankOrder: order,
           radiusMetres: 50,
           scope: scope,
+          minHullCornerAreaFraction: 0.05,
           minHullAspect: 0.3,
           minHullExtentFraction: 0.2,
           maxHullInflation: 2.0,
