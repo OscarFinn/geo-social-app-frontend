@@ -116,6 +116,17 @@ bool _strictlyInsideConvexHull(Point<double> p, List<Point<double>> hull) {
   return true;
 }
 
+/// A 100×4 rectangle (site 'a' plus 3 absorbed corners) — aspect ratio
+/// (width/diameter, measured off the diagonal per the gate's own
+/// definition) is ~0.08, low enough to sit below a restrictive threshold
+/// and above a permissive one.
+List<_Row> _sliverQuadFixture() => [
+  _pt('a', east: 0, north: 0, score: 100),
+  _pt('b', east: 100, north: 0, score: 1),
+  _pt('c', east: 100, north: 4, score: 1),
+  _pt('d', east: 0, north: 4, score: 1),
+];
+
 void main() {
   group('clusterPoints — behaviour', () {
     test('the highest-ranked post seeds and claims unclaimed points within R', () {
@@ -516,17 +527,35 @@ void main() {
   });
 
   group('greedyClusterRows — determinism', () {
-    test('identical input yields byte-identical ClusterRows', () {
+    test('identical input yields byte-identical ClusterRows, including hullScales', () {
       final points = generateSyntheticNearPoints(n: 500, seed: 55);
       final index = buildClusterIndex(points, _baseLat, _baseLng);
       final order = buildRankOrder(points, ClusterSort.score);
-      final first = greedyClusterRows(index: index, rankOrder: order, radiusMetres: 60);
-      final second = greedyClusterRows(index: index, rankOrder: order, radiusMetres: 60);
+      final first = greedyClusterRows(
+        index: index,
+        rankOrder: order,
+        radiusMetres: 60,
+        minHullAspect: 0.3,
+        minHullExtentFraction: 0.15,
+        maxHullInflation: 2.5,
+      );
+      final second = greedyClusterRows(
+        index: index,
+        rankOrder: order,
+        radiusMetres: 60,
+        minHullAspect: 0.3,
+        minHullExtentFraction: 0.15,
+        maxHullInflation: 2.5,
+      );
 
       expect(first.seedRows, second.seedRows);
       expect(first.memberRows, second.memberRows);
       expect(first.memberOffsets, second.memberOffsets);
       expect(first.spreads, second.spreads);
+      expect(first.hullLats, second.hullLats);
+      expect(first.hullLngs, second.hullLngs);
+      expect(first.hullOffsets, second.hullOffsets);
+      expect(first.hullScales, second.hullScales);
     });
   });
 
@@ -1070,20 +1099,36 @@ void main() {
   group('hull + centroid — disjointness', () {
     test(
       "no member of one cell lies strictly inside another cell's hull "
-      '(two well-separated non-collinear triangles)',
+      '(two well-separated, non-degenerate quads)',
       () {
+        // A 3-member triangle can never itself clear the hull vertex gate
+        // (>= 4 vertices), so disjointness here is pinned on two fat 25m
+        // squares — site plus 3 absorbed corners each — well clear of the
+        // aspect/extent gates too.
         final points = [
           _pt('A', east: 0, north: 0, score: 100),
-          _pt('P1', east: 0, north: 30, score: 5),
-          _pt('P2', east: 30, north: 10, score: 5),
+          _pt('A1', east: 25, north: 0, score: 5),
+          _pt('A2', east: 25, north: 25, score: 5),
+          _pt('A3', east: 0, north: 25, score: 5),
           _pt('B', east: 100, north: 0, score: 90),
-          _pt('Q1', east: 100, north: -30, score: 5),
-          _pt('Q2', east: 70, north: -10, score: 5),
+          _pt('B1', east: 125, north: 0, score: 5),
+          _pt('B2', east: 125, north: 25, score: 5),
+          _pt('B3', east: 100, north: 25, score: 5),
         ];
-        final clusters = _cluster(points, radiusMetres: 40);
+        final cols = _columns(points);
+        final index = buildClusterIndex(cols, _baseLat, _baseLng);
+        final order = buildRankOrder(cols, ClusterSort.score);
+        final rows = greedyClusterRows(
+          index: index,
+          rankOrder: order,
+          radiusMetres: 40,
+          minHullAspect: 0.3,
+          minHullExtentFraction: 0.15,
+          maxHullInflation: 2.0,
+        );
+        final clusters = materializeClusters(cols, rows, 40);
         expect(clusters, hasLength(2));
-        // Both cells are non-collinear triangles — a real, non-degenerate hull.
-        expect(clusters.every((c) => c.hull.length == 3), isTrue);
+        expect(clusters.every((c) => c.hull.length == 4), isTrue);
 
         final proj = LocalProjection(_baseLat, _baseLng);
         for (final cell in clusters) {
@@ -1160,5 +1205,188 @@ void main() {
         expect(centroidMetres.y, closeTo(0, 1e-6));
       },
     );
+  });
+
+  group('hull shape gates', () {
+    group('vertex gate', () {
+      test(
+        '4-member cell with one interior point (triangle hull) emits no '
+        "hull; centroid is the triangle's area centroid, not the member mean",
+        () {
+          final points = [
+            _pt('center', east: 10, north: 10, score: 100),
+            _pt('a', east: 0, north: 0, score: 1),
+            _pt('b', east: 60, north: 0, score: 1),
+            _pt('c', east: 0, north: 60, score: 1),
+          ];
+          final cols = _columns(points);
+          final index = buildClusterIndex(cols, _baseLat, _baseLng);
+          final order = buildRankOrder(cols, ClusterSort.score);
+          final rows = greedyClusterRows(
+            index: index,
+            rankOrder: order,
+            radiusMetres: 55,
+            minHullAspect: 0.3,
+            minHullExtentFraction: 0.15,
+            maxHullInflation: 2.0,
+          );
+
+          expect(rows.seedRows, hasLength(1));
+          expect(rows.hullOffsets[1] - rows.hullOffsets[0], 0);
+          expect(rows.hullScales.single, 1.0);
+
+          // Triangle (0,0)-(60,0)-(0,60)'s area centroid is the mean of its
+          // 3 vertices — (20, 20) — distinct from the 4-member mean (which
+          // the interior point would pull toward (17.5, 17.5)).
+          final proj = LocalProjection(_baseLat, _baseLng);
+          final centroidMetres = proj.project(
+            rows.centroidLats.single,
+            rows.centroidLngs.single,
+          );
+          expect(centroidMetres.x, closeTo(20, 1e-6));
+          expect(centroidMetres.y, closeTo(20, 1e-6));
+        },
+      );
+    });
+
+    group('aspect gate', () {
+      test('sliver quad below an explicit aspect threshold → no hull', () {
+        final cols = _columns(_sliverQuadFixture());
+        final index = buildClusterIndex(cols, _baseLat, _baseLng);
+        final order = buildRankOrder(cols, ClusterSort.score);
+        final rows = greedyClusterRows(
+          index: index,
+          rankOrder: order,
+          radiusMetres: 110,
+          minHullAspect: 0.15,
+          minHullExtentFraction: 0.15,
+          maxHullInflation: 2.0,
+        );
+        expect(rows.hullOffsets[1] - rows.hullOffsets[0], 0);
+        expect(rows.hullScales.single, 1.0);
+      });
+
+      test(
+        'the same fixture with a permissive explicit aspect threshold → '
+        'hull emitted (pins the parameter, not the tuning)',
+        () {
+          final cols = _columns(_sliverQuadFixture());
+          final index = buildClusterIndex(cols, _baseLat, _baseLng);
+          final order = buildRankOrder(cols, ClusterSort.score);
+          final rows = greedyClusterRows(
+            index: index,
+            rankOrder: order,
+            radiusMetres: 110,
+            minHullAspect: 0.05,
+            minHullExtentFraction: 0.15,
+            maxHullInflation: 2.0,
+          );
+          expect(rows.hullOffsets[1] - rows.hullOffsets[0], 4);
+        },
+      );
+    });
+
+    group('extent floor', () {
+      test(
+        'tiny fat quad below an explicit floor emits the hull at real '
+        'coordinates with hullScale == floor / diameter',
+        () {
+          final points = [
+            _pt('a', east: 0, north: 0, score: 100),
+            _pt('b', east: 4, north: 0, score: 1),
+            _pt('c', east: 4, north: 4, score: 1),
+            _pt('d', east: 0, north: 4, score: 1),
+          ];
+          final cols = _columns(points);
+          final index = buildClusterIndex(cols, _baseLat, _baseLng);
+          final order = buildRankOrder(cols, ClusterSort.score);
+          final rows = greedyClusterRows(
+            index: index,
+            rankOrder: order,
+            radiusMetres: 50,
+            minHullAspect: 0.3,
+            minHullExtentFraction: 0.2,
+            maxHullInflation: 2.0,
+          );
+
+          expect(rows.hullOffsets[1] - rows.hullOffsets[0], 4);
+          final diameter = sqrt(4 * 4.0 + 4 * 4.0); // a-c diagonal
+          final floor = 0.2 * 50;
+          expect(rows.hullScales.single, closeTo(floor / diameter, 1e-6));
+
+          // Stored at real coordinates — inflation is a display-only scale
+          // carried alongside, not baked into the emitted geometry.
+          final proj = LocalProjection(_baseLat, _baseLng);
+          final hullMetres = [
+            for (var j = rows.hullOffsets[0]; j < rows.hullOffsets[1]; j++)
+              proj.project(rows.hullLats[j], rows.hullLngs[j]),
+          ];
+          bool hasVertexNear(double x, double y) => hullMetres.any(
+            (p) => (p.x - x).abs() < 1e-6 && (p.y - y).abs() < 1e-6,
+          );
+          expect(hasVertexNear(0, 0), isTrue);
+          expect(hasVertexNear(4, 0), isTrue);
+          expect(hasVertexNear(4, 4), isTrue);
+          expect(hasVertexNear(0, 4), isTrue);
+        },
+      );
+
+      test(
+        'near-coincident quad whose required scale exceeds an explicit cap → no hull',
+        () {
+          final points = [
+            _pt('a', east: 0, north: 0, score: 100),
+            _pt('b', east: 1, north: 0, score: 1),
+            _pt('c', east: 1, north: 1, score: 1),
+            _pt('d', east: 0, north: 1, score: 1),
+          ];
+          final cols = _columns(points);
+          final index = buildClusterIndex(cols, _baseLat, _baseLng);
+          final order = buildRankOrder(cols, ClusterSort.score);
+          final rows = greedyClusterRows(
+            index: index,
+            rankOrder: order,
+            radiusMetres: 50,
+            minHullAspect: 0.3,
+            minHullExtentFraction: 0.2, // floor = 10, diameter ~= 1.414
+            maxHullInflation: 2.0, // required scale ~= 7.07, far past the cap
+          );
+          expect(rows.hullOffsets[1] - rows.hullOffsets[0], 0);
+          expect(rows.hullScales.single, 1.0);
+        },
+      );
+    });
+
+    group('scoped pass', () {
+      test('applies the same gates as the unscoped pass', () {
+        final points = [
+          _pt('a', east: 0, north: 0, score: 100),
+          _pt('b', east: 4, north: 0, score: 1),
+          _pt('c', east: 4, north: 4, score: 1),
+          _pt('d', east: 0, north: 4, score: 1),
+          _pt('decoy', east: 2000, north: 0, score: 50),
+        ];
+        final cols = _columns(points);
+        final index = buildClusterIndex(cols, _baseLat, _baseLng);
+        final order = buildRankOrder(cols, ClusterSort.score);
+        final scope = [0, 1, 2, 3]; // excludes 'decoy'
+
+        final rows = greedyClusterRows(
+          index: index,
+          rankOrder: order,
+          radiusMetres: 50,
+          scope: scope,
+          minHullAspect: 0.3,
+          minHullExtentFraction: 0.2,
+          maxHullInflation: 2.0,
+        );
+
+        expect(rows.seedRows, hasLength(1));
+        expect(rows.hullOffsets[1] - rows.hullOffsets[0], 4);
+        final diameter = sqrt(4 * 4.0 + 4 * 4.0);
+        final floor = 0.2 * 50;
+        expect(rows.hullScales.single, closeTo(floor / diameter, 1e-6));
+      });
+    });
   });
 }

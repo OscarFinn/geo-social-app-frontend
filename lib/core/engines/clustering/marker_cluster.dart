@@ -18,6 +18,7 @@ class MarkerCluster {
     required this.memberIds,
     required this.hull,
     required this.centroid,
+    this.hullScale = 1.0,
   });
 
   /// Highest-ranked member; the drill/thumbnail anchor (the marker itself is
@@ -44,4 +45,9 @@ class MarkerCluster {
   /// Where the marker (count + post-type label) is drawn — [hull]'s area
   /// centroid, or the plain mean of member coordinates when [hull] is empty.
   final ({double lat, double lng}) centroid;
+
+  /// Display-only inflation applied to [hull] about [centroid] when a sound
+  /// hull is too small to read at its real size; `1.0` when unscaled or
+  /// [hull] is empty. [hull] itself always stays at real coordinates.
+  final double hullScale;
 }

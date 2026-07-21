@@ -44,18 +44,24 @@ Map<String, dynamic> clusterFeature(
   };
 }
 
-/// The hull-fill marker itself — a closed `Polygon` from [c]'s hull ring.
-/// Only ever called for a cell with a non-empty hull; a degenerate cell has
-/// no polygon to draw and falls back to [clusterFeature]'s circle instead.
+/// The hull-fill marker itself — a closed `Polygon` from [c]'s hull ring,
+/// inflated about [MarkerCluster.centroid] by [MarkerCluster.hullScale]
+/// (a no-op at the default `1.0`). Only ever called for a cell with a
+/// non-empty hull; a degenerate cell has no polygon to draw and falls back
+/// to [clusterFeature]'s circle instead.
 Map<String, dynamic> clusterHullFeature(
   MarkerCluster c, {
   Set<String> highlightIds = const {},
   String? primaryId,
 }) {
   final id = c.seed.id;
+  List<double> lngLat(({double lat, double lng}) v) => [
+    c.centroid.lng + c.hullScale * (v.lng - c.centroid.lng),
+    c.centroid.lat + c.hullScale * (v.lat - c.centroid.lat),
+  ];
   final ring = [
-    for (final v in c.hull) [v.lng, v.lat],
-    [c.hull.first.lng, c.hull.first.lat],
+    for (final v in c.hull) lngLat(v),
+    lngLat(c.hull.first),
   ];
   return {
     'type': 'Feature',
