@@ -8,9 +8,9 @@ const double _kEarthCircumferenceMetres = 40075016.686;
 /// pixels at [latDeg]. Frames the create-post pin ring to a target on-screen
 /// size (≈ screen radius) so the 50 m placement circle fills the view rather
 /// than sitting tiny in the middle. MapLibre Native uses 512-point tiles
-/// (world = 512·2^zoom logical points), hence the 512 divisor. The placed
-/// coordinate itself comes from the map's own projection (`toLatLng`), not this
-/// formula — this only sizes the framing.
+/// (world = 512·2^zoom logical points), hence the 512 divisor. This only
+/// sizes the framing — [latLngForScreenOffset] inverts the same formula to
+/// place the pin.
 double zoomForPixelRadius(double metres, double pixelRadius, double latDeg) {
   final twoPowZoom =
       pixelRadius *
@@ -18,6 +18,48 @@ double zoomForPixelRadius(double metres, double pixelRadius, double latDeg) {
       cos(latDeg * pi / 180) /
       (metres * 512);
   return log(twoPowZoom) / ln2;
+}
+
+/// Inverts [zoomForPixelRadius]: metres spanned by one logical pixel at
+/// [zoom]/[latDeg] over MapLibre's 512-point tile world.
+double _metresPerPixel(double zoom, double latDeg) {
+  return _kEarthCircumferenceMetres *
+      cos(latDeg * pi / 180) /
+      (512 * pow(2, zoom));
+}
+
+/// The ground point under [offset] during pin placement, computed from camera
+/// state the app itself set (anchor/zoom/bearing) rather than a plugin
+/// projection call — so it doesn't depend on the platform's pixel convention.
+/// [offset] and [centre] are logical pixels; [bearingDeg] is degrees clockwise
+/// from north for the screen-up direction.
+({double lat, double lng}) latLngForScreenOffset({
+  required Offset offset,
+  required Offset centre,
+  required double anchorLat,
+  required double anchorLng,
+  required double zoom,
+  required double bearingDeg,
+}) {
+  final sx = offset.dx - centre.dx;
+  final sy = offset.dy - centre.dy;
+  final bearingRad = bearingDeg * _kDegToRad;
+  final cosB = cos(bearingRad);
+  final sinB = sin(bearingRad);
+  // Screen-up points along compass bearing bearingDeg, screen-right along
+  // bearingDeg + 90; project the screen delta onto world east/north.
+  final eastPx = sx * cosB - sy * sinB;
+  final northPx = -sx * sinB - sy * cosB;
+
+  final metresPerPixel = _metresPerPixel(zoom, anchorLat);
+  final eastM = eastPx * metresPerPixel;
+  final northM = northPx * metresPerPixel;
+
+  final cosLat = cos(anchorLat * _kDegToRad);
+  return (
+    lat: anchorLat + northM / (_kDegToRad * _kEarthRadiusMetres),
+    lng: anchorLng + eastM / (_kDegToRad * _kEarthRadiusMetres * cosLat),
+  );
 }
 
 /// Formats a discovery cell post count as a 10x logarithmic range label.

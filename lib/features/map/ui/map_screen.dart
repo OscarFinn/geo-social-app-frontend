@@ -217,6 +217,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   // Anchor frozen at FAB-tap time; only MapScreen reads it (via _pinLatLng).
   double _anchorLat = 0;
   double _anchorLng = 0;
+  // Bearing the placement camera was set to, captured once in _beginPlacement
+  // so the camera call and _pinLatLng() can't diverge on it.
+  double _placementBearing = 0;
   CameraPosition? _preCaptureCamera;
   // Pitch/bearing snapshotted when a cluster panel opens (drill-in is always
   // birdseye), restored on close. Position/zoom are left as the panel leaves
@@ -1116,14 +1119,14 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     ref.read(createPostProvider.notifier).beginCreate();
     // Flatten tilt so the ring stays a true radius — a pitched view foreshortens
     // ground distance, letting the pin land past the intended 50 m circle.
-    final bearing = _controller?.cameraPosition?.bearing ?? 0.0;
+    _placementBearing = _controller?.cameraPosition?.bearing ?? 0.0;
     _controller?.animateCamera(
       CameraUpdate.newCameraPosition(
         CameraPosition(
           target: LatLng(lat, lng),
           zoom: _placementZoom,
           tilt: 0,
-          bearing: bearing,
+          bearing: _placementBearing,
         ),
       ),
     );
@@ -1193,23 +1196,22 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     });
   }
 
-  // Dropped coordinate, read from the map's OWN projection at commit/save so it
-  // stays correct under any camera bearing/zoom/tile convention — hand-rolled
-  // pixel math can't account for rotation. The map is gesture-locked during
-  // placement, so this single query is stable (not mid-animation). Result is
-  // clamped to the 50 m radius in metres, which is rotation-independent.
-  //
-  // NOTE: if the placed point is off by exactly the device pixel ratio on a real
-  // device, the plugin wants device pixels here — scale the Point by
-  // MediaQuery.of(context).devicePixelRatio.
-  Future<({double lat, double lng})> _pinLatLng() async {
-    final controller = _controller;
-    if (controller == null) return (lat: _anchorLat, lng: _anchorLng);
-    final off = _pinOffset.value;
-    final latLng = await controller.toLatLng(Point(off.dx, off.dy));
+  // Dropped coordinate, computed from the camera state placement itself set
+  // (anchor/zoom/bearing) rather than the plugin's screen→ground projection —
+  // that call takes device pixels on Android but logical pixels on iOS, so it
+  // can't be trusted here. Result is clamped to the 50 m radius in metres.
+  ({double lat, double lng}) _pinLatLng() {
+    final ground = latLngForScreenOffset(
+      offset: _pinOffset.value,
+      centre: _screenCentre,
+      anchorLat: _anchorLat,
+      anchorLng: _anchorLng,
+      zoom: _placementZoom,
+      bearingDeg: _placementBearing,
+    );
     return clampLatLngToRadius(
-      latLng.latitude,
-      latLng.longitude,
+      ground.lat,
+      ground.lng,
       _anchorLat,
       _anchorLng,
       kMaxPinDistanceMetres,
@@ -1223,7 +1225,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     if (!_placed) return;
     final ok = await requireAuth(ref, reason: 'save drafts');
     if (!ok) return;
-    final ll = await _pinLatLng();
+    final ll = _pinLatLng();
     ref.read(createPostProvider.notifier).commitPin(ll.lat, ll.lng);
     try {
       await ref.read(createPostProvider.notifier).saveDraft();
@@ -1249,7 +1251,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   // Options-bar Create-post: commit the coordinate, open the compose panel.
   Future<void> _onOpenComposePanel() async {
     if (!_placed) return;
-    final ll = await _pinLatLng();
+    final ll = _pinLatLng();
     ref.read(createPostProvider.notifier).commitPin(ll.lat, ll.lng);
     ref.read(panelStackProvider.notifier).push(const CreatePostEntry());
   }
