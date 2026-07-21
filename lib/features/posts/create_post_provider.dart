@@ -15,21 +15,19 @@ import 'posts_api.dart' as posts_api;
 // Providers that inject the real API calls so tests can substitute fakes via
 // ProviderContainer overrides without touching widget constructors.
 
-typedef CreatePostFn = Future<String> Function({
-  required String body,
-  required double lat,
-  required double lng,
-  required Visibility visibility,
-  required bool publish,
-  PostType postType,
-  String? imageKey,
-});
+typedef CreatePostFn =
+    Future<String> Function({
+      required String body,
+      required double lat,
+      required double lng,
+      required Visibility visibility,
+      required bool publish,
+      PostType postType,
+      String? imageKey,
+    });
 
-typedef EditPostFn = Future<void> Function(
-  String id, {
-  String? body,
-  Visibility? visibility,
-});
+typedef EditPostFn =
+    Future<void> Function(String id, {String? body, Visibility? visibility});
 
 typedef PublishPostFn = Future<String> Function(String id);
 
@@ -37,19 +35,24 @@ typedef PublishPostFn = Future<String> Function(String id);
 typedef ResizeImageFn = Future<Uint8List> Function(String filePath);
 
 /// Requests a presigned upload URL from the backend.
-typedef RequestUploadUrlFn = Future<({String uploadUrl, String key})>
-    Function({
-  required String kind,
-  required String contentType,
-  required int contentLength,
-});
+typedef RequestUploadUrlFn =
+    Future<({String uploadUrl, String key})> Function({
+      required String kind,
+      required String contentType,
+      required int contentLength,
+    });
 
 /// PUTs bytes to a presigned R2 upload URL.
-typedef PutBytesFn = Future<void> Function(
-    String uploadUrl, Uint8List bytes, String contentType);
+typedef PutBytesFn =
+    Future<void> Function(
+      String uploadUrl,
+      Uint8List bytes,
+      String contentType,
+    );
 
 final createPostFnProvider = Provider<CreatePostFn>(
-  (ref) => ({
+  (ref) =>
+      ({
         required body,
         required lat,
         required lng,
@@ -57,8 +60,7 @@ final createPostFnProvider = Provider<CreatePostFn>(
         required publish,
         postType = PostType.textOnly,
         imageKey,
-      }) =>
-      posts_api.createPost(
+      }) => posts_api.createPost(
         body: body,
         lat: lat,
         lng: lng,
@@ -173,22 +175,21 @@ class CreatePostState {
     Object? photo = _absent,
     bool? photoCleared,
     bool clearPhoto = false,
-  }) =>
-      CreatePostState(
-        active: active ?? this.active,
-        originalDraft: originalDraft ?? this.originalDraft,
-        lat: lat ?? this.lat,
-        lng: lng ?? this.lng,
-        body: body ?? this.body,
-        visibility: visibility ?? this.visibility,
-        originalBody: originalBody ?? this.originalBody,
-        originalVisibility: originalVisibility ?? this.originalVisibility,
-        submitting: submitting ?? this.submitting,
-        photo: clearPhoto
-            ? null
-            : (identical(photo, _absent) ? this.photo : photo as XFile?),
-        photoCleared: photoCleared ?? this.photoCleared,
-      );
+  }) => CreatePostState(
+    active: active ?? this.active,
+    originalDraft: originalDraft ?? this.originalDraft,
+    lat: lat ?? this.lat,
+    lng: lng ?? this.lng,
+    body: body ?? this.body,
+    visibility: visibility ?? this.visibility,
+    originalBody: originalBody ?? this.originalBody,
+    originalVisibility: originalVisibility ?? this.originalVisibility,
+    submitting: submitting ?? this.submitting,
+    photo: clearPhoto
+        ? null
+        : (identical(photo, _absent) ? this.photo : photo as XFile?),
+    photoCleared: photoCleared ?? this.photoCleared,
+  );
 
   @override
   bool operator ==(Object other) =>
@@ -207,18 +208,18 @@ class CreatePostState {
 
   @override
   int get hashCode => Object.hash(
-        active,
-        identityHashCode(originalDraft),
-        lat,
-        lng,
-        body,
-        visibility,
-        originalBody,
-        originalVisibility,
-        submitting,
-        photo?.path,
-        photoCleared,
-      );
+    active,
+    identityHashCode(originalDraft),
+    lat,
+    lng,
+    body,
+    visibility,
+    originalBody,
+    originalVisibility,
+    submitting,
+    photo?.path,
+    photoCleared,
+  );
 }
 
 // ── Notifier ──────────────────────────────────────────────────────────────────
@@ -411,6 +412,6 @@ class CreatePostNotifier extends Notifier<CreatePostState> {
 
 final createPostProvider =
     NotifierProvider<CreatePostNotifier, CreatePostState>(
-  CreatePostNotifier.new,
-  name: 'createPost',
-);
+      CreatePostNotifier.new,
+      name: 'createPost',
+    );

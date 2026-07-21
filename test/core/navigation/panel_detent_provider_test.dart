@@ -37,7 +37,11 @@ void main() {
       c.read(panelDetentProvider.notifier).settle(PanelDetent.medium);
       c.read(panelDetentProvider.notifier).settle(PanelDetent.large);
       c.read(panelDetentProvider.notifier).settle(PanelDetent.medium);
-      expect(emissions, [PanelDetent.medium, PanelDetent.large, PanelDetent.medium]);
+      expect(emissions, [
+        PanelDetent.medium,
+        PanelDetent.large,
+        PanelDetent.medium,
+      ]);
     });
   });
 

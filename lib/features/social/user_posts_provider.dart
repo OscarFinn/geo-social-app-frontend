@@ -15,20 +15,26 @@ class UserPostsNotifier extends AsyncNotifier<List<Post>> {
   Future<List<Post>> build() async {
     final pos = ref.read(locationProvider).value;
     if (pos == null) return const [];
-    final (posts, stats) = await ref.read(usersApiProvider).getUserPosts(
-          _userId,
-          lat: pos.latitude,
-          lng: pos.longitude,
-        );
+    final (posts, stats) = await ref
+        .read(usersApiProvider)
+        .getUserPosts(_userId, lat: pos.latitude, lng: pos.longitude);
     for (final entry in stats.entries) {
       ref.read(postStatsProvider(entry.key).notifier).seed(entry.value);
     }
     final sorted = List<Post>.from(posts)
       ..sort((a, b) {
         final aDist = Geolocator.distanceBetween(
-            pos.latitude, pos.longitude, a.lat, a.lng);
+          pos.latitude,
+          pos.longitude,
+          a.lat,
+          a.lng,
+        );
         final bDist = Geolocator.distanceBetween(
-            pos.latitude, pos.longitude, b.lat, b.lng);
+          pos.latitude,
+          pos.longitude,
+          b.lat,
+          b.lng,
+        );
         final aIn = aDist <= kNearRadius;
         final bIn = bDist <= kNearRadius;
         if (aIn == bIn) return 0;
@@ -40,6 +46,6 @@ class UserPostsNotifier extends AsyncNotifier<List<Post>> {
 
 final userPostsProvider = AsyncNotifierProvider.autoDispose
     .family<UserPostsNotifier, List<Post>, String>(
-  (userId) => UserPostsNotifier(userId),
-  name: 'userPosts',
-);
+      (userId) => UserPostsNotifier(userId),
+      name: 'userPosts',
+    );

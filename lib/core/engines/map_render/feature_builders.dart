@@ -59,10 +59,7 @@ Map<String, dynamic> clusterHullFeature(
     c.centroid.lng + c.hullScale * (v.lng - c.centroid.lng),
     c.centroid.lat + c.hullScale * (v.lat - c.centroid.lat),
   ];
-  final ring = [
-    for (final v in c.hull) lngLat(v),
-    lngLat(c.hull.first),
-  ];
+  final ring = [for (final v in c.hull) lngLat(v), lngLat(c.hull.first)];
   return {
     'type': 'Feature',
     'id': id,

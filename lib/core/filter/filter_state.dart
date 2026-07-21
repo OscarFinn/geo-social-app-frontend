@@ -70,7 +70,11 @@ enum PeopleScope { everyone, mine, friends }
 /// optional [PostType] — all optional constraints that AND together (see
 /// `filter_scope.dart` for the evaluator).
 class FilterState {
-  const FilterState({this.lens, this.people = PeopleScope.everyone, this.postType});
+  const FilterState({
+    this.lens,
+    this.people = PeopleScope.everyone,
+    this.postType,
+  });
 
   final TimeLens? lens;
   final PeopleScope people;
@@ -102,7 +106,9 @@ class FilterState {
   }) => FilterState(
     lens: identical(lens, _unset) ? this.lens : lens as TimeLens?,
     people: people ?? this.people,
-    postType: identical(postType, _unset) ? this.postType : postType as PostType?,
+    postType: identical(postType, _unset)
+        ? this.postType
+        : postType as PostType?,
   );
 }
 

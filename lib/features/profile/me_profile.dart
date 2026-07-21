@@ -39,20 +39,28 @@ class MeProfile {
 
   @override
   int get hashCode => Object.hash(
-        id, username, email, displayName, avatar, bio, friendCount,
-        postCount, createdAt);
+    id,
+    username,
+    email,
+    displayName,
+    avatar,
+    bio,
+    friendCount,
+    postCount,
+    createdAt,
+  );
 
   factory MeProfile.fromJson(Map<String, dynamic> json) => MeProfile(
-        id: json['id'] as String,
-        username: json['username'] as String,
-        email: json['email'] as String,
-        displayName: json['display_name'] as String?,
-        avatar: json['avatar'] != null
-            ? SignedMedia.fromJson(json['avatar'] as Map<String, dynamic>)
-            : null,
-        bio: json['bio'] as String?,
-        friendCount: json['friend_count'] as int,
-        postCount: json['post_count'] as int,
-        createdAt: DateTime.parse(json['created_at'] as String),
-      );
+    id: json['id'] as String,
+    username: json['username'] as String,
+    email: json['email'] as String,
+    displayName: json['display_name'] as String?,
+    avatar: json['avatar'] != null
+        ? SignedMedia.fromJson(json['avatar'] as Map<String, dynamic>)
+        : null,
+    bio: json['bio'] as String?,
+    friendCount: json['friend_count'] as int,
+    postCount: json['post_count'] as int,
+    createdAt: DateTime.parse(json['created_at'] as String),
+  );
 }

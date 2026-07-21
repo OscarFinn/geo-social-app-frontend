@@ -29,7 +29,10 @@ void main() {
   group('ProfilingObserver', () {
     test('counts provider updates by name', () {
       final observer = ProfilingObserver(enabled: true);
-      final counter = NotifierProvider<_Counter, int>(_Counter.new, name: 'counter');
+      final counter = NotifierProvider<_Counter, int>(
+        _Counter.new,
+        name: 'counter',
+      );
       final container = ProviderContainer(observers: [observer]);
       addTearDown(container.dispose);
 
@@ -56,7 +59,10 @@ void main() {
 
     test('flush resets counts', () {
       final observer = ProfilingObserver(enabled: true);
-      final counter = NotifierProvider<_Counter, int>(_Counter.new, name: 'counter');
+      final counter = NotifierProvider<_Counter, int>(
+        _Counter.new,
+        name: 'counter',
+      );
       final container = ProviderContainer(observers: [observer]);
       addTearDown(container.dispose);
 
@@ -69,7 +75,10 @@ void main() {
 
     test('is a no-op when disabled', () {
       final observer = ProfilingObserver(enabled: false);
-      final counter = NotifierProvider<_Counter, int>(_Counter.new, name: 'counter');
+      final counter = NotifierProvider<_Counter, int>(
+        _Counter.new,
+        name: 'counter',
+      );
       final container = ProviderContainer(observers: [observer]);
       addTearDown(container.dispose);
 

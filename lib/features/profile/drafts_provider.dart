@@ -76,7 +76,8 @@ class DraftsNotifier extends AsyncNotifier<List<Post>> {
   }
 }
 
-final draftsProvider = AsyncNotifierProvider.autoDispose<DraftsNotifier, List<Post>>(
-  DraftsNotifier.new,
-  name: 'drafts',
-);
+final draftsProvider =
+    AsyncNotifierProvider.autoDispose<DraftsNotifier, List<Post>>(
+      DraftsNotifier.new,
+      name: 'drafts',
+    );

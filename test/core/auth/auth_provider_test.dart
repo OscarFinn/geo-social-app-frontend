@@ -25,9 +25,9 @@ void main() {
       setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
       test('after login, state holds the user id and access token', () async {
-        final container = ProviderContainer(overrides: [
-          authProvider.overrideWith(_FakeAuthNotifier.new),
-        ]);
+        final container = ProviderContainer(
+          overrides: [authProvider.overrideWith(_FakeAuthNotifier.new)],
+        );
         addTearDown(container.dispose);
 
         await container.read(authProvider.notifier).login('a@b.com', 'pw');
@@ -42,9 +42,9 @@ void main() {
       setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
       test('when logout is called, then state is null', () async {
-        final container = ProviderContainer(overrides: [
-          authProvider.overrideWith(_FakeAuthNotifier.new),
-        ]);
+        final container = ProviderContainer(
+          overrides: [authProvider.overrideWith(_FakeAuthNotifier.new)],
+        );
         addTearDown(container.dispose);
 
         await container.read(authProvider.notifier).login('a@b.com', 'pw');
@@ -64,20 +64,23 @@ void main() {
         expect(container.read(sessionExpiredProvider), isFalse);
       });
 
-      test('after markSessionExpired, auth state is null and sessionExpired is true', () async {
-        final container = ProviderContainer(overrides: [
-          authProvider.overrideWith(_FakeAuthNotifier.new),
-        ]);
-        addTearDown(container.dispose);
+      test(
+        'after markSessionExpired, auth state is null and sessionExpired is true',
+        () async {
+          final container = ProviderContainer(
+            overrides: [authProvider.overrideWith(_FakeAuthNotifier.new)],
+          );
+          addTearDown(container.dispose);
 
-        await container.read(authProvider.notifier).login('a@b.com', 'pw');
-        expect(container.read(authProvider), isNotNull);
+          await container.read(authProvider.notifier).login('a@b.com', 'pw');
+          expect(container.read(authProvider), isNotNull);
 
-        container.read(authProvider.notifier).markSessionExpired();
+          container.read(authProvider.notifier).markSessionExpired();
 
-        expect(container.read(authProvider), isNull);
-        expect(container.read(sessionExpiredProvider), isTrue);
-      });
+          expect(container.read(authProvider), isNull);
+          expect(container.read(sessionExpiredProvider), isTrue);
+        },
+      );
     });
   });
 }
@@ -90,7 +93,11 @@ class _FakeAuthNotifier extends AuthNotifier {
 
   @override
   Future<void> login(String email, String password) async {
-    await persistTokens('fake-access-token', 'fake-refresh-token', 'fake-user-id');
+    await persistTokens(
+      'fake-access-token',
+      'fake-refresh-token',
+      'fake-user-id',
+    );
   }
 
   @override

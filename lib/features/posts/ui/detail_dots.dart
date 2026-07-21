@@ -98,14 +98,14 @@ class _Dot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: Colors.white.withValues(alpha: active ? 1.0 : 0.5),
-        ),
-      );
+    duration: const Duration(milliseconds: 150),
+    width: size,
+    height: size,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      color: Colors.white.withValues(alpha: active ? 1.0 : 0.5),
+    ),
+  );
 }
 
 /// Stands in for a sibling named by `siblingIds` but not loaded yet.
@@ -114,8 +114,8 @@ class _LoadingDot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => const SizedBox(
-        width: _kActiveDotSize,
-        height: _kActiveDotSize,
-        child: CircularProgressIndicator(strokeWidth: 1.5, color: Colors.white70),
-      );
+    width: _kActiveDotSize,
+    height: _kActiveDotSize,
+    child: CircularProgressIndicator(strokeWidth: 1.5, color: Colors.white70),
+  );
 }

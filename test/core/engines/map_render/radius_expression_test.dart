@@ -12,9 +12,10 @@ double _evalStop(double coeff, double coverPx) =>
 // Ground truth the GeoJSON expression must reproduce: a marker covers
 // kClusterCoverFactor of its catchment radius, in pixels at the current zoom,
 // floored at the min tap-target radius. No upper cap — it grows with zoom.
-double _groundTruthRadius(double radiusMetres, double zoom, double lat) =>
-    max(kClusterMinRadiusPx,
-        kClusterCoverFactor * radiusMetres / metresPerPixel(zoom, lat));
+double _groundTruthRadius(double radiusMetres, double zoom, double lat) => max(
+  kClusterMinRadiusPx,
+  kClusterCoverFactor * radiusMetres / metresPerPixel(zoom, lat),
+);
 
 void main() {
   const testLat = 51.5;
@@ -77,12 +78,15 @@ void main() {
       );
     });
 
-    test('result is lat-dependent (equatorial gives smaller coverPx than London)', () {
-      const radiusMetres = 300.0;
-      expect(
-        coverPxFromMetres(radiusMetres, 0.0),
-        lessThan(coverPxFromMetres(radiusMetres, 51.5)),
-      );
-    });
+    test(
+      'result is lat-dependent (equatorial gives smaller coverPx than London)',
+      () {
+        const radiusMetres = 300.0;
+        expect(
+          coverPxFromMetres(radiusMetres, 0.0),
+          lessThan(coverPxFromMetres(radiusMetres, 51.5)),
+        );
+      },
+    );
   });
 }

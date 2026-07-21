@@ -24,23 +24,22 @@ Post buildPost({
   SignedMedia? image,
   SignedMedia? avatar,
   String? displayName,
-}) =>
-    Post(
-      id: id,
-      userId: userId,
-      username: username,
-      body: body,
-      lat: lat,
-      lng: lng,
-      postType: postType,
-      visibility: visibility,
-      pinnedAt: pinnedAt ?? DateTime(2026, 5, 26, 12),
-      isFriend: isFriend,
-      publishedAt: publishedAt,
-      image: image,
-      avatar: avatar,
-      displayName: displayName,
-    );
+}) => Post(
+  id: id,
+  userId: userId,
+  username: username,
+  body: body,
+  lat: lat,
+  lng: lng,
+  postType: postType,
+  visibility: visibility,
+  pinnedAt: pinnedAt ?? DateTime(2026, 5, 26, 12),
+  isFriend: isFriend,
+  publishedAt: publishedAt,
+  image: image,
+  avatar: avatar,
+  displayName: displayName,
+);
 
 DeletedPostSummary buildDeletedPostSummary({
   String id = '1',
@@ -48,11 +47,10 @@ DeletedPostSummary buildDeletedPostSummary({
   DateTime? pinnedAt,
   DateTime? deletedAt,
   String? firstImage,
-}) =>
-    DeletedPostSummary(
-      id: id,
-      preview: preview,
-      pinnedAt: pinnedAt ?? DateTime(2026, 5, 26, 12),
-      deletedAt: deletedAt ?? DateTime(2026, 6, 1, 12),
-      firstImage: firstImage,
-    );
+}) => DeletedPostSummary(
+  id: id,
+  preview: preview,
+  pinnedAt: pinnedAt ?? DateTime(2026, 5, 26, 12),
+  deletedAt: deletedAt ?? DateTime(2026, 6, 1, 12),
+  firstImage: firstImage,
+);

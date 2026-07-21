@@ -1011,12 +1011,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           )
         : rawMotion;
 
-    final live = approximateLiveBounds(
-      lastRegion,
-      _zoomAtFetch,
-      (lat: position.target.latitude, lng: position.target.longitude),
-      position.zoom,
-    );
+    final live = approximateLiveBounds(lastRegion, _zoomAtFetch, (
+      lat: position.target.latitude,
+      lng: position.target.longitude,
+    ), position.zoom);
 
     final lastPad = _lastWrittenPad;
     if (lastPad != null) {

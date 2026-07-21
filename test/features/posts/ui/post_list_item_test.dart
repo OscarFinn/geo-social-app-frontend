@@ -31,7 +31,9 @@ Future<void> _pump(
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
-  testWidgets('tapping author area calls onAuthorTap with post userId', (tester) async {
+  testWidgets('tapping author area calls onAuthorTap with post userId', (
+    tester,
+  ) async {
     String? tappedId;
     bool itemTapped = false;
     await _pump(
@@ -63,7 +65,9 @@ void main() {
     expect(authorTapped, isFalse);
   });
 
-  testWidgets('author-tap-area not present when onAuthorTap is null', (tester) async {
+  testWidgets('author-tap-area not present when onAuthorTap is null', (
+    tester,
+  ) async {
     await _pump(tester);
     expect(find.byKey(const Key('author-tap-area')), findsNothing);
   });

@@ -13,7 +13,8 @@ import './map_director_provider.dart';
 import './map_fetch_provider.dart';
 import './cluster_snippets_provider.dart';
 
-export 'package:geo_social/core/engines/map_render/map_scene.dart' show MapScene;
+export 'package:geo_social/core/engines/map_render/map_scene.dart'
+    show MapScene;
 
 /// Far cells whose centroid falls outside the readable disc. Inside it the
 /// clusters already carry the story point-by-point, so the far aggregate
@@ -34,63 +35,60 @@ List<FarCell> farBeyondDisc(
 
 // ── mapSceneProvider ──────────────────────────────────────────────────────────
 
-final mapSceneProvider = Provider<MapScene>(
-  (ref) {
-    final director = ref.watch(mapDirectorProvider);
+final mapSceneProvider = Provider<MapScene>((ref) {
+  final director = ref.watch(mapDirectorProvider);
 
-    // During the create-post surface the director hides clusters to cut
-    // visual noise. During placement the pin is a pixel overlay, so the
-    // scene is fully empty. During compose the committed pin is a map feature
-    // (pinLat/pinLng are non-null) so the renderer shows it above the cleared
-    // cluster layer without the form needing a grey location header.
-    if (!director.contentVisible) {
-      return MapScene(pinLat: director.pinLat, pinLng: director.pinLng);
-    }
+  // During the create-post surface the director hides clusters to cut
+  // visual noise. During placement the pin is a pixel overlay, so the
+  // scene is fully empty. During compose the committed pin is a map feature
+  // (pinLat/pinLng are non-null) so the renderer shows it above the cleared
+  // cluster layer without the form needing a grey location header.
+  if (!director.contentVisible) {
+    return MapScene(pinLat: director.pinLat, pinLng: director.pinLng);
+  }
 
-    final origin = ref.watch(lastKnownPositionProvider);
-    final far = ref.watch(mapDataProvider.select((s) => s.far));
-    // No origin means no disc on screen yet, hence nothing to mask.
-    final visibleFar = origin == null
-        ? far
-        : farBeyondDisc(
-            far,
-            originLat: origin.lat,
-            originLng: origin.lng,
-            radiusMetres: kNearRadius,
-          );
-    final previews = ref.watch(clusterSnippetsProvider).value ?? const {};
-    final snippets = {
-      for (final e in previews.entries)
-        e.key: e.value.body.length > 50
-            ? '${e.value.body.substring(0, 50)}…'
-            : e.value.body,
-    };
-    // This renderer paints the first feature on top and ignores circleSortKey,
-    // so order nearer clusters first — radius grows with depth, so a smaller
-    // radius means nearer. Nearer, tighter clusters then occlude farther ones.
-    var clusters = ref.watch(clustersProvider).toList()
-      ..sort((a, b) => a.radiusMetres.compareTo(b.radiusMetres));
-    // Only while a drill is active — a stale ghost stack left over after the
-    // drill closed must not leak back onto the scene.
-    var ghostClusters = director.drillScope != null
-        ? ref.watch(drillGhostTopLevelProvider)
-        : const <MarkerCluster>[];
-    // Null means pre-first-idle: nothing culled yet, so every cluster passes
-    // through rather than the first frame rendering blank.
-    final viewport = ref.watch(cameraViewportProvider);
-    if (viewport != null) {
-      clusters = cullClustersToBounds(clusters, viewport);
-      ghostClusters = cullClustersToBounds(ghostClusters, viewport);
-    }
-    return MapScene(
-      clusters: clusters,
-      ghostClusters: ghostClusters,
-      far: visibleFar,
-      centerLat: origin?.lat ?? 0.0,
-      highlightIds: director.highlightIds,
-      primaryId: director.primaryId,
-      seedSnippets: snippets,
-    );
-  },
-  name: 'mapScene',
-);
+  final origin = ref.watch(lastKnownPositionProvider);
+  final far = ref.watch(mapDataProvider.select((s) => s.far));
+  // No origin means no disc on screen yet, hence nothing to mask.
+  final visibleFar = origin == null
+      ? far
+      : farBeyondDisc(
+          far,
+          originLat: origin.lat,
+          originLng: origin.lng,
+          radiusMetres: kNearRadius,
+        );
+  final previews = ref.watch(clusterSnippetsProvider).value ?? const {};
+  final snippets = {
+    for (final e in previews.entries)
+      e.key: e.value.body.length > 50
+          ? '${e.value.body.substring(0, 50)}…'
+          : e.value.body,
+  };
+  // This renderer paints the first feature on top and ignores circleSortKey,
+  // so order nearer clusters first — radius grows with depth, so a smaller
+  // radius means nearer. Nearer, tighter clusters then occlude farther ones.
+  var clusters = ref.watch(clustersProvider).toList()
+    ..sort((a, b) => a.radiusMetres.compareTo(b.radiusMetres));
+  // Only while a drill is active — a stale ghost stack left over after the
+  // drill closed must not leak back onto the scene.
+  var ghostClusters = director.drillScope != null
+      ? ref.watch(drillGhostTopLevelProvider)
+      : const <MarkerCluster>[];
+  // Null means pre-first-idle: nothing culled yet, so every cluster passes
+  // through rather than the first frame rendering blank.
+  final viewport = ref.watch(cameraViewportProvider);
+  if (viewport != null) {
+    clusters = cullClustersToBounds(clusters, viewport);
+    ghostClusters = cullClustersToBounds(ghostClusters, viewport);
+  }
+  return MapScene(
+    clusters: clusters,
+    ghostClusters: ghostClusters,
+    far: visibleFar,
+    centerLat: origin?.lat ?? 0.0,
+    highlightIds: director.highlightIds,
+    primaryId: director.primaryId,
+    seedSnippets: snippets,
+  );
+}, name: 'mapScene');

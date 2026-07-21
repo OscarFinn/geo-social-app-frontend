@@ -35,7 +35,9 @@ Int32List? scopeRowsFor(
 
   final lens = filter.lens;
   final needsLocalTime = lens is TimeOfYearLens || lens is TimeOfDayLens;
-  final local = needsLocalTime ? (localTime ?? localTimeColumnsFor(near)) : null;
+  final local = needsLocalTime
+      ? (localTime ?? localTimeColumnsFor(near))
+      : null;
 
   bool matchesLens(int i) => switch (lens) {
     null => true,

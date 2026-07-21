@@ -43,8 +43,7 @@ class _HttpFriendsApi implements FriendsApi {
       friends_api.deleteRequest(requestId);
 
   @override
-  Future<void> removeFriend(String userId) =>
-      friends_api.removeFriend(userId);
+  Future<void> removeFriend(String userId) => friends_api.removeFriend(userId);
 }
 
 // Kept-alive — session singleton (no autoDispose).
@@ -70,8 +69,9 @@ class FriendGraphNotifier extends AsyncNotifier<FriendGraph> {
 
   Future<void> sendRequest(UserCard user) async {
     try {
-      final relationship =
-          await ref.read(friendsApiProvider).sendRequest(user.id);
+      final relationship = await ref
+          .read(friendsApiProvider)
+          .sendRequest(user.id);
       final current = state.value;
       if (current == null) return;
       switch (relationship) {
@@ -81,9 +81,9 @@ class FriendGraphNotifier extends AsyncNotifier<FriendGraph> {
           state = AsyncValue.data(current.copyWith(outgoing: outgoing));
         case Relationship.friends:
           // Both users sent at the same time → auto-accepted.
-          state = AsyncValue.data(current.copyWith(
-            friends: [...current.friends, user],
-          ));
+          state = AsyncValue.data(
+            current.copyWith(friends: [...current.friends, user]),
+          );
         case _:
           break;
       }
@@ -98,12 +98,14 @@ class FriendGraphNotifier extends AsyncNotifier<FriendGraph> {
       await ref.read(friendsApiProvider).acceptRequest(request.requestId);
       final current = state.value;
       if (current == null) return;
-      state = AsyncValue.data(current.copyWith(
-        friends: [...current.friends, request.user],
-        incoming: current.incoming
-            .where((r) => r.requestId != request.requestId)
-            .toList(),
-      ));
+      state = AsyncValue.data(
+        current.copyWith(
+          friends: [...current.friends, request.user],
+          incoming: current.incoming
+              .where((r) => r.requestId != request.requestId)
+              .toList(),
+        ),
+      );
       _invalidateAfterFriendshipChange();
     } catch (_) {
       ref.invalidateSelf();
@@ -116,10 +118,13 @@ class FriendGraphNotifier extends AsyncNotifier<FriendGraph> {
       await ref.read(friendsApiProvider).deleteRequest(requestId);
       final current = state.value;
       if (current == null) return;
-      state = AsyncValue.data(current.copyWith(
-        incoming:
-            current.incoming.where((r) => r.requestId != requestId).toList(),
-      ));
+      state = AsyncValue.data(
+        current.copyWith(
+          incoming: current.incoming
+              .where((r) => r.requestId != requestId)
+              .toList(),
+        ),
+      );
     } catch (_) {
       ref.invalidateSelf();
       rethrow;
@@ -131,10 +136,13 @@ class FriendGraphNotifier extends AsyncNotifier<FriendGraph> {
       await ref.read(friendsApiProvider).deleteRequest(requestId);
       final current = state.value;
       if (current == null) return;
-      state = AsyncValue.data(current.copyWith(
-        outgoing:
-            current.outgoing.where((r) => r.requestId != requestId).toList(),
-      ));
+      state = AsyncValue.data(
+        current.copyWith(
+          outgoing: current.outgoing
+              .where((r) => r.requestId != requestId)
+              .toList(),
+        ),
+      );
     } catch (_) {
       ref.invalidateSelf();
       rethrow;
@@ -146,9 +154,11 @@ class FriendGraphNotifier extends AsyncNotifier<FriendGraph> {
       await ref.read(friendsApiProvider).removeFriend(userId);
       final current = state.value;
       if (current == null) return;
-      state = AsyncValue.data(current.copyWith(
-        friends: current.friends.where((u) => u.id != userId).toList(),
-      ));
+      state = AsyncValue.data(
+        current.copyWith(
+          friends: current.friends.where((u) => u.id != userId).toList(),
+        ),
+      );
       _invalidateAfterFriendshipChange();
     } catch (_) {
       ref.invalidateSelf();
@@ -168,6 +178,6 @@ class FriendGraphNotifier extends AsyncNotifier<FriendGraph> {
 // Kept-alive — session singleton (no autoDispose).
 final friendGraphProvider =
     AsyncNotifierProvider<FriendGraphNotifier, FriendGraph>(
-  FriendGraphNotifier.new,
-  name: 'friendGraph',
-);
+      FriendGraphNotifier.new,
+      name: 'friendGraph',
+    );

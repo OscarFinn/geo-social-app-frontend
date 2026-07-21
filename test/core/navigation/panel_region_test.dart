@@ -6,7 +6,11 @@ import 'package:geo_social/core/navigation/panel_region.dart';
 import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 
 // Renders each entry as a distinguishable label so tests can assert the top.
-Widget _testBuilder(BuildContext context, PanelEntry entry, ScrollController? scrollController) {
+Widget _testBuilder(
+  BuildContext context,
+  PanelEntry entry,
+  ScrollController? scrollController,
+) {
   final label = switch (entry) {
     ProfileEntry() => 'profile',
     FriendsEntry() => 'friends',
@@ -51,8 +55,9 @@ Future<ProviderContainer> _pumpWithoutGrabber(WidgetTester tester) async {
 
 void main() {
   group('PanelRegion', () {
-    testWidgets('renders nothing when the stack is empty (browse)',
-        (tester) async {
+    testWidgets('renders nothing when the stack is empty (browse)', (
+      tester,
+    ) async {
       await _pump(tester);
       expect(find.text('profile'), findsNothing);
       expect(find.byType(PopScope), findsNothing);
@@ -89,8 +94,9 @@ void main() {
       expect(find.text('profile'), findsOneWidget);
     });
 
-    testWidgets('system back on the last entry collapses to browse',
-        (tester) async {
+    testWidgets('system back on the last entry collapses to browse', (
+      tester,
+    ) async {
       final c = await _pump(tester);
       c.read(panelStackProvider.notifier).push(const ProfileEntry());
       await tester.pumpAndSettle();
@@ -111,13 +117,13 @@ void main() {
     // be the entry's value, not its position in the tree.
 
     ClusterEntry cluster(String seedId) => ClusterEntry(
-          seedId: seedId,
-          memberIds: const [],
-          lat: 0,
-          lng: 0,
-          seedLat: 0,
-          seedLng: 0,
-        );
+      seedId: seedId,
+      memberIds: const [],
+      lat: 0,
+      lng: 0,
+      seedLat: 0,
+      seedLng: 0,
+    );
 
     testWidgets(
       'swapping to a value-unequal entry of the same runtimeType re-initialises',
@@ -166,14 +172,14 @@ void main() {
         var inits = 0;
 
         Widget tree() => UncontrolledProviderScope(
-              container: c,
-              child: MaterialApp(
-                home: PanelRegion(
-                  builder: (context, entry, scrollController) =>
-                      _InitProbe(probeId: 'a', onInit: () => inits++),
-                ),
-              ),
-            );
+          container: c,
+          child: MaterialApp(
+            home: PanelRegion(
+              builder: (context, entry, scrollController) =>
+                  _InitProbe(probeId: 'a', onInit: () => inits++),
+            ),
+          ),
+        );
 
         await tester.pumpWidget(tree());
         c.read(panelStackProvider.notifier).push(cluster('a'));
@@ -197,8 +203,9 @@ void main() {
   // in PanelRegion — the one layer every panel body passes through,
   // including the cluster panel, which never touches PanelScaffold.
   group('grabber pill', () {
-    testWidgets('shows over the top entry under the default policy',
-        (tester) async {
+    testWidgets('shows over the top entry under the default policy', (
+      tester,
+    ) async {
       final c = await _pump(tester);
       c.read(panelStackProvider.notifier).push(const ProfileEntry());
       await tester.pumpAndSettle();

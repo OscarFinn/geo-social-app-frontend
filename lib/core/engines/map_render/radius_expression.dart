@@ -31,14 +31,22 @@ final double kCoverCoeffMax = kCoverCoeffMin * pow(2, kMaxZoom - kMinZoom);
 /// Same zoom interpolation as [clusterRadiusExpression] but with no minimum-
 /// pixel floor — the ring must shrink to zero so it tracks ground metres only.
 List<dynamic> pinRadiusExpression() => [
-      'interpolate',
-      ['exponential', 2],
-      ['zoom'],
-      kMinZoom,
-      ['*', kCoverCoeffMin, ['get', 'coverPx']],
-      kMaxZoom,
-      ['*', kCoverCoeffMax, ['get', 'coverPx']],
-    ];
+  'interpolate',
+  ['exponential', 2],
+  ['zoom'],
+  kMinZoom,
+  [
+    '*',
+    kCoverCoeffMin,
+    ['get', 'coverPx'],
+  ],
+  kMaxZoom,
+  [
+    '*',
+    kCoverCoeffMax,
+    ['get', 'coverPx'],
+  ],
+];
 
 /// MapLibre `circleRadius` expression for cluster markers.
 ///
@@ -49,17 +57,21 @@ List<dynamic> pinRadiusExpression() => [
 /// zero bridge traffic. Floored at [kClusterMinRadiusPx] for tap-target/visibility;
 /// no upper cap — markers are free to grow to cover their catchment disc.
 List<dynamic> clusterRadiusExpression() => [
-      'interpolate',
-      ['exponential', 2],
-      ['zoom'],
-      kMinZoom,
-      _stop(kCoverCoeffMin),
-      kMaxZoom,
-      _stop(kCoverCoeffMax),
-    ];
+  'interpolate',
+  ['exponential', 2],
+  ['zoom'],
+  kMinZoom,
+  _stop(kCoverCoeffMin),
+  kMaxZoom,
+  _stop(kCoverCoeffMax),
+];
 
 List<dynamic> _stop(double coeff) => [
-      'max',
-      kClusterMinRadiusPx,
-      ['*', coeff, ['get', 'coverPx']],
-    ];
+  'max',
+  kClusterMinRadiusPx,
+  [
+    '*',
+    coeff,
+    ['get', 'coverPx'],
+  ],
+];

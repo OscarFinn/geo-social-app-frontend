@@ -16,11 +16,11 @@ class Comment {
   final DateTime createdAt;
 
   factory Comment.fromJson(Map<String, dynamic> json) => Comment(
-        id: json['id'] as String,
-        postId: json['post_id'] as String,
-        userId: json['user_id'] as String,
-        username: json['username'] as String,
-        body: json['body'] as String,
-        createdAt: DateTime.parse(json['created_at'] as String),
-      );
+    id: json['id'] as String,
+    postId: json['post_id'] as String,
+    userId: json['user_id'] as String,
+    username: json['username'] as String,
+    body: json['body'] as String,
+    createdAt: DateTime.parse(json['created_at'] as String),
+  );
 }

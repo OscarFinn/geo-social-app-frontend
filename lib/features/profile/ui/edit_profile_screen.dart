@@ -23,8 +23,9 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   void initState() {
     super.initState();
     final profile = ref.read(meProfileProvider).value;
-    _displayNameController =
-        TextEditingController(text: profile?.displayName ?? '');
+    _displayNameController = TextEditingController(
+      text: profile?.displayName ?? '',
+    );
     _bioController = TextEditingController(text: profile?.bio ?? '');
   }
 
@@ -38,7 +39,9 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   Future<void> _save() async {
     setState(() => _saving = true);
     try {
-      await ref.read(meProfileProvider.notifier).updateProfile(
+      await ref
+          .read(meProfileProvider.notifier)
+          .updateProfile(
             displayName: _displayNameController.text.trim(),
             bio: _bioController.text.trim(),
           );
@@ -46,9 +49,9 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     } catch (_) {
       if (mounted) {
         setState(() => _saving = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Failed to save profile')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Failed to save profile')));
       }
     }
   }
@@ -66,8 +69,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
               children: [
                 TextField(
                   controller: _displayNameController,
-                  decoration:
-                      const InputDecoration(labelText: 'Display name'),
+                  decoration: const InputDecoration(labelText: 'Display name'),
                 ),
                 const SizedBox(height: 12),
                 TextField(

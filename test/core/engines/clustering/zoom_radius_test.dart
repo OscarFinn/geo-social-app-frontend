@@ -53,10 +53,13 @@ void main() {
 
     test('a different ratio and endpoints produce the right chain', () {
       // 810 / 3 / 3 / 3 / 3 = 10 — an exact chain, no floating-point drift.
-      expect(
-        generateBinBoundaries(maxMetres: 810, minMetres: 10, ratio: 3),
-        [810.0, 270.0, 90.0, 30.0, 10.0],
-      );
+      expect(generateBinBoundaries(maxMetres: 810, minMetres: 10, ratio: 3), [
+        810.0,
+        270.0,
+        90.0,
+        30.0,
+        10.0,
+      ]);
     });
 
     test(
@@ -82,19 +85,16 @@ void main() {
       expect(kMaxZoomBin, kMinZoomBin + kClusterBinBoundariesMetres.length);
     });
 
-    test(
-      "binForDistance's finest reachable bin tracks a test-owned table's "
-      'length, not the production table',
-      () {
-        final table = [300.0, 200.0, 100.0];
-        final finest = binForDistance(
-          1,
-          previousBin: null,
-          boundariesMetres: table,
-        );
-        expect(finest, kMinZoomBin + table.length);
-      },
-    );
+    test("binForDistance's finest reachable bin tracks a test-owned table's "
+        'length, not the production table', () {
+      final table = [300.0, 200.0, 100.0];
+      final finest = binForDistance(
+        1,
+        previousBin: null,
+        boundariesMetres: table,
+      );
+      expect(finest, kMinZoomBin + table.length);
+    });
   });
 
   group('absorptionRadiusForBin', () {
@@ -108,59 +108,50 @@ void main() {
     const cameraToCenterFactor = 2.0;
     const referenceViewportHeightPx = 500.0;
 
-    test(
-      'middle bin (index 1) — hand-computed anchor: '
-      '100 * (500/√2) / (2.0 * 500) ≈ 35.355 m',
-      () {
-        expect(
-          absorptionRadiusForBin(
-            kMinZoomBin + 2,
-            boundariesMetres: table,
-            ratio: ratio,
-            pixels: pixels,
-            cameraToCenterFactor: cameraToCenterFactor,
-            referenceViewportHeightPx: referenceViewportHeightPx,
-          ),
-          closeTo(35.35533905932737, 1e-6),
-        );
-      },
-    );
+    test('middle bin (index 1) — hand-computed anchor: '
+        '100 * (500/√2) / (2.0 * 500) ≈ 35.355 m', () {
+      expect(
+        absorptionRadiusForBin(
+          kMinZoomBin + 2,
+          boundariesMetres: table,
+          ratio: ratio,
+          pixels: pixels,
+          cameraToCenterFactor: cameraToCenterFactor,
+          referenceViewportHeightPx: referenceViewportHeightPx,
+        ),
+        closeTo(35.35533905932737, 1e-6),
+      );
+    });
 
-    test(
-      'coarsest bin (kMinZoomBin) — hand-computed anchor: '
-      '100 * (1000*√2) / (2.0 * 500) ≈ 141.421 m',
-      () {
-        expect(
-          absorptionRadiusForBin(
-            kMinZoomBin,
-            boundariesMetres: table,
-            ratio: ratio,
-            pixels: pixels,
-            cameraToCenterFactor: cameraToCenterFactor,
-            referenceViewportHeightPx: referenceViewportHeightPx,
-          ),
-          closeTo(141.4213562373095, 1e-6),
-        );
-      },
-    );
+    test('coarsest bin (kMinZoomBin) — hand-computed anchor: '
+        '100 * (1000*√2) / (2.0 * 500) ≈ 141.421 m', () {
+      expect(
+        absorptionRadiusForBin(
+          kMinZoomBin,
+          boundariesMetres: table,
+          ratio: ratio,
+          pixels: pixels,
+          cameraToCenterFactor: cameraToCenterFactor,
+          referenceViewportHeightPx: referenceViewportHeightPx,
+        ),
+        closeTo(141.4213562373095, 1e-6),
+      );
+    });
 
-    test(
-      'finest bin (last boundary) — hand-computed anchor: '
-      '100 * (250/√2) / (2.0 * 500) ≈ 17.678 m',
-      () {
-        expect(
-          absorptionRadiusForBin(
-            kMinZoomBin + 3,
-            boundariesMetres: table,
-            ratio: ratio,
-            pixels: pixels,
-            cameraToCenterFactor: cameraToCenterFactor,
-            referenceViewportHeightPx: referenceViewportHeightPx,
-          ),
-          closeTo(17.677669529663685, 1e-6),
-        );
-      },
-    );
+    test('finest bin (last boundary) — hand-computed anchor: '
+        '100 * (250/√2) / (2.0 * 500) ≈ 17.678 m', () {
+      expect(
+        absorptionRadiusForBin(
+          kMinZoomBin + 3,
+          boundariesMetres: table,
+          ratio: ratio,
+          pixels: pixels,
+          cameraToCenterFactor: cameraToCenterFactor,
+          referenceViewportHeightPx: referenceViewportHeightPx,
+        ),
+        closeTo(17.677669529663685, 1e-6),
+      );
+    });
 
     test('consecutive bins relate by ratio', () {
       expect(

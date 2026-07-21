@@ -31,30 +31,30 @@ const _kFarLng = -0.1;
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 Position _pos(double lat, double lng) => Position(
-      latitude: lat,
-      longitude: lng,
-      timestamp: DateTime.now(),
-      accuracy: 5,
-      altitude: 0,
-      altitudeAccuracy: 0,
-      heading: 0,
-      headingAccuracy: 0,
-      speed: 0,
-      speedAccuracy: 0,
-    );
+  latitude: lat,
+  longitude: lng,
+  timestamp: DateTime.now(),
+  accuracy: 5,
+  altitude: 0,
+  altitudeAccuracy: 0,
+  heading: 0,
+  headingAccuracy: 0,
+  speed: 0,
+  speedAccuracy: 0,
+);
 
 Post _post(String id, double lat, double lng) => Post(
-      id: id,
-      userId: _kUserId,
-      username: 'alice',
-      body: 'body',
-      lat: lat,
-      lng: lng,
-      postType: PostType.textOnly,
-      visibility: Visibility.public,
-      pinnedAt: DateTime(2026, 1, 1),
-      isFriend: false,
-    );
+  id: id,
+  userId: _kUserId,
+  username: 'alice',
+  body: 'body',
+  lat: lat,
+  lng: lng,
+  postType: PostType.textOnly,
+  visibility: Visibility.public,
+  pinnedAt: DateTime(2026, 1, 1),
+  isFriend: false,
+);
 
 class _FakeUsersApi implements UsersApi {
   _FakeUsersApi(this._posts);
@@ -73,19 +73,19 @@ class _FakeUsersApi implements UsersApi {
     required double lng,
     int limit = 50,
     int offset = 0,
-  }) async =>
-      (_posts, <String, PostStats>{});
+  }) async => (_posts, <String, PostStats>{});
 }
 
-({
-  ProviderContainer container,
-  StreamController<Position> gps,
-}) _setup(List<Post> posts) {
+({ProviderContainer container, StreamController<Position> gps}) _setup(
+  List<Post> posts,
+) {
   final gps = StreamController<Position>.broadcast();
-  final container = ProviderContainer(overrides: [
-    locationProvider.overrideWith((ref) => gps.stream),
-    usersApiProvider.overrideWithValue(_FakeUsersApi(posts)),
-  ]);
+  final container = ProviderContainer(
+    overrides: [
+      locationProvider.overrideWith((ref) => gps.stream),
+      usersApiProvider.overrideWithValue(_FakeUsersApi(posts)),
+    ],
+  );
   addTearDown(container.dispose);
   addTearDown(gps.close);
   container.listen(locationProvider, (_, _) {}, fireImmediately: true);
@@ -108,8 +108,10 @@ void main() {
       await pumpEventQueue();
 
       final sub = container.listen(
-          userPostsProvider(_kUserId), (_, _) {},
-          fireImmediately: true);
+        userPostsProvider(_kUserId),
+        (_, _) {},
+        fireImmediately: true,
+      );
       await pumpEventQueue();
 
       final result = container.read(userPostsProvider(_kUserId)).value!;
@@ -128,8 +130,10 @@ void main() {
       await pumpEventQueue();
 
       final sub = container.listen(
-          userPostsProvider(_kUserId), (_, _) {},
-          fireImmediately: true);
+        userPostsProvider(_kUserId),
+        (_, _) {},
+        fireImmediately: true,
+      );
       await pumpEventQueue();
 
       final result = container.read(userPostsProvider(_kUserId)).value!;
@@ -138,18 +142,22 @@ void main() {
     });
 
     test('returns empty when location is unavailable', () async {
-      final container = ProviderContainer(overrides: [
-        locationProvider.overrideWith(
-            (ref) => const Stream.empty()),
-        usersApiProvider
-            .overrideWithValue(_FakeUsersApi([_post('p1', 51.5, -0.1)])),
-      ]);
+      final container = ProviderContainer(
+        overrides: [
+          locationProvider.overrideWith((ref) => const Stream.empty()),
+          usersApiProvider.overrideWithValue(
+            _FakeUsersApi([_post('p1', 51.5, -0.1)]),
+          ),
+        ],
+      );
       addTearDown(container.dispose);
       await pumpEventQueue();
 
       final sub = container.listen(
-          userPostsProvider(_kUserId), (_, _) {},
-          fireImmediately: true);
+        userPostsProvider(_kUserId),
+        (_, _) {},
+        fireImmediately: true,
+      );
       await pumpEventQueue();
 
       final result = container.read(userPostsProvider(_kUserId)).value!;

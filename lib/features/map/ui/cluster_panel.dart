@@ -57,7 +57,9 @@ class _ClusterPanelState extends ConsumerState<ClusterPanel> {
     _initialScrollPostId = ref.read(mapFocusProvider).primaryId;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      ref.read(pagedPostsProvider.notifier).load(
+      ref
+          .read(pagedPostsProvider.notifier)
+          .load(
             allMemberIds: widget.memberIds,
             lat: widget.lat,
             lng: widget.lng,
@@ -73,12 +75,13 @@ class _ClusterPanelState extends ConsumerState<ClusterPanel> {
     ref.read(panelStackProvider.notifier).collapse();
   }
 
-  void _loadMore() =>
-      ref.read(pagedPostsProvider.notifier).loadMore();
+  void _loadMore() => ref.read(pagedPostsProvider.notifier).loadMore();
 
   void _openPost(PagedPostsState s, int index) {
     final post = s.posts[index];
-    ref.read(panelStackProvider.notifier).push(
+    ref
+        .read(panelStackProvider.notifier)
+        .push(
           PostDetailEntry(
             postId: post.id,
             siblingIds: [for (final p in s.posts) p.id],
@@ -158,18 +161,17 @@ class _LoadMoreFooter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: loading
-            ? const SizedBox(
-                height: 36,
-                child: Center(
-                    child: SizedBox.square(
-                        dimension: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2))),
-              )
-            : TextButton(
-                onPressed: onTap,
-                child: const Text('Load more'),
+    padding: const EdgeInsets.only(bottom: 12),
+    child: loading
+        ? const SizedBox(
+            height: 36,
+            child: Center(
+              child: SizedBox.square(
+                dimension: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
               ),
-      );
+            ),
+          )
+        : TextButton(onPressed: onTap, child: const Text('Load more')),
+  );
 }

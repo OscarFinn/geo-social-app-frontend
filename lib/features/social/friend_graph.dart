@@ -16,10 +16,9 @@ class FriendGraph {
     List<UserCard>? friends,
     List<FriendRequestView>? incoming,
     List<FriendRequestView>? outgoing,
-  }) =>
-      FriendGraph(
-        friends: friends ?? this.friends,
-        incoming: incoming ?? this.incoming,
-        outgoing: outgoing ?? this.outgoing,
-      );
+  }) => FriendGraph(
+    friends: friends ?? this.friends,
+    incoming: incoming ?? this.incoming,
+    outgoing: outgoing ?? this.outgoing,
+  );
 }

@@ -216,7 +216,9 @@ double absorptionRadiusForBin(
   final repDistance = index < 0
       ? boundaries.first * sqrtRatio
       : boundaries[index] / sqrtRatio;
-  return pixels * repDistance / (cameraToCenterFactor * referenceViewportHeightPx);
+  return pixels *
+      repDistance /
+      (cameraToCenterFactor * referenceViewportHeightPx);
 }
 
 // ── Cluster marker sizing ─────────────────────────────────────────────────────

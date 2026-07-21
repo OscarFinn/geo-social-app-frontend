@@ -23,9 +23,10 @@ class _SessionExpiredNotifier extends Notifier<bool> {
   void reset() => state = false;
 }
 
-final sessionExpiredProvider =
-    NotifierProvider<_SessionExpiredNotifier, bool>(_SessionExpiredNotifier.new,
-        name: 'sessionExpired');
+final sessionExpiredProvider = NotifierProvider<_SessionExpiredNotifier, bool>(
+  _SessionExpiredNotifier.new,
+  name: 'sessionExpired',
+);
 
 class AuthNotifier extends Notifier<AuthState?> {
   static const _storage = FlutterSecureStorage();
@@ -51,7 +52,11 @@ class AuthNotifier extends Notifier<AuthState?> {
     if (rt == null || uid == null) return;
     try {
       final result = await auth_api.refresh(rt);
-      await persistTokens(result.accessToken, result.refreshToken, result.userId);
+      await persistTokens(
+        result.accessToken,
+        result.refreshToken,
+        result.userId,
+      );
     } catch (_) {
       // Refresh failed on restore — stored session is stale; start as guest.
       await _storage.delete(key: _keyRefresh);
@@ -63,7 +68,11 @@ class AuthNotifier extends Notifier<AuthState?> {
     final rt = await _storage.read(key: _keyRefresh);
     if (rt == null) return null;
     final result = await auth_api.refresh(rt);
-    await persistTokens(result.accessToken, result.refreshToken, state?.userId ?? result.userId);
+    await persistTokens(
+      result.accessToken,
+      result.refreshToken,
+      state?.userId ?? result.userId,
+    );
     return result.accessToken;
   }
 
@@ -117,10 +126,14 @@ class AuthNotifier extends Notifier<AuthState?> {
   }
 }
 
-final authProvider =
-    NotifierProvider<AuthNotifier, AuthState?>(AuthNotifier.new, name: 'auth');
+final authProvider = NotifierProvider<AuthNotifier, AuthState?>(
+  AuthNotifier.new,
+  name: 'auth',
+);
 
 // Derived read-only bool kept here (alongside authProvider) so router and
 // tests can depend on it without importing the full AuthState.
-final isAuthenticatedProvider =
-    Provider<bool>((ref) => ref.watch(authProvider) != null, name: 'isAuthenticated');
+final isAuthenticatedProvider = Provider<bool>(
+  (ref) => ref.watch(authProvider) != null,
+  name: 'isAuthenticated',
+);

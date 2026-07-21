@@ -100,21 +100,24 @@ void main() {
       expect(container.read(mapFocusProvider).primaryId, 'p1');
     });
 
-    test('setPrimaryId overwrites only primaryId, preserving lat/lng/extent', () {
-      final container = _container();
-      addTearDown(container.dispose);
+    test(
+      'setPrimaryId overwrites only primaryId, preserving lat/lng/extent',
+      () {
+        final container = _container();
+        addTearDown(container.dispose);
 
-      container
-          .read(mapFocusProvider.notifier)
-          .centreOnPosition(51.5, -0.1, extentMetres: 50);
-      container.read(mapFocusProvider.notifier).setPrimaryId('p1');
+        container
+            .read(mapFocusProvider.notifier)
+            .centreOnPosition(51.5, -0.1, extentMetres: 50);
+        container.read(mapFocusProvider.notifier).setPrimaryId('p1');
 
-      final state = container.read(mapFocusProvider);
-      expect(state.lat, 51.5);
-      expect(state.lng, -0.1);
-      expect(state.extentMetres, 50);
-      expect(state.primaryId, 'p1');
-    });
+        final state = container.read(mapFocusProvider);
+        expect(state.lat, 51.5);
+        expect(state.lng, -0.1);
+        expect(state.extentMetres, 50);
+        expect(state.primaryId, 'p1');
+      },
+    );
 
     test('setPrimaryId(null) clears it without touching other fields', () {
       final container = _container();
@@ -165,9 +168,11 @@ void main() {
       final container = _container();
       addTearDown(container.dispose);
 
-      container.read(mapFocusProvider.notifier)
+      container
+          .read(mapFocusProvider.notifier)
           .centreOnPost(buildPost(id: 'p1', lat: 51.5, lng: -0.1));
-      container.read(mapFocusProvider.notifier)
+      container
+          .read(mapFocusProvider.notifier)
           .centreOnPost(buildPost(id: 'p2', lat: 52.0, lng: -0.2));
 
       final state = container.read(mapFocusProvider);

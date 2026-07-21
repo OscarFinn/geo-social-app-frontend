@@ -40,7 +40,11 @@ void main() {
           healthRttMs: 20,
           isFirstBand: false,
         );
-        final outer = planner.planNext(520, healthRttMs: 20, isFirstBand: false);
+        final outer = planner.planNext(
+          520,
+          healthRttMs: 20,
+          isFirstBand: false,
+        );
 
         // payloadTime = 300 - 100 - 20 = 180; throughput = 36000/180 = 200
         expect(planner.throughput.value, closeTo(200.0, 1e-9));
@@ -64,7 +68,11 @@ void main() {
         healthRttMs: 20,
         isFirstBand: false,
       );
-      final outer1 = planner.planNext(1000, healthRttMs: 20, isFirstBand: false);
+      final outer1 = planner.planNext(
+        1000,
+        healthRttMs: 20,
+        isFirstBand: false,
+      );
 
       planner.record(
         rttMs: 350,
@@ -74,7 +82,11 @@ void main() {
         healthRttMs: 20,
         isFirstBand: false,
       );
-      final outer2 = planner.planNext(1000, healthRttMs: 20, isFirstBand: false);
+      final outer2 = planner.planNext(
+        1000,
+        healthRttMs: 20,
+        isFirstBand: false,
+      );
 
       expect(outer1, closeTo(316.29140036282536, 1e-6));
       expect(outer2, closeTo(453.3403467512879, 1e-6));
@@ -91,7 +103,11 @@ void main() {
         healthRttMs: 20,
         isFirstBand: false,
       );
-      final outer1 = planner.planNext(1000, healthRttMs: 20, isFirstBand: false);
+      final outer1 = planner.planNext(
+        1000,
+        healthRttMs: 20,
+        isFirstBand: false,
+      );
 
       planner.record(
         rttMs: 900,
@@ -101,7 +117,11 @@ void main() {
         healthRttMs: 20,
         isFirstBand: false,
       );
-      final outer2 = planner.planNext(1000, healthRttMs: 20, isFirstBand: false);
+      final outer2 = planner.planNext(
+        1000,
+        healthRttMs: 20,
+        isFirstBand: false,
+      );
 
       expect(outer1, closeTo(316.29140036282536, 1e-6));
       expect(outer2, closeTo(429.00863458659956, 1e-6));
@@ -111,33 +131,44 @@ void main() {
       expect(area2delta, lessThan(area1));
     });
 
-    test('growth is capped at growthCapFactor times the previous band area', () {
-      final planner = BandPlanner(growthCapFactor: 1.3);
-      planner.record(
-        rttMs: 300,
-        serverTimeMs: 100,
-        payloadBytes: 20000,
-        areaFetchedM2: 100000,
-        healthRttMs: 20,
-        isFirstBand: false,
-      );
-      final outer1 = planner.planNext(520, healthRttMs: 20, isFirstBand: false);
+    test(
+      'growth is capped at growthCapFactor times the previous band area',
+      () {
+        final planner = BandPlanner(growthCapFactor: 1.3);
+        planner.record(
+          rttMs: 300,
+          serverTimeMs: 100,
+          payloadBytes: 20000,
+          areaFetchedM2: 100000,
+          healthRttMs: 20,
+          isFirstBand: false,
+        );
+        final outer1 = planner.planNext(
+          520,
+          healthRttMs: 20,
+          isFirstBand: false,
+        );
 
-      // Second call slashes rtt and inflates the target, so the uncapped
-      // budget would want a much bigger ring than 1.3x allows.
-      planner.record(
-        rttMs: 120,
-        serverTimeMs: 20,
-        payloadBytes: 20000,
-        areaFetchedM2: 100000,
-        healthRttMs: 20,
-        isFirstBand: false,
-      );
-      final outer2 = planner.planNext(2000, healthRttMs: 20, isFirstBand: false);
+        // Second call slashes rtt and inflates the target, so the uncapped
+        // budget would want a much bigger ring than 1.3x allows.
+        planner.record(
+          rttMs: 120,
+          serverTimeMs: 20,
+          payloadBytes: 20000,
+          areaFetchedM2: 100000,
+          healthRttMs: 20,
+          isFirstBand: false,
+        );
+        final outer2 = planner.planNext(
+          2000,
+          healthRttMs: 20,
+          isFirstBand: false,
+        );
 
-      expect(outer1, closeTo(265.9615202676218, 1e-6));
-      expect(outer2, closeTo(403.3506162199936, 1e-6));
-    });
+        expect(outer1, closeTo(265.9615202676218, 1e-6));
+        expect(outer2, closeTo(403.3506162199936, 1e-6));
+      },
+    );
 
     test('shrink is not capped by the growth limit', () {
       final planner = BandPlanner();
@@ -195,7 +226,11 @@ void main() {
         healthRttMs: 20,
         isFirstBand: false,
       );
-      final outer = planner.planNext(100000, healthRttMs: 20, isFirstBand: false);
+      final outer = planner.planNext(
+        100000,
+        healthRttMs: 20,
+        isFirstBand: false,
+      );
 
       expect(outer, 500.0);
     });
@@ -215,99 +250,96 @@ void main() {
       expect(outer, 80.0);
     });
 
-    test('minOuter/maxOuter/coldStartOuter/growthCapFactor are tunable fields', () {
-      final planner = BandPlanner(
-        minOuter: 100,
-        maxOuter: 1000,
-        coldStartOuter: 200,
-        growthCapFactor: 1.5,
-      );
-      expect(planner.minOuter, 100);
-      expect(planner.maxOuter, 1000);
-      expect(planner.coldStartOuter, 200);
-      expect(planner.growthCapFactor, 1.5);
-    });
+    test(
+      'minOuter/maxOuter/coldStartOuter/growthCapFactor are tunable fields',
+      () {
+        final planner = BandPlanner(
+          minOuter: 100,
+          maxOuter: 1000,
+          coldStartOuter: 200,
+          growthCapFactor: 1.5,
+        );
+        expect(planner.minOuter, 100);
+        expect(planner.maxOuter, 1000);
+        expect(planner.coldStartOuter, 200);
+        expect(planner.growthCapFactor, 1.5);
+      },
+    );
   });
 
   group('BandPlanner two-regime server-time split', () {
-    test(
-      'a first-band sample does not move the later-band prediction',
-      () {
-        final planner = BandPlanner(maxOuter: 2000);
+    test('a first-band sample does not move the later-band prediction', () {
+      final planner = BandPlanner(maxOuter: 2000);
 
-        // Huge first-band sample: cold-start-like cost, way outside a later
-        // band's regime.
-        planner.record(
-          rttMs: 5000,
-          serverTimeMs: 4900,
-          payloadBytes: 100000,
-          areaFetchedM2: 100000,
-          healthRttMs: 20,
-          isFirstBand: true,
-        );
-        // Modest later-band sample.
-        planner.record(
-          rttMs: 300,
-          serverTimeMs: 100,
-          payloadBytes: 20000,
-          areaFetchedM2: 100000,
-          healthRttMs: 20,
-          isFirstBand: false,
-        );
+      // Huge first-band sample: cold-start-like cost, way outside a later
+      // band's regime.
+      planner.record(
+        rttMs: 5000,
+        serverTimeMs: 4900,
+        payloadBytes: 100000,
+        areaFetchedM2: 100000,
+        healthRttMs: 20,
+        isFirstBand: true,
+      );
+      // Modest later-band sample.
+      planner.record(
+        rttMs: 300,
+        serverTimeMs: 100,
+        payloadBytes: 20000,
+        areaFetchedM2: 100000,
+        healthRttMs: 20,
+        isFirstBand: false,
+      );
 
-        expect(planner.firstBandServerTime.value, closeTo(4900.0, 1e-9));
-        expect(planner.laterBandServerTime.value, closeTo(100.0, 1e-9));
+      expect(planner.firstBandServerTime.value, closeTo(4900.0, 1e-9));
+      expect(planner.laterBandServerTime.value, closeTo(100.0, 1e-9));
 
-        // throughput: first sample 100000/80=1250 (direct); second sample
-        // 20000/180=111.111..., blended at alpha 0.25:
-        // 1250 + 0.25*(111.111... - 1250) = 965.277777...
-        // density: first sample 1.0 (direct); second sample 0.2, blended at
-        // alpha 0.3: 1.0 + 0.3*(0.2 - 1.0) = 0.76
-        // predictedServerTime for a later-band plan = laterBandServerTime =
-        // 100 (NOT the 4900 first-band sample).
-        // timeBudget = max(50, 1000 - 20 - 100) = 880
-        // byteBudget = 880 * 965.277777... = 849444.444444...
-        // nextArea = 849444.444444... / 0.76 = 1117690.0584795...
-        // outer = sqrt(0 + nextArea / pi) = 596.4660889802321
-        final outer = planner.planNext(1000, healthRttMs: 20, isFirstBand: false);
-        expect(outer, closeTo(596.4660889802321, 1e-6));
-      },
-    );
+      // throughput: first sample 100000/80=1250 (direct); second sample
+      // 20000/180=111.111..., blended at alpha 0.25:
+      // 1250 + 0.25*(111.111... - 1250) = 965.277777...
+      // density: first sample 1.0 (direct); second sample 0.2, blended at
+      // alpha 0.3: 1.0 + 0.3*(0.2 - 1.0) = 0.76
+      // predictedServerTime for a later-band plan = laterBandServerTime =
+      // 100 (NOT the 4900 first-band sample).
+      // timeBudget = max(50, 1000 - 20 - 100) = 880
+      // byteBudget = 880 * 965.277777... = 849444.444444...
+      // nextArea = 849444.444444... / 0.76 = 1117690.0584795...
+      // outer = sqrt(0 + nextArea / pi) = 596.4660889802321
+      final outer = planner.planNext(1000, healthRttMs: 20, isFirstBand: false);
+      expect(outer, closeTo(596.4660889802321, 1e-6));
+    });
 
-    test(
-      'a later-band sample does not move the first-band prediction',
-      () {
-        final planner = BandPlanner(maxOuter: 2000);
+    test('a later-band sample does not move the first-band prediction', () {
+      final planner = BandPlanner(maxOuter: 2000);
 
-        // Huge later-band sample.
-        planner.record(
-          rttMs: 5000,
-          serverTimeMs: 4900,
-          payloadBytes: 100000,
-          areaFetchedM2: 100000,
-          healthRttMs: 20,
-          isFirstBand: false,
-        );
-        // Modest first-band sample.
-        planner.record(
-          rttMs: 300,
-          serverTimeMs: 100,
-          payloadBytes: 20000,
-          areaFetchedM2: 100000,
-          healthRttMs: 20,
-          isFirstBand: true,
-        );
+      // Huge later-band sample.
+      planner.record(
+        rttMs: 5000,
+        serverTimeMs: 4900,
+        payloadBytes: 100000,
+        areaFetchedM2: 100000,
+        healthRttMs: 20,
+        isFirstBand: false,
+      );
+      // Modest first-band sample.
+      planner.record(
+        rttMs: 300,
+        serverTimeMs: 100,
+        payloadBytes: 20000,
+        areaFetchedM2: 100000,
+        healthRttMs: 20,
+        isFirstBand: true,
+      );
 
-        expect(planner.laterBandServerTime.value, closeTo(4900.0, 1e-9));
-        expect(planner.firstBandServerTime.value, closeTo(100.0, 1e-9));
+      expect(planner.laterBandServerTime.value, closeTo(4900.0, 1e-9));
+      expect(planner.firstBandServerTime.value, closeTo(100.0, 1e-9));
 
-        // Same throughput/density arithmetic as the symmetric case above
-        // (both estimators are regime-agnostic), so the same outer results
-        // from budgeting off the matching (modest) first-band sample.
-        final outer = planner.planNext(1000, healthRttMs: 20, isFirstBand: true);
-        expect(outer, closeTo(596.4660889802321, 1e-6));
-      },
-    );
+      // Same throughput/density arithmetic as the symmetric case above
+      // (both estimators are regime-agnostic), so the same outer results
+      // from budgeting off the matching (modest) first-band sample.
+      final outer = planner.planNext(1000, healthRttMs: 20, isFirstBand: true);
+      expect(outer, closeTo(596.4660889802321, 1e-6));
+    });
 
     test(
       'the one-time fallback: a later-band plan with no laterBandServerTime sample uses firstBandServerTime',
@@ -327,7 +359,11 @@ void main() {
         // Same numbers as the very first test in this file, since the
         // fallback makes this later-band plan budget as if serverTime were
         // 100 either way.
-        final outer = planner.planNext(520, healthRttMs: 20, isFirstBand: false);
+        final outer = planner.planNext(
+          520,
+          healthRttMs: 20,
+          isFirstBand: false,
+        );
         expect(outer, closeTo(356.8248232305542, 1e-6));
 
         // planNext only reads estimators — the fallback does not write
@@ -358,45 +394,62 @@ void main() {
       expect(planner.planNext(500, healthRttMs: 20, isFirstBand: false), 80.0);
     });
 
-    test('a zero-area record leaves density unset, so the next plan is still cold-start', () {
-      final planner = BandPlanner(coldStartOuter: 80);
-      planner.record(
-        rttMs: 300,
-        serverTimeMs: 100,
-        payloadBytes: 1000,
-        areaFetchedM2: 0,
-        healthRttMs: 20,
-        isFirstBand: false,
-      );
+    test(
+      'a zero-area record leaves density unset, so the next plan is still cold-start',
+      () {
+        final planner = BandPlanner(coldStartOuter: 80);
+        planner.record(
+          rttMs: 300,
+          serverTimeMs: 100,
+          payloadBytes: 1000,
+          areaFetchedM2: 0,
+          healthRttMs: 20,
+          isFirstBand: false,
+        );
 
-      expect(planner.density.value, isNull);
-      expect(planner.planNext(500, healthRttMs: 20, isFirstBand: false), 80.0);
-    });
+        expect(planner.density.value, isNull);
+        expect(
+          planner.planNext(500, healthRttMs: 20, isFirstBand: false),
+          80.0,
+        );
+      },
+    );
 
-    test('a warm record after a cold-start band feeds a real budget for the next plan', () {
-      // Pinned explicitly: a small cold-start annulus makes the growth cap
-      // bind here too, so this test's numbers would otherwise silently
-      // depend on the production growthCapFactor default.
-      final planner = BandPlanner(coldStartOuter: 80, growthCapFactor: 1.3);
-      final outer1 = planner.planNext(500, healthRttMs: 20, isFirstBand: false);
-      expect(outer1, 80.0);
+    test(
+      'a warm record after a cold-start band feeds a real budget for the next plan',
+      () {
+        // Pinned explicitly: a small cold-start annulus makes the growth cap
+        // bind here too, so this test's numbers would otherwise silently
+        // depend on the production growthCapFactor default.
+        final planner = BandPlanner(coldStartOuter: 80, growthCapFactor: 1.3);
+        final outer1 = planner.planNext(
+          500,
+          healthRttMs: 20,
+          isFirstBand: false,
+        );
+        expect(outer1, 80.0);
 
-      // Band 1's own annulus area is pi * 80^2 (inner 0) — the caller
-      // computes this from the geometry it just fetched, same as the sweep
-      // driver does.
-      planner.record(
-        rttMs: 300,
-        serverTimeMs: 100,
-        payloadBytes: 36000,
-        areaFetchedM2: 3.14159265358979 * 80 * 80,
-        healthRttMs: 20,
-        isFirstBand: false,
-      );
-      final outer2 = planner.planNext(1000, healthRttMs: 20, isFirstBand: false);
+        // Band 1's own annulus area is pi * 80^2 (inner 0) — the caller
+        // computes this from the geometry it just fetched, same as the sweep
+        // driver does.
+        planner.record(
+          rttMs: 300,
+          serverTimeMs: 100,
+          payloadBytes: 36000,
+          areaFetchedM2: 3.14159265358979 * 80 * 80,
+          healthRttMs: 20,
+          isFirstBand: false,
+        );
+        final outer2 = planner.planNext(
+          1000,
+          healthRttMs: 20,
+          isFirstBand: false,
+        );
 
-      expect(outer2, closeTo(121.32600710482481, 1e-4));
-      expect(outer2, greaterThan(outer1));
-    });
+        expect(outer2, closeTo(121.32600710482481, 1e-4));
+        expect(outer2, greaterThan(outer1));
+      },
+    );
   });
 
   group('BandPlanner.resetDensity', () {
@@ -437,7 +490,11 @@ void main() {
           healthRttMs: 20,
           isFirstBand: false,
         );
-        final outer = planner.planNext(520, healthRttMs: 20, isFirstBand: false);
+        final outer = planner.planNext(
+          520,
+          healthRttMs: 20,
+          isFirstBand: false,
+        );
         expect(outer, closeTo(356.8248232305542, 1e-6));
       },
     );
@@ -503,7 +560,11 @@ void main() {
 
         // Density survived, so this is not a cold start: the very next plan
         // uses the warm budget formula, not coldStartOuter.
-        final outer = planner.planNext(520, healthRttMs: 20, isFirstBand: false);
+        final outer = planner.planNext(
+          520,
+          healthRttMs: 20,
+          isFirstBand: false,
+        );
         expect(outer, closeTo(356.8248232305542, 1e-6));
       },
     );

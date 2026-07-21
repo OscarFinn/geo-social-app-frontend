@@ -75,7 +75,9 @@ class _PostListState extends State<PostList> {
 
     final top = widget.padding.resolve(TextDirection.ltr).top;
     final estimated = top + index * (_kEstimatedItemExtent + _kDividerHeight);
-    controller.jumpTo(estimated.clamp(0.0, controller.position.maxScrollExtent));
+    controller.jumpTo(
+      estimated.clamp(0.0, controller.position.maxScrollExtent),
+    );
   }
 
   @override

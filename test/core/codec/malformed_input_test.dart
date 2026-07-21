@@ -10,7 +10,13 @@ import '../../support/codec_fixtures.dart';
 /// tests can locate exact byte offsets to corrupt without hardcoding magic
 /// numbers that would silently go stale if a fixture were regenerated.
 class _Section {
-  const _Section(this.tag, this.count, this.byteLength, this.tagOffset, this.bodyOffset);
+  const _Section(
+    this.tag,
+    this.count,
+    this.byteLength,
+    this.tagOffset,
+    this.bodyOffset,
+  );
   final int tag;
   final int count;
   final int byteLength;
@@ -74,7 +80,11 @@ void main() {
       final farCells = sections.firstWhere((s) => s.tag == sectionFarCells);
       // Claim 1000 friend ids that don't exist in the buffer.
       final inflated = farCells.count * 14 + 16 * 1000;
-      final mutated = _mutate(basic.bytes, farCells.tagOffset + 5, _u32le(inflated));
+      final mutated = _mutate(
+        basic.bytes,
+        farCells.tagOffset + 5,
+        _u32le(inflated),
+      );
       expect(() => decodeMap(mutated), throwsA(isA<MapCodecException>()));
     });
 

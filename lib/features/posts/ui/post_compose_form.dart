@@ -179,13 +179,17 @@ class _PostComposeFormState extends State<PostComposeForm> {
                     children: [
                       if (widget.onCapturePhoto != null)
                         TextButton.icon(
-                          onPressed: widget.isSubmitting ? null : widget.onCapturePhoto,
+                          onPressed: widget.isSubmitting
+                              ? null
+                              : widget.onCapturePhoto,
                           icon: const Icon(Icons.camera_alt_outlined, size: 18),
                           label: Text(widget.hasPhoto ? 'Retake' : 'Add photo'),
                         ),
                       if (widget.onRemovePhoto != null)
                         TextButton.icon(
-                          onPressed: widget.isSubmitting ? null : widget.onRemovePhoto,
+                          onPressed: widget.isSubmitting
+                              ? null
+                              : widget.onRemovePhoto,
                           icon: const Icon(Icons.delete_outline, size: 18),
                           label: const Text('Remove photo'),
                         ),
@@ -199,7 +203,9 @@ class _PostComposeFormState extends State<PostComposeForm> {
                   maxLength: _maxBodyLength,
                   maxLines: 5,
                   minLines: 3,
-                  decoration: const InputDecoration(hintText: "What's happening here?"),
+                  decoration: const InputDecoration(
+                    hintText: "What's happening here?",
+                  ),
                   onChanged: (_) => setState(() {}),
                 ),
               ),

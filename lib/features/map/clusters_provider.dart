@@ -94,7 +94,8 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
     int? maxMemoEntries,
     this.subdivisionDivisor = 3.0,
     double? subdivisionFloorMetres,
-  }) : maxMemoEntries = maxMemoEntries ?? kClusterBinBoundariesMetres.length + 2,
+  }) : maxMemoEntries =
+           maxMemoEntries ?? kClusterBinBoundariesMetres.length + 2,
        subdivisionFloorMetres =
            subdivisionFloorMetres ?? absorptionRadiusForBin(kMaxZoomBin);
 
@@ -325,9 +326,7 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
     final rowForId = _idToRow ??= <String, int>{
       for (var i = 0; i < near.ids.length; i++) near.ids[i]: i,
     };
-    final rows = <int>[
-      for (final id in scope.memberIds) ?rowForId[id],
-    ];
+    final rows = <int>[for (final id in scope.memberIds) ?rowForId[id]];
     if (filterRows == null) {
       rows.sort();
       return Int32List.fromList(rows);
@@ -489,7 +488,12 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
     _pendingNear = null;
     final pendingDrillScope = _pendingDrillScope;
     _pendingDrillScope = null;
-    _dispatch(pendingKey, pendingNear, pendingDrillScope, purpose: _Purpose.displayed);
+    _dispatch(
+      pendingKey,
+      pendingNear,
+      pendingDrillScope,
+      purpose: _Purpose.displayed,
+    );
     return true;
   }
 

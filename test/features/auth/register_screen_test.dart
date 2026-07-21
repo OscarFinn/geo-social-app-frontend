@@ -21,16 +21,13 @@ Widget buildRegisterScreen() {
 void main() {
   group('RegisterScreen', () {
     group('given the register screen is shown', () {
-      testWidgets(
-        'when rendered, then all fields are visible',
-        (tester) async {
-          await tester.pumpWidget(buildRegisterScreen());
-          expect(find.byKey(const Key('email-field')), findsOneWidget);
-          expect(find.byKey(const Key('username-field')), findsOneWidget);
-          expect(find.byKey(const Key('password-field')), findsOneWidget);
-          expect(find.byKey(const Key('confirm-password-field')), findsOneWidget);
-        },
-      );
+      testWidgets('when rendered, then all fields are visible', (tester) async {
+        await tester.pumpWidget(buildRegisterScreen());
+        expect(find.byKey(const Key('email-field')), findsOneWidget);
+        expect(find.byKey(const Key('username-field')), findsOneWidget);
+        expect(find.byKey(const Key('password-field')), findsOneWidget);
+        expect(find.byKey(const Key('confirm-password-field')), findsOneWidget);
+      });
     });
 
     group('given the user submits the form', () {
@@ -52,7 +49,9 @@ void main() {
         (tester) async {
           await tester.pumpWidget(buildRegisterScreen());
           await tester.enterText(
-              find.byKey(const Key('email-field')), 'notanemail');
+            find.byKey(const Key('email-field')),
+            'notanemail',
+          );
           await tester.tap(find.byKey(const Key('register-button')));
           await tester.pump();
           expect(find.text('Please enter a valid email'), findsOneWidget);
@@ -64,10 +63,15 @@ void main() {
         (tester) async {
           await tester.pumpWidget(buildRegisterScreen());
           await tester.enterText(
-              find.byKey(const Key('password-field')), 'short');
+            find.byKey(const Key('password-field')),
+            'short',
+          );
           await tester.tap(find.byKey(const Key('register-button')));
           await tester.pump();
-          expect(find.text('Password must be at least 8 characters'), findsOneWidget);
+          expect(
+            find.text('Password must be at least 8 characters'),
+            findsOneWidget,
+          );
         },
       );
 
@@ -76,9 +80,13 @@ void main() {
         (tester) async {
           await tester.pumpWidget(buildRegisterScreen());
           await tester.enterText(
-              find.byKey(const Key('password-field')), 'password123');
+            find.byKey(const Key('password-field')),
+            'password123',
+          );
           await tester.enterText(
-              find.byKey(const Key('confirm-password-field')), 'different123');
+            find.byKey(const Key('confirm-password-field')),
+            'different123',
+          );
           await tester.tap(find.byKey(const Key('register-button')));
           await tester.pump();
           expect(find.text('Passwords do not match'), findsOneWidget);
@@ -90,20 +98,31 @@ void main() {
         (tester) async {
           await tester.pumpWidget(buildRegisterScreen());
           await tester.enterText(
-              find.byKey(const Key('email-field')), 'test@example.com');
+            find.byKey(const Key('email-field')),
+            'test@example.com',
+          );
           await tester.enterText(
-              find.byKey(const Key('username-field')), 'testuser');
+            find.byKey(const Key('username-field')),
+            'testuser',
+          );
           await tester.enterText(
-              find.byKey(const Key('password-field')), 'password123');
+            find.byKey(const Key('password-field')),
+            'password123',
+          );
           await tester.enterText(
-              find.byKey(const Key('confirm-password-field')), 'password123');
+            find.byKey(const Key('confirm-password-field')),
+            'password123',
+          );
           await tester.tap(find.byKey(const Key('register-button')));
           await tester.pump();
           expect(find.text('Please enter your email'), findsNothing);
           expect(find.text('Please enter a username'), findsNothing);
           expect(find.text('Please enter a password'), findsNothing);
           expect(find.text('Please confirm your password'), findsNothing);
-          expect(find.text('Password must be at least 8 characters'), findsNothing);
+          expect(
+            find.text('Password must be at least 8 characters'),
+            findsNothing,
+          );
           expect(find.text('Passwords do not match'), findsNothing);
         },
       );

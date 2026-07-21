@@ -145,10 +145,8 @@ class _CardStackLayout extends StatelessWidget {
 
     return Stack(
       children: [
-        if (remaining >= 2)
-          _fanCard(offset: const Offset(6, 6)),
-        if (remaining >= 1)
-          _fanCard(offset: const Offset(3, 3)),
+        if (remaining >= 2) _fanCard(offset: const Offset(6, 6)),
+        if (remaining >= 1) _fanCard(offset: const Offset(3, 3)),
         Card(
           margin: EdgeInsets.zero,
           child: PostCard(
@@ -172,7 +170,7 @@ class _CardStackLayout extends StatelessWidget {
   }
 
   Widget _fanCard({required Offset offset}) => Transform.translate(
-        offset: offset,
-        child: const Card(margin: EdgeInsets.zero, child: SizedBox.expand()),
-      );
+    offset: offset,
+    child: const Card(margin: EdgeInsets.zero, child: SizedBox.expand()),
+  );
 }

@@ -29,16 +29,13 @@ import 'package:integration_test/integration_test_driver_extended.dart';
 /// each other's keys, so they coexist without either seeing the other.
 Future<void> main() async {
   await integrationDriver(
-    onScreenshot: (
-      String name,
-      List<int> bytes, [
-      Map<String, Object?>? args,
-    ]) async {
-      final file = File('screenshots/$name.png');
-      await file.parent.create(recursive: true);
-      await file.writeAsBytes(bytes);
-      return true;
-    },
+    onScreenshot:
+        (String name, List<int> bytes, [Map<String, Object?>? args]) async {
+          final file = File('screenshots/$name.png');
+          await file.parent.create(recursive: true);
+          await file.writeAsBytes(bytes);
+          return true;
+        },
     responseDataCallback: (data) async {
       final perf = data?['clusterPerf'] as Map<String, dynamic>?;
       if (perf != null) {

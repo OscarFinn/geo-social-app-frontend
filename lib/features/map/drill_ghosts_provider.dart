@@ -45,10 +45,7 @@ class DrillGhostsNotifier extends Notifier<List<GhostLevel>> {
     List<MarkerCluster> rendered, {
     required String excludingSeedId,
   }) {
-    state = [
-      ...state,
-      (clusters: rendered, excludedSeedId: excludingSeedId),
-    ];
+    state = [...state, (clusters: rendered, excludedSeedId: excludingSeedId)];
   }
 
   /// Retargets the top level's exclusion to [newExcludedSeedId] — a ghost tap
@@ -80,14 +77,12 @@ final drillGhostsProvider =
 /// (docs/ux-guidelines.md §8: one level of dimming, not every ancestor) —
 /// with the top level's excluded seed filtered out. Empty when no drill has
 /// pushed a level.
-final drillGhostTopLevelProvider = Provider<List<MarkerCluster>>(
-  (ref) {
-    final levels = ref.watch(drillGhostsProvider);
-    if (levels.isEmpty) return const [];
-    final top = levels.last;
-    return [
-      for (final c in top.clusters) if (c.seed.id != top.excludedSeedId) c,
-    ];
-  },
-  name: 'drillGhostTopLevel',
-);
+final drillGhostTopLevelProvider = Provider<List<MarkerCluster>>((ref) {
+  final levels = ref.watch(drillGhostsProvider);
+  if (levels.isEmpty) return const [];
+  final top = levels.last;
+  return [
+    for (final c in top.clusters)
+      if (c.seed.id != top.excludedSeedId) c,
+  ];
+}, name: 'drillGhostTopLevel');

@@ -5,24 +5,29 @@ import 'package:geo_social/core/utils/geo_utils.dart';
 
 void main() {
   group('zoomForPixelRadius', () {
-    test('returns the zoom at which the metres span the target pixel radius', () {
-      const lat = 51.5;
-      const earthCircumference = 40075016.686;
-      for (final px in [80.0, 160.0, 200.0]) {
-        final z = zoomForPixelRadius(50, px, lat);
-        // Independent ground-truth inverse: metres → pixels at zoom z over
-        // MapLibre's 512-point world (world = 512·2^z). Recomputing the pixel
-        // span must return the target, which pins the 512 tile-size constant.
-        final metresPerPixel =
-            earthCircumference * cos(lat * pi / 180) / (512 * pow(2, z));
-        expect(50 / metresPerPixel, closeTo(px, 0.001));
-      }
-    });
+    test(
+      'returns the zoom at which the metres span the target pixel radius',
+      () {
+        const lat = 51.5;
+        const earthCircumference = 40075016.686;
+        for (final px in [80.0, 160.0, 200.0]) {
+          final z = zoomForPixelRadius(50, px, lat);
+          // Independent ground-truth inverse: metres → pixels at zoom z over
+          // MapLibre's 512-point world (world = 512·2^z). Recomputing the pixel
+          // span must return the target, which pins the 512 tile-size constant.
+          final metresPerPixel =
+              earthCircumference * cos(lat * pi / 180) / (512 * pow(2, z));
+          expect(50 / metresPerPixel, closeTo(px, 0.001));
+        }
+      },
+    );
 
     test('larger target pixel radius ⇒ higher zoom', () {
       const lat = 51.5;
-      expect(zoomForPixelRadius(50, 200, lat),
-          greaterThan(zoomForPixelRadius(50, 100, lat)));
+      expect(
+        zoomForPixelRadius(50, 200, lat),
+        greaterThan(zoomForPixelRadius(50, 100, lat)),
+      );
     });
   });
 
@@ -31,7 +36,13 @@ void main() {
       const anchorLat = 51.5;
       const anchorLng = -0.1;
       // ~10m north of anchor.
-      final point = clampLatLngToRadius(51.50009, anchorLng, anchorLat, anchorLng, 50);
+      final point = clampLatLngToRadius(
+        51.50009,
+        anchorLng,
+        anchorLat,
+        anchorLng,
+        50,
+      );
       expect(point.lat, 51.50009);
       expect(point.lng, anchorLng);
     });
@@ -40,8 +51,19 @@ void main() {
       const anchorLat = 51.5;
       const anchorLng = -0.1;
       // ~200m north of anchor — well outside a 50m radius.
-      final point = clampLatLngToRadius(51.502, anchorLng, anchorLat, anchorLng, 50);
-      final distance = _approxDistanceMetres(point.lat, point.lng, anchorLat, anchorLng);
+      final point = clampLatLngToRadius(
+        51.502,
+        anchorLng,
+        anchorLat,
+        anchorLng,
+        50,
+      );
+      final distance = _approxDistanceMetres(
+        point.lat,
+        point.lng,
+        anchorLat,
+        anchorLng,
+      );
       expect(distance, closeTo(50, 0.5));
     });
 
@@ -49,7 +71,13 @@ void main() {
       const anchorLat = 51.5;
       const anchorLng = -0.1;
       // East of anchor, well outside radius.
-      final point = clampLatLngToRadius(anchorLat, -0.095, anchorLat, anchorLng, 50);
+      final point = clampLatLngToRadius(
+        anchorLat,
+        -0.095,
+        anchorLat,
+        anchorLng,
+        50,
+      );
       // Still east (greater lng), and essentially same lat (bearing preserved).
       expect(point.lng, greaterThan(anchorLng));
       expect(point.lat, closeTo(anchorLat, 0.0001));
@@ -58,7 +86,13 @@ void main() {
     test('point exactly at the anchor is returned unchanged', () {
       const anchorLat = 51.5;
       const anchorLng = -0.1;
-      final point = clampLatLngToRadius(anchorLat, anchorLng, anchorLat, anchorLng, 50);
+      final point = clampLatLngToRadius(
+        anchorLat,
+        anchorLng,
+        anchorLat,
+        anchorLng,
+        50,
+      );
       expect(point.lat, anchorLat);
       expect(point.lng, anchorLng);
     });
@@ -67,7 +101,12 @@ void main() {
 
 // Equirectangular approximation, accurate at this scale — used only to assert
 // on the function under test, kept independent of its implementation.
-double _approxDistanceMetres(double lat1, double lng1, double lat2, double lng2) {
+double _approxDistanceMetres(
+  double lat1,
+  double lng1,
+  double lat2,
+  double lng2,
+) {
   const earthRadius = 6378137.0;
   const degToRad = pi / 180;
   final cosLat = cos(51.5 * degToRad); // fixed reference latitude for this test

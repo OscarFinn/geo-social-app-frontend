@@ -69,43 +69,56 @@ void _expectSameClusters(
   expect(actual.length, expected.length);
   for (var i = 0; i < actual.length; i++) {
     expect(actual[i].seed.id, expected[i].seed.id, reason: 'cluster $i seed');
-    expect(actual[i].memberIds, expected[i].memberIds, reason: 'cluster $i memberIds');
+    expect(
+      actual[i].memberIds,
+      expected[i].memberIds,
+      reason: 'cluster $i memberIds',
+    );
     expect(actual[i].count, expected[i].count, reason: 'cluster $i count');
-    expect(actual[i].spread, closeTo(expected[i].spread, 1e-9), reason: 'cluster $i spread');
+    expect(
+      actual[i].spread,
+      closeTo(expected[i].spread, 1e-9),
+      reason: 'cluster $i spread',
+    );
   }
 }
 
 void main() {
   group('ClusterWorkerSession — matches the direct pipeline', () {
-    test('reply rows materialize to the same clusters clusterPoints produces', () {
-      final points = generateSyntheticNearPoints(n: 5000, seed: 21);
-      final session = ClusterWorkerSession();
-      final ack = session.handle(_setPointsFrom(points, 1)) as SetPointsAck;
-      expect(ack.generation, 1);
+    test(
+      'reply rows materialize to the same clusters clusterPoints produces',
+      () {
+        final points = generateSyntheticNearPoints(n: 5000, seed: 21);
+        final session = ClusterWorkerSession();
+        final ack = session.handle(_setPointsFrom(points, 1)) as SetPointsAck;
+        expect(ack.generation, 1);
 
-      var requestId = 0;
-      for (final sort in ClusterSort.values) {
-        for (final radius in [40.0, 120.0]) {
-          final reply = session.handle(
-            _clusterRequest(
-              requestId: requestId++,
-              generation: 1,
-              radius: radius,
+        var requestId = 0;
+        for (final sort in ClusterSort.values) {
+          for (final radius in [40.0, 120.0]) {
+            final reply =
+                session.handle(
+                      _clusterRequest(
+                        requestId: requestId++,
+                        generation: 1,
+                        radius: radius,
+                        sort: sort,
+                      ),
+                    )
+                    as ClusterReply;
+
+            final expected = clusterPoints(
+              points: points,
+              centerLat: _baseLat,
+              centerLng: _baseLng,
+              radiusMetres: radius,
               sort: sort,
-            ),
-          ) as ClusterReply;
-
-          final expected = clusterPoints(
-            points: points,
-            centerLat: _baseLat,
-            centerLng: _baseLng,
-            radiusMetres: radius,
-            sort: sort,
-          );
-          _expectSameClusters(points, reply.rows, radius, expected);
+            );
+            _expectSameClusters(points, reply.rows, radius, expected);
+          }
         }
-      }
-    });
+      },
+    );
   });
 
   group('ClusterWorkerSession — assign timing', () {
@@ -114,43 +127,55 @@ void main() {
       final session = ClusterWorkerSession();
       session.handle(_setPointsFrom(points, 1));
 
-      final reply = session.handle(
-        _clusterRequest(requestId: 1, generation: 1, radius: 40),
-      ) as ClusterReply;
+      final reply =
+          session.handle(
+                _clusterRequest(requestId: 1, generation: 1, radius: 40),
+              )
+              as ClusterReply;
 
       // greedyMs is the whole two-sweep total (site selection + nearest-site
       // assignment); assignMs isolates just the second sweep, so it can
       // never exceed the total it's part of.
       expect(reply.timings.assignMs, greaterThanOrEqualTo(0));
-      expect(reply.timings.greedyMs, greaterThanOrEqualTo(reply.timings.assignMs));
+      expect(
+        reply.timings.greedyMs,
+        greaterThanOrEqualTo(reply.timings.assignMs),
+      );
     });
   });
 
   group('ClusterWorkerSession — index cache', () {
-    test('same origin, different radius on the second request → index cache hit', () {
-      final points = generateSyntheticNearPoints(n: 2000, seed: 3);
-      final session = ClusterWorkerSession();
-      session.handle(_setPointsFrom(points, 1));
+    test(
+      'same origin, different radius on the second request → index cache hit',
+      () {
+        final points = generateSyntheticNearPoints(n: 2000, seed: 3);
+        final session = ClusterWorkerSession();
+        session.handle(_setPointsFrom(points, 1));
 
-      final first = session.handle(
-        _clusterRequest(requestId: 1, generation: 1, radius: 40),
-      ) as ClusterReply;
-      expect(first.timings.indexCacheHit, isFalse);
+        final first =
+            session.handle(
+                  _clusterRequest(requestId: 1, generation: 1, radius: 40),
+                )
+                as ClusterReply;
+        expect(first.timings.indexCacheHit, isFalse);
 
-      final second = session.handle(
-        _clusterRequest(requestId: 2, generation: 1, radius: 90),
-      ) as ClusterReply;
-      expect(second.timings.indexCacheHit, isTrue);
+        final second =
+            session.handle(
+                  _clusterRequest(requestId: 2, generation: 1, radius: 90),
+                )
+                as ClusterReply;
+        expect(second.timings.indexCacheHit, isTrue);
 
-      final expected = clusterPoints(
-        points: points,
-        centerLat: _baseLat,
-        centerLng: _baseLng,
-        radiusMetres: 90,
-        sort: ClusterSort.score,
-      );
-      _expectSameClusters(points, second.rows, 90, expected);
-    });
+        final expected = clusterPoints(
+          points: points,
+          centerLat: _baseLat,
+          centerLng: _baseLng,
+          radiusMetres: 90,
+          sort: ClusterSort.score,
+        );
+        _expectSameClusters(points, second.rows, 90, expected);
+      },
+    );
 
     test('origin moved → index cache miss', () {
       final points = generateSyntheticNearPoints(n: 2000, seed: 4);
@@ -158,62 +183,79 @@ void main() {
       session.handle(_setPointsFrom(points, 1));
 
       session.handle(_clusterRequest(requestId: 1, generation: 1, radius: 40));
-      final moved = session.handle(
-        _clusterRequest(
-          requestId: 2,
-          generation: 1,
-          radius: 40,
-          lat: _baseLat + 0.01,
-        ),
-      ) as ClusterReply;
+      final moved =
+          session.handle(
+                _clusterRequest(
+                  requestId: 2,
+                  generation: 1,
+                  radius: 40,
+                  lat: _baseLat + 0.01,
+                ),
+              )
+              as ClusterReply;
       expect(moved.timings.indexCacheHit, isFalse);
     });
   });
 
   group('ClusterWorkerSession — generation vs. content', () {
-    test('identical content under a new generation keeps both caches, reply carries the new generation', () {
-      final points = generateSyntheticNearPoints(n: 2000, seed: 5);
-      final session = ClusterWorkerSession();
-      session.handle(_setPointsFrom(points, 1));
-      session.handle(_clusterRequest(requestId: 1, generation: 1, radius: 40)); // warms both caches
+    test(
+      'identical content under a new generation keeps both caches, reply carries the new generation',
+      () {
+        final points = generateSyntheticNearPoints(n: 2000, seed: 5);
+        final session = ClusterWorkerSession();
+        session.handle(_setPointsFrom(points, 1));
+        session.handle(
+          _clusterRequest(requestId: 1, generation: 1, radius: 40),
+        ); // warms both caches
 
-      final ack = session.handle(_copiedSetPointsFrom(points, 2)) as SetPointsAck;
-      expect(ack.generation, 2);
+        final ack =
+            session.handle(_copiedSetPointsFrom(points, 2)) as SetPointsAck;
+        expect(ack.generation, 2);
 
-      final reply = session.handle(
-        _clusterRequest(requestId: 2, generation: 2, radius: 40),
-      ) as ClusterReply;
-      expect(reply.generation, 2);
-      expect(reply.timings.indexCacheHit, isTrue);
-      expect(reply.timings.rankCacheHit, isTrue);
-    });
+        final reply =
+            session.handle(
+                  _clusterRequest(requestId: 2, generation: 2, radius: 40),
+                )
+                as ClusterReply;
+        expect(reply.generation, 2);
+        expect(reply.timings.indexCacheHit, isTrue);
+        expect(reply.timings.rankCacheHit, isTrue);
+      },
+    );
 
-    test('score refresh (new scores only) survives the index cache but invalidates rank caches', () {
-      final points = generateSyntheticNearPoints(n: 2000, seed: 9);
-      final session = ClusterWorkerSession();
-      session.handle(_setPointsFrom(points, 1));
-      session.handle(_clusterRequest(requestId: 1, generation: 1, radius: 40)); // warms both caches
+    test(
+      'score refresh (new scores only) survives the index cache but invalidates rank caches',
+      () {
+        final points = generateSyntheticNearPoints(n: 2000, seed: 9);
+        final session = ClusterWorkerSession();
+        session.handle(_setPointsFrom(points, 1));
+        session.handle(
+          _clusterRequest(requestId: 1, generation: 1, radius: 40),
+        ); // warms both caches
 
-      final refreshedScores = Int32List.fromList([
-        for (final s in points.scores) s + 1,
-      ]);
-      session.handle(
-        SetPointsRequest(
-          generation: 2,
-          ids: points.ids,
-          lats: points.lats,
-          lngs: points.lngs,
-          scores: refreshedScores,
-          publishedAtSeconds: points.publishedAtTimestamps,
-        ),
-      );
+        final refreshedScores = Int32List.fromList([
+          for (final s in points.scores) s + 1,
+        ]);
+        session.handle(
+          SetPointsRequest(
+            generation: 2,
+            ids: points.ids,
+            lats: points.lats,
+            lngs: points.lngs,
+            scores: refreshedScores,
+            publishedAtSeconds: points.publishedAtTimestamps,
+          ),
+        );
 
-      final reply = session.handle(
-        _clusterRequest(requestId: 2, generation: 2, radius: 40),
-      ) as ClusterReply;
-      expect(reply.timings.indexCacheHit, isTrue);
-      expect(reply.timings.rankCacheHit, isFalse);
-    });
+        final reply =
+            session.handle(
+                  _clusterRequest(requestId: 2, generation: 2, radius: 40),
+                )
+                as ClusterReply;
+        expect(reply.timings.indexCacheHit, isTrue);
+        expect(reply.timings.rankCacheHit, isFalse);
+      },
+    );
   });
 
   group('ClusterWorkerSession — rank cache per sort', () {
@@ -222,24 +264,52 @@ void main() {
       final session = ClusterWorkerSession();
       session.handle(_setPointsFrom(points, 1));
 
-      final scoreFirst = session.handle(
-        _clusterRequest(requestId: 1, generation: 1, radius: 40, sort: ClusterSort.score),
-      ) as ClusterReply;
+      final scoreFirst =
+          session.handle(
+                _clusterRequest(
+                  requestId: 1,
+                  generation: 1,
+                  radius: 40,
+                  sort: ClusterSort.score,
+                ),
+              )
+              as ClusterReply;
       expect(scoreFirst.timings.rankCacheHit, isFalse);
 
-      final recencyFirst = session.handle(
-        _clusterRequest(requestId: 2, generation: 1, radius: 40, sort: ClusterSort.recency),
-      ) as ClusterReply;
+      final recencyFirst =
+          session.handle(
+                _clusterRequest(
+                  requestId: 2,
+                  generation: 1,
+                  radius: 40,
+                  sort: ClusterSort.recency,
+                ),
+              )
+              as ClusterReply;
       expect(recencyFirst.timings.rankCacheHit, isFalse);
 
-      final scoreAgain = session.handle(
-        _clusterRequest(requestId: 3, generation: 1, radius: 40, sort: ClusterSort.score),
-      ) as ClusterReply;
+      final scoreAgain =
+          session.handle(
+                _clusterRequest(
+                  requestId: 3,
+                  generation: 1,
+                  radius: 40,
+                  sort: ClusterSort.score,
+                ),
+              )
+              as ClusterReply;
       expect(scoreAgain.timings.rankCacheHit, isTrue);
 
-      final recencyAgain = session.handle(
-        _clusterRequest(requestId: 4, generation: 1, radius: 40, sort: ClusterSort.recency),
-      ) as ClusterReply;
+      final recencyAgain =
+          session.handle(
+                _clusterRequest(
+                  requestId: 4,
+                  generation: 1,
+                  radius: 40,
+                  sort: ClusterSort.recency,
+                ),
+              )
+              as ClusterReply;
       expect(recencyAgain.timings.rankCacheHit, isTrue);
     });
   });
@@ -250,9 +320,16 @@ void main() {
       int requestId,
       ClusterSort sort,
     ) {
-      final reply = session.handle(
-        _clusterRequest(requestId: requestId, generation: 1, radius: 40, sort: sort),
-      ) as ClusterReply;
+      final reply =
+          session.handle(
+                _clusterRequest(
+                  requestId: requestId,
+                  generation: 1,
+                  radius: 40,
+                  sort: sort,
+                ),
+              )
+              as ClusterReply;
       return reply.timings;
     }
 
@@ -269,9 +346,11 @@ void main() {
       expect(timingsFor(session, 4, ClusterSort.recency).rankCacheHit, isFalse);
 
       // An evicted-and-rebuilt rank order must still produce correct output.
-      final rebuilt = session.handle(
-        _clusterRequest(requestId: 5, generation: 1, radius: 40),
-      ) as ClusterReply;
+      final rebuilt =
+          session.handle(
+                _clusterRequest(requestId: 5, generation: 1, radius: 40),
+              )
+              as ClusterReply;
       final expected = clusterPoints(
         points: points,
         centerLat: _baseLat,
@@ -307,8 +386,14 @@ void main() {
       expect(timingsFor(session, 1, ClusterSort.score).rankCacheHit, isFalse);
       expect(timingsFor(session, 2, ClusterSort.recency).rankCacheHit, isFalse);
       for (var i = 0; i < 3; i++) {
-        expect(timingsFor(session, 3 + 2 * i, ClusterSort.score).rankCacheHit, isTrue);
-        expect(timingsFor(session, 4 + 2 * i, ClusterSort.recency).rankCacheHit, isTrue);
+        expect(
+          timingsFor(session, 3 + 2 * i, ClusterSort.score).rankCacheHit,
+          isTrue,
+        );
+        expect(
+          timingsFor(session, 4 + 2 * i, ClusterSort.recency).rankCacheHit,
+          isTrue,
+        );
       }
     });
   });
@@ -334,54 +419,71 @@ void main() {
   });
 
   group('ClusterWorkerSession — scopeRows passthrough', () {
-    test('matches greedyClusterRows(scope:) run directly on the same index/rankOrder', () {
-      final points = generateSyntheticNearPoints(n: 500, seed: 23);
-      final session = ClusterWorkerSession();
-      session.handle(_setPointsFrom(points, 1));
+    test(
+      'matches greedyClusterRows(scope:) run directly on the same index/rankOrder',
+      () {
+        final points = generateSyntheticNearPoints(n: 500, seed: 23);
+        final session = ClusterWorkerSession();
+        session.handle(_setPointsFrom(points, 1));
 
-      final scope = Int32List.fromList([
-        for (var i = 0; i < points.length; i += 3) i,
-      ]);
-      final reply = session.handle(
-        _clusterRequest(requestId: 1, generation: 1, radius: 60, scope: scope),
-      ) as ClusterReply;
+        final scope = Int32List.fromList([
+          for (var i = 0; i < points.length; i += 3) i,
+        ]);
+        final reply =
+            session.handle(
+                  _clusterRequest(
+                    requestId: 1,
+                    generation: 1,
+                    radius: 60,
+                    scope: scope,
+                  ),
+                )
+                as ClusterReply;
 
-      final index = buildClusterIndex(points, _baseLat, _baseLng);
-      final order = buildRankOrder(points, ClusterSort.score);
-      final expectedRows = greedyClusterRows(
-        index: index,
-        rankOrder: order,
-        radiusMetres: 60,
-        scope: scope,
-      );
+        final index = buildClusterIndex(points, _baseLat, _baseLng);
+        final order = buildRankOrder(points, ClusterSort.score);
+        final expectedRows = greedyClusterRows(
+          index: index,
+          rankOrder: order,
+          radiusMetres: 60,
+          scope: scope,
+        );
 
-      expect(reply.rows.seedRows, expectedRows.seedRows);
-      expect(reply.rows.memberRows, expectedRows.memberRows);
-      expect(reply.rows.memberOffsets, expectedRows.memberOffsets);
-      expect(reply.rows.spreads, expectedRows.spreads);
-    });
+        expect(reply.rows.seedRows, expectedRows.seedRows);
+        expect(reply.rows.memberRows, expectedRows.memberRows);
+        expect(reply.rows.memberOffsets, expectedRows.memberOffsets);
+        expect(reply.rows.spreads, expectedRows.spreads);
+      },
+    );
   });
 
   group('ClusterWorkerSession — empty point set', () {
     test('empty resident points → empty rows reply, no crash', () {
       final session = ClusterWorkerSession();
-      final ack = session.handle(
-        SetPointsRequest(
-          generation: 1,
-          ids: const [],
-          lats: Float64List(0),
-          lngs: Float64List(0),
-          scores: Int32List(0),
-          publishedAtSeconds: Int64List(0),
-        ),
-      ) as SetPointsAck;
+      final ack =
+          session.handle(
+                SetPointsRequest(
+                  generation: 1,
+                  ids: const [],
+                  lats: Float64List(0),
+                  lngs: Float64List(0),
+                  scores: Int32List(0),
+                  publishedAtSeconds: Int64List(0),
+                ),
+              )
+              as SetPointsAck;
       expect(ack.generation, 1);
 
-      final reply = session.handle(
-        _clusterRequest(requestId: 1, generation: 1, radius: 40),
-      ) as ClusterReply;
+      final reply =
+          session.handle(
+                _clusterRequest(requestId: 1, generation: 1, radius: 40),
+              )
+              as ClusterReply;
       expect(reply.rows.seedRows, isEmpty);
-      expect(materializeClusters(NearPointColumns.empty, reply.rows, 40), isEmpty);
+      expect(
+        materializeClusters(NearPointColumns.empty, reply.rows, 40),
+        isEmpty,
+      );
     });
   });
 }

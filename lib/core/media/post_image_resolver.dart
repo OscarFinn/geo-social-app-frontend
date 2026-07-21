@@ -29,22 +29,23 @@ final assetManifestProvider = FutureProvider<AssetManifest>(
 /// resolved and actually contains bundled placeholder assets — a startup
 /// frame or two, or a checkout without the gitignored `assets/placeholder-photos/`
 /// folder, both fall back to production rather than throwing.
-final postImageResolverProvider = Provider<
-    ImageProvider Function(SignedMedia media, MediaVariant variant)>(
-  (ref) {
-    if (!_placeholdersRequested()) return _productionResolve;
+final postImageResolverProvider =
+    Provider<ImageProvider Function(SignedMedia media, MediaVariant variant)>((
+      ref,
+    ) {
+      if (!_placeholdersRequested()) return _productionResolve;
 
-    final manifest = ref.watch(assetManifestProvider).value;
-    if (manifest == null) return _productionResolve;
+      final manifest = ref.watch(assetManifestProvider).value;
+      if (manifest == null) return _productionResolve;
 
-    final placeholderKeys =
-        manifest.listAssets().where((key) => key.startsWith(_placeholderRoot)).toList();
-    if (placeholderKeys.isEmpty) return _productionResolve;
+      final placeholderKeys = manifest
+          .listAssets()
+          .where((key) => key.startsWith(_placeholderRoot))
+          .toList();
+      if (placeholderKeys.isEmpty) return _productionResolve;
 
-    return PlaceholderPostImageResolver(placeholderKeys).resolve;
-  },
-  name: 'postImageResolver',
-);
+      return PlaceholderPostImageResolver(placeholderKeys).resolve;
+    }, name: 'postImageResolver');
 
 /// Reads the placeholder-photos override from `.env`: requested only when
 /// `USE_PLACEHOLDERS` is `'true'`. Uninitialised dotenv (as in widget tests
@@ -91,7 +92,8 @@ class PlaceholderPostImageResolver {
     final prefix = '$_placeholderRoot${_dirname(relativePath)}/';
     final candidates = _variantDirCache.putIfAbsent(
       prefix,
-      () => manifestKeys.where((key) => key.startsWith(prefix)).toList()..sort(),
+      () =>
+          manifestKeys.where((key) => key.startsWith(prefix)).toList()..sort(),
     );
     if (candidates.isEmpty) return _productionResolve(media, variant);
 

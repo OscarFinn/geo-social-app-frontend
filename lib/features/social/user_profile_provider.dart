@@ -33,8 +33,13 @@ class _HttpUsersApi implements UsersApi {
     required double lng,
     int limit = 50,
     int offset = 0,
-  }) =>
-      users_api.getUserPosts(id, lat: lat, lng: lng, limit: limit, offset: offset);
+  }) => users_api.getUserPosts(
+    id,
+    lat: lat,
+    lng: lng,
+    limit: limit,
+    offset: offset,
+  );
 }
 
 final usersApiProvider = Provider<UsersApi>(
@@ -54,6 +59,6 @@ class UserProfileNotifier extends AsyncNotifier<UserProfile> {
 
 final userProfileProvider = AsyncNotifierProvider.autoDispose
     .family<UserProfileNotifier, UserProfile, String>(
-  (id) => UserProfileNotifier(id),
-  name: 'userProfile',
-);
+      (id) => UserProfileNotifier(id),
+      name: 'userProfile',
+    );

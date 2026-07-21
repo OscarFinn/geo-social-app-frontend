@@ -99,7 +99,10 @@ class IsolateClusterWorker implements ClusterCompute {
   int setPointsAckCount = 0;
 
   @override
-  Future<ClusterReply> cluster(SetPointsRequest points, ClusterRequest request) async {
+  Future<ClusterReply> cluster(
+    SetPointsRequest points,
+    ClusterRequest request,
+  ) async {
     await _ensureSpawned();
     final sendPort = _workerSendPort!;
 
@@ -133,14 +136,18 @@ class IsolateClusterWorker implements ClusterCompute {
     // without this the handshake future would hang forever.
     final handshake = _handshake;
     if (handshake != null && !handshake.isCompleted) {
-      handshake.completeError(ClusterWorkerException('cluster worker disposed'));
+      handshake.completeError(
+        ClusterWorkerException('cluster worker disposed'),
+      );
     }
 
     final pending = _pending.values.toList();
     _pending.clear();
     for (final completer in pending) {
       if (!completer.isCompleted) {
-        completer.completeError(ClusterWorkerException('cluster worker disposed'));
+        completer.completeError(
+          ClusterWorkerException('cluster worker disposed'),
+        );
       }
     }
 
@@ -213,7 +220,9 @@ class IsolateClusterWorker implements ClusterCompute {
       errorPort.close();
       exitPort.close();
       if (!handshake.isCompleted) {
-        handshake.completeError(ClusterWorkerException('cluster worker disposed'));
+        handshake.completeError(
+          ClusterWorkerException('cluster worker disposed'),
+        );
       }
       return;
     }
@@ -231,7 +240,9 @@ class IsolateClusterWorker implements ClusterCompute {
       case ClusterErrorReply():
         _pending
             .remove(reply.requestId)
-            ?.completeError(ClusterWorkerException(reply.error, reply.stackTrace));
+            ?.completeError(
+              ClusterWorkerException(reply.error, reply.stackTrace),
+            );
     }
   }
 

@@ -14,11 +14,11 @@ class UserCard {
   final SignedMedia? avatar;
 
   factory UserCard.fromJson(Map<String, dynamic> json) => UserCard(
-        id: json['id'] as String,
-        username: json['username'] as String,
-        displayName: json['display_name'] as String?,
-        avatar: json['avatar'] != null
-            ? SignedMedia.fromJson(json['avatar'] as Map<String, dynamic>)
-            : null,
-      );
+    id: json['id'] as String,
+    username: json['username'] as String,
+    displayName: json['display_name'] as String?,
+    avatar: json['avatar'] != null
+        ? SignedMedia.fromJson(json['avatar'] as Map<String, dynamic>)
+        : null,
+  );
 }

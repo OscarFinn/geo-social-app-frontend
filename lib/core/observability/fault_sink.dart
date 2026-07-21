@@ -16,7 +16,8 @@ abstract interface class FaultSink {
 /// console, gone once the process exits.
 class ConsoleFaultSink implements FaultSink {
   @override
-  void receive(Fault fault) => debugPrint('[FAULT] ${jsonEncode(fault.toJson())}');
+  void receive(Fault fault) =>
+      debugPrint('[FAULT] ${jsonEncode(fault.toJson())}');
 }
 
 /// Appends one JSON object per line to [file] so a fault survives a crash
@@ -31,7 +32,10 @@ class FileFaultSink implements FaultSink {
   @override
   void receive(Fault fault) {
     file.parent.createSync(recursive: true);
-    file.writeAsStringSync('${jsonEncode(fault.toJson())}\n', mode: FileMode.append);
+    file.writeAsStringSync(
+      '${jsonEncode(fault.toJson())}\n',
+      mode: FileMode.append,
+    );
     _evictIfOversize();
   }
 

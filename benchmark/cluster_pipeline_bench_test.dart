@@ -50,69 +50,73 @@ const _benchLng = -0.12;
 const _benchBins = [15, 17, 19];
 
 void main() {
-  test('cluster pipeline phase timings ($_n points)', () {
-    final label = _labelDefine.isEmpty ? 'unlabelled-$_n' : _labelDefine;
-    final points = generateSyntheticNearPoints(
-      n: _n,
-      centerLat: _benchLat,
-      centerLng: _benchLng,
-    );
-
-    final phases = <String, _Timed<Object?>>{};
-    final clusterCounts = <String, int>{};
-
-    final indexTiming = _time(
-      () => buildClusterIndex(points, _benchLat, _benchLng),
-    );
-    phases['buildClusterIndex'] = indexTiming;
-    final index = indexTiming.value;
-
-    final scoreOrderTiming = _time(
-      () => buildRankOrder(points, ClusterSort.score),
-    );
-    phases['buildRankOrder.score'] = scoreOrderTiming;
-    final scoreOrder = scoreOrderTiming.value;
-
-    phases['buildRankOrder.recency'] = _time(
-      () => buildRankOrder(points, ClusterSort.recency),
-    );
-
-    for (final bin in _benchBins) {
-      final radius = absorptionRadiusForBin(bin);
-      final timing = _time(
-        () => greedyCluster(
-          points: points,
-          index: index,
-          rankOrder: scoreOrder,
-          radiusMetres: radius,
-        ),
-      );
-      phases['greedyCluster.bin$bin'] = timing;
-      clusterCounts['greedyCluster.bin$bin'] = timing.value.length;
-    }
-
-    // bin 17 stands in for a settled browsing view — the same zoom the
-    // perf-test warm-up and screenshot poses converge on.
-    final wholeTiming = _time(
-      () => clusterPoints(
-        points: points,
+  test(
+    'cluster pipeline phase timings ($_n points)',
+    () {
+      final label = _labelDefine.isEmpty ? 'unlabelled-$_n' : _labelDefine;
+      final points = generateSyntheticNearPoints(
+        n: _n,
         centerLat: _benchLat,
         centerLng: _benchLng,
-        radiusMetres: absorptionRadiusForBin(17),
-        sort: ClusterSort.score,
-      ),
-    );
-    phases['clusterPoints.bin17'] = wholeTiming;
-    clusterCounts['clusterPoints.bin17'] = wholeTiming.value.length;
+      );
 
-    _printTable(label: label, n: _n, phases: phases);
-    _writeResultJson(
-      label: label,
-      n: _n,
-      phases: phases,
-      clusterCounts: clusterCounts,
-    );
-  }, timeout: const Timeout(Duration(minutes: 10)));
+      final phases = <String, _Timed<Object?>>{};
+      final clusterCounts = <String, int>{};
+
+      final indexTiming = _time(
+        () => buildClusterIndex(points, _benchLat, _benchLng),
+      );
+      phases['buildClusterIndex'] = indexTiming;
+      final index = indexTiming.value;
+
+      final scoreOrderTiming = _time(
+        () => buildRankOrder(points, ClusterSort.score),
+      );
+      phases['buildRankOrder.score'] = scoreOrderTiming;
+      final scoreOrder = scoreOrderTiming.value;
+
+      phases['buildRankOrder.recency'] = _time(
+        () => buildRankOrder(points, ClusterSort.recency),
+      );
+
+      for (final bin in _benchBins) {
+        final radius = absorptionRadiusForBin(bin);
+        final timing = _time(
+          () => greedyCluster(
+            points: points,
+            index: index,
+            rankOrder: scoreOrder,
+            radiusMetres: radius,
+          ),
+        );
+        phases['greedyCluster.bin$bin'] = timing;
+        clusterCounts['greedyCluster.bin$bin'] = timing.value.length;
+      }
+
+      // bin 17 stands in for a settled browsing view — the same zoom the
+      // perf-test warm-up and screenshot poses converge on.
+      final wholeTiming = _time(
+        () => clusterPoints(
+          points: points,
+          centerLat: _benchLat,
+          centerLng: _benchLng,
+          radiusMetres: absorptionRadiusForBin(17),
+          sort: ClusterSort.score,
+        ),
+      );
+      phases['clusterPoints.bin17'] = wholeTiming;
+      clusterCounts['clusterPoints.bin17'] = wholeTiming.value.length;
+
+      _printTable(label: label, n: _n, phases: phases);
+      _writeResultJson(
+        label: label,
+        n: _n,
+        phases: phases,
+        clusterCounts: clusterCounts,
+      );
+    },
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
 }
 
 /// One timed phase: the warm-up-then-measure sample set plus the last

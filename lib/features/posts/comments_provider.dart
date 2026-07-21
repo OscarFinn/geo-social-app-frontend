@@ -24,8 +24,10 @@ class _HttpCommentsApi implements CommentsApi {
       comments_api.deleteComment(commentId);
 }
 
-final commentsApiProvider =
-    Provider<CommentsApi>((ref) => _HttpCommentsApi(), name: 'commentsApi');
+final commentsApiProvider = Provider<CommentsApi>(
+  (ref) => _HttpCommentsApi(),
+  name: 'commentsApi',
+);
 
 class CommentsNotifier extends AsyncNotifier<List<Comment>> {
   CommentsNotifier(this._postId);
@@ -56,14 +58,17 @@ class CommentsNotifier extends AsyncNotifier<List<Comment>> {
       final updated = state.value ?? [];
       state = AsyncValue.data([
         for (final c in updated)
-          if (c.id == _tempId) Comment(
-            id: id,
-            postId: c.postId,
-            userId: c.userId,
-            username: c.username,
-            body: c.body,
-            createdAt: c.createdAt,
-          ) else c,
+          if (c.id == _tempId)
+            Comment(
+              id: id,
+              postId: c.postId,
+              userId: c.userId,
+              username: c.username,
+              body: c.body,
+              createdAt: c.createdAt,
+            )
+          else
+            c,
       ]);
     } catch (_) {
       state = AsyncValue.data(
@@ -89,14 +94,14 @@ class CommentsNotifier extends AsyncNotifier<List<Comment>> {
   void _adjustCommentCount(int delta) {
     final stats = ref.read(postStatsProvider(_postId));
     if (stats == null) return;
-    ref.read(postStatsProvider(_postId).notifier).seed(
-      stats.copyWith(commentCount: stats.commentCount + delta),
-    );
+    ref
+        .read(postStatsProvider(_postId).notifier)
+        .seed(stats.copyWith(commentCount: stats.commentCount + delta));
   }
 }
 
 final commentsProvider =
     AsyncNotifierProvider.family<CommentsNotifier, List<Comment>, String>(
-  (postId) => CommentsNotifier(postId),
-  name: 'comments',
-);
+      (postId) => CommentsNotifier(postId),
+      name: 'comments',
+    );

@@ -41,9 +41,8 @@ class _FailingDeleteDraftsApi implements DraftsApi {
   Future<void> deletePost(String id) async => throw Exception('server error');
 }
 
-ProviderContainer _containerWith(_FakeDraftsApi api) => ProviderContainer(
-      overrides: [draftsApiProvider.overrideWithValue(api)],
-    );
+ProviderContainer _containerWith(_FakeDraftsApi api) =>
+    ProviderContainer(overrides: [draftsApiProvider.overrideWithValue(api)]);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -62,9 +61,11 @@ void main() {
       });
 
       test('build seeds postStatsProvider for each draft', () async {
-        final container = ProviderContainer(overrides: [
-          draftsApiProvider.overrideWith((_) => _FakeDraftsApiWithStats()),
-        ]);
+        final container = ProviderContainer(
+          overrides: [
+            draftsApiProvider.overrideWith((_) => _FakeDraftsApiWithStats()),
+          ],
+        );
         addTearDown(container.dispose);
 
         await container.read(draftsProvider.future);
@@ -88,11 +89,13 @@ void main() {
 
       test('publish invalidates mePostsProvider', () async {
         final drafts = [buildPost(id: 'd1')];
-        final container = ProviderContainer(overrides: [
-          draftsApiProvider.overrideWithValue(_FakeDraftsApi(drafts: drafts)),
-          // mePostsProvider needs a seam too so it doesn't call Dio
-          mePostsApiProvider.overrideWithValue(_FakeMePostsApi()),
-        ]);
+        final container = ProviderContainer(
+          overrides: [
+            draftsApiProvider.overrideWithValue(_FakeDraftsApi(drafts: drafts)),
+            // mePostsProvider needs a seam too so it doesn't call Dio
+            mePostsApiProvider.overrideWithValue(_FakeMePostsApi()),
+          ],
+        );
         addTearDown(container.dispose);
 
         // Prime mePostsProvider so we can detect invalidation
@@ -137,10 +140,13 @@ void main() {
 
       test('delete leaves state unchanged if the API throws', () async {
         final drafts = [buildPost(id: 'd1'), buildPost(id: 'd2')];
-        final container = ProviderContainer(overrides: [
-          draftsApiProvider.overrideWithValue(
-              _FailingDeleteDraftsApi(drafts: drafts)),
-        ]);
+        final container = ProviderContainer(
+          overrides: [
+            draftsApiProvider.overrideWithValue(
+              _FailingDeleteDraftsApi(drafts: drafts),
+            ),
+          ],
+        );
         addTearDown(container.dispose);
 
         await container.read(draftsProvider.future);
@@ -160,9 +166,9 @@ void main() {
 class _FakeDraftsApiWithStats implements DraftsApi {
   @override
   Future<(List<Post>, Map<String, PostStats>)> getDrafts() async => (
-        [buildPost(id: 'd1')],
-        {'d1': PostStats(postId: 'd1', upvotes: 5, downvotes: 0, commentCount: 0)},
-      );
+    [buildPost(id: 'd1')],
+    {'d1': PostStats(postId: 'd1', upvotes: 5, downvotes: 0, commentCount: 0)},
+  );
 
   @override
   Future<String> publishPost(String id) async => id;

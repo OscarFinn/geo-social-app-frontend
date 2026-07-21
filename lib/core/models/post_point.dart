@@ -35,18 +35,18 @@ class PostPoint {
   final SignedMedia? image;
 
   factory PostPoint.fromJson(Map<String, dynamic> json) => PostPoint(
-        id: json['id'] as String,
-        lat: (json['lat'] as num).toDouble(),
-        lng: (json['lng'] as num).toDouble(),
-        cell: json['cell'] as String,
-        score: json['score'] as int,
-        publishedAt: DateTime.parse(json['published_at'] as String),
-        visibility: Visibility.fromJson(json['visibility'] as String),
-        isFriend: json['is_friend'] as bool,
-        isOwn: json['is_own'] as bool,
-        postType: PostType.fromJson(json['post_type'] as String),
-        image: json['image'] != null
-            ? SignedMedia.fromJson(json['image'] as Map<String, dynamic>)
-            : null,
-      );
+    id: json['id'] as String,
+    lat: (json['lat'] as num).toDouble(),
+    lng: (json['lng'] as num).toDouble(),
+    cell: json['cell'] as String,
+    score: json['score'] as int,
+    publishedAt: DateTime.parse(json['published_at'] as String),
+    visibility: Visibility.fromJson(json['visibility'] as String),
+    isFriend: json['is_friend'] as bool,
+    isOwn: json['is_own'] as bool,
+    postType: PostType.fromJson(json['post_type'] as String),
+    image: json['image'] != null
+        ? SignedMedia.fromJson(json['image'] as Map<String, dynamic>)
+        : null,
+  );
 }

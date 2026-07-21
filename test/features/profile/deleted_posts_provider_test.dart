@@ -11,7 +11,7 @@ import '../../support/fixtures.dart';
 
 class _FakeDeletedPostsApi implements DeletedPostsApi {
   _FakeDeletedPostsApi({required List<DeletedPostSummary> posts})
-      : _posts = posts;
+    : _posts = posts;
 
   final List<DeletedPostSummary> _posts;
   final List<String> restoredIds = [];
@@ -34,10 +34,9 @@ class _FakeMePostsApi implements MePostsApi {
       (<Post>[], <String, PostStats>{});
 }
 
-ProviderContainer _containerWith(_FakeDeletedPostsApi api) =>
-    ProviderContainer(overrides: [
-      deletedPostsApiProvider.overrideWithValue(api),
-    ]);
+ProviderContainer _containerWith(_FakeDeletedPostsApi api) => ProviderContainer(
+  overrides: [deletedPostsApiProvider.overrideWithValue(api)],
+);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -61,10 +60,12 @@ void main() {
 
     group('given restore is called', () {
       test('restore calls the api and removes the post from state', () async {
-        final api = _FakeDeletedPostsApi(posts: [
-          buildDeletedPostSummary(id: 'p1'),
-          buildDeletedPostSummary(id: 'p2'),
-        ]);
+        final api = _FakeDeletedPostsApi(
+          posts: [
+            buildDeletedPostSummary(id: 'p1'),
+            buildDeletedPostSummary(id: 'p2'),
+          ],
+        );
         final container = _containerWith(api);
         addTearDown(container.dispose);
 
@@ -77,12 +78,14 @@ void main() {
       });
 
       test('restore invalidates mePostsProvider', () async {
-        final container = ProviderContainer(overrides: [
-          deletedPostsApiProvider.overrideWithValue(
-            _FakeDeletedPostsApi(posts: [buildDeletedPostSummary(id: 'p1')]),
-          ),
-          mePostsApiProvider.overrideWithValue(_FakeMePostsApi()),
-        ]);
+        final container = ProviderContainer(
+          overrides: [
+            deletedPostsApiProvider.overrideWithValue(
+              _FakeDeletedPostsApi(posts: [buildDeletedPostSummary(id: 'p1')]),
+            ),
+            mePostsApiProvider.overrideWithValue(_FakeMePostsApi()),
+          ],
+        );
         addTearDown(container.dispose);
 
         await container.read(mePostsProvider.future);
@@ -97,24 +100,28 @@ void main() {
     });
 
     group('given permanentDelete is called', () {
-      test('permanentDelete calls the api and removes the post from state',
-          () async {
-        final api = _FakeDeletedPostsApi(posts: [
-          buildDeletedPostSummary(id: 'p1'),
-          buildDeletedPostSummary(id: 'p2'),
-        ]);
-        final container = _containerWith(api);
-        addTearDown(container.dispose);
+      test(
+        'permanentDelete calls the api and removes the post from state',
+        () async {
+          final api = _FakeDeletedPostsApi(
+            posts: [
+              buildDeletedPostSummary(id: 'p1'),
+              buildDeletedPostSummary(id: 'p2'),
+            ],
+          );
+          final container = _containerWith(api);
+          addTearDown(container.dispose);
 
-        await container.read(deletedPostsProvider.future);
-        await container
-            .read(deletedPostsProvider.notifier)
-            .permanentDelete('p1');
+          await container.read(deletedPostsProvider.future);
+          await container
+              .read(deletedPostsProvider.notifier)
+              .permanentDelete('p1');
 
-        expect(api.permanentlyDeletedIds, ['p1']);
-        final posts = container.read(deletedPostsProvider).value!;
-        expect(posts.map((p) => p.id), ['p2']);
-      });
+          expect(api.permanentlyDeletedIds, ['p1']);
+          final posts = container.read(deletedPostsProvider).value!;
+          expect(posts.map((p) => p.id), ['p2']);
+        },
+      );
     });
   });
 }

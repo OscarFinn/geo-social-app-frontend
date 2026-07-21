@@ -3,10 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/codec/codec_error.dart';
 import 'package:geo_social/core/network/app_failure.dart';
 
-DioException _dioError({
-  required DioExceptionType type,
-  int? statusCode,
-}) {
+DioException _dioError({required DioExceptionType type, int? statusCode}) {
   final requestOptions = RequestOptions(path: '/map');
   final response = statusCode == null
       ? null
@@ -96,7 +93,9 @@ void main() {
     });
 
     test('unknown DioExceptionType maps to Unknown', () {
-      final failure = AppFailure.from(_dioError(type: DioExceptionType.unknown));
+      final failure = AppFailure.from(
+        _dioError(type: DioExceptionType.unknown),
+      );
       expect(failure, isA<Unknown>());
     });
 

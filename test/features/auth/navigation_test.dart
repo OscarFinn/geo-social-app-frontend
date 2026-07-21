@@ -20,17 +20,17 @@ import 'package:geo_social/features/social/ui/user_profile_screen.dart';
 import 'package:geolocator/geolocator.dart';
 
 Position _pos(double lat, double lng) => Position(
-      latitude: lat,
-      longitude: lng,
-      timestamp: DateTime.now(),
-      accuracy: 5,
-      altitude: 0,
-      altitudeAccuracy: 0,
-      heading: 0,
-      headingAccuracy: 0,
-      speed: 0,
-      speedAccuracy: 0,
-    );
+  latitude: lat,
+  longitude: lng,
+  timestamp: DateTime.now(),
+  accuracy: 5,
+  altitude: 0,
+  altitudeAccuracy: 0,
+  heading: 0,
+  headingAccuracy: 0,
+  speed: 0,
+  speedAccuracy: 0,
+);
 
 // ── Auth doubles ──────────────────────────────────────────────────────────────
 
@@ -52,19 +52,21 @@ class _AuthenticatedNotifier extends AuthNotifier {
 class _StubMeApi implements MeApi {
   @override
   Future<MeProfile> getMe() async => MeProfile(
-        id: 'test_user',
-        username: 'test',
-        email: 'test@test.com',
-        displayName: null,
-        friendCount: 0,
-        postCount: 0,
-        createdAt: DateTime(2024),
-      );
+    id: 'test_user',
+    username: 'test',
+    email: 'test@test.com',
+    displayName: null,
+    friendCount: 0,
+    postCount: 0,
+    createdAt: DateTime(2024),
+  );
 
   @override
-  Future<MeProfile> updateMe(
-          {String? displayName, String? bio, String? avatarKey}) async =>
-      getMe();
+  Future<MeProfile> updateMe({
+    String? displayName,
+    String? bio,
+    String? avatarKey,
+  }) async => getMe();
 }
 
 class _StubMePostsApi implements MePostsApi {
@@ -96,14 +98,14 @@ class _StubUsersApi implements UsersApi {
   Future<List<UserCard>> searchUsers(String q) async => [];
   @override
   Future<UserProfile> getUser(String id) async => UserProfile(
-        id: id,
-        username: 'stub',
-        displayName: null,
-        friendCount: 0,
-        postCount: 0,
-        createdAt: DateTime(2024),
-        relationship: Relationship.none,
-      );
+    id: id,
+    username: 'stub',
+    displayName: null,
+    friendCount: 0,
+    postCount: 0,
+    createdAt: DateTime(2024),
+    relationship: Relationship.none,
+  );
   @override
   Future<(List<Post>, Map<String, PostStats>)> getUserPosts(
     String id, {
@@ -111,8 +113,7 @@ class _StubUsersApi implements UsersApi {
     required double lng,
     int limit = 50,
     int offset = 0,
-  }) async =>
-      (<Post>[], <String, PostStats>{});
+  }) async => (<Post>[], <String, PostStats>{});
 }
 
 void main() {
@@ -122,39 +123,33 @@ void main() {
 
   group('Navigation', () {
     group('given a guest (unauthenticated) user', () {
-      testWidgets(
-        'when the app launches, then the map screen is shown',
-        (tester) async {
-          await tester.pumpWidget(
-            ProviderScope(
-              overrides: [
-                authProvider.overrideWith(_GuestNotifier.new),
-              ],
-              child: const GeoSocialApp(),
-            ),
-          );
-          await tester.pumpAndSettle();
-          expect(find.byKey(const Key('map-screen')), findsOneWidget);
-        },
-      );
+      testWidgets('when the app launches, then the map screen is shown', (
+        tester,
+      ) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [authProvider.overrideWith(_GuestNotifier.new)],
+            child: const GeoSocialApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('map-screen')), findsOneWidget);
+      });
     });
 
     group('given an authenticated user', () {
-      testWidgets(
-        'when the app launches, then the map screen is shown',
-        (tester) async {
-          await tester.pumpWidget(
-            ProviderScope(
-              overrides: [
-                authProvider.overrideWith(_AuthenticatedNotifier.new),
-              ],
-              child: const GeoSocialApp(),
-            ),
-          );
-          await tester.pumpAndSettle();
-          expect(find.byKey(const Key('map-screen')), findsOneWidget);
-        },
-      );
+      testWidgets('when the app launches, then the map screen is shown', (
+        tester,
+      ) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [authProvider.overrideWith(_AuthenticatedNotifier.new)],
+            child: const GeoSocialApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('map-screen')), findsOneWidget);
+      });
 
       testWidgets(
         'when the create FAB is tapped, the placed-pin options bar is shown',
@@ -164,7 +159,8 @@ void main() {
               overrides: [
                 authProvider.overrideWith(_AuthenticatedNotifier.new),
                 locationProvider.overrideWith(
-                    (ref) => Stream.value(_pos(51.5, -0.1))),
+                  (ref) => Stream.value(_pos(51.5, -0.1)),
+                ),
               ],
               child: const GeoSocialApp(),
             ),

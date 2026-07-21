@@ -106,10 +106,7 @@ class PanelUxPolicy {
   /// supported, otherwise the nearest supported detent below it, otherwise
   /// the smallest supported (so a too-small memory rises to the entry's
   /// floor).
-  PanelDetent clampDetent(
-    PanelDetent remembered,
-    List<PanelDetent> supported,
-  ) {
+  PanelDetent clampDetent(PanelDetent remembered, List<PanelDetent> supported) {
     assert(supported.isNotEmpty);
     if (supported.contains(remembered)) return remembered;
     final below = supported.where((d) => d.index < remembered.index);

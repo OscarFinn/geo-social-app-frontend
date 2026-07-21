@@ -25,27 +25,30 @@ _Probe _failingProbe({required void Function() onCall}) => () async {
 
 void main() {
   group('NetworkHealthNotifier.ensureFresh', () {
-    test('a fresh cached value within maxAge is returned without probing', () async {
-      var probeCalls = 0;
-      final container = ProviderContainer(
-        overrides: [
-          healthProbeProvider.overrideWithValue(
-            _fixedProbe(10.0, onCall: () => probeCalls++),
-          ),
-        ],
-      );
-      addTearDown(container.dispose);
+    test(
+      'a fresh cached value within maxAge is returned without probing',
+      () async {
+        var probeCalls = 0;
+        final container = ProviderContainer(
+          overrides: [
+            healthProbeProvider.overrideWithValue(
+              _fixedProbe(10.0, onCall: () => probeCalls++),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
 
-      final notifier = container.read(networkHealthProvider.notifier);
-      notifier.state = NetworkHealth(rttMs: 42.0, measuredAt: DateTime.now());
+        final notifier = container.read(networkHealthProvider.notifier);
+        notifier.state = NetworkHealth(rttMs: 42.0, measuredAt: DateTime.now());
 
-      final result = await notifier.ensureFresh(
-        maxAge: const Duration(seconds: 60),
-      );
+        final result = await notifier.ensureFresh(
+          maxAge: const Duration(seconds: 60),
+        );
 
-      expect(result, 42.0);
-      expect(probeCalls, 0);
-    });
+        expect(result, 42.0);
+        expect(probeCalls, 0);
+      },
+    );
 
     test(
       'a stale/absent value with samples confirmed by the floor fires exactly 3 probes and stores the min',
@@ -73,23 +76,26 @@ void main() {
       },
     );
 
-    test('stable samples confirm immediately after the floor: exactly 3 probes, min stored', () async {
-      var probeCalls = 0;
-      final container = ProviderContainer(
-        overrides: [
-          healthProbeProvider.overrideWithValue(
-            _sequenceProbe([100.0, 101.0, 102.0], onCall: () => probeCalls++),
-          ),
-        ],
-      );
-      addTearDown(container.dispose);
+    test(
+      'stable samples confirm immediately after the floor: exactly 3 probes, min stored',
+      () async {
+        var probeCalls = 0;
+        final container = ProviderContainer(
+          overrides: [
+            healthProbeProvider.overrideWithValue(
+              _sequenceProbe([100.0, 101.0, 102.0], onCall: () => probeCalls++),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
 
-      final notifier = container.read(networkHealthProvider.notifier);
-      final result = await notifier.ensureFresh();
+        final notifier = container.read(networkHealthProvider.notifier);
+        final result = await notifier.ensureFresh();
 
-      expect(probeCalls, 3);
-      expect(result, 100.0);
-    });
+        expect(probeCalls, 3);
+        expect(result, 100.0);
+      },
+    );
 
     test(
       'a warm-up ladder that settles late runs a 4th probe that both confirms and improves the min',
@@ -98,10 +104,12 @@ void main() {
         final container = ProviderContainer(
           overrides: [
             healthProbeProvider.overrideWithValue(
-              _sequenceProbe(
-                [1000.0, 400.0, 120.0, 118.0],
-                onCall: () => probeCalls++,
-              ),
+              _sequenceProbe([
+                1000.0,
+                400.0,
+                120.0,
+                118.0,
+              ], onCall: () => probeCalls++),
             ),
           ],
         );
@@ -125,10 +133,12 @@ void main() {
               // 400 and 120 are both >25% off the running min that preceded
               // them, so neither confirms; only the repeated 120 on probe 4
               // reproduces the min and stops the burst.
-              _sequenceProbe(
-                [1000.0, 400.0, 120.0, 120.0],
-                onCall: () => probeCalls++,
-              ),
+              _sequenceProbe([
+                1000.0,
+                400.0,
+                120.0,
+                120.0,
+              ], onCall: () => probeCalls++),
             ),
           ],
         );
@@ -151,10 +161,16 @@ void main() {
             healthProbeProvider.overrideWithValue(
               // Each sample is 30% below the previous one — always a bigger
               // improvement than the 25% confirmation tolerance allows.
-              _sequenceProbe(
-                [1000.0, 700.0, 490.0, 343.0, 240.1, 168.07, 117.649, 82.3543],
-                onCall: () => probeCalls++,
-              ),
+              _sequenceProbe([
+                1000.0,
+                700.0,
+                490.0,
+                343.0,
+                240.1,
+                168.07,
+                117.649,
+                82.3543,
+              ], onCall: () => probeCalls++),
             ),
           ],
         );
@@ -168,25 +184,28 @@ void main() {
       },
     );
 
-    test('Duration.zero maxAge always treats a cached value as stale', () async {
-      var probeCalls = 0;
-      final container = ProviderContainer(
-        overrides: [
-          healthProbeProvider.overrideWithValue(
-            _fixedProbe(15.0, onCall: () => probeCalls++),
-          ),
-        ],
-      );
-      addTearDown(container.dispose);
+    test(
+      'Duration.zero maxAge always treats a cached value as stale',
+      () async {
+        var probeCalls = 0;
+        final container = ProviderContainer(
+          overrides: [
+            healthProbeProvider.overrideWithValue(
+              _fixedProbe(15.0, onCall: () => probeCalls++),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
 
-      final notifier = container.read(networkHealthProvider.notifier);
-      notifier.state = NetworkHealth(rttMs: 99.0, measuredAt: DateTime.now());
+        final notifier = container.read(networkHealthProvider.notifier);
+        notifier.state = NetworkHealth(rttMs: 99.0, measuredAt: DateTime.now());
 
-      final result = await notifier.ensureFresh(maxAge: Duration.zero);
+        final result = await notifier.ensureFresh(maxAge: Duration.zero);
 
-      expect(probeCalls, 3);
-      expect(result, 15.0);
-    });
+        expect(probeCalls, 3);
+        expect(result, 15.0);
+      },
+    );
 
     test('concurrent calls share one burst', () async {
       var probeCalls = 0;
@@ -211,33 +230,32 @@ void main() {
       expect(results, [10.0, 10.0]);
     });
 
-    test('a burst failure with a cached value returns the stale value', () async {
-      final container = ProviderContainer(
-        overrides: [
-          healthProbeProvider.overrideWithValue(
-            _failingProbe(onCall: () {}),
-          ),
-        ],
-      );
-      addTearDown(container.dispose);
+    test(
+      'a burst failure with a cached value returns the stale value',
+      () async {
+        final container = ProviderContainer(
+          overrides: [
+            healthProbeProvider.overrideWithValue(_failingProbe(onCall: () {})),
+          ],
+        );
+        addTearDown(container.dispose);
 
-      final notifier = container.read(networkHealthProvider.notifier);
-      notifier.state = NetworkHealth(
-        rttMs: 42.0,
-        measuredAt: DateTime.now().subtract(const Duration(minutes: 5)),
-      );
+        final notifier = container.read(networkHealthProvider.notifier);
+        notifier.state = NetworkHealth(
+          rttMs: 42.0,
+          measuredAt: DateTime.now().subtract(const Duration(minutes: 5)),
+        );
 
-      final result = await notifier.ensureFresh();
+        final result = await notifier.ensureFresh();
 
-      expect(result, 42.0);
-    });
+        expect(result, 42.0);
+      },
+    );
 
     test('a burst failure with no cached value rethrows', () async {
       final container = ProviderContainer(
         overrides: [
-          healthProbeProvider.overrideWithValue(
-            _failingProbe(onCall: () {}),
-          ),
+          healthProbeProvider.overrideWithValue(_failingProbe(onCall: () {})),
         ],
       );
       addTearDown(container.dispose);

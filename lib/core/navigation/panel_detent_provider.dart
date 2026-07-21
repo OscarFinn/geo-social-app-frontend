@@ -36,6 +36,6 @@ class PanelDetentRequestNotifier extends Notifier<PanelDetent?> {
 
 final panelDetentRequestProvider =
     NotifierProvider<PanelDetentRequestNotifier, PanelDetent?>(
-  PanelDetentRequestNotifier.new,
-  name: 'panelDetentRequest',
-);
+      PanelDetentRequestNotifier.new,
+      name: 'panelDetentRequest',
+    );

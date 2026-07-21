@@ -58,10 +58,10 @@ void main() {
 
     test('a supported detent is returned unchanged', () {
       expect(
-        policy.clampDetent(
+        policy.clampDetent(PanelDetent.medium, const [
           PanelDetent.medium,
-          const [PanelDetent.medium, PanelDetent.large],
-        ),
+          PanelDetent.large,
+        ]),
         PanelDetent.medium,
       );
     });
@@ -87,11 +87,23 @@ void main() {
     test('free and anchored are live only at the injected panLiveDetents', () {
       const policy = PanelUxPolicy(panLiveDetents: {PanelDetent.medium});
 
-      expect(policy.mapGesturesLive(AnchorMode.free, PanelDetent.medium), isTrue);
-      expect(policy.mapGesturesLive(AnchorMode.free, PanelDetent.large), isFalse);
+      expect(
+        policy.mapGesturesLive(AnchorMode.free, PanelDetent.medium),
+        isTrue,
+      );
+      expect(
+        policy.mapGesturesLive(AnchorMode.free, PanelDetent.large),
+        isFalse,
+      );
 
-      expect(policy.mapGesturesLive(AnchorMode.anchored, PanelDetent.medium), isTrue);
-      expect(policy.mapGesturesLive(AnchorMode.anchored, PanelDetent.large), isFalse);
+      expect(
+        policy.mapGesturesLive(AnchorMode.anchored, PanelDetent.medium),
+        isTrue,
+      );
+      expect(
+        policy.mapGesturesLive(AnchorMode.anchored, PanelDetent.large),
+        isFalse,
+      );
     });
 
     test('a wider panLiveDetents set makes large live too', () {
@@ -99,8 +111,14 @@ void main() {
         panLiveDetents: {PanelDetent.medium, PanelDetent.large},
       );
 
-      expect(policy.mapGesturesLive(AnchorMode.free, PanelDetent.large), isTrue);
-      expect(policy.mapGesturesLive(AnchorMode.anchored, PanelDetent.large), isTrue);
+      expect(
+        policy.mapGesturesLive(AnchorMode.free, PanelDetent.large),
+        isTrue,
+      );
+      expect(
+        policy.mapGesturesLive(AnchorMode.anchored, PanelDetent.large),
+        isTrue,
+      );
     });
 
     test(
@@ -108,8 +126,14 @@ void main() {
       'supports medium now, so the clamp in mapTapYield stays quiet there',
       () {
         const policy = PanelUxPolicy();
-        expect(policy.mapGesturesLive(AnchorMode.free, PanelDetent.medium), isTrue);
-        expect(policy.mapGesturesLive(AnchorMode.anchored, PanelDetent.medium), isTrue);
+        expect(
+          policy.mapGesturesLive(AnchorMode.free, PanelDetent.medium),
+          isTrue,
+        );
+        expect(
+          policy.mapGesturesLive(AnchorMode.anchored, PanelDetent.medium),
+          isTrue,
+        );
       },
     );
   });
@@ -141,31 +165,28 @@ void main() {
       }
     });
 
-    test(
-      'free/anchored at large yield to the injected target; medium is '
-      'already live so it does not yield',
-      () {
-        const policy = PanelUxPolicy(
-          panLiveDetents: {PanelDetent.medium},
-          mapTapYieldTarget: PanelDetent.medium,
-        );
+    test('free/anchored at large yield to the injected target; medium is '
+        'already live so it does not yield', () {
+      const policy = PanelUxPolicy(
+        panLiveDetents: {PanelDetent.medium},
+        mapTapYieldTarget: PanelDetent.medium,
+      );
 
-        expect(
-          policy.mapTapYield(AnchorMode.free, PanelDetent.large),
-          PanelDetent.medium,
-        );
-        expect(policy.mapTapYield(AnchorMode.free, PanelDetent.medium), isNull);
+      expect(
+        policy.mapTapYield(AnchorMode.free, PanelDetent.large),
+        PanelDetent.medium,
+      );
+      expect(policy.mapTapYield(AnchorMode.free, PanelDetent.medium), isNull);
 
-        expect(
-          policy.mapTapYield(AnchorMode.anchored, PanelDetent.large),
-          PanelDetent.medium,
-        );
-        expect(
-          policy.mapTapYield(AnchorMode.anchored, PanelDetent.medium),
-          isNull,
-        );
-      },
-    );
+      expect(
+        policy.mapTapYield(AnchorMode.anchored, PanelDetent.large),
+        PanelDetent.medium,
+      );
+      expect(
+        policy.mapTapYield(AnchorMode.anchored, PanelDetent.medium),
+        isNull,
+      );
+    });
 
     test('no yield at a detent where gestures are already live', () {
       const policy = PanelUxPolicy(

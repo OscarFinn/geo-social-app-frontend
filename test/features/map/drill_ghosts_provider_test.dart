@@ -8,35 +8,35 @@ import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/features/map/drill_ghosts_provider.dart';
 
 NearPoint _point(String id) => NearPoint(
-      id: id,
-      lat: 51.5,
-      lng: -0.1,
-      score: 0,
-      publishedAt: DateTime.utc(2026, 1, 1),
-      visibility: Visibility.public,
-      isFriend: false,
-      isOwn: false,
-      postType: PostType.textOnly,
-    );
+  id: id,
+  lat: 51.5,
+  lng: -0.1,
+  score: 0,
+  publishedAt: DateTime.utc(2026, 1, 1),
+  visibility: Visibility.public,
+  isFriend: false,
+  isOwn: false,
+  postType: PostType.textOnly,
+);
 
 MarkerCluster _cluster(String id) => MarkerCluster(
-      seed: _point(id),
-      count: 1,
-      radiusMetres: 100,
-      spread: 0,
-      memberIds: [id],
-      hull: const [],
-      centroid: const (lat: 51.5, lng: -0.1),
-    );
+  seed: _point(id),
+  count: 1,
+  radiusMetres: 100,
+  spread: 0,
+  memberIds: [id],
+  hull: const [],
+  centroid: const (lat: 51.5, lng: -0.1),
+);
 
 ClusterEntry _entry(String seedId) => ClusterEntry(
-      seedId: seedId,
-      memberIds: [seedId],
-      lat: 51.5,
-      lng: -0.1,
-      seedLat: 51.5,
-      seedLng: -0.1,
-    );
+  seedId: seedId,
+  memberIds: [seedId],
+  lat: 51.5,
+  lng: -0.1,
+  seedLat: 51.5,
+  seedLng: -0.1,
+);
 
 List<String> _ids(List<MarkerCluster> clusters) =>
     clusters.map((c) => c.seed.id).toList();
@@ -56,10 +56,10 @@ void main() {
         final container = ProviderContainer();
         addTearDown(container.dispose);
 
-        container.read(drillGhostsProvider.notifier).pushLevel(
-          [_cluster('a'), _cluster('b')],
-          excludingSeedId: 'a',
-        );
+        container.read(drillGhostsProvider.notifier).pushLevel([
+          _cluster('a'),
+          _cluster('b'),
+        ], excludingSeedId: 'a');
 
         expect(_ids(container.read(drillGhostTopLevelProvider)), ['b']);
       });
@@ -68,10 +68,10 @@ void main() {
         final container = ProviderContainer();
         addTearDown(container.dispose);
 
-        container.read(drillGhostsProvider.notifier).pushLevel(
-          [_cluster('a'), _cluster('b')],
-          excludingSeedId: 'nope',
-        );
+        container.read(drillGhostsProvider.notifier).pushLevel([
+          _cluster('a'),
+          _cluster('b'),
+        ], excludingSeedId: 'nope');
 
         expect(_ids(container.read(drillGhostTopLevelProvider)), ['a', 'b']);
       });
@@ -90,31 +90,37 @@ void main() {
     });
 
     group('reactive shrink (driven by panelStackProvider)', () {
-      test('growing the ClusterEntry count without a pushLevel call is a no-op', () {
-        final container = ProviderContainer();
-        addTearDown(container.dispose);
-        // Force build (and its panelStackProvider listener) before the push.
-        container.read(drillGhostsProvider);
+      test(
+        'growing the ClusterEntry count without a pushLevel call is a no-op',
+        () {
+          final container = ProviderContainer();
+          addTearDown(container.dispose);
+          // Force build (and its panelStackProvider listener) before the push.
+          container.read(drillGhostsProvider);
 
-        container.read(panelStackProvider.notifier).push(_entry('s1'));
+          container.read(panelStackProvider.notifier).push(_entry('s1'));
 
-        expect(container.read(drillGhostsProvider), isEmpty);
-      });
+          expect(container.read(drillGhostsProvider), isEmpty);
+        },
+      );
 
-      test('popping the ClusterEntry that owns the top level truncates it away', () {
-        final container = ProviderContainer();
-        addTearDown(container.dispose);
-        final stack = container.read(panelStackProvider.notifier);
-        final ghosts = container.read(drillGhostsProvider.notifier);
+      test(
+        'popping the ClusterEntry that owns the top level truncates it away',
+        () {
+          final container = ProviderContainer();
+          addTearDown(container.dispose);
+          final stack = container.read(panelStackProvider.notifier);
+          final ghosts = container.read(drillGhostsProvider.notifier);
 
-        stack.push(_entry('s1'));
-        ghosts.pushLevel([_cluster('a')], excludingSeedId: 'nope');
+          stack.push(_entry('s1'));
+          ghosts.pushLevel([_cluster('a')], excludingSeedId: 'nope');
 
-        stack.pop();
+          stack.pop();
 
-        expect(container.read(drillGhostsProvider), isEmpty);
-        expect(container.read(drillGhostTopLevelProvider), isEmpty);
-      });
+          expect(container.read(drillGhostsProvider), isEmpty);
+          expect(container.read(drillGhostTopLevelProvider), isEmpty);
+        },
+      );
 
       test(
         'two nested drills: popping the inner ClusterEntry reveals the parent level',
@@ -146,7 +152,8 @@ void main() {
           stack.push(_entry('s1'));
           ghosts.pushLevel([_cluster('a')], excludingSeedId: 'nope');
           stack.push(
-            const PostDetailEntry(hasPhoto: false, 
+            const PostDetailEntry(
+              hasPhoto: false,
               postId: 'p1',
               siblingIds: ['p1'],
               lat: 51.5,
@@ -198,7 +205,10 @@ void main() {
         addTearDown(container.dispose);
         final notifier = container.read(drillGhostsProvider.notifier);
 
-        notifier.pushLevel([_cluster('a'), _cluster('b')], excludingSeedId: 'a');
+        notifier.pushLevel([
+          _cluster('a'),
+          _cluster('b'),
+        ], excludingSeedId: 'a');
         notifier.retarget('b');
 
         expect(_ids(container.read(drillGhostTopLevelProvider)), ['a']);
@@ -235,38 +245,37 @@ void main() {
     group(
       'drill-root transfer coherence (docs/ux-guidelines.md §4, §8 open question 3)',
       () {
-        test(
-          'replaceDrillRoot + retarget together: detail popped, level count '
-          'unchanged, top level retargeted',
-          () {
-            final container = ProviderContainer();
-            addTearDown(container.dispose);
-            final stack = container.read(panelStackProvider.notifier);
-            final ghosts = container.read(drillGhostsProvider.notifier);
-            container.read(drillGhostsProvider); // force build before pushes
+        test('replaceDrillRoot + retarget together: detail popped, level count '
+            'unchanged, top level retargeted', () {
+          final container = ProviderContainer();
+          addTearDown(container.dispose);
+          final stack = container.read(panelStackProvider.notifier);
+          final ghosts = container.read(drillGhostsProvider.notifier);
+          container.read(drillGhostsProvider); // force build before pushes
 
-            stack.push(_entry('s1'));
-            ghosts.pushLevel(
-              [_cluster('s1'), _cluster('a'), _cluster('b')],
-              excludingSeedId: 's1',
-            );
-            stack.push(
-              const PostDetailEntry(hasPhoto: false, 
-                postId: 'p1',
-                siblingIds: ['p1'],
-                lat: 51.5,
-                lng: -0.1,
-              ),
-            );
+          stack.push(_entry('s1'));
+          ghosts.pushLevel([
+            _cluster('s1'),
+            _cluster('a'),
+            _cluster('b'),
+          ], excludingSeedId: 's1');
+          stack.push(
+            const PostDetailEntry(
+              hasPhoto: false,
+              postId: 'p1',
+              siblingIds: ['p1'],
+              lat: 51.5,
+              lng: -0.1,
+            ),
+          );
 
-            ghosts.retarget('a');
-            stack.replaceDrillRoot(_entry('a'));
+          ghosts.retarget('a');
+          stack.replaceDrillRoot(_entry('a'));
 
-            expect(container.read(panelStackProvider), [_entry('a')]);
-            expect(container.read(drillGhostsProvider), hasLength(1));
-            expect(_ids(container.read(drillGhostTopLevelProvider)), ['s1', 'b']);
-          },
-        );
+          expect(container.read(panelStackProvider), [_entry('a')]);
+          expect(container.read(drillGhostsProvider), hasLength(1));
+          expect(_ids(container.read(drillGhostTopLevelProvider)), ['s1', 'b']);
+        });
       },
     );
   });

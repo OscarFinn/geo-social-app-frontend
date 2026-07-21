@@ -18,13 +18,13 @@ void main() {
     tearDown(() => tempDir.deleteSync(recursive: true));
 
     Fault fault(String message) => Fault(
-          error: StateError(message),
-          stack: null,
-          timestamp: DateTime.utc(2026),
-          context: null,
-          fatal: false,
-          trail: const [],
-        );
+      error: StateError(message),
+      stack: null,
+      timestamp: DateTime.utc(2026),
+      context: null,
+      fatal: false,
+      trail: const [],
+    );
 
     test('writes one JSON object per line and reads it back', () {
       final sink = FileFaultSink(file);

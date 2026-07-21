@@ -15,10 +15,10 @@ UserCard _card(String id, {String? username}) =>
     UserCard(id: id, username: username ?? 'user_$id');
 
 FriendRequestView _request(String reqId, UserCard user) => FriendRequestView(
-      requestId: reqId,
-      createdAt: DateTime(2026, 1, 1),
-      user: user,
-    );
+  requestId: reqId,
+  createdAt: DateTime(2026, 1, 1),
+  user: user,
+);
 
 // ── Fake API ──────────────────────────────────────────────────────────────────
 
@@ -27,9 +27,9 @@ class _FakeFriendsApi implements FriendsApi {
     List<UserCard>? friends,
     List<FriendRequestView>? incoming,
     List<FriendRequestView>? outgoing,
-  })  : _friends = friends ?? [],
-        _incoming = incoming ?? [],
-        _outgoing = outgoing ?? [];
+  }) : _friends = friends ?? [],
+       _incoming = incoming ?? [],
+       _outgoing = outgoing ?? [];
 
   final List<UserCard> _friends;
   final List<FriendRequestView> _incoming;
@@ -51,10 +51,12 @@ class _FakeFriendsApi implements FriendsApi {
   Future<void> acceptRequest(String requestId) async {
     lastAcceptedId = requestId;
   }
+
   @override
   Future<void> deleteRequest(String requestId) async {
     lastDeclinedId = requestId;
   }
+
   @override
   Future<void> removeFriend(String userId) async {}
 }
@@ -103,7 +105,10 @@ void main() {
       await tester.tap(find.text('alice'));
       await tester.pumpAndSettle();
 
-      expect(c.read(panelStackProvider).last, equals(const UserProfileEntry('a')));
+      expect(
+        c.read(panelStackProvider).last,
+        equals(const UserProfileEntry('a')),
+      );
     });
 
     testWidgets('tapping search icon pushes UserSearchEntry', (tester) async {
@@ -121,13 +126,17 @@ void main() {
         expect(find.text('Received'), findsNothing);
       });
 
-      testWidgets('shows all incoming requests with accept and decline',
-          (tester) async {
+      testWidgets('shows all incoming requests with accept and decline', (
+        tester,
+      ) async {
         final bob = _card('b', username: 'bob');
         final carol = _card('c', username: 'carol');
-        await _pump(tester, _FakeFriendsApi(
-          incoming: [_request('r1', bob), _request('r2', carol)],
-        ));
+        await _pump(
+          tester,
+          _FakeFriendsApi(
+            incoming: [_request('r1', bob), _request('r2', carol)],
+          ),
+        );
 
         expect(find.text('bob'), findsOneWidget);
         expect(find.text('carol'), findsOneWidget);
@@ -135,10 +144,10 @@ void main() {
         expect(find.text('Decline'), findsNWidgets(2));
       });
 
-      testWidgets('accept calls notifier.acceptRequest with correct id',
-          (tester) async {
-        final api =
-            _FakeFriendsApi(incoming: [_request('r1', _card('b'))]);
+      testWidgets('accept calls notifier.acceptRequest with correct id', (
+        tester,
+      ) async {
+        final api = _FakeFriendsApi(incoming: [_request('r1', _card('b'))]);
         await _pump(tester, api);
 
         await tester.tap(find.text('Accept').first);
@@ -147,10 +156,10 @@ void main() {
         expect(api.lastAcceptedId, equals('r1'));
       });
 
-      testWidgets('decline calls notifier.declineRequest with correct id',
-          (tester) async {
-        final api =
-            _FakeFriendsApi(incoming: [_request('r1', _card('b'))]);
+      testWidgets('decline calls notifier.declineRequest with correct id', (
+        tester,
+      ) async {
+        final api = _FakeFriendsApi(incoming: [_request('r1', _card('b'))]);
         await _pump(tester, api);
 
         await tester.tap(find.text('Decline').first);
@@ -161,9 +170,7 @@ void main() {
 
       testWidgets('shows outgoing requests with cancel', (tester) async {
         final dave = _card('d', username: 'dave');
-        await _pump(tester, _FakeFriendsApi(
-          outgoing: [_request('r3', dave)],
-        ));
+        await _pump(tester, _FakeFriendsApi(outgoing: [_request('r3', dave)]));
 
         expect(find.text('dave'), findsOneWidget);
         expect(find.text('Cancel'), findsOneWidget);

@@ -56,8 +56,8 @@ void main() {
   final runDir = rundirOverride.isNotEmpty
       ? rundirOverride
       : (style.isEmpty
-          ? 'pitch-clustering_$timestamp'
-          : '$style-$pose-$timestamp');
+            ? 'pitch-clustering_$timestamp'
+            : '$style-$pose-$timestamp');
 
   const poses = <String, ({double zoom, double tilt, double bearing})>{
     'pitch0': (zoom: 17, tilt: 0, bearing: 0),

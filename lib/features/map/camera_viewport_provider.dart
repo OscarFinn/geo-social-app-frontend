@@ -17,6 +17,6 @@ class CameraViewportNotifier extends Notifier<ViewportBounds?> {
 
 final cameraViewportProvider =
     NotifierProvider<CameraViewportNotifier, ViewportBounds?>(
-  CameraViewportNotifier.new,
-  name: 'cameraViewport',
-);
+      CameraViewportNotifier.new,
+      name: 'cameraViewport',
+    );

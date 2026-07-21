@@ -26,14 +26,14 @@ const _kOtherId = 'user_other';
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
 MeProfile _meProfile({String? displayName}) => MeProfile(
-      id: _kMyId,
-      username: 'me_user',
-      email: 'me@example.com',
-      displayName: displayName,
-      friendCount: 3,
-      postCount: 2,
-      createdAt: DateTime(2024, 1, 1),
-    );
+  id: _kMyId,
+  username: 'me_user',
+  email: 'me@example.com',
+  displayName: displayName,
+  friendCount: 3,
+  postCount: 2,
+  createdAt: DateTime(2024, 1, 1),
+);
 
 UserProfile _otherProfile({Relationship relationship = Relationship.none}) =>
     UserProfile(
@@ -66,8 +66,11 @@ class _FakeMeApi implements MeApi {
   Future<MeProfile> getMe() async => _profile;
 
   @override
-  Future<MeProfile> updateMe({String? displayName, String? bio, String? avatarKey}) async =>
-      _profile;
+  Future<MeProfile> updateMe({
+    String? displayName,
+    String? bio,
+    String? avatarKey,
+  }) async => _profile;
 }
 
 class _FakeMePostsApi implements MePostsApi {
@@ -97,8 +100,7 @@ class _FakeUsersApi implements UsersApi {
     required double lng,
     int limit = 50,
     int offset = 0,
-  }) async =>
-      (posts, <String, PostStats>{});
+  }) async => (posts, <String, PostStats>{});
 }
 
 class _FakeFriendsApi implements FriendsApi {
@@ -106,9 +108,9 @@ class _FakeFriendsApi implements FriendsApi {
     List<UserCard>? friends,
     List<FriendRequestView>? incoming,
     List<FriendRequestView>? outgoing,
-  })  : _friends = friends ?? [],
-        _incoming = incoming ?? [],
-        _outgoing = outgoing ?? [];
+  }) : _friends = friends ?? [],
+       _incoming = incoming ?? [],
+       _outgoing = outgoing ?? [];
 
   final List<UserCard> _friends;
   final List<FriendRequestView> _incoming;
@@ -130,14 +132,17 @@ class _FakeFriendsApi implements FriendsApi {
     lastSentToId = addresseeId;
     return Relationship.requestSent;
   }
+
   @override
   Future<void> acceptRequest(String requestId) async {
     lastAcceptedId = requestId;
   }
+
   @override
   Future<void> deleteRequest(String requestId) async {
     lastDeletedId = requestId;
   }
+
   @override
   Future<void> removeFriend(String userId) async {
     lastRemovedId = userId;
@@ -160,19 +165,19 @@ Future<ProviderContainer> _pumpSelf(
     overrides: [
       authProvider.overrideWith(_AuthNotifier.new),
       meApiProvider.overrideWithValue(_FakeMeApi(meProfile ?? _meProfile())),
-      mePostsApiProvider
-          .overrideWithValue(_FakeMePostsApi(ownPosts)),
-      friendsApiProvider
-          .overrideWithValue(_FakeFriendsApi()),
+      mePostsApiProvider.overrideWithValue(_FakeMePostsApi(ownPosts)),
+      friendsApiProvider.overrideWithValue(_FakeFriendsApi()),
     ],
   );
   addTearDown(container.dispose);
-  await tester.pumpWidget(UncontrolledProviderScope(
-    container: container,
-    child: const MaterialApp(
-      home: Scaffold(body: UserProfileScreen(userId: _kMyId)),
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: const MaterialApp(
+        home: Scaffold(body: UserProfileScreen(userId: _kMyId)),
+      ),
     ),
-  ));
+  );
   await tester.pumpAndSettle();
   return container;
 }
@@ -187,18 +192,20 @@ Future<ProviderContainer> _pumpOther(
       authProvider.overrideWith(_AuthNotifier.new),
       meApiProvider.overrideWithValue(_FakeMeApi(_meProfile())),
       usersApiProvider.overrideWithValue(
-          _FakeUsersApi(profile: profile ?? _otherProfile())),
-      friendsApiProvider
-          .overrideWithValue(friendsApi ?? _FakeFriendsApi()),
+        _FakeUsersApi(profile: profile ?? _otherProfile()),
+      ),
+      friendsApiProvider.overrideWithValue(friendsApi ?? _FakeFriendsApi()),
     ],
   );
   addTearDown(container.dispose);
-  await tester.pumpWidget(UncontrolledProviderScope(
-    container: container,
-    child: const MaterialApp(
-      home: Scaffold(body: UserProfileScreen(userId: _kOtherId)),
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: const MaterialApp(
+        home: Scaffold(body: UserProfileScreen(userId: _kOtherId)),
+      ),
     ),
-  ));
+  );
   await tester.pumpAndSettle();
   return container;
 }
@@ -258,8 +265,9 @@ void main() {
       expect(c.read(panelStackProvider).last, equals(const EditProfileEntry()));
     });
 
-    testWidgets('tapping Recently Deleted pushes RecentlyDeletedEntry',
-        (tester) async {
+    testWidgets('tapping Recently Deleted pushes RecentlyDeletedEntry', (
+      tester,
+    ) async {
       final c = await _pumpSelf(tester);
       await tester.tap(find.byTooltip('Recently Deleted'));
       await tester.pumpAndSettle();
@@ -316,7 +324,9 @@ void main() {
       expect(api.lastDeletedId, 'req1');
     });
 
-    testWidgets('shows Accept and Decline when requestReceived', (tester) async {
+    testWidgets('shows Accept and Decline when requestReceived', (
+      tester,
+    ) async {
       final other = _card(_kOtherId, 'alice');
       final api = _FakeFriendsApi(incoming: [_request('req2', other)]);
       await _pumpOther(tester, friendsApi: api);

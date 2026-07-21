@@ -27,7 +27,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 // stale call after a newer sweep has already superseded it.
 
 class MapApiCall {
-  const MapApiCall({required this.endpoint, this.inner, this.outer, this.since});
+  const MapApiCall({
+    required this.endpoint,
+    this.inner,
+    this.outer,
+    this.since,
+  });
   final String endpoint; // 'map' | 'delta' | 'stats'
   final double? inner;
   final double? outer;
@@ -403,24 +408,27 @@ void main() {
   });
 
   group('failure capture', () {
-    test('a sweep that fails records the classified failure on state', () async {
-      final (:container, :api, :gps) = _setup();
+    test(
+      'a sweep that fails records the classified failure on state',
+      () async {
+        final (:container, :api, :gps) = _setup();
 
-      gps.add(_pos(_baseLat, _baseLng));
-      await pumpEventQueue();
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
 
-      api.failNextMap(
-        DioException.connectionError(
-          requestOptions: RequestOptions(),
-          reason: 'down',
-        ),
-      );
-      await pumpEventQueue();
+        api.failNextMap(
+          DioException.connectionError(
+            requestOptions: RequestOptions(),
+            reason: 'down',
+          ),
+        );
+        await pumpEventQueue();
 
-      final state = container.read(mapDataProvider);
-      expect(state.lastFailure, isA<Offline>());
-      expect(state.isSweeping, isFalse);
-    });
+        final state = container.read(mapDataProvider);
+        expect(state.lastFailure, isA<Offline>());
+        expect(state.isSweeping, isFalse);
+      },
+    );
 
     test('a later successful sweep clears the recorded failure', () async {
       final (:container, :api, :gps) = _setup();
@@ -531,63 +539,73 @@ void main() {
       expect(state.lastFetchPosition, isNotNull);
     });
 
-    test('ring-replace preserves a point in a ring that has not been swept yet', () async {
-      final (:container, :api, :gps) = _setup(
-        planner: BandPlanner(coldStartOuter: 450),
-      );
+    test(
+      'ring-replace preserves a point in a ring that has not been swept yet',
+      () async {
+        final (:container, :api, :gps) = _setup(
+          planner: BandPlanner(coldStartOuter: 450),
+        );
 
-      // Seed held state before any sweep runs: one point well inside band
-      // 1's annulus, one point out at the disc's edge (band 2's territory).
-      container
-          .read(mapDataProvider.notifier)
-          .insertOptimistic(_nearPoint(id: 'inner', lat: _latAtMetresNorth(100)));
-      container
-          .read(mapDataProvider.notifier)
-          .insertOptimistic(_nearPoint(id: 'outer', lat: _latAtMetresNorth(480)));
+        // Seed held state before any sweep runs: one point well inside band
+        // 1's annulus, one point out at the disc's edge (band 2's territory).
+        container
+            .read(mapDataProvider.notifier)
+            .insertOptimistic(
+              _nearPoint(id: 'inner', lat: _latAtMetresNorth(100)),
+            );
+        container
+            .read(mapDataProvider.notifier)
+            .insertOptimistic(
+              _nearPoint(id: 'outer', lat: _latAtMetresNorth(480)),
+            );
 
-      gps.add(_pos(_baseLat, _baseLng));
-      await pumpEventQueue();
-      expect(api.calls.single.inner, 0.0);
-      expect(api.calls.single.outer, 450.0);
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+        expect(api.calls.single.inner, 0.0);
+        expect(api.calls.single.outer, 450.0);
 
-      // Band 1's response no longer contains 'inner' — simulating it having
-      // been deleted server-side.
-      api.completeNextMap(
-        _mapResult(baseTime: 1000, serverTimeMs: 10000, payloadBytes: 100000),
-      );
-      await pumpEventQueue();
+        // Band 1's response no longer contains 'inner' — simulating it having
+        // been deleted server-side.
+        api.completeNextMap(
+          _mapResult(baseTime: 1000, serverTimeMs: 10000, payloadBytes: 100000),
+        );
+        await pumpEventQueue();
 
-      var ids = container.read(mapDataProvider).near.ids;
-      expect(ids, isNot(contains('inner'))); // inside band 1 — replaced away
-      expect(ids, contains('outer')); // outside band 1 — untouched so far
-      expect(container.read(mapDataProvider).isSweeping, isTrue);
+        var ids = container.read(mapDataProvider).near.ids;
+        expect(ids, isNot(contains('inner'))); // inside band 1 — replaced away
+        expect(ids, contains('outer')); // outside band 1 — untouched so far
+        expect(container.read(mapDataProvider).isSweeping, isTrue);
 
-      // Band 2 (450→500) also comes back without 'outer' — now its own ring
-      // is swept, so it too is replaced away.
-      api.completeNextMap(_mapResult(baseTime: 1000));
-      await pumpEventQueue();
+        // Band 2 (450→500) also comes back without 'outer' — now its own ring
+        // is swept, so it too is replaced away.
+        api.completeNextMap(_mapResult(baseTime: 1000));
+        await pumpEventQueue();
 
-      ids = container.read(mapDataProvider).near.ids;
-      expect(ids, isNot(contains('outer')));
-    });
+        ids = container.read(mapDataProvider).near.ids;
+        expect(ids, isNot(contains('outer')));
+      },
+    );
   });
 
   group('sweepPosition', () {
-    test('is set as soon as a sweep starts, before any band has completed', () async {
-      final (:container, :api, :gps) = _setup();
+    test(
+      'is set as soon as a sweep starts, before any band has completed',
+      () async {
+        final (:container, :api, :gps) = _setup();
 
-      final position = _pos(_baseLat, _baseLng);
-      gps.add(position);
-      await pumpEventQueue();
+        final position = _pos(_baseLat, _baseLng);
+        gps.add(position);
+        await pumpEventQueue();
 
-      // Nothing has resolved yet — the sweep is still gated on its first
-      // band — so lastFetchPosition proves nothing here, only sweepPosition
-      // does.
-      final state = container.read(mapDataProvider);
-      expect(state.isSweeping, isTrue);
-      expect(state.lastFetchPosition, isNull);
-      expect(state.sweepPosition, position);
-    });
+        // Nothing has resolved yet — the sweep is still gated on its first
+        // band — so lastFetchPosition proves nothing here, only sweepPosition
+        // does.
+        final state = container.read(mapDataProvider);
+        expect(state.isSweeping, isTrue);
+        expect(state.lastFetchPosition, isNull);
+        expect(state.sweepPosition, position);
+      },
+    );
 
     test('an aborted sweep still leaves sweepPosition set', () async {
       final (:container, :api, :gps) = _setup();
@@ -610,45 +628,51 @@ void main() {
       expect(state.sweepPosition, position);
     });
 
-    test('moves to the new position as soon as a later sweep starts, ahead of that sweep completing', () async {
-      final (:container, :api, :gps) = _setup();
+    test(
+      'moves to the new position as soon as a later sweep starts, ahead of that sweep completing',
+      () async {
+        final (:container, :api, :gps) = _setup();
 
-      final first = _pos(_baseLat, _baseLng);
-      gps.add(first);
-      await pumpEventQueue();
-      await _seedInitialSweep(container, api, baseTime: 1000);
-      expect(container.read(mapDataProvider).sweepPosition, first);
+        final first = _pos(_baseLat, _baseLng);
+        gps.add(first);
+        await pumpEventQueue();
+        await _seedInitialSweep(container, api, baseTime: 1000);
+        expect(container.read(mapDataProvider).sweepPosition, first);
 
-      // Past kNonOverlapDistanceMetres — a full sweep, still in flight.
-      final second = _pos(_latAtMetresNorth(1500), _baseLng);
-      gps.add(second);
-      await pumpEventQueue();
+        // Past kNonOverlapDistanceMetres — a full sweep, still in flight.
+        final second = _pos(_latAtMetresNorth(1500), _baseLng);
+        gps.add(second);
+        await pumpEventQueue();
 
-      final state = container.read(mapDataProvider);
-      expect(state.isSweeping, isTrue);
-      expect(state.lastFetchPosition, first); // old sweep's commit, untouched
-      expect(state.sweepPosition, second);
-    });
+        final state = container.read(mapDataProvider);
+        expect(state.isSweeping, isTrue);
+        expect(state.lastFetchPosition, first); // old sweep's commit, untouched
+        expect(state.sweepPosition, second);
+      },
+    );
   });
 
   group('full sweep cursor', () {
-    test("the first band's baseTime becomes the next delta sweep's since", () async {
-      final (:container, :api, :gps) = _setup();
+    test(
+      "the first band's baseTime becomes the next delta sweep's since",
+      () async {
+        final (:container, :api, :gps) = _setup();
 
-      gps.add(_pos(_baseLat, _baseLng));
-      await pumpEventQueue();
-      await _seedInitialSweep(container, api, baseTime: 4242);
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+        await _seedInitialSweep(container, api, baseTime: 4242);
 
-      final next = _pos(_latAtMetresNorth(100), _baseLng); // > 50m move
-      gps.add(next);
-      await pumpEventQueue();
+        final next = _pos(_latAtMetresNorth(100), _baseLng); // > 50m move
+        gps.add(next);
+        await pumpEventQueue();
 
-      expect(api.calls.last.endpoint, 'delta');
-      expect(
-        api.calls.last.since,
-        DateTime.fromMillisecondsSinceEpoch(4242 * 1000, isUtc: true),
-      );
-    });
+        expect(api.calls.last.endpoint, 'delta');
+        expect(
+          api.calls.last.since,
+          DateTime.fromMillisecondsSinceEpoch(4242 * 1000, isUtc: true),
+        );
+      },
+    );
   });
 
   group('movement triggers', () {
@@ -666,125 +690,143 @@ void main() {
       expect(api.calls.length, callsAfterFirst);
     });
 
-    test('movement past the threshold triggers a delta sweep with prevLat/prevLng = last fetch position', () async {
-      final (:container, :api, :gps) = _setup();
+    test(
+      'movement past the threshold triggers a delta sweep with prevLat/prevLng = last fetch position',
+      () async {
+        final (:container, :api, :gps) = _setup();
 
-      gps.add(_pos(_baseLat, _baseLng));
-      await pumpEventQueue();
-      await _seedInitialSweep(container, api, baseTime: 1000);
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+        await _seedInitialSweep(container, api, baseTime: 1000);
 
-      gps.add(_pos(_latAtMetresNorth(100), _baseLng)); // ~100m
-      await pumpEventQueue();
+        gps.add(_pos(_latAtMetresNorth(100), _baseLng)); // ~100m
+        await pumpEventQueue();
 
-      expect(api.calls.last.endpoint, 'delta');
-    });
+        expect(api.calls.last.endpoint, 'delta');
+      },
+    );
 
-    test('a jump past the non-overlap distance triggers a full sweep, not a delta', () async {
-      final (:container, :api, :gps) = _setup();
+    test(
+      'a jump past the non-overlap distance triggers a full sweep, not a delta',
+      () async {
+        final (:container, :api, :gps) = _setup();
 
-      gps.add(_pos(_baseLat, _baseLng));
-      await pumpEventQueue();
-      await _seedInitialSweep(container, api, baseTime: 1000);
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+        await _seedInitialSweep(container, api, baseTime: 1000);
 
-      // ~1500m — past kNonOverlapDistanceMetres.
-      gps.add(_pos(_latAtMetresNorth(1500), _baseLng));
-      await pumpEventQueue();
+        // ~1500m — past kNonOverlapDistanceMetres.
+        gps.add(_pos(_latAtMetresNorth(1500), _baseLng));
+        await pumpEventQueue();
 
-      expect(api.calls.last.endpoint, 'map');
-    });
+        expect(api.calls.last.endpoint, 'map');
+      },
+    );
   });
 
   group('delta sweep section presence', () {
-    test('near upserts merge by id; a present-but-empty removedPoints is a no-op', () async {
-      final (:container, :api, :gps) = _setup();
+    test(
+      'near upserts merge by id; a present-but-empty removedPoints is a no-op',
+      () async {
+        final (:container, :api, :gps) = _setup();
 
-      gps.add(_pos(_baseLat, _baseLng));
-      await pumpEventQueue();
-      await _seedInitialSweep(
-        container,
-        api,
-        baseTime: 1000,
-        near: _near([_P('kept', score: 1)]),
-      );
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+        await _seedInitialSweep(
+          container,
+          api,
+          baseTime: 1000,
+          near: _near([_P('kept', score: 1)]),
+        );
 
-      gps.add(_pos(_latAtMetresNorth(100), _baseLng));
-      await pumpEventQueue();
-      api.completeNextDelta(
-        _deltaResult(
-          baseTime: 2000,
-          near: _near([_P('kept', score: 9), _P('new')]),
-          removedPoints: const [], // present, empty — not the same as null
-        ),
-      );
-      await pumpEventQueue();
+        gps.add(_pos(_latAtMetresNorth(100), _baseLng));
+        await pumpEventQueue();
+        api.completeNextDelta(
+          _deltaResult(
+            baseTime: 2000,
+            near: _near([_P('kept', score: 9), _P('new')]),
+            removedPoints: const [], // present, empty — not the same as null
+          ),
+        );
+        await pumpEventQueue();
 
-      final near = container.read(mapDataProvider).near;
-      expect(near.ids, containsAll(['kept', 'new']));
-      expect(near.scores[near.ids.indexOf('kept')], 9);
-    });
+        final near = container.read(mapDataProvider).near;
+        expect(near.ids, containsAll(['kept', 'new']));
+        expect(near.scores[near.ids.indexOf('kept')], 9);
+      },
+    );
 
-    test('a null removedPoints leaves held points untouched; a present list removes them', () async {
-      final (:container, :api, :gps) = _setup();
+    test(
+      'a null removedPoints leaves held points untouched; a present list removes them',
+      () async {
+        final (:container, :api, :gps) = _setup();
 
-      gps.add(_pos(_baseLat, _baseLng));
-      await pumpEventQueue();
-      await _seedInitialSweep(
-        container,
-        api,
-        baseTime: 1000,
-        near: _near([_P('a'), _P('b')]),
-      );
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+        await _seedInitialSweep(
+          container,
+          api,
+          baseTime: 1000,
+          near: _near([_P('a'), _P('b')]),
+        );
 
-      gps.add(_pos(_latAtMetresNorth(100), _baseLng));
-      await pumpEventQueue();
-      api.completeNextDelta(
-        _deltaResult(baseTime: 2000, removedPoints: null),
-      );
-      await pumpEventQueue();
+        gps.add(_pos(_latAtMetresNorth(100), _baseLng));
+        await pumpEventQueue();
+        api.completeNextDelta(
+          _deltaResult(baseTime: 2000, removedPoints: null),
+        );
+        await pumpEventQueue();
 
-      expect(container.read(mapDataProvider).near.ids, containsAll(['a', 'b']));
+        expect(
+          container.read(mapDataProvider).near.ids,
+          containsAll(['a', 'b']),
+        );
 
-      gps.add(_pos(_latAtMetresNorth(200), _baseLng));
-      await pumpEventQueue();
-      api.completeNextDelta(
-        _deltaResult(baseTime: 3000, removedPoints: ['a']),
-      );
-      await pumpEventQueue();
+        gps.add(_pos(_latAtMetresNorth(200), _baseLng));
+        await pumpEventQueue();
+        api.completeNextDelta(
+          _deltaResult(baseTime: 3000, removedPoints: ['a']),
+        );
+        await pumpEventQueue();
 
-      expect(container.read(mapDataProvider).near.ids, isNot(contains('a')));
-      expect(container.read(mapDataProvider).near.ids, contains('b'));
-    });
+        expect(container.read(mapDataProvider).near.ids, isNot(contains('a')));
+        expect(container.read(mapDataProvider).near.ids, contains('b'));
+      },
+    );
 
-    test('a null far leaves held far cells untouched; a present list merges by cellId', () async {
-      final (:container, :api, :gps) = _setup();
+    test(
+      'a null far leaves held far cells untouched; a present list merges by cellId',
+      () async {
+        final (:container, :api, :gps) = _setup();
 
-      gps.add(_pos(_baseLat, _baseLng));
-      await pumpEventQueue();
-      await _seedInitialSweep(
-        container,
-        api,
-        baseTime: 1000,
-        far: [_far('a', pulse: 1)],
-      );
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+        await _seedInitialSweep(
+          container,
+          api,
+          baseTime: 1000,
+          far: [_far('a', pulse: 1)],
+        );
 
-      gps.add(_pos(_latAtMetresNorth(100), _baseLng));
-      await pumpEventQueue();
-      api.completeNextDelta(_deltaResult(baseTime: 2000, far: null));
-      await pumpEventQueue();
+        gps.add(_pos(_latAtMetresNorth(100), _baseLng));
+        await pumpEventQueue();
+        api.completeNextDelta(_deltaResult(baseTime: 2000, far: null));
+        await pumpEventQueue();
 
-      expect(container.read(mapDataProvider).far.single.pulse, 1);
+        expect(container.read(mapDataProvider).far.single.pulse, 1);
 
-      gps.add(_pos(_latAtMetresNorth(200), _baseLng));
-      await pumpEventQueue();
-      api.completeNextDelta(
-        _deltaResult(baseTime: 3000, far: [_far('a', pulse: 9), _far('b')]),
-      );
-      await pumpEventQueue();
+        gps.add(_pos(_latAtMetresNorth(200), _baseLng));
+        await pumpEventQueue();
+        api.completeNextDelta(
+          _deltaResult(baseTime: 3000, far: [_far('a', pulse: 9), _far('b')]),
+        );
+        await pumpEventQueue();
 
-      final far = container.read(mapDataProvider).far;
-      expect(far.firstWhere((c) => c.cellId == 'a').pulse, 9);
-      expect(far.map((c) => c.cellId), containsAll(['a', 'b']));
-    });
+        final far = container.read(mapDataProvider).far;
+        expect(far.firstWhere((c) => c.cellId == 'a').pulse, 9);
+        expect(far.map((c) => c.cellId), containsAll(['a', 'b']));
+      },
+    );
 
     test('a present removedCells drops matching far cells', () async {
       final (:container, :api, :gps) = _setup();
@@ -800,123 +842,133 @@ void main() {
 
       gps.add(_pos(_latAtMetresNorth(100), _baseLng));
       await pumpEventQueue();
-      api.completeNextDelta(
-        _deltaResult(baseTime: 2000, removedCells: ['a']),
-      );
+      api.completeNextDelta(_deltaResult(baseTime: 2000, removedCells: ['a']));
       await pumpEventQueue();
 
       final far = container.read(mapDataProvider).far;
       expect(far.map((c) => c.cellId), ['b']);
     });
 
-    test("the anchor (first) call is followed by a local disc filter", () async {
-      final (:container, :api, :gps) = _setup();
+    test(
+      "the anchor (first) call is followed by a local disc filter",
+      () async {
+        final (:container, :api, :gps) = _setup();
 
-      gps.add(_pos(_baseLat, _baseLng));
-      await pumpEventQueue();
-      // pFar sits just inside the disc from the first position, south of it.
-      await _seedInitialSweep(
-        container,
-        api,
-        baseTime: 1000,
-        near: _near([_P('pFar', lat: _latAtMetresNorth(-450))]),
-      );
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+        // pFar sits just inside the disc from the first position, south of it.
+        await _seedInitialSweep(
+          container,
+          api,
+          baseTime: 1000,
+          near: _near([_P('pFar', lat: _latAtMetresNorth(-450))]),
+        );
 
-      // Move 100m north — pFar, now ~550m away, exceeds 500m and is not
-      // mentioned by the delta at all (no removedPoints), so only the local
-      // filter can drop it.
-      gps.add(_pos(_latAtMetresNorth(100), _baseLng));
-      await pumpEventQueue();
-      api.completeNextDelta(_deltaResult(baseTime: 2000));
-      await pumpEventQueue();
+        // Move 100m north — pFar, now ~550m away, exceeds 500m and is not
+        // mentioned by the delta at all (no removedPoints), so only the local
+        // filter can drop it.
+        gps.add(_pos(_latAtMetresNorth(100), _baseLng));
+        await pumpEventQueue();
+        api.completeNextDelta(_deltaResult(baseTime: 2000));
+        await pumpEventQueue();
 
-      expect(container.read(mapDataProvider).near.ids, isNot(contains('pFar')));
-    });
+        expect(
+          container.read(mapDataProvider).near.ids,
+          isNot(contains('pFar')),
+        );
+      },
+    );
   });
 
   group('cancellation', () {
-    test('a new trigger mid-sweep aborts the in-flight one silently; already-applied bands are not rolled back', () async {
-      final (:container, :api, :gps) = _setup(
-        planner: BandPlanner(coldStartOuter: 450),
-      );
+    test(
+      'a new trigger mid-sweep aborts the in-flight one silently; already-applied bands are not rolled back',
+      () async {
+        final (:container, :api, :gps) = _setup(
+          planner: BandPlanner(coldStartOuter: 450),
+        );
 
-      gps.add(_pos(_baseLat, _baseLng));
-      await pumpEventQueue();
-      api.completeNextMap(
-        _mapResult(baseTime: 1000, near: _near([_P('gen1-band1')])),
-      );
-      await pumpEventQueue(); // gen 1's band 2 now pending
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+        api.completeNextMap(
+          _mapResult(baseTime: 1000, near: _near([_P('gen1-band1')])),
+        );
+        await pumpEventQueue(); // gen 1's band 2 now pending
 
-      // lastFetchPosition is still null (sweep 1 never committed), so this
-      // triggers a brand new full sweep — bumping the generation and
-      // superseding sweep 1's still-pending band 2.
-      gps.add(_pos(_baseLat, _baseLng));
-      await pumpEventQueue();
+        // lastFetchPosition is still null (sweep 1 never committed), so this
+        // triggers a brand new full sweep — bumping the generation and
+        // superseding sweep 1's still-pending band 2.
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
 
-      // Stale: gen 1's band 2 resolves late, after being superseded.
-      api.completeNextMap(
-        _mapResult(baseTime: 1000, near: _near([_P('gen1-band2-stale')])),
-      );
-      await pumpEventQueue();
+        // Stale: gen 1's band 2 resolves late, after being superseded.
+        api.completeNextMap(
+          _mapResult(baseTime: 1000, near: _near([_P('gen1-band2-stale')])),
+        );
+        await pumpEventQueue();
 
-      var ids = container.read(mapDataProvider).near.ids;
-      expect(ids, contains('gen1-band1')); // not rolled back
-      expect(ids, isNot(contains('gen1-band2-stale'))); // discarded
+        var ids = container.read(mapDataProvider).near.ids;
+        expect(ids, contains('gen1-band1')); // not rolled back
+        expect(ids, isNot(contains('gen1-band2-stale'))); // discarded
 
-      // Gen 2's own band 1 — recognizable data, then drain however many
-      // further bands the now-warmed-up shared planner asks for.
-      api.completeNextMap(
-        _mapResult(
-          baseTime: 2000,
-          near: _near([_P('gen2-band1')]),
-          serverTimeMs: 10000,
-          payloadBytes: 100000,
-        ),
-      );
-      await pumpEventQueue();
-      await _drainFullSweep(container, api, baseTime: 2000);
+        // Gen 2's own band 1 — recognizable data, then drain however many
+        // further bands the now-warmed-up shared planner asks for.
+        api.completeNextMap(
+          _mapResult(
+            baseTime: 2000,
+            near: _near([_P('gen2-band1')]),
+            serverTimeMs: 10000,
+            payloadBytes: 100000,
+          ),
+        );
+        await pumpEventQueue();
+        await _drainFullSweep(container, api, baseTime: 2000);
 
-      expect(container.read(mapDataProvider).isSweeping, isFalse);
-      ids = container.read(mapDataProvider).near.ids;
-      expect(ids, contains('gen2-band1'));
-    });
+        expect(container.read(mapDataProvider).isSweeping, isFalse);
+        ids = container.read(mapDataProvider).near.ids;
+        expect(ids, contains('gen2-band1'));
+      },
+    );
 
-    test('an aborted delta sweep does not advance the cursor and forces a full sweep on the next trigger', () async {
-      final (:container, :api, :gps) = _setup();
+    test(
+      'an aborted delta sweep does not advance the cursor and forces a full sweep on the next trigger',
+      () async {
+        final (:container, :api, :gps) = _setup();
 
-      gps.add(_pos(_baseLat, _baseLng));
-      await pumpEventQueue();
-      await _seedInitialSweep(container, api, baseTime: 1000);
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+        await _seedInitialSweep(container, api, baseTime: 1000);
 
-      // Delta A: pending.
-      gps.add(_pos(_latAtMetresNorth(100), _baseLng));
-      await pumpEventQueue();
-      expect(api.calls.last.endpoint, 'delta');
+        // Delta A: pending.
+        gps.add(_pos(_latAtMetresNorth(100), _baseLng));
+        await pumpEventQueue();
+        expect(api.calls.last.endpoint, 'delta');
 
-      // lastFetchPosition is still the original fix (delta A hasn't
-      // committed), so this second delta-eligible move also races off the
-      // same prev position and supersedes A.
-      gps.add(_pos(_latAtMetresNorth(120), _baseLng));
-      await pumpEventQueue();
+        // lastFetchPosition is still the original fix (delta A hasn't
+        // committed), so this second delta-eligible move also races off the
+        // same prev position and supersedes A.
+        gps.add(_pos(_latAtMetresNorth(120), _baseLng));
+        await pumpEventQueue();
 
-      // A resolves late — discarded, and flags a full resync.
-      api.completeNextDelta(_deltaResult(baseTime: 1500));
-      await pumpEventQueue();
+        // A resolves late — discarded, and flags a full resync.
+        api.completeNextDelta(_deltaResult(baseTime: 1500));
+        await pumpEventQueue();
 
-      // Let delta B (the current generation) complete normally.
-      api.completeNextDelta(_deltaResult(baseTime: 2000));
-      await pumpEventQueue();
-      expect(container.read(mapDataProvider).isSweeping, isFalse);
+        // Let delta B (the current generation) complete normally.
+        api.completeNextDelta(_deltaResult(baseTime: 2000));
+        await pumpEventQueue();
+        expect(container.read(mapDataProvider).isSweeping, isFalse);
 
-      // A normal small move would ordinarily be delta-eligible, but the
-      // resync flag — still set, since only a full sweep clears it — forces
-      // a full sweep instead.
-      gps.add(_pos(_latAtMetresNorth(150), _baseLng));
-      await pumpEventQueue();
+        // A normal small move would ordinarily be delta-eligible, but the
+        // resync flag — still set, since only a full sweep clears it — forces
+        // a full sweep instead.
+        gps.add(_pos(_latAtMetresNorth(150), _baseLng));
+        await pumpEventQueue();
 
-      expect(api.calls.last.endpoint, 'map');
-      expect(api.calls.last.inner, 0.0);
-    });
+        expect(api.calls.last.endpoint, 'map');
+        expect(api.calls.last.inner, 0.0);
+      },
+    );
   });
 
   group('near-point eviction', () {
@@ -939,131 +991,146 @@ void main() {
       // Band 1 is still in flight — nothing has been fetched yet — but the
       // sweep-start filter already ran synchronously ahead of it.
       expect(api.pendingMapCalls, 1);
-      expect(container.read(mapDataProvider).near.ids, isNot(contains('stayer')));
-    });
-
-    test('a teleport keeps a point within kNearRadius of both the old and new origin', () async {
-      final (:container, :api, :gps) = _setup();
-
-      gps.add(_pos(_baseLat, _baseLng));
-      await pumpEventQueue();
-      await _seedInitialSweep(
-        container,
-        api,
-        baseTime: 1000,
-        near: _near([
-          _P('overlap', lat: _latAtMetresNorth(350)),
-          _P('onlyNearOld', lat: _baseLat),
-        ]),
-      );
-
-      // 700m north — past kNonOverlapDistanceMetres, so a teleport, but
-      // close enough that a lens of overlap between the two discs remains:
-      // 'overlap' sits 350m from the old origin and 350m from the new one.
-      gps.add(_pos(_latAtMetresNorth(700), _baseLng));
-      await pumpEventQueue();
-
-      final ids = container.read(mapDataProvider).near.ids;
-      expect(ids, contains('overlap'));
-      expect(ids, isNot(contains('onlyNearOld')));
-    });
-
-    test('a forced resync (not a teleport) also filters the held near set to the new disc', () async {
-      final (:container, :api, :gps) = _setup();
-
-      gps.add(_pos(_baseLat, _baseLng));
-      await pumpEventQueue();
-      await _seedInitialSweep(container, api, baseTime: 1000);
-
-      // Delta A: pending.
-      gps.add(_pos(_latAtMetresNorth(100), _baseLng));
-      await pumpEventQueue();
-
-      // A second delta-eligible move supersedes A before it resolves.
-      gps.add(_pos(_latAtMetresNorth(120), _baseLng));
-      await pumpEventQueue();
-
-      // A resolves late — discarded, and flags a full resync.
-      api.completeNextDelta(_deltaResult(baseTime: 1500));
-      await pumpEventQueue();
-
-      // Delta B (the current generation) completes normally, adding a point
-      // that will be well outside the disc by the time the forced resync's
-      // origin lands.
-      api.completeNextDelta(
-        _deltaResult(
-          baseTime: 2000,
-          near: _near([_P('willBeEvicted', lat: _latAtMetresNorth(800))]),
-        ),
-      );
-      await pumpEventQueue();
-      expect(container.read(mapDataProvider).isSweeping, isFalse);
       expect(
         container.read(mapDataProvider).near.ids,
-        contains('willBeEvicted'),
-      );
-
-      // A normal small move — not a teleport — but _needsFullResync, still
-      // set since only a full sweep clears it, forces a full sweep.
-      gps.add(_pos(_latAtMetresNorth(150), _baseLng));
-      await pumpEventQueue();
-
-      expect(api.calls.last.endpoint, 'map');
-      // The forced full sweep's sweep-start filter has already dropped the
-      // now-far-away point before any band of it lands.
-      expect(
-        container.read(mapDataProvider).near.ids,
-        isNot(contains('willBeEvicted')),
+        isNot(contains('stayer')),
       );
     });
 
-    test('a sweep whose held points are all inside the new disc leaves the near instance untouched', () async {
-      final (:container, :api, :gps) = _setup();
+    test(
+      'a teleport keeps a point within kNearRadius of both the old and new origin',
+      () async {
+        final (:container, :api, :gps) = _setup();
 
-      gps.add(_pos(_baseLat, _baseLng));
-      await pumpEventQueue();
-      await _seedInitialSweep(
-        container,
-        api,
-        baseTime: 1000,
-        near: _near([_P('p1'), _P('p2')]),
-      );
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+        await _seedInitialSweep(
+          container,
+          api,
+          baseTime: 1000,
+          near: _near([
+            _P('overlap', lat: _latAtMetresNorth(350)),
+            _P('onlyNearOld', lat: _baseLat),
+          ]),
+        );
 
-      final before = container.read(mapDataProvider).near;
+        // 700m north — past kNonOverlapDistanceMetres, so a teleport, but
+        // close enough that a lens of overlap between the two discs remains:
+        // 'overlap' sits 350m from the old origin and 350m from the new one.
+        gps.add(_pos(_latAtMetresNorth(700), _baseLng));
+        await pumpEventQueue();
 
-      // Every held point (at the origin) stays well within kNearRadius of a
-      // 100m move, so the sweep-start filter must not clear the memo.
-      gps.add(_pos(_latAtMetresNorth(100), _baseLng));
-      await pumpEventQueue();
+        final ids = container.read(mapDataProvider).near.ids;
+        expect(ids, contains('overlap'));
+        expect(ids, isNot(contains('onlyNearOld')));
+      },
+    );
 
-      expect(identical(container.read(mapDataProvider).near, before), isTrue);
-    });
+    test(
+      'a forced resync (not a teleport) also filters the held near set to the new disc',
+      () async {
+        final (:container, :api, :gps) = _setup();
 
-    test('a sub-threshold move still trims a point now outside the disc without a fetch', () async {
-      final (:container, :api, :gps) = _setup();
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+        await _seedInitialSweep(container, api, baseTime: 1000);
 
-      gps.add(_pos(_baseLat, _baseLng));
-      await pumpEventQueue();
-      await _seedInitialSweep(
-        container,
-        api,
-        baseTime: 1000,
-        near: _near([_P('trailing', lat: _latAtMetresNorth(480))]),
-      );
-      final callsAfterFirst = api.calls.length;
+        // Delta A: pending.
+        gps.add(_pos(_latAtMetresNorth(100), _baseLng));
+        await pumpEventQueue();
 
-      // ~40m south — under kMovementThresholdMetres, so no sweep fires —
-      // but far enough to push 'trailing' (480m north of the old origin, now
-      // 520m from the new one) past kNearRadius.
-      gps.add(_pos(_latAtMetresNorth(-40), _baseLng));
-      await pumpEventQueue();
+        // A second delta-eligible move supersedes A before it resolves.
+        gps.add(_pos(_latAtMetresNorth(120), _baseLng));
+        await pumpEventQueue();
 
-      expect(api.calls.length, callsAfterFirst);
-      expect(
-        container.read(mapDataProvider).near.ids,
-        isNot(contains('trailing')),
-      );
-    });
+        // A resolves late — discarded, and flags a full resync.
+        api.completeNextDelta(_deltaResult(baseTime: 1500));
+        await pumpEventQueue();
+
+        // Delta B (the current generation) completes normally, adding a point
+        // that will be well outside the disc by the time the forced resync's
+        // origin lands.
+        api.completeNextDelta(
+          _deltaResult(
+            baseTime: 2000,
+            near: _near([_P('willBeEvicted', lat: _latAtMetresNorth(800))]),
+          ),
+        );
+        await pumpEventQueue();
+        expect(container.read(mapDataProvider).isSweeping, isFalse);
+        expect(
+          container.read(mapDataProvider).near.ids,
+          contains('willBeEvicted'),
+        );
+
+        // A normal small move — not a teleport — but _needsFullResync, still
+        // set since only a full sweep clears it, forces a full sweep.
+        gps.add(_pos(_latAtMetresNorth(150), _baseLng));
+        await pumpEventQueue();
+
+        expect(api.calls.last.endpoint, 'map');
+        // The forced full sweep's sweep-start filter has already dropped the
+        // now-far-away point before any band of it lands.
+        expect(
+          container.read(mapDataProvider).near.ids,
+          isNot(contains('willBeEvicted')),
+        );
+      },
+    );
+
+    test(
+      'a sweep whose held points are all inside the new disc leaves the near instance untouched',
+      () async {
+        final (:container, :api, :gps) = _setup();
+
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+        await _seedInitialSweep(
+          container,
+          api,
+          baseTime: 1000,
+          near: _near([_P('p1'), _P('p2')]),
+        );
+
+        final before = container.read(mapDataProvider).near;
+
+        // Every held point (at the origin) stays well within kNearRadius of a
+        // 100m move, so the sweep-start filter must not clear the memo.
+        gps.add(_pos(_latAtMetresNorth(100), _baseLng));
+        await pumpEventQueue();
+
+        expect(identical(container.read(mapDataProvider).near, before), isTrue);
+      },
+    );
+
+    test(
+      'a sub-threshold move still trims a point now outside the disc without a fetch',
+      () async {
+        final (:container, :api, :gps) = _setup();
+
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+        await _seedInitialSweep(
+          container,
+          api,
+          baseTime: 1000,
+          near: _near([_P('trailing', lat: _latAtMetresNorth(480))]),
+        );
+        final callsAfterFirst = api.calls.length;
+
+        // ~40m south — under kMovementThresholdMetres, so no sweep fires —
+        // but far enough to push 'trailing' (480m north of the old origin, now
+        // 520m from the new one) past kNearRadius.
+        gps.add(_pos(_latAtMetresNorth(-40), _baseLng));
+        await pumpEventQueue();
+
+        expect(api.calls.length, callsAfterFirst);
+        expect(
+          container.read(mapDataProvider).near.ids,
+          isNot(contains('trailing')),
+        );
+      },
+    );
   });
 
   group('refreshScores (stats poll)', () {
@@ -1135,7 +1202,9 @@ void main() {
       await pumpEventQueue();
       await _seedInitialSweep(container, api, baseTime: 1000);
 
-      final firstStats = container.read(mapDataProvider.notifier).refreshScores();
+      final firstStats = container
+          .read(mapDataProvider.notifier)
+          .refreshScores();
       api.completeNextStats(_statsResult(baseTime: 5000));
       await firstStats;
 
@@ -1169,9 +1238,14 @@ void main() {
         near: _near([_P('p1')]),
       );
 
-      container.read(mapDataProvider.notifier).insertOptimistic(_nearPoint(id: 'new'));
+      container
+          .read(mapDataProvider.notifier)
+          .insertOptimistic(_nearPoint(id: 'new'));
 
-      expect(container.read(mapDataProvider).near.ids, containsAll(['p1', 'new']));
+      expect(
+        container.read(mapDataProvider).near.ids,
+        containsAll(['p1', 'new']),
+      );
     });
 
     test('replaces an existing point with the same id', () async {
@@ -1203,7 +1277,9 @@ void main() {
       await _seedInitialSweep(container, api, baseTime: 1000);
 
       final before = container.read(mapDataProvider);
-      container.read(mapDataProvider.notifier).insertOptimistic(_nearPoint(id: 'new'));
+      container
+          .read(mapDataProvider.notifier)
+          .insertOptimistic(_nearPoint(id: 'new'));
       final after = container.read(mapDataProvider);
 
       expect(after.lastFetchPosition, before.lastFetchPosition);

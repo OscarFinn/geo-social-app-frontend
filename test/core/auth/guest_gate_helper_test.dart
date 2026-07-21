@@ -19,13 +19,17 @@ class _FakeAuthNotifier extends AuthNotifier {
 /// Pumps a bare Consumer and hands back its ref for calling [requireAuth].
 Future<WidgetRef> _pumpRef(WidgetTester tester, ProviderContainer c) async {
   late WidgetRef ref;
-  await tester.pumpWidget(UncontrolledProviderScope(
-    container: c,
-    child: Consumer(builder: (_, r, _) {
-      ref = r;
-      return const SizedBox();
-    }),
-  ));
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: c,
+      child: Consumer(
+        builder: (_, r, _) {
+          ref = r;
+          return const SizedBox();
+        },
+      ),
+    ),
+  );
   return ref;
 }
 
@@ -42,8 +46,9 @@ void main() {
   }
 
   group('requireAuth', () {
-    testWidgets('authenticated caller returns true and pushes no gate',
-        (tester) async {
+    testWidgets('authenticated caller returns true and pushes no gate', (
+      tester,
+    ) async {
       final c = makeContainer();
       final ref = await _pumpRef(tester, c);
       await c.read(authProvider.notifier).login('a', 'b');
@@ -54,8 +59,9 @@ void main() {
       expect(c.read(panelStackProvider), isEmpty);
     });
 
-    testWidgets('guest: pushes the gate, resolves true on auth, then pops it',
-        (tester) async {
+    testWidgets('guest: pushes the gate, resolves true on auth, then pops it', (
+      tester,
+    ) async {
       final c = makeContainer();
       final ref = await _pumpRef(tester, c);
 

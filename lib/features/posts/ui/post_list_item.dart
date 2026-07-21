@@ -58,11 +58,7 @@ class PostListItem extends StatelessWidget {
             else
               authorRow,
             const SizedBox(height: 6),
-            Text(
-              post.body,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
+            Text(post.body, maxLines: 2, overflow: TextOverflow.ellipsis),
             const SizedBox(height: 4),
             PostActionBar(post: post, onDeleted: onDeleted, onEdited: onEdited),
           ],

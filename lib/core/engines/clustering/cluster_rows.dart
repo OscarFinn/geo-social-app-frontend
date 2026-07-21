@@ -89,7 +89,11 @@ List<MarkerCluster> materializeClusters(
         radiusMetres: radiusMetres,
         spread: rows.spreads[i],
         memberIds: [
-          for (var j = rows.memberOffsets[i]; j < rows.memberOffsets[i + 1]; j++)
+          for (
+            var j = rows.memberOffsets[i];
+            j < rows.memberOffsets[i + 1];
+            j++
+          )
             points.ids[rows.memberRows[j]],
         ],
         hull: [

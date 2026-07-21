@@ -79,26 +79,13 @@ class _DraftItem extends StatelessWidget {
             style: TextStyle(fontSize: 12, color: Colors.grey[600]),
           ),
           const SizedBox(height: 4),
-          Text(
-            post.body,
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-          ),
+          Text(post.body, maxLines: 3, overflow: TextOverflow.ellipsis),
           const SizedBox(height: 8),
           Row(
             children: [
-              TextButton(
-                onPressed: onPublish,
-                child: const Text('Publish'),
-              ),
-              TextButton(
-                onPressed: onEdit,
-                child: const Text('Edit'),
-              ),
-              TextButton(
-                onPressed: onDelete,
-                child: const Text('Delete'),
-              ),
+              TextButton(onPressed: onPublish, child: const Text('Publish')),
+              TextButton(onPressed: onEdit, child: const Text('Edit')),
+              TextButton(onPressed: onDelete, child: const Text('Delete')),
             ],
           ),
         ],

@@ -18,8 +18,12 @@ class EditPostSheet extends StatefulWidget {
 
   // Nullable so production callers omit it (falls back to real API) and tests
   // inject a fake without needing a DI framework.
-  final Future<void> Function(String id,
-      {String? body, post_visibility.Visibility? visibility})? editPost;
+  final Future<void> Function(
+    String id, {
+    String? body,
+    post_visibility.Visibility? visibility,
+  })?
+  editPost;
 
   @override
   State<EditPostSheet> createState() => _EditPostSheetState();
@@ -86,9 +90,9 @@ class _EditPostSheetState extends State<EditPostSheet> {
     } catch (_) {
       if (mounted) {
         setState(() => _saving = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Failed to save')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Failed to save')));
       }
     }
   }

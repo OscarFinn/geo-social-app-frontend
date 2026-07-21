@@ -48,73 +48,74 @@ class _FixedCameraViewport extends CameraViewportNotifier {
 // ── Data helpers ──────────────────────────────────────────────────────────────
 
 NearPoint _point(String id) => NearPoint(
-      id: id,
-      lat: 51.5,
-      lng: -0.1,
-      score: 0,
-      publishedAt: DateTime.utc(2026, 1, 1),
-      visibility: Visibility.public,
-      isFriend: false,
-      isOwn: false,
-      postType: PostType.textOnly,
-    );
+  id: id,
+  lat: 51.5,
+  lng: -0.1,
+  score: 0,
+  publishedAt: DateTime.utc(2026, 1, 1),
+  visibility: Visibility.public,
+  isFriend: false,
+  isOwn: false,
+  postType: PostType.textOnly,
+);
 
 MarkerCluster _cluster(
   String id, {
   ({double lat, double lng}) centroid = const (lat: 51.5, lng: -0.1),
-}) =>
-    MarkerCluster(
-      seed: _point(id),
-      count: 1,
-      radiusMetres: 100,
-      spread: 0,
-      memberIds: [id],
-      hull: const [],
-      centroid: centroid,
-    );
+}) => MarkerCluster(
+  seed: _point(id),
+  count: 1,
+  radiusMetres: 100,
+  spread: 0,
+  memberIds: [id],
+  hull: const [],
+  centroid: centroid,
+);
 
 FarCell _farCell(String id, {double lat = 51.5, double lng = -0.1}) => FarCell(
-      cellId: id,
-      pulse: 3,
-      patina: 7,
-      friendIds: const [],
-      lat: lat,
-      lng: lng,
-    );
+  cellId: id,
+  pulse: 3,
+  patina: 7,
+  friendIds: const [],
+  lat: lat,
+  lng: lng,
+);
 
 NearPointColumns _nearOne() => NearPointColumns(
-      ids: const ['n1'],
-      lats: Float64List.fromList([51.5]),
-      lngs: Float64List.fromList([-0.1]),
-      scores: Int32List.fromList([0]),
-      publishedAtTimestamps: Int64List.fromList([0]),
-      flags: Uint8List.fromList([0]),
-    );
+  ids: const ['n1'],
+  lats: Float64List.fromList([51.5]),
+  lngs: Float64List.fromList([-0.1]),
+  scores: Int32List.fromList([0]),
+  publishedAtTimestamps: Int64List.fromList([0]),
+  flags: Uint8List.fromList([0]),
+);
 
 Position _position(double lat, double lng) => Position(
-      latitude: lat,
-      longitude: lng,
-      timestamp: DateTime.now(),
-      accuracy: 5,
-      altitude: 0,
-      altitudeAccuracy: 0,
-      heading: 0,
-      headingAccuracy: 0,
-      speed: 0,
-      speedAccuracy: 0,
-    );
+  latitude: lat,
+  longitude: lng,
+  timestamp: DateTime.now(),
+  accuracy: 5,
+  altitude: 0,
+  altitudeAccuracy: 0,
+  heading: 0,
+  headingAccuracy: 0,
+  speed: 0,
+  speedAccuracy: 0,
+);
 
 // ── Container factory ─────────────────────────────────────────────────────────
 
 ({ProviderContainer container, _FakeClusters clusters, _FakeMapNotifier map})
-    _setup() {
+_setup() {
   final fakeClusters = _FakeClusters();
   final fakeMap = _FakeMapNotifier();
 
-  final container = ProviderContainer(overrides: [
-    clustersProvider.overrideWith(() => fakeClusters),
-    mapDataProvider.overrideWith(() => fakeMap),
-  ]);
+  final container = ProviderContainer(
+    overrides: [
+      clustersProvider.overrideWith(() => fakeClusters),
+      mapDataProvider.overrideWith(() => fakeMap),
+    ],
+  );
 
   addTearDown(container.dispose);
   container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
@@ -165,19 +166,24 @@ void main() {
         expect(scene.pinLng, isNull);
       });
 
-      test('composing (panel open, pin committed) → pin shown, clusters still cleared', () {
-        final (:container, :clusters, map: _) = _setup();
-        clusters.set([_cluster('p1')]);
+      test(
+        'composing (panel open, pin committed) → pin shown, clusters still cleared',
+        () {
+          final (:container, :clusters, map: _) = _setup();
+          clusters.set([_cluster('p1')]);
 
-        container.read(createPostProvider.notifier).beginCreate();
-        container.read(createPostProvider.notifier).commitPin(51.5, -0.1);
-        container.read(panelStackProvider.notifier).push(const CreatePostEntry());
+          container.read(createPostProvider.notifier).beginCreate();
+          container.read(createPostProvider.notifier).commitPin(51.5, -0.1);
+          container
+              .read(panelStackProvider.notifier)
+              .push(const CreatePostEntry());
 
-        final scene = container.read(mapSceneProvider);
-        expect(scene.clusters, isEmpty);
-        expect(scene.pinLat, 51.5);
-        expect(scene.pinLng, -0.1);
-      });
+          final scene = container.read(mapSceneProvider);
+          expect(scene.clusters, isEmpty);
+          expect(scene.pinLat, 51.5);
+          expect(scene.pinLng, -0.1);
+        },
+      );
 
       test('cancel restores clusters', () {
         final (:container, :clusters, map: _) = _setup();
@@ -196,9 +202,11 @@ void main() {
       test('reach the scene unmasked while no sweep origin exists', () {
         final (:container, clusters: _, :map) = _setup();
 
-        map.set(MapState.initial().copyWith(
-          far: [_farCell('a'), _farCell('b', lat: 51.6)],
-        ));
+        map.set(
+          MapState.initial().copyWith(
+            far: [_farCell('a'), _farCell('b', lat: 51.6)],
+          ),
+        );
 
         final scene = container.read(mapSceneProvider);
         expect(scene.far.map((c) => c.cellId), ['a', 'b']);
@@ -208,38 +216,42 @@ void main() {
         final (:container, clusters: _, :map) = _setup();
 
         // Origin (51.5, -0.1); 'inside' sits on it, 'outside' ~5.5 km north.
-        map.set(MapState.initial().copyWith(
-          near: _nearOne(),
-          sweepPosition: _position(51.5, -0.1),
-          far: [_farCell('inside'), _farCell('outside', lat: 51.55)],
-        ));
+        map.set(
+          MapState.initial().copyWith(
+            near: _nearOne(),
+            sweepPosition: _position(51.5, -0.1),
+            far: [_farCell('inside'), _farCell('outside', lat: 51.55)],
+          ),
+        );
 
         final scene = container.read(mapSceneProvider);
         expect(scene.far.map((c) => c.cellId), ['outside']);
       });
 
-      test('create-post surface clears far cells with the rest of the scene',
-          () {
-        final (:container, clusters: _, :map) = _setup();
-        map.set(MapState.initial().copyWith(far: [_farCell('a')]));
-        expect(container.read(mapSceneProvider).far, hasLength(1));
+      test(
+        'create-post surface clears far cells with the rest of the scene',
+        () {
+          final (:container, clusters: _, :map) = _setup();
+          map.set(MapState.initial().copyWith(far: [_farCell('a')]));
+          expect(container.read(mapSceneProvider).far, hasLength(1));
 
-        container.read(createPostProvider.notifier).beginCreate();
+          container.read(createPostProvider.notifier).beginCreate();
 
-        expect(container.read(mapSceneProvider).far, isEmpty);
-      });
+          expect(container.read(mapSceneProvider).far, isEmpty);
+        },
+      );
     });
   });
 
   group('mapSceneProvider — ghostClusters', () {
     ClusterEntry drillEntry(String seedId) => ClusterEntry(
-          seedId: seedId,
-          memberIds: const ['p1'],
-          lat: 51.5,
-          lng: -0.1,
-          seedLat: 51.5,
-          seedLng: -0.1,
-        );
+      seedId: seedId,
+      memberIds: const ['p1'],
+      lat: 51.5,
+      lng: -0.1,
+      seedLat: 51.5,
+      seedLng: -0.1,
+    );
 
     test('empty while no drill is active', () {
       final (:container, :clusters, map: _) = _setup();
@@ -252,13 +264,16 @@ void main() {
       final (:container, :clusters, map: _) = _setup();
       clusters.set([_cluster('p1')]);
 
-      container
-          .read(drillGhostsProvider.notifier)
-          .pushLevel([_cluster('a'), _cluster('b')], excludingSeedId: 'nope');
+      container.read(drillGhostsProvider.notifier).pushLevel([
+        _cluster('a'),
+        _cluster('b'),
+      ], excludingSeedId: 'nope');
       container.read(panelStackProvider.notifier).push(drillEntry('s1'));
 
-      final ids =
-          container.read(mapSceneProvider).ghostClusters.map((c) => c.seed.id);
+      final ids = container
+          .read(mapSceneProvider)
+          .ghostClusters
+          .map((c) => c.seed.id);
       expect(ids, ['a', 'b']);
     });
 
@@ -268,9 +283,9 @@ void main() {
         final (:container, :clusters, map: _) = _setup();
         clusters.set([_cluster('p1')]);
 
-        container
-            .read(drillGhostsProvider.notifier)
-            .pushLevel([_cluster('a')], excludingSeedId: 'nope');
+        container.read(drillGhostsProvider.notifier).pushLevel([
+          _cluster('a'),
+        ], excludingSeedId: 'nope');
         // No ClusterEntry pushed — drillScope stays null even though the
         // ghost stack itself is non-empty.
 
@@ -282,47 +297,50 @@ void main() {
   group('mapSceneProvider — viewport cull', () {
     const bounds = (minLat: 0.0, maxLat: 10.0, minLng: 0.0, maxLng: 10.0);
 
-    test('culls both clusters and ghostClusters to the overridden viewport',
-        () {
-      final fakeClusters = _FakeClusters();
-      final fakeMap = _FakeMapNotifier();
-      final container = ProviderContainer(overrides: [
-        clustersProvider.overrideWith(() => fakeClusters),
-        mapDataProvider.overrideWith(() => fakeMap),
-        cameraViewportProvider.overrideWith(
-          () => _FixedCameraViewport(bounds),
-        ),
-      ]);
-      addTearDown(container.dispose);
-      container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
-      container.listen(mapDataProvider, (_, _) {}, fireImmediately: true);
+    test(
+      'culls both clusters and ghostClusters to the overridden viewport',
+      () {
+        final fakeClusters = _FakeClusters();
+        final fakeMap = _FakeMapNotifier();
+        final container = ProviderContainer(
+          overrides: [
+            clustersProvider.overrideWith(() => fakeClusters),
+            mapDataProvider.overrideWith(() => fakeMap),
+            cameraViewportProvider.overrideWith(
+              () => _FixedCameraViewport(bounds),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
+        container.listen(mapDataProvider, (_, _) {}, fireImmediately: true);
 
-      fakeClusters.set([
-        _cluster('in', centroid: const (lat: 5.0, lng: 5.0)),
-        _cluster('out', centroid: const (lat: 50.0, lng: 50.0)),
-      ]);
-      container.read(drillGhostsProvider.notifier).pushLevel(
-        [
+        fakeClusters.set([
+          _cluster('in', centroid: const (lat: 5.0, lng: 5.0)),
+          _cluster('out', centroid: const (lat: 50.0, lng: 50.0)),
+        ]);
+        container.read(drillGhostsProvider.notifier).pushLevel([
           _cluster('ghostIn', centroid: const (lat: 5.0, lng: 5.0)),
           _cluster('ghostOut', centroid: const (lat: 50.0, lng: 50.0)),
-        ],
-        excludingSeedId: 'nope',
-      );
-      container.read(panelStackProvider.notifier).push(
-            ClusterEntry(
-              seedId: 's1',
-              memberIds: const ['p1'],
-              lat: 51.5,
-              lng: -0.1,
-              seedLat: 51.5,
-              seedLng: -0.1,
-            ),
-          );
+        ], excludingSeedId: 'nope');
+        container
+            .read(panelStackProvider.notifier)
+            .push(
+              ClusterEntry(
+                seedId: 's1',
+                memberIds: const ['p1'],
+                lat: 51.5,
+                lng: -0.1,
+                seedLat: 51.5,
+                seedLng: -0.1,
+              ),
+            );
 
-      final scene = container.read(mapSceneProvider);
-      expect(scene.clusters.map((c) => c.seed.id), ['in']);
-      expect(scene.ghostClusters.map((c) => c.seed.id), ['ghostIn']);
-    });
+        final scene = container.read(mapSceneProvider);
+        expect(scene.clusters.map((c) => c.seed.id), ['in']);
+        expect(scene.ghostClusters.map((c) => c.seed.id), ['ghostIn']);
+      },
+    );
 
     test('every cluster passes through while the viewport is null', () {
       final (:container, :clusters, map: _) = _setup();

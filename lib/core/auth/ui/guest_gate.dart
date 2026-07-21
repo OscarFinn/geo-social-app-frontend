@@ -20,9 +20,7 @@ class GuestGate extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final heading = isSessionExpired
-        ? 'Session expired'
-        : 'Sign up to $reason';
+    final heading = isSessionExpired ? 'Session expired' : 'Sign up to $reason';
     final body = isSessionExpired
         ? 'Your session has expired. Please log in to continue.'
         : null;
@@ -45,14 +43,17 @@ class GuestGate extends ConsumerWidget {
                 ),
                 if (body != null) ...[
                   const SizedBox(height: 8),
-                  Text(body,
-                      style: Theme.of(context).textTheme.bodyMedium,
-                      textAlign: TextAlign.center),
+                  Text(
+                    body,
+                    style: Theme.of(context).textTheme.bodyMedium,
+                    textAlign: TextAlign.center,
+                  ),
                 ],
                 const SizedBox(height: 24),
                 FilledButton(
                   key: const Key('gate-signup-button'),
-                  onPressed: () => _showAuth(context, startOnLogin: isSessionExpired),
+                  onPressed: () =>
+                      _showAuth(context, startOnLogin: isSessionExpired),
                   child: Text(isSessionExpired ? 'Log in' : 'Sign up'),
                 ),
                 const SizedBox(height: 8),

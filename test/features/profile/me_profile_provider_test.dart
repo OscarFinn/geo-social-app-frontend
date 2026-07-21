@@ -13,16 +13,15 @@ MeProfile _profile({
   String? bio,
   int friendCount = 0,
   int postCount = 0,
-}) =>
-    MeProfile(
-      id: id,
-      username: username,
-      email: email,
-      displayName: displayName,
-      friendCount: friendCount,
-      postCount: postCount,
-      createdAt: DateTime(2026, 1, 1),
-    );
+}) => MeProfile(
+  id: id,
+  username: username,
+  email: email,
+  displayName: displayName,
+  friendCount: friendCount,
+  postCount: postCount,
+  createdAt: DateTime(2026, 1, 1),
+);
 
 class _FakeMeApi implements MeApi {
   _FakeMeApi({required MeProfile profile}) : _profile = profile;
@@ -55,9 +54,8 @@ class _FakeMeApi implements MeApi {
   }
 }
 
-ProviderContainer _containerWith(_FakeMeApi api) => ProviderContainer(
-      overrides: [meApiProvider.overrideWithValue(api)],
-    );
+ProviderContainer _containerWith(_FakeMeApi api) =>
+    ProviderContainer(overrides: [meApiProvider.overrideWithValue(api)]);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -65,8 +63,9 @@ void main() {
 
   group('meProfileProvider', () {
     test('build loads the profile from the api', () async {
-      final container =
-          _containerWith(_FakeMeApi(profile: _profile(username: 'alice')));
+      final container = _containerWith(
+        _FakeMeApi(profile: _profile(username: 'alice')),
+      );
       addTearDown(container.dispose);
 
       final profile = await container.read(meProfileProvider.future);
@@ -75,8 +74,9 @@ void main() {
     });
 
     test('updateProfile sets state from the server response', () async {
-      final container =
-          _containerWith(_FakeMeApi(profile: _profile(displayName: null)));
+      final container = _containerWith(
+        _FakeMeApi(profile: _profile(displayName: null)),
+      );
       addTearDown(container.dispose);
 
       await container.read(meProfileProvider.future);

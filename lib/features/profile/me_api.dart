@@ -14,11 +14,10 @@ Future<MeProfile> updateMe({
   String? bio,
   String? avatarKey,
 }) async {
-  final response = await dio.patch('/me', data: {
-    'display_name': ?displayName,
-    'bio': ?bio,
-    'avatar_key': ?avatarKey,
-  });
+  final response = await dio.patch(
+    '/me',
+    data: {'display_name': ?displayName, 'bio': ?bio, 'avatar_key': ?avatarKey},
+  );
   return MeProfile.fromJson(response.data as Map<String, dynamic>);
 }
 
@@ -26,10 +25,10 @@ Future<(List<Post>, Map<String, PostStats>)> getMyPosts({
   int limit = 50,
   int offset = 0,
 }) async {
-  final response = await dio.get('/me/posts', queryParameters: {
-    'limit': limit,
-    'offset': offset,
-  });
+  final response = await dio.get(
+    '/me/posts',
+    queryParameters: {'limit': limit, 'offset': offset},
+  );
   return _parsePostList(response.data as List);
 }
 

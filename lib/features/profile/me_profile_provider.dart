@@ -22,15 +22,11 @@ class _HttpMeApi implements MeApi {
     String? bio,
     String? avatarKey,
   }) =>
-      me_api.updateMe(
-          displayName: displayName, bio: bio, avatarKey: avatarKey);
+      me_api.updateMe(displayName: displayName, bio: bio, avatarKey: avatarKey);
 }
 
 // Kept-alive — session singleton.
-final meApiProvider = Provider<MeApi>(
-  (ref) => _HttpMeApi(),
-  name: 'meApi',
-);
+final meApiProvider = Provider<MeApi>((ref) => _HttpMeApi(), name: 'meApi');
 
 class MeProfileNotifier extends AsyncNotifier<MeProfile> {
   @override
@@ -41,19 +37,16 @@ class MeProfileNotifier extends AsyncNotifier<MeProfile> {
     String? bio,
     String? avatarKey,
   }) async {
-    final updated = await ref.read(meApiProvider).updateMe(
-          displayName: displayName,
-          bio: bio,
-          avatarKey: avatarKey,
-        );
+    final updated = await ref
+        .read(meApiProvider)
+        .updateMe(displayName: displayName, bio: bio, avatarKey: avatarKey);
     if (state.value == updated) return;
     state = AsyncValue.data(updated);
   }
 }
 
 // Kept-alive — session singleton (no autoDispose).
-final meProfileProvider =
-    AsyncNotifierProvider<MeProfileNotifier, MeProfile>(
+final meProfileProvider = AsyncNotifierProvider<MeProfileNotifier, MeProfile>(
   MeProfileNotifier.new,
   name: 'meProfile',
 );

@@ -2,20 +2,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/models/post.dart';
 
 Map<String, dynamic> _baseJson() => {
-      'id': 'p1',
-      'user_id': 'u1',
-      'username': 'alice',
-      'body': 'hello',
-      'lat': 51.5,
-      'lng': -0.1,
-      'post_type': 'text_only',
-      'visibility': 'public',
-      'upvotes': 0,
-      'downvotes': 0,
-      'pinned_at': '2026-05-01T12:00:00Z',
-      'comment_count': 0,
-      'is_friend': false,
-    };
+  'id': 'p1',
+  'user_id': 'u1',
+  'username': 'alice',
+  'body': 'hello',
+  'lat': 51.5,
+  'lng': -0.1,
+  'post_type': 'text_only',
+  'visibility': 'public',
+  'upvotes': 0,
+  'downvotes': 0,
+  'pinned_at': '2026-05-01T12:00:00Z',
+  'comment_count': 0,
+  'is_friend': false,
+};
 
 void main() {
   group('Post.fromJson', () {

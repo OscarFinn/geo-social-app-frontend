@@ -146,7 +146,8 @@ double contentTextFraction({
 }) {
   final bodyWidth = screenWidth - kContentTextPadding.horizontal;
   final bodyHeight = measureTextHeight(body, style, bodyWidth);
-  final totalPx = kFloatingChromeClearance +
+  final totalPx =
+      kFloatingChromeClearance +
       kContentTextPadding.vertical +
       kContentAttributionRowHeight +
       kContentAttributionGap +
@@ -154,7 +155,10 @@ double contentTextFraction({
       kContentStatsRowHeight +
       kContentDotsBandClearance +
       bodyHeight;
-  return (totalPx / screenHeight).clamp(policy.contentTextMinFraction, photoFraction);
+  return (totalPx / screenHeight).clamp(
+    policy.contentTextMinFraction,
+    photoFraction,
+  );
 }
 
 /// A post's card, rendered differently depending on [panelDetentProvider]'s
@@ -247,8 +251,10 @@ class _PostCardState extends ConsumerState<PostCard> {
   // build so late-arriving comments or an already-short list are picked up
   // without requiring an actual scroll gesture.
   void _updateCommentInputVisibility() {
-    final viewportBox = _viewportKey.currentContext?.findRenderObject() as RenderBox?;
-    final anchorBox = _commentsAnchorKey.currentContext?.findRenderObject() as RenderBox?;
+    final viewportBox =
+        _viewportKey.currentContext?.findRenderObject() as RenderBox?;
+    final anchorBox =
+        _commentsAnchorKey.currentContext?.findRenderObject() as RenderBox?;
     // Scrolled far enough past the anchor that the list has recycled its
     // render object entirely (ListView only keeps children near the
     // viewport mounted) reads the same as "never built" — the input stays
@@ -259,8 +265,12 @@ class _PostCardState extends ConsumerState<PostCard> {
         viewportBox.attached &&
         anchorBox != null &&
         anchorBox.attached) {
-      final anchorTop = anchorBox.localToGlobal(Offset.zero, ancestor: viewportBox).dy;
-      visible = anchorTop < viewportBox.size.height && anchorTop + anchorBox.size.height > 0;
+      final anchorTop = anchorBox
+          .localToGlobal(Offset.zero, ancestor: viewportBox)
+          .dy;
+      visible =
+          anchorTop < viewportBox.size.height &&
+          anchorTop + anchorBox.size.height > 0;
     }
     if (visible == _commentInputVisible) return;
     setState(() => _commentInputVisible = visible);
@@ -286,7 +296,11 @@ class _PostCardState extends ConsumerState<PostCard> {
   // rarely scroll into view, which is what naturally keeps the comment input
   // (governed uniformly by comments-visibility, see [_updateCommentInputVisibility])
   // from showing there.
-  Widget _buildFull(BuildContext context, WidgetRef ref, {required bool clamped}) {
+  Widget _buildFull(
+    BuildContext context,
+    WidgetRef ref, {
+    required bool clamped,
+  }) {
     final post = widget.post;
     final commentsState = ref.watch(commentsProvider(post.id));
     final currentUserId = ref.watch(authProvider)?.userId;
@@ -329,9 +343,13 @@ class _PostCardState extends ConsumerState<PostCard> {
                       // chrome overlays the photo by design (§6).
                       Image(
                         image: ref.watch(postImageResolverProvider)(
-                            image, MediaVariant.postFull),
+                          image,
+                          MediaVariant.postFull,
+                        ),
                         fit: BoxFit.contain,
-                        alignment: clamped ? Alignment.topCenter : Alignment.center,
+                        alignment: clamped
+                            ? Alignment.topCenter
+                            : Alignment.center,
                         width: double.infinity,
                         height: photoHeight,
                         errorBuilder: (context, error, stackTrace) {
@@ -339,7 +357,9 @@ class _PostCardState extends ConsumerState<PostCard> {
                           // silently hidden photo is indistinguishable
                           // from "no photo", which makes media failures
                           // undiagnosable.
-                          debugPrint('[media] post ${post.id} image failed: $error');
+                          debugPrint(
+                            '[media] post ${post.id} image failed: $error',
+                          );
                           return const SizedBox.shrink();
                         },
                       )
@@ -357,14 +377,22 @@ class _PostCardState extends ConsumerState<PostCard> {
                           : null,
                     ),
                     Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 8,
+                      ),
                       child: Text(
                         post.body,
                         maxLines: clamped ? kRegularMediumBodyMaxLines : null,
-                        overflow: clamped ? TextOverflow.ellipsis : TextOverflow.clip,
+                        overflow: clamped
+                            ? TextOverflow.ellipsis
+                            : TextOverflow.clip,
                       ),
                     ),
-                    _Timestamp(pinnedAt: post.pinnedAt, publishedAt: post.publishedAt),
+                    _Timestamp(
+                      pinnedAt: post.pinnedAt,
+                      publishedAt: post.publishedAt,
+                    ),
                     PostActionBar(
                       post: post,
                       onDeleted: widget.onDeleted,
@@ -373,10 +401,12 @@ class _PostCardState extends ConsumerState<PostCard> {
                     Divider(key: _commentsAnchorKey),
                     ...commentsState.when(
                       loading: () => [
-                        const Center(child: Padding(
-                          padding: EdgeInsets.all(16),
-                          child: CircularProgressIndicator(),
-                        )),
+                        const Center(
+                          child: Padding(
+                            padding: EdgeInsets.all(16),
+                            child: CircularProgressIndicator(),
+                          ),
+                        ),
                       ],
                       error: (_, _) => [
                         const Padding(
@@ -395,7 +425,8 @@ class _PostCardState extends ConsumerState<PostCard> {
                               for (final c in comments)
                                 _CommentItem(
                                   comment: c,
-                                  canDelete: isOwnPost || c.userId == currentUserId,
+                                  canDelete:
+                                      isOwnPost || c.userId == currentUserId,
                                   onDelete: () => ref
                                       .read(commentsProvider(post.id).notifier)
                                       .deleteComment(c.id),
@@ -410,7 +441,8 @@ class _PostCardState extends ConsumerState<PostCard> {
                     // stuck underneath, unreachable by scrolling.
                     if (_commentInputVisible)
                       SizedBox(
-                        height: kCommentInputRowHeight +
+                        height:
+                            kCommentInputRowHeight +
                             1 + // the divider above the input row
                             MediaQuery.of(context).padding.bottom,
                       ),
@@ -445,13 +477,16 @@ class _PostCardState extends ConsumerState<PostCard> {
                         const Divider(height: 1),
                         Padding(
                           padding: EdgeInsets.only(
-                              bottom: MediaQuery.of(context).padding.bottom),
+                            bottom: MediaQuery.of(context).padding.bottom,
+                          ),
                           child: SizedBox(
                             height: kCommentInputRowHeight,
                             child: _CommentInput(
                               onSubmit: (body) async {
-                                final ok = await requireAuth(ref,
-                                    reason: 'comment on posts');
+                                final ok = await requireAuth(
+                                  ref,
+                                  reason: 'comment on posts',
+                                );
                                 if (ok) {
                                   await ref
                                       .read(commentsProvider(post.id).notifier)
@@ -514,14 +549,17 @@ class _PostCardState extends ConsumerState<PostCard> {
                       child: hasPhoto
                           ? Image(
                               image: ref.watch(postImageResolverProvider)(
-                                  post.image!, MediaVariant.postFull),
+                                post.image!,
+                                MediaVariant.postFull,
+                              ),
                               fit: BoxFit.cover,
                               alignment: Alignment.center,
                               width: double.infinity,
                               height: double.infinity,
                               errorBuilder: (context, error, stackTrace) {
                                 debugPrint(
-                                    '[media] post ${post.id} image failed: $error');
+                                  '[media] post ${post.id} image failed: $error',
+                                );
                                 return const SizedBox.shrink();
                               },
                             )
@@ -606,7 +644,8 @@ class _TextContent extends StatelessWidget {
     final style =
         Theme.of(context).textTheme.bodyLarge ?? kContentTextFallbackStyle;
     final bodyWidth = availableWidth - kContentTextPadding.horizontal;
-    final nonBodyHeight = kFloatingChromeClearance +
+    final nonBodyHeight =
+        kFloatingChromeClearance +
         kContentTextPadding.vertical +
         kContentAttributionRowHeight +
         kContentAttributionGap +
@@ -640,7 +679,10 @@ class _TextContent extends StatelessWidget {
                   height: kContentAttributionRowHeight,
                   child: Row(
                     children: [
-                      const CircleAvatar(radius: 12, child: Icon(Icons.person, size: 12)),
+                      const CircleAvatar(
+                        radius: 12,
+                        child: Icon(Icons.person, size: 12),
+                      ),
                       const SizedBox(width: 8),
                       Flexible(
                         child: Text(
@@ -823,14 +865,22 @@ class _ContentActionBar extends ConsumerWidget {
           GestureDetector(
             key: const Key('content-comment-count-tap-area'),
             behavior: HitTestBehavior.opaque,
-            onTap: () =>
-                ref.read(panelDetentRequestProvider.notifier).request(PanelDetent.large),
+            onTap: () => ref
+                .read(panelDetentRequestProvider.notifier)
+                .request(PanelDetent.large),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.comment_outlined, size: 16, color: Colors.white),
+                const Icon(
+                  Icons.comment_outlined,
+                  size: 16,
+                  color: Colors.white,
+                ),
                 const SizedBox(width: 4),
-                Text('$commentCount', style: const TextStyle(color: Colors.white)),
+                Text(
+                  '$commentCount',
+                  style: const TextStyle(color: Colors.white),
+                ),
               ],
             ),
           ),
@@ -854,10 +904,10 @@ class _Header extends StatelessWidget {
   final VoidCallback? onAuthorTap;
 
   IconData get _visibilityIcon => switch (visibility) {
-        post_visibility.Visibility.public => Icons.public,
-        post_visibility.Visibility.friends => Icons.group,
-        post_visibility.Visibility.private => Icons.lock,
-      };
+    post_visibility.Visibility.public => Icons.public,
+    post_visibility.Visibility.friends => Icons.group,
+    post_visibility.Visibility.private => Icons.lock,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -917,8 +967,10 @@ class _TimestampState extends State<_Timestamp> {
       onTap: () => setState(() => _showAbsolute = !_showAbsolute),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-        child: Text(label,
-            style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+        child: Text(
+          label,
+          style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+        ),
       ),
     );
   }
@@ -944,11 +996,18 @@ class _CommentItem extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text(comment.username,
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+              Text(
+                comment.username,
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13,
+                ),
+              ),
               const SizedBox(width: 8),
-              Text(formatRelative(comment.createdAt),
-                  style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+              Text(
+                formatRelative(comment.createdAt),
+                style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+              ),
               const Spacer(),
               if (canDelete) _buildDeleteButton(),
             ],
@@ -961,12 +1020,12 @@ class _CommentItem extends StatelessWidget {
   }
 
   Widget _buildDeleteButton() => IconButton(
-        padding: EdgeInsets.zero,
-        constraints: const BoxConstraints(),
-        iconSize: 16,
-        icon: Icon(Icons.delete_outline, color: Colors.grey[600]),
-        onPressed: onDelete,
-      );
+    padding: EdgeInsets.zero,
+    constraints: const BoxConstraints(),
+    iconSize: 16,
+    icon: Icon(Icons.delete_outline, color: Colors.grey[600]),
+    onPressed: onDelete,
+  );
 }
 
 class _CommentInput extends StatefulWidget {
@@ -1023,10 +1082,7 @@ class _CommentInputState extends State<_CommentInput> {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   ),
                 )
-              : IconButton(
-                  icon: const Icon(Icons.send),
-                  onPressed: _submit,
-                ),
+              : IconButton(icon: const Icon(Icons.send), onPressed: _submit),
         ],
       ),
     );

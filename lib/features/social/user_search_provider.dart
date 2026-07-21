@@ -16,6 +16,6 @@ class UserSearchNotifier extends AsyncNotifier<List<UserCard>> {
 
 final userSearchProvider = AsyncNotifierProvider.autoDispose
     .family<UserSearchNotifier, List<UserCard>, String>(
-  (q) => UserSearchNotifier(q),
-  name: 'userSearch',
-);
+      (q) => UserSearchNotifier(q),
+      name: 'userSearch',
+    );

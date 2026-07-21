@@ -5,7 +5,9 @@ import 'package:geo_social/core/codec/map_payload_decoder.dart';
 import '../../support/codec_fixtures.dart';
 
 void main() {
-  for (final name in listCodecFixtureNames().where((n) => n.startsWith('map_v4_'))) {
+  for (final name in listCodecFixtureNames().where(
+    (n) => n.startsWith('map_v4_'),
+  )) {
     test('decodeMap matches golden fixture $name', () {
       final fixture = loadCodecFixture(name);
       final payload = decodeMap(fixture.bytes);

@@ -123,7 +123,8 @@ class _SelfProfileView extends ConsumerWidget {
                       message: 'Recently Deleted',
                       child: IconButton(
                         icon: const Icon(Icons.delete_outline),
-                        onPressed: () => stack.push(const RecentlyDeletedEntry()),
+                        onPressed: () =>
+                            stack.push(const RecentlyDeletedEntry()),
                       ),
                     ),
                     Tooltip(
@@ -167,10 +168,7 @@ class _SelfProfileView extends ConsumerWidget {
 // ── Other user profile ────────────────────────────────────────────────────────
 
 class _OtherProfileView extends ConsumerWidget {
-  const _OtherProfileView({
-    required this.userId,
-    this.scrollController,
-  });
+  const _OtherProfileView({required this.userId, this.scrollController});
 
   final String userId;
   final ScrollController? scrollController;
@@ -214,12 +212,14 @@ class _OtherProfileView extends ConsumerWidget {
             relationship = Relationship.friends;
           } else if (graph.incoming.any((r) => r.user.id == userId)) {
             relationship = Relationship.requestReceived;
-            incomingRequest =
-                graph.incoming.firstWhere((r) => r.user.id == userId);
+            incomingRequest = graph.incoming.firstWhere(
+              (r) => r.user.id == userId,
+            );
           } else if (graph.outgoing.any((r) => r.user.id == userId)) {
             relationship = Relationship.requestSent;
-            outgoingRequestId =
-                graph.outgoing.firstWhere((r) => r.user.id == userId).requestId;
+            outgoingRequestId = graph.outgoing
+                .firstWhere((r) => r.user.id == userId)
+                .requestId;
           }
         }
 
@@ -247,15 +247,15 @@ class _OtherProfileView extends ConsumerWidget {
             if (posts.isEmpty)
               const SliverFillRemaining(
                 hasScrollBody: false,
-                child: Center(child: Text('Get within 500 m to see their posts')),
+                child: Center(
+                  child: Text('Get within 500 m to see their posts'),
+                ),
               )
             else
               SliverList.builder(
                 itemCount: posts.length,
-                itemBuilder: (_, i) => PostListItem(
-                  post: posts[i],
-                  onTap: () {},
-                ),
+                itemBuilder: (_, i) =>
+                    PostListItem(post: posts[i], onTap: () {}),
               ),
           ],
         );
@@ -267,11 +267,7 @@ class _OtherProfileView extends ConsumerWidget {
 // ── Shared sub-widgets ────────────────────────────────────────────────────────
 
 class _IdentityHeader extends StatelessWidget {
-  const _IdentityHeader({
-    required this.name,
-    required this.username,
-    this.bio,
-  });
+  const _IdentityHeader({required this.name, required this.username, this.bio});
 
   final String name;
   final String username;
@@ -294,14 +290,12 @@ class _IdentityHeader extends StatelessWidget {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(name,
-                      style: Theme.of(context).textTheme.titleLarge),
+                  Text(name, style: Theme.of(context).textTheme.titleLarge),
                   Text(
                     '@$username',
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodyMedium
-                        ?.copyWith(color: Colors.grey[600]),
+                    style: Theme.of(
+                      context,
+                    ).textTheme.bodyMedium?.copyWith(color: Colors.grey[600]),
                   ),
                 ],
               ),
@@ -338,65 +332,65 @@ class _FriendActionBar extends ConsumerWidget {
 
     final buttons = switch (relationship) {
       Relationship.none => [
-          Tooltip(
-            message: 'Add friend',
-            child: IconButton(
-              icon: const Icon(Icons.person_add_outlined),
-              onPressed: () async {
-                final ok = await requireAuth(ref, reason: 'add friends');
-                if (ok) {
-                  notifier.sendRequest(UserCard(id: userId, username: username));
-                }
-              },
-            ),
+        Tooltip(
+          message: 'Add friend',
+          child: IconButton(
+            icon: const Icon(Icons.person_add_outlined),
+            onPressed: () async {
+              final ok = await requireAuth(ref, reason: 'add friends');
+              if (ok) {
+                notifier.sendRequest(UserCard(id: userId, username: username));
+              }
+            },
           ),
-        ],
+        ),
+      ],
       Relationship.requestSent => [
-          Tooltip(
-            message: 'Cancel request',
-            child: IconButton(
-              icon: const Icon(Icons.cancel_outlined),
-              onPressed: outgoingRequestId != null
-                  ? () => notifier.cancelRequest(outgoingRequestId!)
-                  : null,
-            ),
+        Tooltip(
+          message: 'Cancel request',
+          child: IconButton(
+            icon: const Icon(Icons.cancel_outlined),
+            onPressed: outgoingRequestId != null
+                ? () => notifier.cancelRequest(outgoingRequestId!)
+                : null,
           ),
-        ],
+        ),
+      ],
       Relationship.requestReceived => [
-          Tooltip(
-            message: 'Accept',
-            child: IconButton(
-              icon: const Icon(Icons.check_circle_outline),
-              onPressed: incomingRequest != null
-                  ? () async {
-                      final ok = await requireAuth(ref, reason: 'add friends');
-                      if (ok) notifier.acceptRequest(incomingRequest!);
-                    }
-                  : null,
-            ),
+        Tooltip(
+          message: 'Accept',
+          child: IconButton(
+            icon: const Icon(Icons.check_circle_outline),
+            onPressed: incomingRequest != null
+                ? () async {
+                    final ok = await requireAuth(ref, reason: 'add friends');
+                    if (ok) notifier.acceptRequest(incomingRequest!);
+                  }
+                : null,
           ),
-          Tooltip(
-            message: 'Decline',
-            child: IconButton(
-              icon: const Icon(Icons.cancel_outlined),
-              onPressed: incomingRequest != null
-                  ? () => notifier.declineRequest(incomingRequest!.requestId)
-                  : null,
-            ),
+        ),
+        Tooltip(
+          message: 'Decline',
+          child: IconButton(
+            icon: const Icon(Icons.cancel_outlined),
+            onPressed: incomingRequest != null
+                ? () => notifier.declineRequest(incomingRequest!.requestId)
+                : null,
           ),
-        ],
+        ),
+      ],
       Relationship.friends => [
-          Tooltip(
-            message: 'Remove friend',
-            child: IconButton(
-              icon: const Icon(Icons.person_remove_outlined),
-              onPressed: () async {
-                final ok = await requireAuth(ref, reason: 'add friends');
-                if (ok) notifier.removeFriend(userId);
-              },
-            ),
+        Tooltip(
+          message: 'Remove friend',
+          child: IconButton(
+            icon: const Icon(Icons.person_remove_outlined),
+            onPressed: () async {
+              final ok = await requireAuth(ref, reason: 'add friends');
+              if (ok) notifier.removeFriend(userId);
+            },
           ),
-        ],
+        ),
+      ],
     };
 
     return Padding(

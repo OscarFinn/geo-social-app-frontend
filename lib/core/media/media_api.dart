@@ -15,30 +15,30 @@ Future<({String uploadUrl, String key})> requestUploadUrl({
   required String contentType,
   required int contentLength,
 }) async {
-  final response = await dio.post('/media/upload-url', data: {
-    'kind': kind,
-    'content_type': contentType,
-    'content_length': contentLength,
-  });
-  final json = response.data as Map<String, dynamic>;
-  return (
-    uploadUrl: json['upload_url'] as String,
-    key: json['key'] as String,
+  final response = await dio.post(
+    '/media/upload-url',
+    data: {
+      'kind': kind,
+      'content_type': contentType,
+      'content_length': contentLength,
+    },
   );
+  final json = response.data as Map<String, dynamic>;
+  return (uploadUrl: json['upload_url'] as String, key: json['key'] as String);
 }
 
 /// PUTs [bytes] to a presigned R2 [uploadUrl].
 Future<void> putBytes(
-    String uploadUrl, Uint8List bytes, String contentType) async {
+  String uploadUrl,
+  Uint8List bytes,
+  String contentType,
+) async {
   final client = Dio();
   await client.put(
     uploadUrl,
     data: Stream.fromIterable([bytes]),
     options: Options(
-      headers: {
-        'Content-Type': contentType,
-        'Content-Length': bytes.length,
-      },
+      headers: {'Content-Type': contentType, 'Content-Length': bytes.length},
       // Presigned URL doesn't use the app's auth headers.
       extra: {'skipAuth': true},
     ),

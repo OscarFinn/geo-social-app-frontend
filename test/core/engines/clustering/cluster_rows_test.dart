@@ -21,16 +21,8 @@ final double _mPerDegLng = _mPerDegLat * cos(_baseLat * pi / 180);
 /// not just structural invariants.
 NearPointColumns _threePointFixture() => NearPointColumns(
   ids: const ['a', 'b', 'c'],
-  lats: Float64List.fromList([
-    _baseLat,
-    _baseLat,
-    _baseLat + 20 / _mPerDegLat,
-  ]),
-  lngs: Float64List.fromList([
-    _baseLng,
-    _baseLng + 20 / _mPerDegLng,
-    _baseLng,
-  ]),
+  lats: Float64List.fromList([_baseLat, _baseLat, _baseLat + 20 / _mPerDegLat]),
+  lngs: Float64List.fromList([_baseLng, _baseLng + 20 / _mPerDegLng, _baseLng]),
   scores: Int32List.fromList([10, 1, 1]),
   publishedAtTimestamps: Int64List.fromList([0, 0, 0]),
   flags: Uint8List(3),
@@ -170,66 +162,63 @@ void main() {
   });
 
   group('materializeClusters — exact output', () {
-    test(
-      'reproduces seed-first member order, offsets, and spread; the '
-      "hull-derived centroid survives even though 3 members can't clear "
-      'the hull vertex gate',
-      () {
-        final points = _threePointFixture();
-        final index = buildClusterIndex(points, _baseLat, _baseLng);
-        final order = buildRankOrder(points, ClusterSort.score);
-        final rows = greedyClusterRows(
-          index: index,
-          rankOrder: order,
-          radiusMetres: 50,
-          minHullCornerAreaFraction: 0.05,
-          minHullAspect: 0.3,
-          minHullExtentFraction: 0.15,
-          maxHullInflation: 2.0,
-        );
+    test('reproduces seed-first member order, offsets, and spread; the '
+        "hull-derived centroid survives even though 3 members can't clear "
+        'the hull vertex gate', () {
+      final points = _threePointFixture();
+      final index = buildClusterIndex(points, _baseLat, _baseLng);
+      final order = buildRankOrder(points, ClusterSort.score);
+      final rows = greedyClusterRows(
+        index: index,
+        rankOrder: order,
+        radiusMetres: 50,
+        minHullCornerAreaFraction: 0.05,
+        minHullAspect: 0.3,
+        minHullExtentFraction: 0.15,
+        maxHullInflation: 2.0,
+      );
 
-        expect(rows.seedRows, [0]);
-        expect(rows.memberRows, [0, 1, 2]);
-        expect(rows.memberOffsets, [0, 3]);
-        expect(rows.spreads.single, closeTo(20, 1e-6));
+      expect(rows.seedRows, [0]);
+      expect(rows.memberRows, [0, 1, 2]);
+      expect(rows.memberOffsets, [0, 3]);
+      expect(rows.spreads.single, closeTo(20, 1e-6));
 
-        final clusters = materializeClusters(points, rows, 50);
-        expect(clusters, hasLength(1));
-        expect(clusters.single.seed.id, 'a');
-        expect(clusters.single.count, 3);
-        expect(clusters.single.radiusMetres, 50);
-        expect(clusters.single.memberIds, ['a', 'b', 'c']);
-        // The cluster's own real spatial size — 'c' sits exactly 20m from
-        // seed 'a', the farthest member — distinct from radiusMetres (the
-        // 50m absorption radius it was built at, not the footprint it
-        // covers).
-        expect(clusters.single.spread, closeTo(20, 1e-6));
+      final clusters = materializeClusters(points, rows, 50);
+      expect(clusters, hasLength(1));
+      expect(clusters.single.seed.id, 'a');
+      expect(clusters.single.count, 3);
+      expect(clusters.single.radiusMetres, 50);
+      expect(clusters.single.memberIds, ['a', 'b', 'c']);
+      // The cluster's own real spatial size — 'c' sits exactly 20m from
+      // seed 'a', the farthest member — distinct from radiusMetres (the
+      // 50m absorption radius it was built at, not the footprint it
+      // covers).
+      expect(clusters.single.spread, closeTo(20, 1e-6));
 
-        // a/b/c's convex hull is the full non-collinear triangle — but the
-        // vertex gate requires >= 4 vertices, which a 3-member cell can
-        // never produce, so no hull is emitted.
-        expect(rows.hullOffsets, [0, 0]);
-        expect(clusters.single.hull, isEmpty);
-        expect(clusters.single.hullScale, 1.0);
+      // a/b/c's convex hull is the full non-collinear triangle — but the
+      // vertex gate requires >= 4 vertices, which a 3-member cell can
+      // never produce, so no hull is emitted.
+      expect(rows.hullOffsets, [0, 0]);
+      expect(clusters.single.hull, isEmpty);
+      expect(clusters.single.hullScale, 1.0);
 
-        // The label still anchors to the triangle's own area centroid, not
-        // the plain member mean — centroid choice doesn't depend on
-        // whether the hull cleared the gate.
-        final proj = LocalProjection(_baseLat, _baseLng);
-        final triangleMetres = [
-          proj.project(points.lats[0], points.lngs[0]),
-          proj.project(points.lats[1], points.lngs[1]),
-          proj.project(points.lats[2], points.lngs[2]),
-        ];
-        final expectedCentroid = polygonCentroid(convexHull(triangleMetres));
-        final centroidMetres = proj.project(
-          clusters.single.centroid.lat,
-          clusters.single.centroid.lng,
-        );
-        expect(centroidMetres.x, closeTo(expectedCentroid.x, 1e-6));
-        expect(centroidMetres.y, closeTo(expectedCentroid.y, 1e-6));
-      },
-    );
+      // The label still anchors to the triangle's own area centroid, not
+      // the plain member mean — centroid choice doesn't depend on
+      // whether the hull cleared the gate.
+      final proj = LocalProjection(_baseLat, _baseLng);
+      final triangleMetres = [
+        proj.project(points.lats[0], points.lngs[0]),
+        proj.project(points.lats[1], points.lngs[1]),
+        proj.project(points.lats[2], points.lngs[2]),
+      ];
+      final expectedCentroid = polygonCentroid(convexHull(triangleMetres));
+      final centroidMetres = proj.project(
+        clusters.single.centroid.lat,
+        clusters.single.centroid.lng,
+      );
+      expect(centroidMetres.x, closeTo(expectedCentroid.x, 1e-6));
+      expect(centroidMetres.y, closeTo(expectedCentroid.y, 1e-6));
+    });
 
     test("multiple clusters keep each other's slices independent", () {
       final points = _twoClusterFixture();

@@ -8,7 +8,9 @@ import 'package:geo_social/core/models/visibility.dart';
 /// Builds a one-row-per-call [NearPointColumns] test fixture; [flags]
 /// defaults to public/not-friend/not-own/text-only (all-zero bits).
 NearPointColumns _columns(
-  List<({String id, double lat, double lng, int score, int publishedAt, int flags})>
+  List<
+    ({String id, double lat, double lng, int score, int publishedAt, int flags})
+  >
   rows,
 ) {
   final n = rows.length;
@@ -81,18 +83,21 @@ void main() {
   });
 
   group('NearPointColumns.filterWhere', () {
-    test('keeps only rows for which the predicate is true, preserving order', () {
-      final cols = _columns([
-        _row(id: 'a', score: 1),
-        _row(id: 'b', score: 2),
-        _row(id: 'c', score: 3),
-      ]);
+    test(
+      'keeps only rows for which the predicate is true, preserving order',
+      () {
+        final cols = _columns([
+          _row(id: 'a', score: 1),
+          _row(id: 'b', score: 2),
+          _row(id: 'c', score: 3),
+        ]);
 
-      final kept = cols.filterWhere((i) => cols.scores[i] != 2);
+        final kept = cols.filterWhere((i) => cols.scores[i] != 2);
 
-      expect(kept.ids, ['a', 'c']);
-      expect(kept.scores, [1, 3]);
-    });
+        expect(kept.ids, ['a', 'c']);
+        expect(kept.scores, [1, 3]);
+      },
+    );
 
     test('returns the same instance when every row is kept', () {
       final cols = _columns([_row(id: 'a'), _row(id: 'b')]);
@@ -114,11 +119,7 @@ void main() {
 
   group('NearPointColumns.removeIds', () {
     test('drops rows whose id is in the given set', () {
-      final cols = _columns([
-        _row(id: 'a'),
-        _row(id: 'b'),
-        _row(id: 'c'),
-      ]);
+      final cols = _columns([_row(id: 'a'), _row(id: 'b'), _row(id: 'c')]);
 
       final result = cols.removeIds({'b'});
 
@@ -144,10 +145,7 @@ void main() {
 
   group('NearPointColumns.upsertAll', () {
     test('replaces an existing id in place and appends a new one', () {
-      final cols = _columns([
-        _row(id: 'a', score: 1),
-        _row(id: 'b', score: 2),
-      ]);
+      final cols = _columns([_row(id: 'a', score: 1), _row(id: 'b', score: 2)]);
       final incoming = _columns([
         _row(id: 'a', score: 99), // replaces
         _row(id: 'c', score: 3), // appended

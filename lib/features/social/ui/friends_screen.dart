@@ -21,9 +21,8 @@ class FriendsScreen extends ConsumerWidget {
       title: 'Friends',
       trailing: IconButton(
         icon: const Icon(Icons.person_search),
-        onPressed: () => ref
-            .read(panelStackProvider.notifier)
-            .push(const UserSearchEntry()),
+        onPressed: () =>
+            ref.read(panelStackProvider.notifier).push(const UserSearchEntry()),
       ),
       slivers: [
         ...graphAsync.when(
@@ -67,10 +66,7 @@ class FriendsScreen extends ConsumerWidget {
 // ── Requests section ──────────────────────────────────────────────────────────
 
 class _RequestsSection extends StatelessWidget {
-  const _RequestsSection({
-    required this.incoming,
-    required this.outgoing,
-  });
+  const _RequestsSection({required this.incoming, required this.outgoing});
 
   final List<FriendRequestView> incoming;
   final List<FriendRequestView> outgoing;
@@ -100,15 +96,14 @@ class _SectionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-        child: Text(
-          text.toUpperCase(),
-          style: Theme.of(context)
-              .textTheme
-              .labelSmall
-              ?.copyWith(letterSpacing: 1.2),
-        ),
-      );
+    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+    child: Text(
+      text.toUpperCase(),
+      style: Theme.of(
+        context,
+      ).textTheme.labelSmall?.copyWith(letterSpacing: 1.2),
+    ),
+  );
 }
 
 class _IncomingRequestTile extends ConsumerWidget {

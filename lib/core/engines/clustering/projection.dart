@@ -10,7 +10,7 @@ import 'dart:typed_data';
 /// to centimetres across the 500 m readable disc, which is all we cluster over.
 class LocalProjection {
   LocalProjection(this.centerLat, this.centerLng)
-      : _cosLat = cos(centerLat * pi / 180);
+    : _cosLat = cos(centerLat * pi / 180);
 
   final double centerLat;
   final double centerLng;
@@ -33,13 +33,14 @@ class LocalProjection {
   /// a whole point column into a shared coordinate buffer
   /// (`buildClusterIndexXY`) allocates nothing per point.
   void projectInto(double lat, double lng, Float64List out, int offset) {
-    out[offset] = (lng - centerLng) * _kDegToRad * _kEarthRadiusMetres * _cosLat;
+    out[offset] =
+        (lng - centerLng) * _kDegToRad * _kEarthRadiusMetres * _cosLat;
     out[offset + 1] = (lat - centerLat) * _kDegToRad * _kEarthRadiusMetres;
   }
 
   /// Inverse of [project]: metres east ([x]) / north ([y]) back to lat/lng.
   ({double lat, double lng}) unproject(double x, double y) => (
-        lat: centerLat + y / (_kDegToRad * _kEarthRadiusMetres),
-        lng: centerLng + x / (_kDegToRad * _kEarthRadiusMetres * _cosLat),
-      );
+    lat: centerLat + y / (_kDegToRad * _kEarthRadiusMetres),
+    lng: centerLng + x / (_kDegToRad * _kEarthRadiusMetres * _cosLat),
+  );
 }

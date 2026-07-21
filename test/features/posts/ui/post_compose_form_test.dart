@@ -18,27 +18,26 @@ Future<void> _pump(
   Future<void> Function()? onCapturePhoto,
   bool hasPhoto = false,
   VoidCallback? onRemovePhoto,
-}) =>
-    tester.pumpWidget(
-      ProviderScope(
-        child: MaterialApp(
-          home: Scaffold(
-            body: PostComposeForm(
-              media: const SizedBox(key: _mediaKey, height: 80),
-              initialBody: initialBody,
-              initialVisibility: initialVisibility,
-              onSaveDraft: onSaveDraft ?? (_, _) {},
-              onPublish: onPublish ?? (_, _) {},
-              onDiscard: onDiscard ?? () {},
-              isSubmitting: isSubmitting,
-              onCapturePhoto: onCapturePhoto,
-              hasPhoto: hasPhoto,
-              onRemovePhoto: onRemovePhoto,
-            ),
-          ),
+}) => tester.pumpWidget(
+  ProviderScope(
+    child: MaterialApp(
+      home: Scaffold(
+        body: PostComposeForm(
+          media: const SizedBox(key: _mediaKey, height: 80),
+          initialBody: initialBody,
+          initialVisibility: initialVisibility,
+          onSaveDraft: onSaveDraft ?? (_, _) {},
+          onPublish: onPublish ?? (_, _) {},
+          onDiscard: onDiscard ?? () {},
+          isSubmitting: isSubmitting,
+          onCapturePhoto: onCapturePhoto,
+          hasPhoto: hasPhoto,
+          onRemovePhoto: onRemovePhoto,
         ),
       ),
-    );
+    ),
+  ),
+);
 
 void main() {
   group('PostComposeForm', () {
@@ -47,13 +46,16 @@ void main() {
       expect(find.byKey(_mediaKey), findsOneWidget);
     });
 
-    testWidgets('renders body field, visibility selector, Save draft and Publish', (tester) async {
-      await _pump(tester);
-      expect(find.byType(TextField), findsOneWidget);
-      expect(find.byType(VisibilitySelector), findsOneWidget);
-      expect(find.text('Save draft'), findsOneWidget);
-      expect(find.text('Publish'), findsOneWidget);
-    });
+    testWidgets(
+      'renders body field, visibility selector, Save draft and Publish',
+      (tester) async {
+        await _pump(tester);
+        expect(find.byType(TextField), findsOneWidget);
+        expect(find.byType(VisibilitySelector), findsOneWidget);
+        expect(find.text('Save draft'), findsOneWidget);
+        expect(find.text('Publish'), findsOneWidget);
+      },
+    );
 
     testWidgets('seeds initial body in the text field', (tester) async {
       await _pump(tester, initialBody: 'Existing text');
@@ -62,34 +64,43 @@ void main() {
 
     testWidgets('seeds initial visibility in the selector', (tester) async {
       await _pump(tester, initialVisibility: Visibility.friends);
-      final selector = tester.widget<VisibilitySelector>(find.byType(VisibilitySelector));
+      final selector = tester.widget<VisibilitySelector>(
+        find.byType(VisibilitySelector),
+      );
       expect(selector.value, Visibility.friends);
     });
 
     testWidgets('Publish is disabled when body is empty', (tester) async {
       await _pump(tester);
-      final button = tester.widget<ElevatedButton>(find.widgetWithText(ElevatedButton, 'Publish'));
+      final button = tester.widget<ElevatedButton>(
+        find.widgetWithText(ElevatedButton, 'Publish'),
+      );
       expect(button.onPressed, isNull);
     });
 
-    testWidgets('Publish is enabled when body is non-empty and fires onPublish', (tester) async {
-      String? capturedBody;
-      Visibility? capturedVis;
-      await _pump(
-        tester,
-        onPublish: (body, vis) {
-          capturedBody = body;
-          capturedVis = vis;
-        },
-      );
-      await tester.enterText(find.byType(TextField), 'Hello world');
-      await tester.pump();
-      await tester.tap(find.widgetWithText(ElevatedButton, 'Publish'));
-      expect(capturedBody, 'Hello world');
-      expect(capturedVis, Visibility.public);
-    });
+    testWidgets(
+      'Publish is enabled when body is non-empty and fires onPublish',
+      (tester) async {
+        String? capturedBody;
+        Visibility? capturedVis;
+        await _pump(
+          tester,
+          onPublish: (body, vis) {
+            capturedBody = body;
+            capturedVis = vis;
+          },
+        );
+        await tester.enterText(find.byType(TextField), 'Hello world');
+        await tester.pump();
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Publish'));
+        expect(capturedBody, 'Hello world');
+        expect(capturedVis, Visibility.public);
+      },
+    );
 
-    testWidgets('Save draft is always enabled and fires onSaveDraft', (tester) async {
+    testWidgets('Save draft is always enabled and fires onSaveDraft', (
+      tester,
+    ) async {
       String? capturedBody;
       Visibility? capturedVis;
       await _pump(
@@ -109,8 +120,12 @@ void main() {
       await tester.enterText(find.byType(TextField), 'Hello');
       await tester.pump();
 
-      final draftBtn = tester.widget<TextButton>(find.widgetWithText(TextButton, 'Save draft'));
-      final publishBtn = tester.widgetList<ElevatedButton>(find.byType(ElevatedButton)).first;
+      final draftBtn = tester.widget<TextButton>(
+        find.widgetWithText(TextButton, 'Save draft'),
+      );
+      final publishBtn = tester
+          .widgetList<ElevatedButton>(find.byType(ElevatedButton))
+          .first;
       expect(draftBtn.onPressed, isNull);
       expect(publishBtn.onPressed, isNull);
     });
@@ -126,7 +141,9 @@ void main() {
 
     // ── Discard guard ──────────────────────────────────────────────────────────
 
-    testWidgets('close with no changes calls onDiscard directly', (tester) async {
+    testWidgets('close with no changes calls onDiscard directly', (
+      tester,
+    ) async {
       var discarded = false;
       await _pump(tester, onDiscard: () => discarded = true);
 
@@ -150,7 +167,9 @@ void main() {
       expect(find.byType(AlertDialog), findsOneWidget);
     });
 
-    testWidgets('close after visibility change shows confirm dialog', (tester) async {
+    testWidgets('close after visibility change shows confirm dialog', (
+      tester,
+    ) async {
       var discarded = false;
       await _pump(tester, onDiscard: () => discarded = true);
 
@@ -180,24 +199,33 @@ void main() {
       expect(discarded, isTrue);
     });
 
-    testWidgets('cancelling discard keeps dialog closed without calling onDiscard', (tester) async {
+    testWidgets(
+      'cancelling discard keeps dialog closed without calling onDiscard',
+      (tester) async {
+        var discarded = false;
+        await _pump(tester, onDiscard: () => discarded = true);
+
+        await tester.enterText(find.byType(TextField), 'Something');
+        await tester.pump();
+        await tester.tap(find.byIcon(Icons.close));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+
+        expect(discarded, isFalse);
+        expect(find.byType(AlertDialog), findsNothing);
+      },
+    );
+
+    testWidgets('close with body matching initialBody calls onDiscard directly', (
+      tester,
+    ) async {
       var discarded = false;
-      await _pump(tester, onDiscard: () => discarded = true);
-
-      await tester.enterText(find.byType(TextField), 'Something');
-      await tester.pump();
-      await tester.tap(find.byIcon(Icons.close));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Cancel'));
-      await tester.pumpAndSettle();
-
-      expect(discarded, isFalse);
-      expect(find.byType(AlertDialog), findsNothing);
-    });
-
-    testWidgets('close with body matching initialBody calls onDiscard directly', (tester) async {
-      var discarded = false;
-      await _pump(tester, initialBody: 'Hello', onDiscard: () => discarded = true);
+      await _pump(
+        tester,
+        initialBody: 'Hello',
+        onDiscard: () => discarded = true,
+      );
 
       // The body already matches initialBody — no change — should close directly.
       await tester.tap(find.byIcon(Icons.close));
@@ -208,46 +236,59 @@ void main() {
 
     // ── Photo controls ─────────────────────────────────────────────────────────
 
-    testWidgets('shows Add photo button when onCapturePhoto provided and hasPhoto is false',
-        (tester) async {
-      await _pump(tester, onCapturePhoto: () async {});
-      expect(find.text('Add photo'), findsOneWidget);
-      expect(find.text('Retake'), findsNothing);
-      expect(find.text('Remove photo'), findsNothing);
-    });
+    testWidgets(
+      'shows Add photo button when onCapturePhoto provided and hasPhoto is false',
+      (tester) async {
+        await _pump(tester, onCapturePhoto: () async {});
+        expect(find.text('Add photo'), findsOneWidget);
+        expect(find.text('Retake'), findsNothing);
+        expect(find.text('Remove photo'), findsNothing);
+      },
+    );
 
-    testWidgets('shows Retake and Remove photo buttons when onCapturePhoto provided and hasPhoto is true',
-        (tester) async {
-      await _pump(
-        tester,
-        onCapturePhoto: () async {},
-        hasPhoto: true,
-        onRemovePhoto: () {},
-      );
-      expect(find.text('Retake'), findsOneWidget);
-      expect(find.text('Remove photo'), findsOneWidget);
-      expect(find.text('Add photo'), findsNothing);
-    });
+    testWidgets(
+      'shows Retake and Remove photo buttons when onCapturePhoto provided and hasPhoto is true',
+      (tester) async {
+        await _pump(
+          tester,
+          onCapturePhoto: () async {},
+          hasPhoto: true,
+          onRemovePhoto: () {},
+        );
+        expect(find.text('Retake'), findsOneWidget);
+        expect(find.text('Remove photo'), findsOneWidget);
+        expect(find.text('Add photo'), findsNothing);
+      },
+    );
 
-    testWidgets('shows only Remove photo when onCapturePhoto is null and onRemovePhoto provided',
-        (tester) async {
-      await _pump(tester, onRemovePhoto: () {});
-      expect(find.text('Remove photo'), findsOneWidget);
-      expect(find.text('Add photo'), findsNothing);
-      expect(find.text('Retake'), findsNothing);
-    });
+    testWidgets(
+      'shows only Remove photo when onCapturePhoto is null and onRemovePhoto provided',
+      (tester) async {
+        await _pump(tester, onRemovePhoto: () {});
+        expect(find.text('Remove photo'), findsOneWidget);
+        expect(find.text('Add photo'), findsNothing);
+        expect(find.text('Retake'), findsNothing);
+      },
+    );
 
-    testWidgets('no photo controls shown when both onCapturePhoto and onRemovePhoto are null',
-        (tester) async {
-      await _pump(tester);
-      expect(find.text('Add photo'), findsNothing);
-      expect(find.text('Retake'), findsNothing);
-      expect(find.text('Remove photo'), findsNothing);
-    });
+    testWidgets(
+      'no photo controls shown when both onCapturePhoto and onRemovePhoto are null',
+      (tester) async {
+        await _pump(tester);
+        expect(find.text('Add photo'), findsNothing);
+        expect(find.text('Retake'), findsNothing);
+        expect(find.text('Remove photo'), findsNothing);
+      },
+    );
 
     testWidgets('tapping Add photo calls onCapturePhoto', (tester) async {
       var called = false;
-      await _pump(tester, onCapturePhoto: () async { called = true; });
+      await _pump(
+        tester,
+        onCapturePhoto: () async {
+          called = true;
+        },
+      );
       await tester.tap(find.text('Add photo'));
       await tester.pump();
       expect(called, isTrue);
@@ -257,7 +298,9 @@ void main() {
       var called = false;
       await _pump(
         tester,
-        onCapturePhoto: () async { called = true; },
+        onCapturePhoto: () async {
+          called = true;
+        },
         hasPhoto: true,
         onRemovePhoto: () {},
       );
@@ -272,30 +315,34 @@ void main() {
         tester,
         onCapturePhoto: () async {},
         hasPhoto: true,
-        onRemovePhoto: () { called = true; },
+        onRemovePhoto: () {
+          called = true;
+        },
       );
       await tester.tap(find.text('Remove photo'));
       await tester.pump();
       expect(called, isTrue);
     });
 
-    testWidgets('attaching a photo (hasPhoto flips to true) triggers discard dialog on close',
-        (tester) async {
-      var discarded = false;
-      // initialHasPhoto defaults to false; hasPhoto: true simulates a photo
-      // being captured after the form opened — the baseline differs, so the
-      // discard guard must fire.
-      await _pump(
-        tester,
-        onCapturePhoto: () async {},
-        hasPhoto: true,
-        onRemovePhoto: () {},
-        onDiscard: () => discarded = true,
-      );
-      await tester.tap(find.byIcon(Icons.close));
-      await tester.pumpAndSettle();
-      expect(find.byType(AlertDialog), findsOneWidget);
-      expect(discarded, isFalse);
-    });
+    testWidgets(
+      'attaching a photo (hasPhoto flips to true) triggers discard dialog on close',
+      (tester) async {
+        var discarded = false;
+        // initialHasPhoto defaults to false; hasPhoto: true simulates a photo
+        // being captured after the form opened — the baseline differs, so the
+        // discard guard must fire.
+        await _pump(
+          tester,
+          onCapturePhoto: () async {},
+          hasPhoto: true,
+          onRemovePhoto: () {},
+          onDiscard: () => discarded = true,
+        );
+        await tester.tap(find.byIcon(Icons.close));
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsOneWidget);
+        expect(discarded, isFalse);
+      },
+    );
   });
 }

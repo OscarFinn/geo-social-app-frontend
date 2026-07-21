@@ -20,20 +20,19 @@ Post _post({
   double lng = -0.1,
   Visibility visibility = Visibility.public,
   SignedMedia? image,
-}) =>
-    Post(
-      id: id,
-      userId: 'u1',
-      username: 'alice',
-      body: body,
-      lat: lat,
-      lng: lng,
-      postType: image != null ? PostType.camera : PostType.textOnly,
-      visibility: visibility,
-      pinnedAt: DateTime(2024, 1, 1),
-      isFriend: false,
-      image: image,
-    );
+}) => Post(
+  id: id,
+  userId: 'u1',
+  username: 'alice',
+  body: body,
+  lat: lat,
+  lng: lng,
+  postType: image != null ? PostType.camera : PostType.textOnly,
+  visibility: visibility,
+  pinnedAt: DateTime(2024, 1, 1),
+  isFriend: false,
+  image: image,
+);
 
 class _FakeDraftsApi implements DraftsApi {
   @override
@@ -53,31 +52,44 @@ ProviderContainer _setup({
   RequestUploadUrlFn? requestUrlFn,
   PutBytesFn? putBytesFn,
 }) {
-  final c = ProviderContainer(overrides: [
-    createPostFnProvider.overrideWithValue(
-      createFn ??
-          ({required body, required lat, required lng, required visibility, required publish, postType = PostType.textOnly, imageKey}) async =>
-              'new-id',
-    ),
-    editPostFnProvider.overrideWithValue(
-      editFn ?? (id, {body, visibility}) async {},
-    ),
-    publishPostFnProvider.overrideWithValue(
-      pubFn ?? (id) async => id,
-    ),
-    resizeImageProvider.overrideWithValue(
-      resizeFn ?? (_) async => Uint8List(0),
-    ),
-    requestUploadUrlProvider.overrideWithValue(
-      requestUrlFn ??
-          ({required kind, required contentType, required contentLength}) async =>
-              (uploadUrl: 'https://r2.example.com/upload', key: 'posts/key.webp'),
-    ),
-    putBytesProvider.overrideWithValue(
-      putBytesFn ?? (url, bytes, contentType) async {},
-    ),
-    draftsApiProvider.overrideWith((ref) => _FakeDraftsApi()),
-  ]);
+  final c = ProviderContainer(
+    overrides: [
+      createPostFnProvider.overrideWithValue(
+        createFn ??
+            ({
+              required body,
+              required lat,
+              required lng,
+              required visibility,
+              required publish,
+              postType = PostType.textOnly,
+              imageKey,
+            }) async => 'new-id',
+      ),
+      editPostFnProvider.overrideWithValue(
+        editFn ?? (id, {body, visibility}) async {},
+      ),
+      publishPostFnProvider.overrideWithValue(pubFn ?? (id) async => id),
+      resizeImageProvider.overrideWithValue(
+        resizeFn ?? (_) async => Uint8List(0),
+      ),
+      requestUploadUrlProvider.overrideWithValue(
+        requestUrlFn ??
+            ({
+              required kind,
+              required contentType,
+              required contentLength,
+            }) async => (
+              uploadUrl: 'https://r2.example.com/upload',
+              key: 'posts/key.webp',
+            ),
+      ),
+      putBytesProvider.overrideWithValue(
+        putBytesFn ?? (url, bytes, contentType) async {},
+      ),
+      draftsApiProvider.overrideWith((ref) => _FakeDraftsApi()),
+    ],
+  );
   addTearDown(c.dispose);
   return c;
 }
@@ -142,7 +154,12 @@ void main() {
 
   group('beginEdit', () {
     test('seeds state from the draft post', () {
-      final draft = _post(body: 'draft', lat: 51.6, lng: -0.2, visibility: Visibility.private);
+      final draft = _post(
+        body: 'draft',
+        lat: 51.6,
+        lng: -0.2,
+        visibility: Visibility.private,
+      );
       final c = _setup();
       c.read(createPostProvider.notifier).beginEdit(draft);
       final s = c.read(createPostProvider);
@@ -236,44 +253,65 @@ void main() {
   });
 
   group('saveDraft — fresh create', () {
-    test('calls createPostFn with publish:false and correct args, then clears', () async {
-      Map<String, dynamic>? captured;
-      final c = _setup(
-        createFn: ({required body, required lat, required lng, required visibility, required publish, postType = PostType.textOnly, imageKey}) async {
-          captured = {
-            'body': body,
-            'lat': lat,
-            'lng': lng,
-            'visibility': visibility,
-            'publish': publish,
-          };
-          return 'new-id';
-        },
-      );
-      final n = c.read(createPostProvider.notifier);
-      n.beginCreate();
-      n.commitPin(51.5, -0.1);
-      n.setBody('my post');
-      n.setVisibility(Visibility.private);
-      await n.saveDraft();
+    test(
+      'calls createPostFn with publish:false and correct args, then clears',
+      () async {
+        Map<String, dynamic>? captured;
+        final c = _setup(
+          createFn:
+              ({
+                required body,
+                required lat,
+                required lng,
+                required visibility,
+                required publish,
+                postType = PostType.textOnly,
+                imageKey,
+              }) async {
+                captured = {
+                  'body': body,
+                  'lat': lat,
+                  'lng': lng,
+                  'visibility': visibility,
+                  'publish': publish,
+                };
+                return 'new-id';
+              },
+        );
+        final n = c.read(createPostProvider.notifier);
+        n.beginCreate();
+        n.commitPin(51.5, -0.1);
+        n.setBody('my post');
+        n.setVisibility(Visibility.private);
+        await n.saveDraft();
 
-      expect(captured, isNotNull);
-      expect(captured!['body'], 'my post');
-      expect(captured!['lat'], 51.5);
-      expect(captured!['lng'], -0.1);
-      expect(captured!['visibility'], Visibility.private);
-      expect(captured!['publish'], false);
-      // State is cleared after success.
-      expect(c.read(createPostProvider).active, false);
-    });
+        expect(captured, isNotNull);
+        expect(captured!['body'], 'my post');
+        expect(captured!['lat'], 51.5);
+        expect(captured!['lng'], -0.1);
+        expect(captured!['visibility'], Visibility.private);
+        expect(captured!['publish'], false);
+        // State is cleared after success.
+        expect(c.read(createPostProvider).active, false);
+      },
+    );
 
     test('location-only save (empty body) still calls createPostFn', () async {
       var called = false;
       final c = _setup(
-        createFn: ({required body, required lat, required lng, required visibility, required publish, postType = PostType.textOnly, imageKey}) async {
-          called = true;
-          return 'new-id';
-        },
+        createFn:
+            ({
+              required body,
+              required lat,
+              required lng,
+              required visibility,
+              required publish,
+              postType = PostType.textOnly,
+              imageKey,
+            }) async {
+              called = true;
+              return 'new-id';
+            },
       );
       final n = c.read(createPostProvider.notifier);
       n.beginCreate();
@@ -286,8 +324,16 @@ void main() {
 
     test('resets submitting and rethrows on API error', () async {
       final c = _setup(
-        createFn: ({required body, required lat, required lng, required visibility, required publish, postType = PostType.textOnly, imageKey}) async =>
-            throw Exception('network'),
+        createFn:
+            ({
+              required body,
+              required lat,
+              required lng,
+              required visibility,
+              required publish,
+              postType = PostType.textOnly,
+              imageKey,
+            }) async => throw Exception('network'),
       );
       final n = c.read(createPostProvider.notifier);
       n.beginCreate();
@@ -305,7 +351,9 @@ void main() {
       var editCalled = false;
       final draft = _post(body: 'original', visibility: Visibility.public);
       final c = _setup(
-        editFn: (id, {body, visibility}) async { editCalled = true; },
+        editFn: (id, {body, visibility}) async {
+          editCalled = true;
+        },
       );
       final n = c.read(createPostProvider.notifier);
       n.beginEdit(draft);
@@ -333,23 +381,26 @@ void main() {
       expect(editArgs!['visibility'], null);
     });
 
-    test('calls editPostFn only for changed fields (visibility only)', () async {
-      Map<String, dynamic>? editArgs;
-      final draft = _post(body: 'same', visibility: Visibility.public);
-      final c = _setup(
-        editFn: (id, {body, visibility}) async {
-          editArgs = {'id': id, 'body': body, 'visibility': visibility};
-        },
-      );
-      final n = c.read(createPostProvider.notifier);
-      n.beginEdit(draft);
-      n.setVisibility(Visibility.private);
-      await n.saveDraft();
+    test(
+      'calls editPostFn only for changed fields (visibility only)',
+      () async {
+        Map<String, dynamic>? editArgs;
+        final draft = _post(body: 'same', visibility: Visibility.public);
+        final c = _setup(
+          editFn: (id, {body, visibility}) async {
+            editArgs = {'id': id, 'body': body, 'visibility': visibility};
+          },
+        );
+        final n = c.read(createPostProvider.notifier);
+        n.beginEdit(draft);
+        n.setVisibility(Visibility.private);
+        await n.saveDraft();
 
-      expect(editArgs!['id'], 'p1');
-      expect(editArgs!['body'], null);
-      expect(editArgs!['visibility'], Visibility.private);
-    });
+        expect(editArgs!['id'], 'p1');
+        expect(editArgs!['body'], null);
+        expect(editArgs!['visibility'], Visibility.private);
+      },
+    );
 
     test('trims body before diffing and sending', () async {
       Map<String, dynamic>? editArgs;
@@ -370,7 +421,8 @@ void main() {
     test('resets submitting and rethrows on API error', () async {
       final draft = _post();
       final c = _setup(
-        editFn: (id, {body, visibility}) async => throw Exception('server error'),
+        editFn: (id, {body, visibility}) async =>
+            throw Exception('server error'),
       );
       final n = c.read(createPostProvider.notifier);
       n.beginEdit(draft);
@@ -385,10 +437,19 @@ void main() {
     test('calls createPostFn with publish:true then clears', () async {
       bool? publishFlag;
       final c = _setup(
-        createFn: ({required body, required lat, required lng, required visibility, required publish, postType = PostType.textOnly, imageKey}) async {
-          publishFlag = publish;
-          return 'new-id';
-        },
+        createFn:
+            ({
+              required body,
+              required lat,
+              required lng,
+              required visibility,
+              required publish,
+              postType = PostType.textOnly,
+              imageKey,
+            }) async {
+              publishFlag = publish;
+              return 'new-id';
+            },
       );
       final n = c.read(createPostProvider.notifier);
       n.beginCreate();
@@ -402,8 +463,16 @@ void main() {
 
     test('resets submitting and rethrows on error', () async {
       final c = _setup(
-        createFn: ({required body, required lat, required lng, required visibility, required publish, postType = PostType.textOnly, imageKey}) async =>
-            throw Exception('fail'),
+        createFn:
+            ({
+              required body,
+              required lat,
+              required lng,
+              required visibility,
+              required publish,
+              postType = PostType.textOnly,
+              imageKey,
+            }) async => throw Exception('fail'),
       );
       final n = c.read(createPostProvider.notifier);
       n.beginCreate();
@@ -521,7 +590,9 @@ void main() {
     });
 
     test('sets photoCleared when editing a draft with an existing image', () {
-      final draft = _post(image: const SignedMedia(key: 'posts/key.webp', token: 'tok'));
+      final draft = _post(
+        image: const SignedMedia(key: 'posts/key.webp', token: 'tok'),
+      );
       final c = _setup();
       c.read(createPostProvider.notifier).beginEdit(draft);
       c.read(createPostProvider.notifier).clearPhoto();
@@ -553,7 +624,9 @@ void main() {
 
   group('beginEdit does not set photo from draft', () {
     test('photo is null after beginEdit even if draft has an image', () {
-      final draft = _post(image: const SignedMedia(key: 'posts/key.webp', token: 'tok'));
+      final draft = _post(
+        image: const SignedMedia(key: 'posts/key.webp', token: 'tok'),
+      );
       final c = _setup();
       c.read(createPostProvider.notifier).beginEdit(draft);
       expect(c.read(createPostProvider).photo, isNull);
@@ -564,48 +637,65 @@ void main() {
   // ── Upload pipeline ───────────────────────────────────────────────────────
 
   group('saveDraft — fresh create with photo', () {
-    test('resizes, uploads, then calls createPostFn with imageKey and postType: camera', () async {
-      final resizedBytes = Uint8List.fromList([1, 2, 3]);
-      String? capturedResizePath;
-      String? capturedPutUrl;
-      Map<String, dynamic>? capturedCreate;
+    test(
+      'resizes, uploads, then calls createPostFn with imageKey and postType: camera',
+      () async {
+        final resizedBytes = Uint8List.fromList([1, 2, 3]);
+        String? capturedResizePath;
+        String? capturedPutUrl;
+        Map<String, dynamic>? capturedCreate;
 
-      final c = _setup(
-        resizeFn: (path) async {
-          capturedResizePath = path;
-          return resizedBytes;
-        },
-        requestUrlFn: ({required kind, required contentType, required contentLength}) async {
-          return (uploadUrl: 'https://r2.upload', key: 'posts/abc.webp');
-        },
-        putBytesFn: (url, bytes, ct) async {
-          capturedPutUrl = url;
-        },
-        createFn: ({required body, required lat, required lng, required visibility, required publish, postType = PostType.textOnly, imageKey}) async {
-          capturedCreate = {
-            'body': body,
-            'postType': postType,
-            'imageKey': imageKey,
-            'publish': publish,
-          };
-          return 'new-id';
-        },
-      );
+        final c = _setup(
+          resizeFn: (path) async {
+            capturedResizePath = path;
+            return resizedBytes;
+          },
+          requestUrlFn:
+              ({
+                required kind,
+                required contentType,
+                required contentLength,
+              }) async {
+                return (uploadUrl: 'https://r2.upload', key: 'posts/abc.webp');
+              },
+          putBytesFn: (url, bytes, ct) async {
+            capturedPutUrl = url;
+          },
+          createFn:
+              ({
+                required body,
+                required lat,
+                required lng,
+                required visibility,
+                required publish,
+                postType = PostType.textOnly,
+                imageKey,
+              }) async {
+                capturedCreate = {
+                  'body': body,
+                  'postType': postType,
+                  'imageKey': imageKey,
+                  'publish': publish,
+                };
+                return 'new-id';
+              },
+        );
 
-      final n = c.read(createPostProvider.notifier);
-      n.beginCreate();
-      n.commitPin(51.5, -0.1);
-      n.setBody('photo post');
-      n.setPhoto(XFile('captured.jpg'));
-      await n.saveDraft();
+        final n = c.read(createPostProvider.notifier);
+        n.beginCreate();
+        n.commitPin(51.5, -0.1);
+        n.setBody('photo post');
+        n.setPhoto(XFile('captured.jpg'));
+        await n.saveDraft();
 
-      expect(capturedResizePath, 'captured.jpg');
-      expect(capturedPutUrl, 'https://r2.upload');
-      expect(capturedCreate!['postType'], PostType.camera);
-      expect(capturedCreate!['imageKey'], 'posts/abc.webp');
-      expect(capturedCreate!['publish'], false);
-      expect(c.read(createPostProvider).active, false);
-    });
+        expect(capturedResizePath, 'captured.jpg');
+        expect(capturedPutUrl, 'https://r2.upload');
+        expect(capturedCreate!['postType'], PostType.camera);
+        expect(capturedCreate!['imageKey'], 'posts/abc.webp');
+        expect(capturedCreate!['publish'], false);
+        expect(c.read(createPostProvider).active, false);
+      },
+    );
 
     test('no resize or upload when there is no photo', () async {
       var resizeCalled = false;
@@ -637,60 +727,86 @@ void main() {
   });
 
   group('publish — fresh create with photo', () {
-    test('resizes, uploads, then calls createPostFn with publish:true', () async {
-      bool? publishFlag;
-      PostType? capturedType;
+    test(
+      'resizes, uploads, then calls createPostFn with publish:true',
+      () async {
+        bool? publishFlag;
+        PostType? capturedType;
 
-      final c = _setup(
-        createFn: ({required body, required lat, required lng, required visibility, required publish, postType = PostType.textOnly, imageKey}) async {
-          publishFlag = publish;
-          capturedType = postType;
-          return 'new-id';
-        },
-      );
-      final n = c.read(createPostProvider.notifier);
-      n.beginCreate();
-      n.commitPin(51.5, -0.1);
-      n.setBody('hello');
-      n.setPhoto(XFile('img.jpg'));
-      await n.publish();
+        final c = _setup(
+          createFn:
+              ({
+                required body,
+                required lat,
+                required lng,
+                required visibility,
+                required publish,
+                postType = PostType.textOnly,
+                imageKey,
+              }) async {
+                publishFlag = publish;
+                capturedType = postType;
+                return 'new-id';
+              },
+        );
+        final n = c.read(createPostProvider.notifier);
+        n.beginCreate();
+        n.commitPin(51.5, -0.1);
+        n.setBody('hello');
+        n.setPhoto(XFile('img.jpg'));
+        await n.publish();
 
-      expect(publishFlag, true);
-      expect(capturedType, PostType.camera);
-    });
+        expect(publishFlag, true);
+        expect(capturedType, PostType.camera);
+      },
+    );
   });
 
   group('saveDraft — edit draft with photoCleared', () {
     // EditPostRequest is spec'd as {body?, visibility?} only — there is no
     // field to persist an image removal, so a photo-only clear has nothing
     // to send and must not fabricate an edit call.
-    test('does not call editPostFn for a photo-only clear (no field exists to send it)', () async {
-      var editCalled = false;
-      final draft = _post(image: const SignedMedia(key: 'posts/old.webp', token: 'tok'));
-      final c = _setup(
-        editFn: (id, {body, visibility}) async { editCalled = true; },
-      );
-      final n = c.read(createPostProvider.notifier);
-      n.beginEdit(draft);
-      n.clearPhoto();
-      await n.saveDraft();
+    test(
+      'does not call editPostFn for a photo-only clear (no field exists to send it)',
+      () async {
+        var editCalled = false;
+        final draft = _post(
+          image: const SignedMedia(key: 'posts/old.webp', token: 'tok'),
+        );
+        final c = _setup(
+          editFn: (id, {body, visibility}) async {
+            editCalled = true;
+          },
+        );
+        final n = c.read(createPostProvider.notifier);
+        n.beginEdit(draft);
+        n.clearPhoto();
+        await n.saveDraft();
 
-      expect(editCalled, false);
-      expect(c.read(createPostProvider).active, false);
-    });
+        expect(editCalled, false);
+        expect(c.read(createPostProvider).active, false);
+      },
+    );
 
-    test('does not call editPostFn when photo not cleared and no other changes', () async {
-      var editCalled = false;
-      final draft = _post(image: const SignedMedia(key: 'posts/old.webp', token: 'tok'));
-      final c = _setup(
-        editFn: (id, {body, visibility}) async { editCalled = true; },
-      );
-      final n = c.read(createPostProvider.notifier);
-      n.beginEdit(draft);
-      // No changes at all.
-      await n.saveDraft();
-      expect(editCalled, false);
-    });
+    test(
+      'does not call editPostFn when photo not cleared and no other changes',
+      () async {
+        var editCalled = false;
+        final draft = _post(
+          image: const SignedMedia(key: 'posts/old.webp', token: 'tok'),
+        );
+        final c = _setup(
+          editFn: (id, {body, visibility}) async {
+            editCalled = true;
+          },
+        );
+        final n = c.read(createPostProvider.notifier);
+        n.beginEdit(draft);
+        // No changes at all.
+        await n.saveDraft();
+        expect(editCalled, false);
+      },
+    );
   });
 
   group('publish — edit draft', () {
@@ -699,7 +815,10 @@ void main() {
       final draft = _post(body: 'old');
       final c = _setup(
         editFn: (id, {body, visibility}) async => calls.add('edit'),
-        pubFn: (id) async { calls.add('publish'); return id; },
+        pubFn: (id) async {
+          calls.add('publish');
+          return id;
+        },
       );
       final n = c.read(createPostProvider.notifier);
       n.beginEdit(draft);
@@ -710,26 +829,30 @@ void main() {
       expect(c.read(createPostProvider).active, false);
     });
 
-    test('skips editPostFn when nothing changed, still calls publishPostFn', () async {
-      final calls = <String>[];
-      final draft = _post(body: 'same');
-      final c = _setup(
-        editFn: (id, {body, visibility}) async => calls.add('edit'),
-        pubFn: (id) async { calls.add('publish'); return id; },
-      );
-      final n = c.read(createPostProvider.notifier);
-      n.beginEdit(draft);
-      // No changes.
-      await n.publish();
+    test(
+      'skips editPostFn when nothing changed, still calls publishPostFn',
+      () async {
+        final calls = <String>[];
+        final draft = _post(body: 'same');
+        final c = _setup(
+          editFn: (id, {body, visibility}) async => calls.add('edit'),
+          pubFn: (id) async {
+            calls.add('publish');
+            return id;
+          },
+        );
+        final n = c.read(createPostProvider.notifier);
+        n.beginEdit(draft);
+        // No changes.
+        await n.publish();
 
-      expect(calls, ['publish']);
-    });
+        expect(calls, ['publish']);
+      },
+    );
 
     test('resets submitting and rethrows when publishPostFn fails', () async {
       final draft = _post();
-      final c = _setup(
-        pubFn: (id) async => throw Exception('publish failed'),
-      );
+      final c = _setup(pubFn: (id) async => throw Exception('publish failed'));
       final n = c.read(createPostProvider.notifier);
       n.beginEdit(draft);
       await expectLater(n.publish(), throwsException);

@@ -20,13 +20,19 @@ _LensKind _kindOf(TimeLens? lens) => switch (lens) {
 
 TimeLens? _defaultLensFor(_LensKind kind) => switch (kind) {
   _LensKind.none => null,
-  _LensKind.dateRange => DateRangeLens(_secondsForDaysBack(7), _secondsForDaysBack(0)),
+  _LensKind.dateRange => DateRangeLens(
+    _secondsForDaysBack(7),
+    _secondsForDaysBack(0),
+  ),
   _LensKind.timeOfYear => const TimeOfYearLens(1, 366),
   _LensKind.timeOfDay => const TimeOfDayLens(0, 1439),
 };
 
 int _secondsForDaysBack(int daysBack) =>
-    DateTime.now().subtract(Duration(days: daysBack)).toUtc().millisecondsSinceEpoch ~/
+    DateTime.now()
+        .subtract(Duration(days: daysBack))
+        .toUtc()
+        .millisecondsSinceEpoch ~/
     1000;
 
 double _daysBack(int seconds) => DateTime.now()
@@ -186,8 +192,7 @@ class FilterSheet extends ConsumerWidget {
           value: fromDoy.toDouble(),
           min: 1,
           max: 366,
-          onChanged: (v) =>
-              notifier.setLens(TimeOfYearLens(v.round(), toDoy)),
+          onChanged: (v) => notifier.setLens(TimeOfYearLens(v.round(), toDoy)),
         ),
         _cursorSlider(
           label: 'To (day of year)',

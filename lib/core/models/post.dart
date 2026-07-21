@@ -36,42 +36,42 @@ class Post {
   final String? displayName;
 
   Post copyWith({String? body, Visibility? visibility}) => Post(
-        id: id,
-        userId: userId,
-        username: username,
-        body: body ?? this.body,
-        lat: lat,
-        lng: lng,
-        postType: postType,
-        visibility: visibility ?? this.visibility,
-        pinnedAt: pinnedAt,
-        isFriend: isFriend,
-        publishedAt: publishedAt,
-        image: image,
-        avatar: avatar,
-        displayName: displayName,
-      );
+    id: id,
+    userId: userId,
+    username: username,
+    body: body ?? this.body,
+    lat: lat,
+    lng: lng,
+    postType: postType,
+    visibility: visibility ?? this.visibility,
+    pinnedAt: pinnedAt,
+    isFriend: isFriend,
+    publishedAt: publishedAt,
+    image: image,
+    avatar: avatar,
+    displayName: displayName,
+  );
 
   factory Post.fromJson(Map<String, dynamic> json) => Post(
-        id: json['id'] as String,
-        userId: json['user_id'] as String,
-        username: json['username'] as String,
-        body: json['body'] as String,
-        lat: (json['lat'] as num).toDouble(),
-        lng: (json['lng'] as num).toDouble(),
-        postType: PostType.fromJson(json['post_type'] as String),
-        visibility: Visibility.fromJson(json['visibility'] as String),
-        pinnedAt: DateTime.parse(json['pinned_at'] as String),
-        isFriend: json['is_friend'] as bool,
-        publishedAt: json['published_at'] != null
-            ? DateTime.parse(json['published_at'] as String)
-            : null,
-        image: json['image'] != null
-            ? SignedMedia.fromJson(json['image'] as Map<String, dynamic>)
-            : null,
-        avatar: json['avatar'] != null
-            ? SignedMedia.fromJson(json['avatar'] as Map<String, dynamic>)
-            : null,
-        displayName: json['display_name'] as String?,
-      );
+    id: json['id'] as String,
+    userId: json['user_id'] as String,
+    username: json['username'] as String,
+    body: json['body'] as String,
+    lat: (json['lat'] as num).toDouble(),
+    lng: (json['lng'] as num).toDouble(),
+    postType: PostType.fromJson(json['post_type'] as String),
+    visibility: Visibility.fromJson(json['visibility'] as String),
+    pinnedAt: DateTime.parse(json['pinned_at'] as String),
+    isFriend: json['is_friend'] as bool,
+    publishedAt: json['published_at'] != null
+        ? DateTime.parse(json['published_at'] as String)
+        : null,
+    image: json['image'] != null
+        ? SignedMedia.fromJson(json['image'] as Map<String, dynamic>)
+        : null,
+    avatar: json['avatar'] != null
+        ? SignedMedia.fromJson(json['avatar'] as Map<String, dynamic>)
+        : null,
+    displayName: json['display_name'] as String?,
+  );
 }

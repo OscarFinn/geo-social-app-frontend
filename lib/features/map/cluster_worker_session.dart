@@ -194,7 +194,7 @@ class ClusterTimings {
 /// carry the same near-points) shouldn't pay a rebuild it doesn't need.
 class ClusterWorkerSession {
   ClusterWorkerSession({this.maxRankOrders = 2})
-      : assert(maxRankOrders >= 1, 'the rank cache must hold at least one entry');
+    : assert(maxRankOrders >= 1, 'the rank cache must hold at least one entry');
 
   /// Upper bound on cached [RankOrder]s; inserting beyond it evicts the
   /// least-recently-used entry (a cache hit counts as use). Each entry is
@@ -227,10 +227,12 @@ class ClusterWorkerSession {
 
   SetPointsAck _setPoints(SetPointsRequest request) {
     final prior = _resident;
-    final positionsChanged = prior == null ||
+    final positionsChanged =
+        prior == null ||
         !_sameElements(request.lats, prior.lats) ||
         !_sameElements(request.lngs, prior.lngs);
-    final rankInputsChanged = prior == null ||
+    final rankInputsChanged =
+        prior == null ||
         !_sameElements(request.scores, prior.scores) ||
         !_sameElements(request.publishedAtSeconds, prior.publishedAtSeconds) ||
         !_sameElements(request.ids, prior.ids);
@@ -261,7 +263,8 @@ class ClusterWorkerSession {
     if (resident.generation != request.generation) {
       return ClusterErrorReply(
         requestId: request.requestId,
-        error: 'generation mismatch: resident ${resident.generation}, '
+        error:
+            'generation mismatch: resident ${resident.generation}, '
             'requested ${request.generation}',
         stackTrace: StackTrace.current.toString(),
       );
@@ -269,7 +272,8 @@ class ClusterWorkerSession {
 
     final indexStopwatch = Stopwatch();
     final cachedOrigin = _indexOrigin;
-    final indexCacheHit = _index != null &&
+    final indexCacheHit =
+        _index != null &&
         cachedOrigin != null &&
         cachedOrigin.lat == request.originLat &&
         cachedOrigin.lng == request.originLng;
@@ -342,7 +346,8 @@ class ClusterWorkerSession {
       timings: ClusterTimings(
         projectTreeMs: indexStopwatch.elapsedMicroseconds / 1000,
         sortMs: sortStopwatch.elapsedMicroseconds / 1000,
-        greedyMs: (selectStopwatch.elapsedMicroseconds +
+        greedyMs:
+            (selectStopwatch.elapsedMicroseconds +
                 assignStopwatch.elapsedMicroseconds) /
             1000,
         assignMs: assignStopwatch.elapsedMicroseconds / 1000,

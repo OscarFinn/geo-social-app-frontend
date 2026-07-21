@@ -120,9 +120,20 @@ class MapDirector {
       _setsEqual(other.highlightIds, highlightIds);
 
   @override
-  int get hashCode => Object.hash(locked, contentVisible, focalLat, focalLng,
-      focalExtentMetres, pinLat, pinLng, primaryId, returnOnClose, drillScope,
-      tapPolicy, Object.hashAllUnordered(highlightIds));
+  int get hashCode => Object.hash(
+    locked,
+    contentVisible,
+    focalLat,
+    focalLng,
+    focalExtentMetres,
+    pinLat,
+    pinLng,
+    primaryId,
+    returnOnClose,
+    drillScope,
+    tapPolicy,
+    Object.hashAllUnordered(highlightIds),
+  );
 
   static bool _setsEqual(Set<String> a, Set<String> b) =>
       a.length == b.length && a.containsAll(b);
@@ -186,68 +197,66 @@ ClusterDrillScope? _drillScopeFor(List<PanelEntry> stack) {
   return null;
 }
 
-final mapDirectorProvider = Provider<MapDirector>(
-  (ref) {
-    final createPost = ref.watch(createPostProvider);
-    final active = createPost.active;
-    final top = ref.watch(
-        panelStackProvider.select((s) => s.isEmpty ? null : s.last));
-    final panelOpen = top != null;
-    final drillScope = ref.watch(panelStackProvider.select(_drillScopeFor));
-    final focus = ref.watch(mapFocusProvider);
-    final detent = ref.watch(panelDetentProvider);
-    final policy = ref.watch(panelUxPolicyProvider);
+final mapDirectorProvider = Provider<MapDirector>((ref) {
+  final createPost = ref.watch(createPostProvider);
+  final active = createPost.active;
+  final top = ref.watch(
+    panelStackProvider.select((s) => s.isEmpty ? null : s.last),
+  );
+  final panelOpen = top != null;
+  final drillScope = ref.watch(panelStackProvider.select(_drillScopeFor));
+  final focus = ref.watch(mapFocusProvider);
+  final detent = ref.watch(panelDetentProvider);
+  final policy = ref.watch(panelUxPolicyProvider);
 
-    // Focal point: suppressed during placement (active && no panel, since the
-    // camera is owned by the pixel overlay); honoured during compose.
-    final composing = active && panelOpen;
-    final placing = active && !panelOpen;
+  // Focal point: suppressed during placement (active && no panel, since the
+  // camera is owned by the pixel overlay); honoured during compose.
+  final composing = active && panelOpen;
+  final placing = active && !panelOpen;
 
-    // Fresh-create compose keeps absolute precedence over the yielding law —
-    // its adjust-pin override is the surface's own tap contract, not a bid
-    // for attention the panel policy should arbitrate.
-    final freshComposeAdjust = composing && createPost.draftId == null;
-    // Scene tap routing governs only when the scene surface itself is on
-    // top — a post-detail entry pushed over a drill keeps the drill scoped
-    // (via drillScope below) but reads bare-map taps under its own anchored
-    // yield rules, not drillOut.
-    final topIsDrill = top is ClusterEntry;
-    final yieldTarget = (!freshComposeAdjust && top != null)
-        ? policy.mapTapYield(top.anchorMode, detent)
-        : null;
+  // Fresh-create compose keeps absolute precedence over the yielding law —
+  // its adjust-pin override is the surface's own tap contract, not a bid
+  // for attention the panel policy should arbitrate.
+  final freshComposeAdjust = composing && createPost.draftId == null;
+  // Scene tap routing governs only when the scene surface itself is on
+  // top — a post-detail entry pushed over a drill keeps the drill scoped
+  // (via drillScope below) but reads bare-map taps under its own anchored
+  // yield rules, not drillOut.
+  final topIsDrill = top is ClusterEntry;
+  final yieldTarget = (!freshComposeAdjust && top != null)
+      ? policy.mapTapYield(top.anchorMode, detent)
+      : null;
 
-    return MapDirector(
-      locked: active ||
-          (top != null && !policy.mapGesturesLive(top.anchorMode, detent)),
-      contentVisible: !active,
-      focalLat: placing ? null : (composing ? createPost.lat : focus.lat),
-      focalLng: placing ? null : (composing ? createPost.lng : focus.lng),
-      // Compose has no extent concept — never a drill focal — so it stays
-      // null even if a stale drill extent is still sitting in mapFocus.
-      focalExtentMetres:
-          placing ? null : (composing ? null : focus.extentMetres),
-      // Pin shown as a map feature only while the compose panel is open;
-      // during placement the pixel overlay handles it.
-      pinLat: composing ? createPost.lat : null,
-      pinLng: composing ? createPost.lng : null,
-      primaryId: active ? null : focus.primaryId,
-      highlightIds: active ? const {} : focus.highlightIds,
-      returnOnClose: active,
-      drillScope: drillScope,
-      // Fresh-create compose overrides tap behaviour (tap map → adjust pin)
-      // and always wins. Next, a drilled cluster on top routes bare-map taps
-      // to drill-out instead of the yielding law (scene taps are scene
-      // actions). Otherwise a bare-map tap is a yield bid whenever the top
-      // entry's gestures aren't live at this detent; every other surface (or
-      // a live-gesture detent) gets the default no-op policy.
-      tapPolicy: freshComposeAdjust
-          ? const MapTapPolicy(onEmptyMap: EmptyMapTap.adjustPin)
-          : topIsDrill
-              ? const MapTapPolicy(onEmptyMap: EmptyMapTap.drillOut)
-              : (yieldTarget != null
-                  ? const MapTapPolicy(onEmptyMap: EmptyMapTap.yieldDetent)
-                  : const MapTapPolicy()),
-    );
-  },
-  name: 'mapDirector',
-);
+  return MapDirector(
+    locked:
+        active ||
+        (top != null && !policy.mapGesturesLive(top.anchorMode, detent)),
+    contentVisible: !active,
+    focalLat: placing ? null : (composing ? createPost.lat : focus.lat),
+    focalLng: placing ? null : (composing ? createPost.lng : focus.lng),
+    // Compose has no extent concept — never a drill focal — so it stays
+    // null even if a stale drill extent is still sitting in mapFocus.
+    focalExtentMetres: placing ? null : (composing ? null : focus.extentMetres),
+    // Pin shown as a map feature only while the compose panel is open;
+    // during placement the pixel overlay handles it.
+    pinLat: composing ? createPost.lat : null,
+    pinLng: composing ? createPost.lng : null,
+    primaryId: active ? null : focus.primaryId,
+    highlightIds: active ? const {} : focus.highlightIds,
+    returnOnClose: active,
+    drillScope: drillScope,
+    // Fresh-create compose overrides tap behaviour (tap map → adjust pin)
+    // and always wins. Next, a drilled cluster on top routes bare-map taps
+    // to drill-out instead of the yielding law (scene taps are scene
+    // actions). Otherwise a bare-map tap is a yield bid whenever the top
+    // entry's gestures aren't live at this detent; every other surface (or
+    // a live-gesture detent) gets the default no-op policy.
+    tapPolicy: freshComposeAdjust
+        ? const MapTapPolicy(onEmptyMap: EmptyMapTap.adjustPin)
+        : topIsDrill
+        ? const MapTapPolicy(onEmptyMap: EmptyMapTap.drillOut)
+        : (yieldTarget != null
+              ? const MapTapPolicy(onEmptyMap: EmptyMapTap.yieldDetent)
+              : const MapTapPolicy()),
+  );
+}, name: 'mapDirector');

@@ -14,12 +14,7 @@ typedef ViewportBounds = ({
 /// One camera reading taken during a gesture — plain lat/lng/zoom plus a
 /// wall-clock timestamp in milliseconds, no maplibre type, so a sample
 /// window can be built and differenced in the pure layer.
-typedef CameraSample = ({
-  double lat,
-  double lng,
-  double zoom,
-  int timestampMs,
-});
+typedef CameraSample = ({double lat, double lng, double zoom, int timestampMs});
 
 /// Camera motion between two samples: pan velocity in degrees of lat/lng per
 /// second (signed by direction of travel) and zoom rate in zoom levels per

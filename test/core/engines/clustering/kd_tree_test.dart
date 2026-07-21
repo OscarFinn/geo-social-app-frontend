@@ -101,7 +101,9 @@ void main() {
 
           final expected = [
             for (var i = 0; i < n; i++)
-              if ((xs[i] - qx) * (xs[i] - qx) + (ys[i] - qy) * (ys[i] - qy) <= r2) i,
+              if ((xs[i] - qx) * (xs[i] - qx) + (ys[i] - qy) * (ys[i] - qy) <=
+                  r2)
+                i,
           ]..sort();
           final got = tree.within(qx, qy, r)..sort();
           expect(got, expected, reason: 'query $q at ($qx,$qy) r=$r');
@@ -143,13 +145,22 @@ void main() {
     });
 
     group('tie-break', () {
-      test('two points equidistant from the query: the smaller tieBreak value wins', () {
-        // (10,0) and (-10,0) are both exactly 10 from the origin.
-        final tree = KdTree(_flat([(10, 0), (-10, 0)]));
-        expect(tree.nearest(0, 0, 20, tieBreak: Int32List.fromList([5, 2])), 1);
-        // Swapping the tieBreak values flips the winner.
-        expect(tree.nearest(0, 0, 20, tieBreak: Int32List.fromList([2, 5])), 0);
-      });
+      test(
+        'two points equidistant from the query: the smaller tieBreak value wins',
+        () {
+          // (10,0) and (-10,0) are both exactly 10 from the origin.
+          final tree = KdTree(_flat([(10, 0), (-10, 0)]));
+          expect(
+            tree.nearest(0, 0, 20, tieBreak: Int32List.fromList([5, 2])),
+            1,
+          );
+          // Swapping the tieBreak values flips the winner.
+          expect(
+            tree.nearest(0, 0, 20, tieBreak: Int32List.fromList([2, 5])),
+            0,
+          );
+        },
+      );
 
       test('with no tieBreak supplied, the smaller point index wins', () {
         final tree = KdTree(_flat([(10, 0), (-10, 0)]));
@@ -158,50 +169,56 @@ void main() {
     });
 
     group('given random points and queries', () {
-      test('when queried, then the result matches a brute-force nearest scan', () {
-        final rng = Random(11);
-        const n = 500;
-        final xs = List.generate(n, (_) => rng.nextDouble() * 1000);
-        final ys = List.generate(n, (_) => rng.nextDouble() * 1000);
-        final coords = Float64List(n * 2);
-        for (var i = 0; i < n; i++) {
-          coords[2 * i] = xs[i];
-          coords[2 * i + 1] = ys[i];
-        }
-        final tree = KdTree(coords);
-        final tieBreak = Int32List.fromList(
-          List.generate(n, (_) => rng.nextInt(50)), // deliberately collision-prone
-        );
-
-        int bruteNearest(double qx, double qy, double r) {
-          var bestIndex = -1;
-          var bestDSq = r * r;
+      test(
+        'when queried, then the result matches a brute-force nearest scan',
+        () {
+          final rng = Random(11);
+          const n = 500;
+          final xs = List.generate(n, (_) => rng.nextDouble() * 1000);
+          final ys = List.generate(n, (_) => rng.nextDouble() * 1000);
+          final coords = Float64List(n * 2);
           for (var i = 0; i < n; i++) {
-            final dx = xs[i] - qx;
-            final dy = ys[i] - qy;
-            final dSq = dx * dx + dy * dy;
-            if (dSq > bestDSq) continue;
-            if (bestIndex == -1 || dSq < bestDSq) {
-              bestIndex = i;
-              bestDSq = dSq;
-              continue;
-            }
-            if (tieBreak[i] < tieBreak[bestIndex]) bestIndex = i;
+            coords[2 * i] = xs[i];
+            coords[2 * i + 1] = ys[i];
           }
-          return bestIndex;
-        }
+          final tree = KdTree(coords);
+          final tieBreak = Int32List.fromList(
+            List.generate(
+              n,
+              (_) => rng.nextInt(50),
+            ), // deliberately collision-prone
+          );
 
-        for (var q = 0; q < 100; q++) {
-          final qx = rng.nextDouble() * 1000;
-          final qy = rng.nextDouble() * 1000;
-          // Includes small radii so "no point in range" is well exercised.
-          final r = rng.nextDouble() * 120;
+          int bruteNearest(double qx, double qy, double r) {
+            var bestIndex = -1;
+            var bestDSq = r * r;
+            for (var i = 0; i < n; i++) {
+              final dx = xs[i] - qx;
+              final dy = ys[i] - qy;
+              final dSq = dx * dx + dy * dy;
+              if (dSq > bestDSq) continue;
+              if (bestIndex == -1 || dSq < bestDSq) {
+                bestIndex = i;
+                bestDSq = dSq;
+                continue;
+              }
+              if (tieBreak[i] < tieBreak[bestIndex]) bestIndex = i;
+            }
+            return bestIndex;
+          }
 
-          final expected = bruteNearest(qx, qy, r);
-          final got = tree.nearest(qx, qy, r, tieBreak: tieBreak);
-          expect(got, expected, reason: 'query $q at ($qx,$qy) r=$r');
-        }
-      });
+          for (var q = 0; q < 100; q++) {
+            final qx = rng.nextDouble() * 1000;
+            final qy = rng.nextDouble() * 1000;
+            // Includes small radii so "no point in range" is well exercised.
+            final r = rng.nextDouble() * 120;
+
+            final expected = bruteNearest(qx, qy, r);
+            final got = tree.nearest(qx, qy, r, tieBreak: tieBreak);
+            expect(got, expected, reason: 'query $q at ($qx,$qy) r=$r');
+          }
+        },
+      );
     });
   });
 }

@@ -106,10 +106,7 @@ class _SearchResultTile extends ConsumerWidget {
 }
 
 class _RelationshipButton extends ConsumerWidget {
-  const _RelationshipButton({
-    required this.user,
-    required this.relationship,
-  });
+  const _RelationshipButton({required this.user, required this.relationship});
 
   final UserCard user;
   final Relationship relationship;
@@ -120,28 +117,28 @@ class _RelationshipButton extends ConsumerWidget {
       Relationship.friends => const Icon(Icons.people),
       Relationship.requestSent => const Icon(Icons.schedule),
       Relationship.requestReceived => IconButton(
-          icon: const Icon(Icons.person_add_alt_1),
-          tooltip: 'Accept request',
-          onPressed: () async {
-            final ok = await requireAuth(ref, reason: 'add friends');
-            if (!ok) return;
-            final graph = ref.read(friendGraphProvider).value;
-            final request = graph?.incoming
-                .where((r) => r.user.id == user.id)
-                .firstOrNull;
-            if (request != null) {
-              ref.read(friendGraphProvider.notifier).acceptRequest(request);
-            }
-          },
-        ),
+        icon: const Icon(Icons.person_add_alt_1),
+        tooltip: 'Accept request',
+        onPressed: () async {
+          final ok = await requireAuth(ref, reason: 'add friends');
+          if (!ok) return;
+          final graph = ref.read(friendGraphProvider).value;
+          final request = graph?.incoming
+              .where((r) => r.user.id == user.id)
+              .firstOrNull;
+          if (request != null) {
+            ref.read(friendGraphProvider.notifier).acceptRequest(request);
+          }
+        },
+      ),
       Relationship.none => IconButton(
-          icon: const Icon(Icons.person_add),
-          tooltip: 'Add friend',
-          onPressed: () async {
-            final ok = await requireAuth(ref, reason: 'add friends');
-            if (ok) ref.read(friendGraphProvider.notifier).sendRequest(user);
-          },
-        ),
+        icon: const Icon(Icons.person_add),
+        tooltip: 'Add friend',
+        onPressed: () async {
+          final ok = await requireAuth(ref, reason: 'add friends');
+          if (ok) ref.read(friendGraphProvider.notifier).sendRequest(user);
+        },
+      ),
     };
   }
 }

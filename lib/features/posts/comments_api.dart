@@ -9,7 +9,10 @@ Future<List<Comment>> getComments(String postId) async {
 }
 
 Future<String> addComment(String postId, String body) async {
-  final response = await dio.post('/posts/$postId/comments', data: {'body': body});
+  final response = await dio.post(
+    '/posts/$postId/comments',
+    data: {'body': body},
+  );
   return response.data['id'] as String;
 }
 

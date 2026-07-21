@@ -13,9 +13,9 @@ class KdTree {
   /// pairs. Length must be even; indices returned by [within] are point
   /// indices (0 … coords.length/2 − 1), aligned with the caller's own arrays.
   KdTree(Float64List coords, {this.nodeSize = 64})
-      : _n = coords.length ~/ 2,
-        _ids = Int32List(coords.length ~/ 2),
-        _coords = coords {
+    : _n = coords.length ~/ 2,
+      _ids = Int32List(coords.length ~/ 2),
+      _coords = coords {
     for (var i = 0; i < _n; i++) {
       _ids[i] = i;
     }
@@ -52,8 +52,12 @@ class KdTree {
       var i = left;
       var j = right;
       do {
-        while (_axisVal(i, axis) < pivot) { i++; }
-        while (_axisVal(j, axis) > pivot) { j--; }
+        while (_axisVal(i, axis) < pivot) {
+          i++;
+        }
+        while (_axisVal(j, axis) > pivot) {
+          j--;
+        }
         if (i <= j) {
           _swap(i, j);
           i++;
@@ -108,8 +112,16 @@ class KdTree {
       final nextAxis = 1 - axis;
       final coord = axis == 0 ? qx : qy;
       final split = _coords[2 * id + axis];
-      if (coord - r <= split) stack..add(left)..add(m - 1)..add(nextAxis);
-      if (coord + r >= split) stack..add(m + 1)..add(right)..add(nextAxis);
+      if (coord - r <= split)
+        stack
+          ..add(left)
+          ..add(m - 1)
+          ..add(nextAxis);
+      if (coord + r >= split)
+        stack
+          ..add(m + 1)
+          ..add(right)
+          ..add(nextAxis);
     }
     return result;
   }

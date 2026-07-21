@@ -74,7 +74,8 @@ base class ProfilingObserver extends ProviderObserver {
     Object? newValue,
   ) {
     if (!_enabled) return;
-    final name = context.provider.name ?? context.provider.runtimeType.toString();
+    final name =
+        context.provider.name ?? context.provider.runtimeType.toString();
     _counts[name] = (_counts[name] ?? 0) + 1;
   }
 }

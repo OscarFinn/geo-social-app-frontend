@@ -107,25 +107,22 @@ void main() {
       },
     );
 
-    test(
-      'one changed cluster → only the cluster-related sources re-sent '
-      '(clusters-source and its paired hull source, not far)',
-      () async {
-        final sink = _RecordingGeoJsonSink();
-        final renderer = MapSceneRenderer(sink);
+    test('one changed cluster → only the cluster-related sources re-sent '
+        '(clusters-source and its paired hull source, not far)', () async {
+      final sink = _RecordingGeoJsonSink();
+      final renderer = MapSceneRenderer(sink);
 
-        final far = [_dc('d1')];
+      final far = [_dc('d1')];
 
-        await renderer.apply(MapScene(clusters: [_mc('a')], far: far));
-        sink.calls.clear();
+      await renderer.apply(MapScene(clusters: [_mc('a')], far: far));
+      sink.calls.clear();
 
-        await renderer.apply(MapScene(clusters: [_mc('b')], far: far));
+      await renderer.apply(MapScene(clusters: [_mc('b')], far: far));
 
-        expect(sink.calls, hasLength(2));
-        expect(sink.calls.first.$1, kClustersSource);
-        expect(sink.calls.last.$1, kClusterHullSource);
-      },
-    );
+      expect(sink.calls, hasLength(2));
+      expect(sink.calls.first.$1, kClustersSource);
+      expect(sink.calls.last.$1, kClusterHullSource);
+    });
 
     test('empty scene applied to empty renderer → zero calls', () async {
       final sink = _RecordingGeoJsonSink();
@@ -170,29 +167,23 @@ void main() {
       expect(props.containsKey('count'), isFalse);
     });
 
-    test(
-      'features are emitted in scene order untouched — paint order is the '
-      'array order (near first), not a sort key',
-      () async {
-        final sink = _RecordingGeoJsonSink();
-        final renderer = MapSceneRenderer(sink);
+    test('features are emitted in scene order untouched — paint order is the '
+        'array order (near first), not a sort key', () async {
+      final sink = _RecordingGeoJsonSink();
+      final renderer = MapSceneRenderer(sink);
 
-        await renderer.apply(
-          MapScene(
-            clusters: [_mc('near'), _mc('far')],
-            centerLat: 51.5,
-          ),
-        );
+      await renderer.apply(
+        MapScene(clusters: [_mc('near'), _mc('far')], centerLat: 51.5),
+      );
 
-        final features = (sink.calls.first.$2['features'] as List)
-            .cast<Map<String, dynamic>>();
-        expect([for (final f in features) f['id']], ['near', 'far']);
-        expect(
-          features.every((f) => !(f['properties'] as Map).containsKey('sk')),
-          isTrue,
-        );
-      },
-    );
+      final features = (sink.calls.first.$2['features'] as List)
+          .cast<Map<String, dynamic>>();
+      expect([for (final f in features) f['id']], ['near', 'far']);
+      expect(
+        features.every((f) => !(f['properties'] as Map).containsKey('sk')),
+        isTrue,
+      );
+    });
 
     test('cluster feature contains coverPx but not radius', () async {
       final sink = _RecordingGeoJsonSink();
@@ -237,25 +228,19 @@ void main() {
         },
       );
 
-      test(
-        'a scene with only live clusters does not touch the ghost source '
-        'or its paired ghost hull source',
-        () async {
-          final sink = _RecordingGeoJsonSink();
-          final renderer = MapSceneRenderer(sink);
+      test('a scene with only live clusters does not touch the ghost source '
+          'or its paired ghost hull source', () async {
+        final sink = _RecordingGeoJsonSink();
+        final renderer = MapSceneRenderer(sink);
 
-          await renderer.apply(MapScene(clusters: [_mc('a')]));
+        await renderer.apply(MapScene(clusters: [_mc('a')]));
 
-          expect(
-            sink.calls.where((c) => c.$1 == kGhostClustersSource),
-            isEmpty,
-          );
-          expect(
-            sink.calls.where((c) => c.$1 == kGhostClusterHullSource),
-            isEmpty,
-          );
-        },
-      );
+        expect(sink.calls.where((c) => c.$1 == kGhostClustersSource), isEmpty);
+        expect(
+          sink.calls.where((c) => c.$1 == kGhostClusterHullSource),
+          isEmpty,
+        );
+      });
 
       test(
         'changing only ghostClusters does not re-send the live clusters '
@@ -299,24 +284,21 @@ void main() {
     });
 
     group('cluster hulls', () {
-      test(
-        'a hulled live cluster → cluster-hull-source carries its hull '
-        'feature, keyed the same as clusterHullFeature',
-        () async {
-          final sink = _RecordingGeoJsonSink();
-          final renderer = MapSceneRenderer(sink);
+      test('a hulled live cluster → cluster-hull-source carries its hull '
+          'feature, keyed the same as clusterHullFeature', () async {
+        final sink = _RecordingGeoJsonSink();
+        final renderer = MapSceneRenderer(sink);
 
-          final c = _mc('a', hull: _kTriangleHull);
-          await renderer.apply(MapScene(clusters: [c], centerLat: 51.5));
+        final c = _mc('a', hull: _kTriangleHull);
+        await renderer.apply(MapScene(clusters: [c], centerLat: 51.5));
 
-          final call = sink.calls.singleWhere(
-            (call) => call.$1 == kClusterHullSource,
-          );
-          final features = (call.$2['features'] as List)
-              .cast<Map<String, dynamic>>();
-          expect(features, [clusterHullFeature(c)]);
-        },
-      );
+        final call = sink.calls.singleWhere(
+          (call) => call.$1 == kClusterHullSource,
+        );
+        final features = (call.$2['features'] as List)
+            .cast<Map<String, dynamic>>();
+        expect(features, [clusterHullFeature(c)]);
+      });
 
       test(
         'a cell with no hull is left out of cluster-hull-source entirely',

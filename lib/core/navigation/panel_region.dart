@@ -15,17 +15,14 @@ import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 /// list's scroll position — is reconstructed from providers, not preserved
 /// off-screen; see §12 of docs/panels_and_screens_plan.md.)
 class PanelRegion extends ConsumerWidget {
-  const PanelRegion({
-    super.key,
-    required this.builder,
-    this.scrollController,
-  });
+  const PanelRegion({super.key, required this.builder, this.scrollController});
 
   final Widget Function(
     BuildContext context,
     PanelEntry entry,
     ScrollController? scrollController,
-  ) builder;
+  )
+  builder;
 
   /// The [ScrollController] from the enclosing [DraggableScrollableSheet],
   /// threaded through to each panel's scrollable so that dragging the list

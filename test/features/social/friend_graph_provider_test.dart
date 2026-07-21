@@ -12,10 +12,10 @@ UserCard _card(String id, {String? username}) =>
     UserCard(id: id, username: username ?? 'user_$id');
 
 FriendRequestView _request(String reqId, UserCard user) => FriendRequestView(
-      requestId: reqId,
-      createdAt: DateTime(2026, 1, 1),
-      user: user,
-    );
+  requestId: reqId,
+  createdAt: DateTime(2026, 1, 1),
+  user: user,
+);
 
 // ── Fake API ──────────────────────────────────────────────────────────────────
 
@@ -25,10 +25,10 @@ class _FakeFriendsApi implements FriendsApi {
     List<FriendRequestView>? incoming,
     List<FriendRequestView>? outgoing,
     Relationship sendResult = Relationship.requestSent,
-  })  : _friends = friends ?? [],
-        _incoming = incoming ?? [],
-        _outgoing = outgoing ?? [],
-        _sendResult = sendResult;
+  }) : _friends = friends ?? [],
+       _incoming = incoming ?? [],
+       _outgoing = outgoing ?? [],
+       _sendResult = sendResult;
 
   List<UserCard> _friends;
   List<FriendRequestView> _incoming;
@@ -77,9 +77,8 @@ class _FailingFriendsApi extends _FakeFriendsApi {
   }
 }
 
-ProviderContainer _container(_FakeFriendsApi api) => ProviderContainer(
-      overrides: [friendsApiProvider.overrideWithValue(api)],
-    );
+ProviderContainer _container(_FakeFriendsApi api) =>
+    ProviderContainer(overrides: [friendsApiProvider.overrideWithValue(api)]);
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
@@ -93,11 +92,9 @@ void main() {
       final bob = _card('b');
       final req = _request('r1', bob);
 
-      final container = _container(_FakeFriendsApi(
-        friends: [alice],
-        incoming: [req],
-        outgoing: [],
-      ));
+      final container = _container(
+        _FakeFriendsApi(friends: [alice], incoming: [req], outgoing: []),
+      );
       addTearDown(container.dispose);
 
       final graph = await container.read(friendGraphProvider.future);
@@ -110,37 +107,35 @@ void main() {
     group('sendRequest', () {
       test('returns request_sent → user appears in outgoing', () async {
         final alice = _card('a');
-        final container = _container(_FakeFriendsApi(
-          sendResult: Relationship.requestSent,
-        ));
+        final container = _container(
+          _FakeFriendsApi(sendResult: Relationship.requestSent),
+        );
         addTearDown(container.dispose);
 
         await container.read(friendGraphProvider.future);
-        await container
-            .read(friendGraphProvider.notifier)
-            .sendRequest(alice);
+        await container.read(friendGraphProvider.notifier).sendRequest(alice);
 
         final graph = container.read(friendGraphProvider).value!;
         expect(graph.outgoing.any((r) => r.user.id == 'a'), isTrue);
       });
 
-      test('returns friends (auto-accept) → user appears in friends, not outgoing',
-          () async {
-        final alice = _card('a');
-        final container = _container(_FakeFriendsApi(
-          sendResult: Relationship.friends,
-        ));
-        addTearDown(container.dispose);
+      test(
+        'returns friends (auto-accept) → user appears in friends, not outgoing',
+        () async {
+          final alice = _card('a');
+          final container = _container(
+            _FakeFriendsApi(sendResult: Relationship.friends),
+          );
+          addTearDown(container.dispose);
 
-        await container.read(friendGraphProvider.future);
-        await container
-            .read(friendGraphProvider.notifier)
-            .sendRequest(alice);
+          await container.read(friendGraphProvider.future);
+          await container.read(friendGraphProvider.notifier).sendRequest(alice);
 
-        final graph = container.read(friendGraphProvider).value!;
-        expect(graph.friends.any((u) => u.id == 'a'), isTrue);
-        expect(graph.outgoing, isEmpty);
-      });
+          final graph = container.read(friendGraphProvider).value!;
+          expect(graph.friends.any((u) => u.id == 'a'), isTrue);
+          expect(graph.outgoing, isEmpty);
+        },
+      );
     });
 
     group('acceptRequest', () {
@@ -151,9 +146,7 @@ void main() {
         addTearDown(container.dispose);
 
         await container.read(friendGraphProvider.future);
-        await container
-            .read(friendGraphProvider.notifier)
-            .acceptRequest(req);
+        await container.read(friendGraphProvider.notifier).acceptRequest(req);
 
         final graph = container.read(friendGraphProvider).value!;
         expect(graph.friends.any((u) => u.id == 'b'), isTrue);
@@ -169,9 +162,7 @@ void main() {
         addTearDown(container.dispose);
 
         await container.read(friendGraphProvider.future);
-        await container
-            .read(friendGraphProvider.notifier)
-            .declineRequest('r1');
+        await container.read(friendGraphProvider.notifier).declineRequest('r1');
 
         final graph = container.read(friendGraphProvider).value!;
         expect(graph.incoming, isEmpty);
@@ -186,9 +177,7 @@ void main() {
         addTearDown(container.dispose);
 
         await container.read(friendGraphProvider.future);
-        await container
-            .read(friendGraphProvider.notifier)
-            .cancelRequest('r1');
+        await container.read(friendGraphProvider.notifier).cancelRequest('r1');
 
         final graph = container.read(friendGraphProvider).value!;
         expect(graph.outgoing, isEmpty);
@@ -202,9 +191,7 @@ void main() {
         addTearDown(container.dispose);
 
         await container.read(friendGraphProvider.future);
-        await container
-            .read(friendGraphProvider.notifier)
-            .removeFriend('a');
+        await container.read(friendGraphProvider.notifier).removeFriend('a');
 
         final graph = container.read(friendGraphProvider).value!;
         expect(graph.friends, isEmpty);

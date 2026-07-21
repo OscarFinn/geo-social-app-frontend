@@ -48,12 +48,12 @@ class MapFocus {
 
   @override
   int get hashCode => Object.hash(
-        lat,
-        lng,
-        extentMetres,
-        primaryId,
-        Object.hashAllUnordered(highlightIds),
-      );
+    lat,
+    lng,
+    extentMetres,
+    primaryId,
+    Object.hashAllUnordered(highlightIds),
+  );
 
   static bool _setsEqual(Set<String> a, Set<String> b) {
     if (a.length != b.length) return false;
@@ -69,11 +69,7 @@ class MapFocusNotifier extends Notifier<MapFocus> {
 
   /// Card mode: move camera to [post] and mark it as primary.
   void centreOnPost(Post post) {
-    state = MapFocus(
-      lat: post.lat,
-      lng: post.lng,
-      primaryId: post.id,
-    );
+    state = MapFocus(lat: post.lat, lng: post.lng, primaryId: post.id);
   }
 
   /// Move camera to [lat]/[lng] without changing highlight state. Used by
@@ -90,7 +86,12 @@ class MapFocusNotifier extends Notifier<MapFocus> {
     double? extentMetres,
     String? postId,
   }) {
-    state = MapFocus(lat: lat, lng: lng, extentMetres: extentMetres, primaryId: postId);
+    state = MapFocus(
+      lat: lat,
+      lng: lng,
+      extentMetres: extentMetres,
+      primaryId: postId,
+    );
   }
 
   /// Overwrites [MapFocus.primaryId] only, leaving camera/highlight state
@@ -118,8 +119,7 @@ class MapFocusNotifier extends Notifier<MapFocus> {
   }
 }
 
-final mapFocusProvider =
-    NotifierProvider<MapFocusNotifier, MapFocus>(
+final mapFocusProvider = NotifierProvider<MapFocusNotifier, MapFocus>(
   MapFocusNotifier.new,
   name: 'focusChannel',
 );

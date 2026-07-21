@@ -37,10 +37,7 @@ class _FakeDraftsApi implements DraftsApi {
 
 // ── Pump helper ───────────────────────────────────────────────────────────────
 
-Future<ProviderContainer> _pump(
-  WidgetTester tester,
-  _FakeDraftsApi api,
-) async {
+Future<ProviderContainer> _pump(WidgetTester tester, _FakeDraftsApi api) async {
   final container = ProviderContainer(
     overrides: [draftsApiProvider.overrideWithValue(api)],
   );
@@ -77,12 +74,15 @@ void main() {
       expect(find.text('Second draft'), findsOneWidget);
     });
 
-    testWidgets('publish button calls api and removes draft from list',
-        (tester) async {
-      final api = _FakeDraftsApi(drafts: [
-        buildPost(id: 'd1', body: 'Draft one'),
-        buildPost(id: 'd2', body: 'Draft two'),
-      ]);
+    testWidgets('publish button calls api and removes draft from list', (
+      tester,
+    ) async {
+      final api = _FakeDraftsApi(
+        drafts: [
+          buildPost(id: 'd1', body: 'Draft one'),
+          buildPost(id: 'd2', body: 'Draft two'),
+        ],
+      );
       await _pump(tester, api);
 
       await tester.tap(find.text('Publish').first);
@@ -93,12 +93,15 @@ void main() {
       expect(find.text('Draft two'), findsOneWidget);
     });
 
-    testWidgets('delete button calls api and removes draft from list',
-        (tester) async {
-      final api = _FakeDraftsApi(drafts: [
-        buildPost(id: 'd1', body: 'Draft one'),
-        buildPost(id: 'd2', body: 'Draft two'),
-      ]);
+    testWidgets('delete button calls api and removes draft from list', (
+      tester,
+    ) async {
+      final api = _FakeDraftsApi(
+        drafts: [
+          buildPost(id: 'd1', body: 'Draft one'),
+          buildPost(id: 'd2', body: 'Draft two'),
+        ],
+      );
       await _pump(tester, api);
 
       await tester.tap(find.text('Delete').first);
@@ -109,7 +112,9 @@ void main() {
       expect(find.text('Draft two'), findsOneWidget);
     });
 
-    testWidgets('edit button pushes CreatePostEntry with the draft post', (tester) async {
+    testWidgets('edit button pushes CreatePostEntry with the draft post', (
+      tester,
+    ) async {
       final draft = buildPost(id: 'd1', body: 'My draft');
       final container = await _pump(tester, _FakeDraftsApi(drafts: [draft]));
 

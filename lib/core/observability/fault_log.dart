@@ -24,7 +24,11 @@ class FaultLog {
   /// once [breadcrumbCap] is exceeded.
   void crumb(String category, String message) {
     _trail.add(
-      Breadcrumb(timestamp: DateTime.now(), category: category, message: message),
+      Breadcrumb(
+        timestamp: DateTime.now(),
+        category: category,
+        message: message,
+      ),
     );
     if (_trail.length > breadcrumbCap) _trail.removeAt(0);
   }

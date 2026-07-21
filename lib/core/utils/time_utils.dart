@@ -1,4 +1,17 @@
-const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const _months = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
 
 String formatRelative(DateTime dateTime, {DateTime? now}) {
   final ref = now ?? DateTime.now();
@@ -22,14 +35,22 @@ String formatAbsolute(DateTime dateTime) {
 // Pure calendar arithmetic — converts a date to a day number with no
 // involvement of elapsed time, so DST and timezone offsets cannot affect it.
 int _dayNumber(int year, int month, int day) {
-  if (month <= 2) { year--; month += 12; }
-  return 365 * year + year ~/ 4 - year ~/ 100 + year ~/ 400
-       + (153 * month + 2) ~/ 5 + day;
+  if (month <= 2) {
+    year--;
+    month += 12;
+  }
+  return 365 * year +
+      year ~/ 4 -
+      year ~/ 100 +
+      year ~/ 400 +
+      (153 * month + 2) ~/ 5 +
+      day;
 }
 
 int _calendarDayCount(DateTime post, DateTime now) {
-  final raw = _dayNumber(now.year, now.month, now.day)
-            - _dayNumber(post.year, post.month, post.day);
+  final raw =
+      _dayNumber(now.year, now.month, now.day) -
+      _dayNumber(post.year, post.month, post.day);
   return _timeReached(post, now) ? raw : raw - 1;
 }
 

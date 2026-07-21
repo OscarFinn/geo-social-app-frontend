@@ -17,10 +17,8 @@ class _FakeMePostsApi implements MePostsApi {
 }
 
 ProviderContainer _containerWith(List<Post> posts) => ProviderContainer(
-      overrides: [
-        mePostsApiProvider.overrideWithValue(_FakeMePostsApi(posts)),
-      ],
-    );
+  overrides: [mePostsApiProvider.overrideWithValue(_FakeMePostsApi(posts))],
+);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -29,7 +27,10 @@ void main() {
   group('mePostsProvider', () {
     group('given a post is removed', () {
       test('when removed, then it is gone from state', () async {
-        final container = _containerWith([buildPost(id: '1'), buildPost(id: '2')]);
+        final container = _containerWith([
+          buildPost(id: '1'),
+          buildPost(id: '2'),
+        ]);
         addTearDown(container.dispose);
 
         await container.read(mePostsProvider.future);
@@ -42,8 +43,10 @@ void main() {
 
     group('given a post is updated', () {
       test('when updated, then the matching post is replaced', () async {
-        final container =
-            _containerWith([buildPost(id: '1'), buildPost(id: '2')]);
+        final container = _containerWith([
+          buildPost(id: '1'),
+          buildPost(id: '2'),
+        ]);
         addTearDown(container.dispose);
 
         await container.read(mePostsProvider.future);
@@ -70,33 +73,37 @@ void main() {
         expect(identical(posts[1], p2), true);
       });
 
-      test('when updated with same instance, then state list is unchanged',
-          () async {
-        final container = _containerWith([buildPost(id: '1')]);
-        addTearDown(container.dispose);
+      test(
+        'when updated with same instance, then state list is unchanged',
+        () async {
+          final container = _containerWith([buildPost(id: '1')]);
+          addTearDown(container.dispose);
 
-        await container.read(mePostsProvider.future);
-        final before = container.read(mePostsProvider).value!;
-        container.read(mePostsProvider.notifier).updatePost(before[0]);
+          await container.read(mePostsProvider.future);
+          final before = container.read(mePostsProvider).value!;
+          container.read(mePostsProvider.notifier).updatePost(before[0]);
 
-        final after = container.read(mePostsProvider).value!;
-        expect(identical(before, after), true);
-      });
+          final after = container.read(mePostsProvider).value!;
+          expect(identical(before, after), true);
+        },
+      );
 
-      test('when updated with unknown id, then state list is unchanged',
-          () async {
-        final container = _containerWith([buildPost(id: '1')]);
-        addTearDown(container.dispose);
+      test(
+        'when updated with unknown id, then state list is unchanged',
+        () async {
+          final container = _containerWith([buildPost(id: '1')]);
+          addTearDown(container.dispose);
 
-        await container.read(mePostsProvider.future);
-        final before = container.read(mePostsProvider).value!;
-        container
-            .read(mePostsProvider.notifier)
-            .updatePost(buildPost(id: 'unknown'));
+          await container.read(mePostsProvider.future);
+          final before = container.read(mePostsProvider).value!;
+          container
+              .read(mePostsProvider.notifier)
+              .updatePost(buildPost(id: 'unknown'));
 
-        final after = container.read(mePostsProvider).value!;
-        expect(identical(before, after), true);
-      });
+          final after = container.read(mePostsProvider).value!;
+          expect(identical(before, after), true);
+        },
+      );
     });
   });
 }

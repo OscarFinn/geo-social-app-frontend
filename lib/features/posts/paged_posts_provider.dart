@@ -24,8 +24,7 @@ class _HttpPagedPostsApi implements PagedPostsApi {
     List<String> ids, {
     required double lat,
     required double lng,
-  }) =>
-      posts_api.getPostsByIds(ids, lat: lat, lng: lng);
+  }) => posts_api.getPostsByIds(ids, lat: lat, lng: lng);
 }
 
 final pagedPostsApiProvider = Provider<PagedPostsApi>(
@@ -56,18 +55,16 @@ class PagedPostsState {
     List<Post>? posts,
     int? totalCount,
     bool? isLoadingMore,
-  }) =>
-      PagedPostsState(
-        posts: posts ?? this.posts,
-        totalCount: totalCount ?? this.totalCount,
-        isLoadingMore: isLoadingMore ?? this.isLoadingMore,
-      );
+  }) => PagedPostsState(
+    posts: posts ?? this.posts,
+    totalCount: totalCount ?? this.totalCount,
+    isLoadingMore: isLoadingMore ?? this.isLoadingMore,
+  );
 }
 
 // ── Notifier ──────────────────────────────────────────────────────────────────
 
-class PagedPostsNotifier
-    extends AsyncNotifier<PagedPostsState> {
+class PagedPostsNotifier extends AsyncNotifier<PagedPostsState> {
   List<String> _allMemberIds = const [];
   double _lat = 0;
   double _lng = 0;
@@ -88,8 +85,7 @@ class PagedPostsNotifier
     _lng = lng;
 
     if (allMemberIds.isEmpty) {
-      state = const AsyncValue.data(
-          PagedPostsState(posts: [], totalCount: 0));
+      state = const AsyncValue.data(PagedPostsState(posts: [], totalCount: 0));
       return;
     }
 
@@ -99,10 +95,9 @@ class PagedPostsNotifier
         .read(pagedPostsApiProvider)
         .getPostsByIds(batch, lat: lat, lng: lng);
     _seedStats(stats);
-    state = AsyncValue.data(PagedPostsState(
-      posts: posts,
-      totalCount: allMemberIds.length,
-    ));
+    state = AsyncValue.data(
+      PagedPostsState(posts: posts, totalCount: allMemberIds.length),
+    );
   }
 
   /// Append the next [kPostsByIdsLimit] members. No-op when [hasMore] is false
@@ -123,10 +118,12 @@ class PagedPostsNotifier
     _seedStats(stats);
 
     final refreshed = state.value ?? current;
-    state = AsyncValue.data(PagedPostsState(
-      posts: [...refreshed.posts, ...newPosts],
-      totalCount: _allMemberIds.length,
-    ));
+    state = AsyncValue.data(
+      PagedPostsState(
+        posts: [...refreshed.posts, ...newPosts],
+        totalCount: _allMemberIds.length,
+      ),
+    );
   }
 
   /// Load with [pinned] held at the top — used by the create-post landing.
@@ -144,25 +141,36 @@ class PagedPostsNotifier
     _lat = lat;
     _lng = lng;
 
-    ref.read(postStatsProvider(pinned.id).notifier).seed(
-          PostStats(postId: pinned.id, upvotes: 0, downvotes: 0, commentCount: 0),
+    ref
+        .read(postStatsProvider(pinned.id).notifier)
+        .seed(
+          PostStats(
+            postId: pinned.id,
+            upvotes: 0,
+            downvotes: 0,
+            commentCount: 0,
+          ),
         );
 
     final window = _allMemberIds.skip(1).take(kPostsByIdsLimit).toList();
     if (window.isEmpty) {
       state = AsyncValue.data(
-          PagedPostsState(posts: [pinned], totalCount: _allMemberIds.length));
+        PagedPostsState(posts: [pinned], totalCount: _allMemberIds.length),
+      );
       return;
     }
 
     state = const AsyncValue.loading();
-    final (posts, stats) =
-        await ref.read(pagedPostsApiProvider).getPostsByIds(window, lat: lat, lng: lng);
+    final (posts, stats) = await ref
+        .read(pagedPostsApiProvider)
+        .getPostsByIds(window, lat: lat, lng: lng);
     _seedStats(stats);
-    state = AsyncValue.data(PagedPostsState(
-      posts: [pinned, ...posts],
-      totalCount: _allMemberIds.length,
-    ));
+    state = AsyncValue.data(
+      PagedPostsState(
+        posts: [pinned, ...posts],
+        totalCount: _allMemberIds.length,
+      ),
+    );
   }
 
   void _seedStats(Map<String, PostStats> stats) {
@@ -174,6 +182,6 @@ class PagedPostsNotifier
 
 final pagedPostsProvider =
     AsyncNotifierProvider.autoDispose<PagedPostsNotifier, PagedPostsState>(
-  PagedPostsNotifier.new,
-  name: 'clusterPosts',
-);
+      PagedPostsNotifier.new,
+      name: 'clusterPosts',
+    );

@@ -37,8 +37,7 @@ NearPointColumns generateSyntheticNearPoints({
 
   final mPerDegLat = _kEarthRadiusMetres * pi / 180;
   final mPerDegLng = mPerDegLat * cos(centerLat * pi / 180);
-  final nowUnix =
-      (now ?? DateTime.utc(2026)).millisecondsSinceEpoch ~/ 1000;
+  final nowUnix = (now ?? DateTime.utc(2026)).millisecondsSinceEpoch ~/ 1000;
 
   for (var i = 0; i < n; i++) {
     // sqrt(random) radius keeps the scatter uniform by area rather than

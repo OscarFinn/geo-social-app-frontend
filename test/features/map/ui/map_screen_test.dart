@@ -89,17 +89,17 @@ class _NullMapApi implements MapApi {
 }
 
 Position _pos(double lat, double lng) => Position(
-      latitude: lat,
-      longitude: lng,
-      timestamp: DateTime.now(),
-      accuracy: 5,
-      altitude: 0,
-      altitudeAccuracy: 0,
-      heading: 0,
-      headingAccuracy: 0,
-      speed: 0,
-      speedAccuracy: 0,
-    );
+  latitude: lat,
+  longitude: lng,
+  timestamp: DateTime.now(),
+  accuracy: 5,
+  altitude: 0,
+  altitudeAccuracy: 0,
+  heading: 0,
+  headingAccuracy: 0,
+  speed: 0,
+  speedAccuracy: 0,
+);
 
 /// Resolves with no posts — enough for tests that push a [ClusterEntry] and
 /// only care about the map/panel-stack side effects, not cluster content.
@@ -196,29 +196,33 @@ ProviderContainer _containerWithLocation(
   double lng, {
   PagedPostsApi? pagedPostsApi,
   CommentsApi? commentsApi,
-  ImageProvider Function(SignedMedia media, MediaVariant variant)? imageResolver,
+  ImageProvider Function(SignedMedia media, MediaVariant variant)?
+  imageResolver,
 }) {
-  final c = ProviderContainer(overrides: [
-    getCurrentPositionProvider.overrideWithValue(() async => _pos(lat, lng)),
-    locationProvider.overrideWith((ref) => Stream.value(_pos(lat, lng))),
-    mapApiProvider.overrideWithValue(_NullMapApi()),
-    pagedPostsApiProvider.overrideWithValue(
-      pagedPostsApi ?? _NullPagedPostsApi(),
-    ),
-    // A GPS stream value triggers a real sweep, which gates on a health probe
-    // — fake it so the sweep never reaches a real socket in these tests.
-    healthProbeProvider.overrideWithValue(
-      () async => (statusCode: 200, rttMs: 1.0),
-    ),
-    // Pushing ProfileEntry with no auth override renders the "other user"
-    // view (userId ''), which hits these seams — fake them so it never
-    // reaches a real dio client.
-    usersApiProvider.overrideWithValue(_NullUsersApi()),
-    friendsApiProvider.overrideWithValue(_NullFriendsApi()),
-    if (commentsApi != null) commentsApiProvider.overrideWithValue(commentsApi),
-    if (imageResolver != null)
-      postImageResolverProvider.overrideWithValue(imageResolver),
-  ]);
+  final c = ProviderContainer(
+    overrides: [
+      getCurrentPositionProvider.overrideWithValue(() async => _pos(lat, lng)),
+      locationProvider.overrideWith((ref) => Stream.value(_pos(lat, lng))),
+      mapApiProvider.overrideWithValue(_NullMapApi()),
+      pagedPostsApiProvider.overrideWithValue(
+        pagedPostsApi ?? _NullPagedPostsApi(),
+      ),
+      // A GPS stream value triggers a real sweep, which gates on a health probe
+      // — fake it so the sweep never reaches a real socket in these tests.
+      healthProbeProvider.overrideWithValue(
+        () async => (statusCode: 200, rttMs: 1.0),
+      ),
+      // Pushing ProfileEntry with no auth override renders the "other user"
+      // view (userId ''), which hits these seams — fake them so it never
+      // reaches a real dio client.
+      usersApiProvider.overrideWithValue(_NullUsersApi()),
+      friendsApiProvider.overrideWithValue(_NullFriendsApi()),
+      if (commentsApi != null)
+        commentsApiProvider.overrideWithValue(commentsApi),
+      if (imageResolver != null)
+        postImageResolverProvider.overrideWithValue(imageResolver),
+    ],
+  );
   addTearDown(c.dispose);
   return c;
 }
@@ -239,12 +243,73 @@ void _setPortraitViewport(WidgetTester tester) {
 /// Same fixture bytes as post_card_test.dart — a decodable 1x1 PNG so
 /// [MemoryImage] never touches the network.
 const _kTransparentPixelBytes = <int>[
-  0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
-  0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
-  0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
-  0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
-  0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
-  0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+  0x89,
+  0x50,
+  0x4E,
+  0x47,
+  0x0D,
+  0x0A,
+  0x1A,
+  0x0A,
+  0x00,
+  0x00,
+  0x00,
+  0x0D,
+  0x49,
+  0x48,
+  0x44,
+  0x52,
+  0x00,
+  0x00,
+  0x00,
+  0x01,
+  0x00,
+  0x00,
+  0x00,
+  0x01,
+  0x08,
+  0x06,
+  0x00,
+  0x00,
+  0x00,
+  0x1F,
+  0x15,
+  0xC4,
+  0x89,
+  0x00,
+  0x00,
+  0x00,
+  0x0A,
+  0x49,
+  0x44,
+  0x41,
+  0x54,
+  0x78,
+  0x9C,
+  0x63,
+  0x00,
+  0x01,
+  0x00,
+  0x00,
+  0x05,
+  0x00,
+  0x01,
+  0x0D,
+  0x0A,
+  0x2D,
+  0xB4,
+  0x00,
+  0x00,
+  0x00,
+  0x00,
+  0x49,
+  0x45,
+  0x4E,
+  0x44,
+  0xAE,
+  0x42,
+  0x60,
+  0x82,
 ];
 
 ImageProvider _fakeImage(SignedMedia media, MediaVariant variant) =>
@@ -265,67 +330,57 @@ void main() {
 
   group('MapScreen', () {
     group('given the map screen is shown', () {
-      testWidgets(
-        'when rendered, then the map widget is present',
-        (tester) async {
-          await tester.pumpWidget(
-            const ProviderScope(
-              child: MaterialApp(home: MapScreen()),
-            ),
-          );
-          await tester.pump();
-          expect(find.byType(MapLibreMap), findsOneWidget);
-        },
-      );
+      testWidgets('when rendered, then the map widget is present', (
+        tester,
+      ) async {
+        await tester.pumpWidget(
+          const ProviderScope(child: MaterialApp(home: MapScreen())),
+        );
+        await tester.pump();
+        expect(find.byType(MapLibreMap), findsOneWidget);
+      });
 
-      testWidgets(
-        'when rendered, then the create-post FAB is present',
-        (tester) async {
-          await tester.pumpWidget(
-            const ProviderScope(
-              child: MaterialApp(home: MapScreen()),
-            ),
-          );
-          await tester.pump();
-          expect(find.byKey(const Key('fab-create')), findsOneWidget);
-        },
-      );
+      testWidgets('when rendered, then the create-post FAB is present', (
+        tester,
+      ) async {
+        await tester.pumpWidget(
+          const ProviderScope(child: MaterialApp(home: MapScreen())),
+        );
+        await tester.pump();
+        expect(find.byKey(const Key('fab-create')), findsOneWidget);
+      });
 
-      testWidgets(
-        'when rendered, then the profile FAB is present',
-        (tester) async {
-          await tester.pumpWidget(
-            const ProviderScope(
-              child: MaterialApp(home: MapScreen()),
-            ),
-          );
-          await tester.pump();
-          expect(find.byKey(const Key('fab-profile')), findsOneWidget);
-        },
-      );
+      testWidgets('when rendered, then the profile FAB is present', (
+        tester,
+      ) async {
+        await tester.pumpWidget(
+          const ProviderScope(child: MaterialApp(home: MapScreen())),
+        );
+        await tester.pump();
+        expect(find.byKey(const Key('fab-profile')), findsOneWidget);
+      });
 
-      testWidgets(
-        'when a panel entry is pushed, then the FABs are hidden',
-        (tester) async {
-          final container = ProviderContainer();
-          addTearDown(container.dispose);
-          await tester.pumpWidget(
-            UncontrolledProviderScope(
-              container: container,
-              child: const MaterialApp(home: MapScreen()),
-            ),
-          );
-          await tester.pump();
-          expect(find.byKey(const Key('fab-create')), findsOneWidget);
+      testWidgets('when a panel entry is pushed, then the FABs are hidden', (
+        tester,
+      ) async {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(home: MapScreen()),
+          ),
+        );
+        await tester.pump();
+        expect(find.byKey(const Key('fab-create')), findsOneWidget);
 
-          container
-              .read(panelStackProvider.notifier)
-              .push(const UserSearchEntry());
-          await tester.pump();
+        container
+            .read(panelStackProvider.notifier)
+            .push(const UserSearchEntry());
+        await tester.pump();
 
-          expect(find.byKey(const Key('fab-create')), findsNothing);
-        },
-      );
+        expect(find.byKey(const Key('fab-create')), findsNothing);
+      });
 
       testWidgets(
         'when a fresh CreatePostEntry is pushed, then the sheet settles at large',
@@ -363,9 +418,13 @@ void main() {
           );
           await tester.pump();
 
-          container.read(panelStackProvider.notifier).push(
-            CreatePostEntry(draft: buildPost(id: 'd1', lat: 51.5, lng: -0.1)),
-          );
+          container
+              .read(panelStackProvider.notifier)
+              .push(
+                CreatePostEntry(
+                  draft: buildPost(id: 'd1', lat: 51.5, lng: -0.1),
+                ),
+              );
           await tester.pumpAndSettle();
 
           expect(container.read(panelDetentProvider), PanelDetent.large);
@@ -402,14 +461,16 @@ void main() {
       testWidgets(
         'when location has no fix, tapping FAB does not activate the surface',
         (tester) async {
-          final container = ProviderContainer(overrides: [
-            // One-shot seam throws (e.g. plugin not available).
-            getCurrentPositionProvider.overrideWithValue(
-              () async => throw Exception('no gps'),
-            ),
-            // Ambient stream empty → no last-known fallback.
-            locationProvider.overrideWith((ref) => const Stream.empty()),
-          ]);
+          final container = ProviderContainer(
+            overrides: [
+              // One-shot seam throws (e.g. plugin not available).
+              getCurrentPositionProvider.overrideWithValue(
+                () async => throw Exception('no gps'),
+              ),
+              // Ambient stream empty → no last-known fallback.
+              locationProvider.overrideWith((ref) => const Stream.empty()),
+            ],
+          );
           addTearDown(container.dispose);
           await tester.pumpWidget(
             UncontrolledProviderScope(
@@ -427,118 +488,114 @@ void main() {
         },
       );
 
-      testWidgets(
-        'FABs are hidden while the create-post surface is active',
-        (tester) async {
-          final container = ProviderContainer();
-          addTearDown(container.dispose);
-          await tester.pumpWidget(
-            UncontrolledProviderScope(
-              container: container,
-              child: const MaterialApp(home: MapScreen()),
-            ),
-          );
-          await tester.pump();
-          expect(find.byKey(const Key('fab-create')), findsOneWidget);
+      testWidgets('FABs are hidden while the create-post surface is active', (
+        tester,
+      ) async {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(home: MapScreen()),
+          ),
+        );
+        await tester.pump();
+        expect(find.byKey(const Key('fab-create')), findsOneWidget);
 
-          container.read(createPostProvider.notifier).beginCreate();
-          await tester.pump();
+        container.read(createPostProvider.notifier).beginCreate();
+        await tester.pump();
 
-          expect(find.byKey(const Key('fab-create')), findsNothing);
-        },
-      );
+        expect(find.byKey(const Key('fab-create')), findsNothing);
+      });
 
-      testWidgets(
-        'pin overlay is shown while active (before placed)',
-        (tester) async {
-          final container = ProviderContainer();
-          addTearDown(container.dispose);
-          await tester.pumpWidget(
-            UncontrolledProviderScope(
-              container: container,
-              child: const MaterialApp(home: MapScreen()),
-            ),
-          );
-          await tester.pump();
-          expect(find.byKey(const Key('pin-overlay')), findsNothing);
+      testWidgets('pin overlay is shown while active (before placed)', (
+        tester,
+      ) async {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(home: MapScreen()),
+          ),
+        );
+        await tester.pump();
+        expect(find.byKey(const Key('pin-overlay')), findsNothing);
 
-          container.read(createPostProvider.notifier).beginCreate();
-          await tester.pump();
+        container.read(createPostProvider.notifier).beginCreate();
+        await tester.pump();
 
-          final gd =
-              tester.widget<GestureDetector>(find.byKey(const Key('pin-overlay')));
-          expect(gd.onPanUpdate, isNotNull);
-          // Options bar hidden — not yet placed.
-          expect(find.byKey(const Key('pin-cancel')), findsNothing);
-        },
-      );
+        final gd = tester.widget<GestureDetector>(
+          find.byKey(const Key('pin-overlay')),
+        );
+        expect(gd.onPanUpdate, isNotNull);
+        // Options bar hidden — not yet placed.
+        expect(find.byKey(const Key('pin-cancel')), findsNothing);
+      });
 
-      testWidgets(
-        'Cancel exits the surface and hides the overlay',
-        (tester) async {
-          final container = _containerWithLocation(51.5, -0.1);
-          await tester.pumpWidget(
-            UncontrolledProviderScope(
-              container: container,
-              child: const MaterialApp(home: MapScreen()),
-            ),
-          );
-          await tester.pump();
+      testWidgets('Cancel exits the surface and hides the overlay', (
+        tester,
+      ) async {
+        final container = _containerWithLocation(51.5, -0.1);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(home: MapScreen()),
+          ),
+        );
+        await tester.pump();
 
-          await tester.tap(find.byKey(const Key('fab-create')));
-          await tester.pumpAndSettle();
-          expect(find.byKey(const Key('pin-cancel')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('fab-create')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('pin-cancel')), findsOneWidget);
 
-          await tester.tap(find.byKey(const Key('pin-cancel')));
-          await tester.pump();
+        await tester.tap(find.byKey(const Key('pin-cancel')));
+        await tester.pump();
 
-          expect(container.read(createPostProvider).active, isFalse);
-          expect(find.byKey(const Key('pin-overlay')), findsNothing);
-        },
-      );
+        expect(container.read(createPostProvider).active, isFalse);
+        expect(find.byKey(const Key('pin-overlay')), findsNothing);
+      });
 
-      testWidgets(
-        'Create post button opens the compose panel',
-        (tester) async {
-          final container = _containerWithLocation(51.5, -0.1);
-          await tester.pumpWidget(
-            UncontrolledProviderScope(
-              container: container,
-              child: const MaterialApp(home: MapScreen()),
-            ),
-          );
-          await tester.pump();
+      testWidgets('Create post button opens the compose panel', (tester) async {
+        final container = _containerWithLocation(51.5, -0.1);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(home: MapScreen()),
+          ),
+        );
+        await tester.pump();
 
-          await tester.tap(find.byKey(const Key('fab-create')));
-          await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('fab-create')));
+        await tester.pumpAndSettle();
 
-          await tester.tap(find.byKey(const Key('pin-create-post')));
-          await tester.pump();
+        await tester.tap(find.byKey(const Key('pin-create-post')));
+        await tester.pump();
 
-          expect(container.read(panelStackProvider), const [CreatePostEntry()]);
-          await _drainComposeForm(tester);
-        },
-      );
+        expect(container.read(panelStackProvider), const [CreatePostEntry()]);
+        await _drainComposeForm(tester);
+      });
 
-      testWidgets(
-        'pin overlay is gone once the compose panel is open',
-        (tester) async {
-          final container = ProviderContainer();
-          addTearDown(container.dispose);
-          await tester.pumpWidget(
-            UncontrolledProviderScope(
-              container: container,
-              child: const MaterialApp(home: MapScreen()),
-            ),
-          );
-          container.read(createPostProvider.notifier).beginCreate();
-          container.read(panelStackProvider.notifier).push(const CreatePostEntry());
-          await tester.pump();
+      testWidgets('pin overlay is gone once the compose panel is open', (
+        tester,
+      ) async {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(home: MapScreen()),
+          ),
+        );
+        container.read(createPostProvider.notifier).beginCreate();
+        container
+            .read(panelStackProvider.notifier)
+            .push(const CreatePostEntry());
+        await tester.pump();
 
-          expect(find.byKey(const Key('pin-overlay')), findsNothing);
-          await _drainComposeForm(tester);
-        },
-      );
+        expect(find.byKey(const Key('pin-overlay')), findsNothing);
+        await _drainComposeForm(tester);
+      });
     });
 
     group('pop-refocus (docs/ux-guidelines.md §7)', () {
@@ -555,7 +612,9 @@ void main() {
           );
           await tester.pump();
 
-          container.read(panelStackProvider.notifier).push(
+          container
+              .read(panelStackProvider.notifier)
+              .push(
                 const ClusterEntry(
                   seedId: 'a',
                   memberIds: ['a'],
@@ -569,7 +628,9 @@ void main() {
           expect(container.read(mapFocusProvider).lat, 51.6);
           expect(container.read(mapFocusProvider).lng, -0.2);
 
-          container.read(panelStackProvider.notifier).push(const ProfileEntry());
+          container
+              .read(panelStackProvider.notifier)
+              .push(const ProfileEntry());
           await tester.pump();
           expect(container.read(mapFocusProvider).lat, 51.5);
           expect(container.read(mapFocusProvider).lng, -0.1);
@@ -595,7 +656,9 @@ void main() {
           );
           await tester.pump();
 
-          container.read(panelStackProvider.notifier).push(
+          container
+              .read(panelStackProvider.notifier)
+              .push(
                 const ClusterEntry(
                   seedId: 'a',
                   memberIds: ['a', 'b'],
@@ -609,7 +672,9 @@ void main() {
           await tester.pump();
           expect(container.read(mapFocusProvider).extentMetres, 120);
 
-          container.read(panelStackProvider.notifier).push(const ProfileEntry());
+          container
+              .read(panelStackProvider.notifier)
+              .push(const ProfileEntry());
           await tester.pump();
           expect(container.read(mapFocusProvider).extentMetres, isNull);
 
@@ -620,8 +685,9 @@ void main() {
         },
       );
 
-      testWidgets('popping the last panel entry clears map focus',
-          (tester) async {
+      testWidgets('popping the last panel entry clears map focus', (
+        tester,
+      ) async {
         final container = _containerWithLocation(51.5, -0.1);
         await tester.pumpWidget(
           UncontrolledProviderScope(
@@ -631,7 +697,9 @@ void main() {
         );
         await tester.pump();
 
-        container.read(panelStackProvider.notifier).push(
+        container
+            .read(panelStackProvider.notifier)
+            .push(
               const ClusterEntry(
                 seedId: 'a',
                 memberIds: ['a'],
@@ -665,8 +733,11 @@ void main() {
           );
           await tester.pump();
 
-          container.read(panelStackProvider.notifier).push(
-                const PostDetailEntry(hasPhoto: false, 
+          container
+              .read(panelStackProvider.notifier)
+              .push(
+                const PostDetailEntry(
+                  hasPhoto: false,
                   postId: 'p1',
                   siblingIds: ['p1'],
                   lat: 51.6,
@@ -682,104 +753,115 @@ void main() {
     });
 
     group(
-        'post-detail pop preserves the last-viewed post for list scroll-restore',
-        () {
-      testWidgets(
-        'popping from post detail back to its cluster preserves the '
-        'last-viewed post id as mapFocus.primaryId',
-        (tester) async {
-          final container = _containerWithLocation(51.5, -0.1);
-          await tester.pumpWidget(
-            UncontrolledProviderScope(
-              container: container,
-              child: const MaterialApp(home: MapScreen()),
-            ),
-          );
-          await tester.pump();
+      'post-detail pop preserves the last-viewed post for list scroll-restore',
+      () {
+        testWidgets(
+          'popping from post detail back to its cluster preserves the '
+          'last-viewed post id as mapFocus.primaryId',
+          (tester) async {
+            final container = _containerWithLocation(51.5, -0.1);
+            await tester.pumpWidget(
+              UncontrolledProviderScope(
+                container: container,
+                child: const MaterialApp(home: MapScreen()),
+              ),
+            );
+            await tester.pump();
 
-          container.read(panelStackProvider.notifier).push(
-                const ClusterEntry(
-                  seedId: 's1',
-                  memberIds: ['a', 'b'],
-                  lat: 51.5,
-                  lng: -0.1,
-                  seedLat: 51.5,
-                  seedLng: -0.1,
-                ),
-              );
-          await tester.pump();
-          container.read(panelStackProvider.notifier).push(
-                const PostDetailEntry(
-                  hasPhoto: false,
-                  postId: 'b',
-                  siblingIds: ['a', 'b'],
-                  lat: 51.5,
-                  lng: -0.1,
-                ),
-              );
-          await tester.pump();
-          expect(container.read(mapFocusProvider).primaryId, 'b');
+            container
+                .read(panelStackProvider.notifier)
+                .push(
+                  const ClusterEntry(
+                    seedId: 's1',
+                    memberIds: ['a', 'b'],
+                    lat: 51.5,
+                    lng: -0.1,
+                    seedLat: 51.5,
+                    seedLng: -0.1,
+                  ),
+                );
+            await tester.pump();
+            container
+                .read(panelStackProvider.notifier)
+                .push(
+                  const PostDetailEntry(
+                    hasPhoto: false,
+                    postId: 'b',
+                    siblingIds: ['a', 'b'],
+                    lat: 51.5,
+                    lng: -0.1,
+                  ),
+                );
+            await tester.pump();
+            expect(container.read(mapFocusProvider).primaryId, 'b');
 
-          container.read(panelStackProvider.notifier).pop();
-          await tester.pump();
+            container.read(panelStackProvider.notifier).pop();
+            await tester.pump();
 
-          expect(container.read(mapFocusProvider).primaryId, 'b');
-        },
-      );
+            expect(container.read(mapFocusProvider).primaryId, 'b');
+          },
+        );
 
-      testWidgets(
-        'a fresh drill into an unrelated cluster does not inherit a stale '
-        'post id from an earlier detail view',
-        (tester) async {
-          final container = _containerWithLocation(51.5, -0.1);
-          await tester.pumpWidget(
-            UncontrolledProviderScope(
-              container: container,
-              child: const MaterialApp(home: MapScreen()),
-            ),
-          );
-          await tester.pump();
+        testWidgets(
+          'a fresh drill into an unrelated cluster does not inherit a stale '
+          'post id from an earlier detail view',
+          (tester) async {
+            final container = _containerWithLocation(51.5, -0.1);
+            await tester.pumpWidget(
+              UncontrolledProviderScope(
+                container: container,
+                child: const MaterialApp(home: MapScreen()),
+              ),
+            );
+            await tester.pump();
 
-          container.read(panelStackProvider.notifier).push(
-                const ClusterEntry(
-                  seedId: 's1',
-                  memberIds: ['a'],
-                  lat: 51.5,
-                  lng: -0.1,
-                  seedLat: 51.5,
-                  seedLng: -0.1,
-                ),
-              );
-          await tester.pump();
-          container.read(panelStackProvider.notifier).push(
-                const PostDetailEntry(
-                  hasPhoto: false,
-                  postId: 'a',
-                  siblingIds: ['a'],
-                  lat: 51.5,
-                  lng: -0.1,
-                ),
-              );
-          await tester.pump();
-          container.read(panelStackProvider.notifier).collapse();
-          await tester.pump();
+            container
+                .read(panelStackProvider.notifier)
+                .push(
+                  const ClusterEntry(
+                    seedId: 's1',
+                    memberIds: ['a'],
+                    lat: 51.5,
+                    lng: -0.1,
+                    seedLat: 51.5,
+                    seedLng: -0.1,
+                  ),
+                );
+            await tester.pump();
+            container
+                .read(panelStackProvider.notifier)
+                .push(
+                  const PostDetailEntry(
+                    hasPhoto: false,
+                    postId: 'a',
+                    siblingIds: ['a'],
+                    lat: 51.5,
+                    lng: -0.1,
+                  ),
+                );
+            await tester.pump();
+            container.read(panelStackProvider.notifier).collapse();
+            await tester.pump();
 
-          container.read(panelStackProvider.notifier).push(
-                const ClusterEntry(
-                  seedId: 's2',
-                  memberIds: ['c'],
-                  lat: 51.5,
-                  lng: -0.1,
-                  seedLat: 51.6,
-                  seedLng: -0.2,
-                ),
-              );
-          await tester.pump();
+            container
+                .read(panelStackProvider.notifier)
+                .push(
+                  const ClusterEntry(
+                    seedId: 's2',
+                    memberIds: ['c'],
+                    lat: 51.5,
+                    lng: -0.1,
+                    seedLat: 51.6,
+                    seedLng: -0.2,
+                  ),
+                );
+            await tester.pump();
 
-          expect(container.read(mapFocusProvider).primaryId, isNull);
-        },
-      );
-    });
+            expect(container.read(mapFocusProvider).primaryId, isNull);
+          },
+        );
+      },
+    );
 
     group('empty-map tap yield (docs/ux-guidelines.md §4)', () {
       testWidgets(
@@ -794,12 +876,15 @@ void main() {
           );
           await tester.pump();
 
-          container.read(panelStackProvider.notifier).push(const FriendsEntry());
+          container
+              .read(panelStackProvider.notifier)
+              .push(const FriendsEntry());
           await tester.pumpAndSettle();
           expect(container.read(panelDetentProvider), PanelDetent.large);
 
-          final onMapClick =
-              tester.widget<MapLibreMap>(find.byType(MapLibreMap)).onMapClick;
+          final onMapClick = tester
+              .widget<MapLibreMap>(find.byType(MapLibreMap))
+              .onMapClick;
           onMapClick!(const Point(0, 0), const LatLng(0, 0));
           await tester.pumpAndSettle();
 
@@ -823,8 +908,11 @@ void main() {
           );
           await tester.pump();
 
-          container.read(panelStackProvider.notifier).push(
-                const PostDetailEntry(hasPhoto: false, 
+          container
+              .read(panelStackProvider.notifier)
+              .push(
+                const PostDetailEntry(
+                  hasPhoto: false,
                   postId: 'p1',
                   siblingIds: ['p1'],
                   lat: 51.5,
@@ -838,8 +926,9 @@ void main() {
           await tester.pump(const Duration(milliseconds: 250));
           expect(container.read(panelDetentProvider), PanelDetent.large);
 
-          final onMapClick =
-              tester.widget<MapLibreMap>(find.byType(MapLibreMap)).onMapClick;
+          final onMapClick = tester
+              .widget<MapLibreMap>(find.byType(MapLibreMap))
+              .onMapClick;
           onMapClick!(const Point(0, 0), const LatLng(0, 0));
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 250));
@@ -849,47 +938,53 @@ void main() {
       );
     });
 
-    group('swipe below medium collapses the stack (docs/ux-guidelines.md §5)', () {
-      testWidgets(
-        'dragging a loaded post-detail panel down past medium collapses to browse',
-        (tester) async {
-          _setPortraitViewport(tester);
-          final post = buildPost(id: 'p1', body: 'swipe body');
-          final container = _containerWithLocation(
-            51.5,
-            -0.1,
-            pagedPostsApi: _FakePagedPostsApi([post]),
-            commentsApi: _FakeCommentsApi(),
-          );
-          await tester.pumpWidget(
-            UncontrolledProviderScope(
-              container: container,
-              child: const MaterialApp(home: MapScreen()),
-            ),
-          );
-          await tester.pump();
+    group(
+      'swipe below medium collapses the stack (docs/ux-guidelines.md §5)',
+      () {
+        testWidgets(
+          'dragging a loaded post-detail panel down past medium collapses to browse',
+          (tester) async {
+            _setPortraitViewport(tester);
+            final post = buildPost(id: 'p1', body: 'swipe body');
+            final container = _containerWithLocation(
+              51.5,
+              -0.1,
+              pagedPostsApi: _FakePagedPostsApi([post]),
+              commentsApi: _FakeCommentsApi(),
+            );
+            await tester.pumpWidget(
+              UncontrolledProviderScope(
+                container: container,
+                child: const MaterialApp(home: MapScreen()),
+              ),
+            );
+            await tester.pump();
 
-          container.read(panelStackProvider.notifier).push(
-                const PostDetailEntry(hasPhoto: false, 
-                  postId: 'p1',
-                  siblingIds: ['p1'],
-                  lat: 51.5,
-                  lng: -0.1,
-                ),
-              );
-          await tester.pumpAndSettle();
-          expect(find.text('swipe body'), findsOneWidget);
+            container
+                .read(panelStackProvider.notifier)
+                .push(
+                  const PostDetailEntry(
+                    hasPhoto: false,
+                    postId: 'p1',
+                    siblingIds: ['p1'],
+                    lat: 51.5,
+                    lng: -0.1,
+                  ),
+                );
+            await tester.pumpAndSettle();
+            expect(find.text('swipe body'), findsOneWidget);
 
-          // A single large downward drag on the card body: the scroll-edge
-          // handoff (docs/ux-guidelines.md §6) hands it to the sheet, taking
-          // it well past medium and through the sheet's true minChildSize.
-          await tester.drag(find.text('swipe body'), const Offset(0, 900));
-          await tester.pumpAndSettle();
+            // A single large downward drag on the card body: the scroll-edge
+            // handoff (docs/ux-guidelines.md §6) hands it to the sheet, taking
+            // it well past medium and through the sheet's true minChildSize.
+            await tester.drag(find.text('swipe body'), const Offset(0, 900));
+            await tester.pumpAndSettle();
 
-          expect(container.read(panelStackProvider), isEmpty);
-        },
-      );
-    });
+            expect(container.read(panelStackProvider), isEmpty);
+          },
+        );
+      },
+    );
 
     group("medium's content-mode fraction is per-entry (defect 4)", () {
       Future<double> pumpAndMeasureContentHeight(
@@ -917,7 +1012,9 @@ void main() {
         );
         await tester.pump();
 
-        container.read(panelStackProvider.notifier).push(
+        container
+            .read(panelStackProvider.notifier)
+            .push(
               PostDetailEntry(
                 hasPhoto: hasPhoto,
                 postId: 'p1',
@@ -934,8 +1031,9 @@ void main() {
         // a bare tap steps the sheet down. Mode defaults to content on a
         // fresh paging session, so medium's fraction here is the dynamic
         // content-mode window this group is testing.
-        final onMapClick =
-            tester.widget<MapLibreMap>(find.byType(MapLibreMap)).onMapClick;
+        final onMapClick = tester
+            .widget<MapLibreMap>(find.byType(MapLibreMap))
+            .onMapClick;
         onMapClick!(const Point(0, 0), const LatLng(0, 0));
         await tester.pumpAndSettle();
         expect(container.read(panelDetentProvider), PanelDetent.medium);
@@ -943,85 +1041,89 @@ void main() {
         return tester.getSize(find.byType(PostDetailPanel)).height;
       }
 
-      testWidgets(
-        'a photo post opens the width-derived content window',
-        (tester) async {
-          final photoHeight =
-              await pumpAndMeasureContentHeight(tester, hasPhoto: true);
-          // screenWidth(390) * contentAspect(1.0), independent of screenHeight.
-          expect(photoHeight, closeTo(390, 1));
-        },
-      );
+      testWidgets('a photo post opens the width-derived content window', (
+        tester,
+      ) async {
+        final photoHeight = await pumpAndMeasureContentHeight(
+          tester,
+          hasPhoto: true,
+        );
+        // screenWidth(390) * contentAspect(1.0), independent of screenHeight.
+        expect(photoHeight, closeTo(390, 1));
+      });
 
-      testWidgets(
-        'a text post opens a window well short of the photo window',
-        (tester) async {
-          final textHeight =
-              await pumpAndMeasureContentHeight(tester, hasPhoto: false);
-          // Well below the photo window's ~390px — proves the text branch,
-          // not merely a slightly different photo-window computation.
-          expect(textHeight, lessThan(250));
-        },
-      );
+      testWidgets('a text post opens a window well short of the photo window', (
+        tester,
+      ) async {
+        final textHeight = await pumpAndMeasureContentHeight(
+          tester,
+          hasPhoto: false,
+        );
+        // Well below the photo window's ~390px — proves the text branch,
+        // not merely a slightly different photo-window computation.
+        expect(textHeight, lessThan(250));
+      });
 
-      testWidgets(
-        'paging from a photo post to a text sibling while settled at '
-        'medium (content mode) re-animates the sheet to the new fraction',
-        (tester) async {
-          _setPortraitViewport(tester);
-          final photoPost = buildPost(id: 'p1', image: media('posts/a.jpg'));
-          final textPost = buildPost(id: 'p2', body: 'short body');
-          final container = _containerWithLocation(
-            51.5,
-            -0.1,
-            pagedPostsApi: _FakePagedPostsApi([photoPost, textPost]),
-            commentsApi: _FakeCommentsApi(),
-            imageResolver: _fakeImage,
-          );
-          await tester.pumpWidget(
-            UncontrolledProviderScope(
-              container: container,
-              child: const MaterialApp(home: MapScreen()),
-            ),
-          );
-          await tester.pump();
+      testWidgets('paging from a photo post to a text sibling while settled at '
+          'medium (content mode) re-animates the sheet to the new fraction', (
+        tester,
+      ) async {
+        _setPortraitViewport(tester);
+        final photoPost = buildPost(id: 'p1', image: media('posts/a.jpg'));
+        final textPost = buildPost(id: 'p2', body: 'short body');
+        final container = _containerWithLocation(
+          51.5,
+          -0.1,
+          pagedPostsApi: _FakePagedPostsApi([photoPost, textPost]),
+          commentsApi: _FakeCommentsApi(),
+          imageResolver: _fakeImage,
+        );
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(home: MapScreen()),
+          ),
+        );
+        await tester.pump();
 
-          container.read(panelStackProvider.notifier).push(
-                const PostDetailEntry(
-                  hasPhoto: true,
-                  postId: 'p1',
-                  siblingIds: ['p1', 'p2'],
-                  lat: 51.5,
-                  lng: -0.1,
-                ),
-              );
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 250));
+        container
+            .read(panelStackProvider.notifier)
+            .push(
+              const PostDetailEntry(
+                hasPhoto: true,
+                postId: 'p1',
+                siblingIds: ['p1', 'p2'],
+                lat: 51.5,
+                lng: -0.1,
+              ),
+            );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
 
-          final onMapClick =
-              tester.widget<MapLibreMap>(find.byType(MapLibreMap)).onMapClick;
-          onMapClick!(const Point(0, 0), const LatLng(0, 0));
-          await tester.pumpAndSettle();
-          expect(container.read(panelDetentProvider), PanelDetent.medium);
+        final onMapClick = tester
+            .widget<MapLibreMap>(find.byType(MapLibreMap))
+            .onMapClick;
+        onMapClick!(const Point(0, 0), const LatLng(0, 0));
+        await tester.pumpAndSettle();
+        expect(container.read(panelDetentProvider), PanelDetent.medium);
 
-          final photoHeight = tester.getSize(find.byType(PostDetailPanel)).height;
+        final photoHeight = tester.getSize(find.byType(PostDetailPanel)).height;
 
-          // Paging is replaceTop, not push — the length-keyed focus listener
-          // never fires for it, so re-animating the sheet needs its own path.
-          await tester.fling(
-            find.byKey(const Key('content-card-tap-area')),
-            const Offset(-300, 0),
-            1000,
-          );
-          await tester.pumpAndSettle();
+        // Paging is replaceTop, not push — the length-keyed focus listener
+        // never fires for it, so re-animating the sheet needs its own path.
+        await tester.fling(
+          find.byKey(const Key('content-card-tap-area')),
+          const Offset(-300, 0),
+          1000,
+        );
+        await tester.pumpAndSettle();
 
-          final top = container.read(panelStackProvider).last as PostDetailEntry;
-          expect(top.postId, 'p2');
+        final top = container.read(panelStackProvider).last as PostDetailEntry;
+        expect(top.postId, 'p2');
 
-          final textHeight = tester.getSize(find.byType(PostDetailPanel)).height;
-          expect(textHeight, lessThan(photoHeight));
-        },
-      );
+        final textHeight = tester.getSize(find.byType(PostDetailPanel)).height;
+        expect(textHeight, lessThan(photoHeight));
+      });
     });
 
     group('content-mode action bar requests a detent (defect 8)', () {
@@ -1045,7 +1147,9 @@ void main() {
           );
           await tester.pump();
 
-          container.read(panelStackProvider.notifier).push(
+          container
+              .read(panelStackProvider.notifier)
+              .push(
                 const PostDetailEntry(
                   hasPhoto: false,
                   postId: 'p1',
@@ -1114,7 +1218,9 @@ void main() {
           );
           await tester.pump();
 
-          container.read(panelStackProvider.notifier).push(
+          container
+              .read(panelStackProvider.notifier)
+              .push(
                 const ClusterEntry(
                   seedId: 's1',
                   memberIds: ['a'],
@@ -1126,8 +1232,9 @@ void main() {
               );
           await tester.pumpAndSettle();
 
-          final onMapClick =
-              tester.widget<MapLibreMap>(find.byType(MapLibreMap)).onMapClick;
+          final onMapClick = tester
+              .widget<MapLibreMap>(find.byType(MapLibreMap))
+              .onMapClick;
           onMapClick!(const Point(0, 0), const LatLng(0, 0));
           await tester.pumpAndSettle();
 
@@ -1150,12 +1257,16 @@ void main() {
           );
           await tester.pump();
 
-          container.read(panelStackProvider.notifier).push(const FriendsEntry());
+          container
+              .read(panelStackProvider.notifier)
+              .push(const FriendsEntry());
           await tester.pumpAndSettle();
 
           final sheet = find.byKey(const ValueKey('panel-sheet'));
-          final overflowBox =
-              find.descendant(of: sheet, matching: find.byType(OverflowBox));
+          final overflowBox = find.descendant(
+            of: sheet,
+            matching: find.byType(OverflowBox),
+          );
           expect(overflowBox, findsOneWidget);
           expect(
             find.ancestor(of: overflowBox, matching: find.byType(ClipRect)),

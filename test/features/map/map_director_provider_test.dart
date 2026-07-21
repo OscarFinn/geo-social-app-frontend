@@ -53,11 +53,13 @@ void main() {
 
     group('locked (derived from PanelUxPolicy)', () {
       test('free-mode top entry: locked only outside panLiveDetents', () {
-        final container = ProviderContainer(overrides: [
-          panelUxPolicyProvider.overrideWithValue(
-            const PanelUxPolicy(panLiveDetents: {PanelDetent.medium}),
-          ),
-        ]);
+        final container = ProviderContainer(
+          overrides: [
+            panelUxPolicyProvider.overrideWithValue(
+              const PanelUxPolicy(panLiveDetents: {PanelDetent.medium}),
+            ),
+          ],
+        );
         addTearDown(container.dispose);
 
         container.read(panelStackProvider.notifier).push(const FriendsEntry());
@@ -69,93 +71,115 @@ void main() {
         expect(container.read(mapDirectorProvider).locked, isTrue);
       });
 
-      test('scene top entry: locked at every detent regardless of panLiveDetents',
-          () {
-        final container = ProviderContainer(overrides: [
-          panelUxPolicyProvider.overrideWithValue(
-            const PanelUxPolicy(
-              panLiveDetents: {PanelDetent.medium, PanelDetent.large},
-            ),
-          ),
-        ]);
-        addTearDown(container.dispose);
-
-        container.read(panelStackProvider.notifier).push(
-              const ClusterEntry(
-                seedId: 's1',
-                memberIds: ['p1'],
-                lat: 51.5,
-                lng: -0.1,
-                seedLat: 51.5,
-                seedLng: -0.1,
+      test(
+        'scene top entry: locked at every detent regardless of panLiveDetents',
+        () {
+          final container = ProviderContainer(
+            overrides: [
+              panelUxPolicyProvider.overrideWithValue(
+                const PanelUxPolicy(
+                  panLiveDetents: {PanelDetent.medium, PanelDetent.large},
+                ),
               ),
-            );
+            ],
+          );
+          addTearDown(container.dispose);
 
-        container.read(panelDetentProvider.notifier).settle(PanelDetent.medium);
-        expect(container.read(mapDirectorProvider).locked, isTrue);
+          container
+              .read(panelStackProvider.notifier)
+              .push(
+                const ClusterEntry(
+                  seedId: 's1',
+                  memberIds: ['p1'],
+                  lat: 51.5,
+                  lng: -0.1,
+                  seedLat: 51.5,
+                  seedLng: -0.1,
+                ),
+              );
 
-        container.read(panelDetentProvider.notifier).settle(PanelDetent.large);
-        expect(container.read(mapDirectorProvider).locked, isTrue);
-      });
+          container
+              .read(panelDetentProvider.notifier)
+              .settle(PanelDetent.medium);
+          expect(container.read(mapDirectorProvider).locked, isTrue);
 
-      test('no panel: unlocked when createPost inactive, locked when active', () {
-        final container = ProviderContainer(overrides: [
-          panelUxPolicyProvider.overrideWithValue(
-            const PanelUxPolicy(panLiveDetents: {PanelDetent.medium}),
-          ),
-        ]);
-        addTearDown(container.dispose);
+          container
+              .read(panelDetentProvider.notifier)
+              .settle(PanelDetent.large);
+          expect(container.read(mapDirectorProvider).locked, isTrue);
+        },
+      );
 
-        expect(container.read(mapDirectorProvider).locked, isFalse);
+      test(
+        'no panel: unlocked when createPost inactive, locked when active',
+        () {
+          final container = ProviderContainer(
+            overrides: [
+              panelUxPolicyProvider.overrideWithValue(
+                const PanelUxPolicy(panLiveDetents: {PanelDetent.medium}),
+              ),
+            ],
+          );
+          addTearDown(container.dispose);
 
-        container.read(createPostProvider.notifier).beginCreate();
-        expect(container.read(mapDirectorProvider).locked, isTrue);
-      });
+          expect(container.read(mapDirectorProvider).locked, isFalse);
+
+          container.read(createPostProvider.notifier).beginCreate();
+          expect(container.read(mapDirectorProvider).locked, isTrue);
+        },
+      );
     });
 
     group('focal (from the active panel via mapFocus)', () {
-      test('centreOnPost surfaces as the camera target + primary highlight', () {
-        final container = ProviderContainer();
-        addTearDown(container.dispose);
+      test(
+        'centreOnPost surfaces as the camera target + primary highlight',
+        () {
+          final container = ProviderContainer();
+          addTearDown(container.dispose);
 
-        container
-            .read(mapFocusProvider.notifier)
-            .centreOnPost(buildPost(id: 'p1', lat: 51.6, lng: -0.2));
+          container
+              .read(mapFocusProvider.notifier)
+              .centreOnPost(buildPost(id: 'p1', lat: 51.6, lng: -0.2));
 
-        final director = container.read(mapDirectorProvider);
+          final director = container.read(mapDirectorProvider);
 
-        expect(director.focalLat, 51.6);
-        expect(director.focalLng, -0.2);
-        expect(director.primaryId, 'p1');
-      });
+          expect(director.focalLat, 51.6);
+          expect(director.focalLng, -0.2);
+          expect(director.primaryId, 'p1');
+        },
+      );
 
-      test('centreOnPosition with extentMetres surfaces as focalExtentMetres',
-          () {
-        final container = ProviderContainer();
-        addTearDown(container.dispose);
+      test(
+        'centreOnPosition with extentMetres surfaces as focalExtentMetres',
+        () {
+          final container = ProviderContainer();
+          addTearDown(container.dispose);
 
-        container
-            .read(mapFocusProvider.notifier)
-            .centreOnPosition(51.6, -0.2, extentMetres: 80);
+          container
+              .read(mapFocusProvider.notifier)
+              .centreOnPosition(51.6, -0.2, extentMetres: 80);
 
-        final director = container.read(mapDirectorProvider);
+          final director = container.read(mapDirectorProvider);
 
-        expect(director.focalLat, 51.6);
-        expect(director.focalLng, -0.2);
-        expect(director.focalExtentMetres, 80);
-      });
+          expect(director.focalLat, 51.6);
+          expect(director.focalLng, -0.2);
+          expect(director.focalExtentMetres, 80);
+        },
+      );
 
-      test('centreOnPost never carries an extent (post detail stays zoom-preserved)',
-          () {
-        final container = ProviderContainer();
-        addTearDown(container.dispose);
+      test(
+        'centreOnPost never carries an extent (post detail stays zoom-preserved)',
+        () {
+          final container = ProviderContainer();
+          addTearDown(container.dispose);
 
-        container
-            .read(mapFocusProvider.notifier)
-            .centreOnPost(buildPost(id: 'p1', lat: 51.6, lng: -0.2));
+          container
+              .read(mapFocusProvider.notifier)
+              .centreOnPost(buildPost(id: 'p1', lat: 51.6, lng: -0.2));
 
-        expect(container.read(mapDirectorProvider).focalExtentMetres, isNull);
-      });
+          expect(container.read(mapDirectorProvider).focalExtentMetres, isNull);
+        },
+      );
 
       test('setHighlight surfaces as the highlight set', () {
         final container = ProviderContainer();
@@ -190,7 +214,9 @@ void main() {
 
         container.read(createPostProvider.notifier).beginCreate();
         container.read(createPostProvider.notifier).commitPin(51.5, -0.1);
-        container.read(panelStackProvider.notifier).push(const CreatePostEntry());
+        container
+            .read(panelStackProvider.notifier)
+            .push(const CreatePostEntry());
 
         final director = container.read(mapDirectorProvider);
 
@@ -231,7 +257,9 @@ void main() {
         expect(container.read(mapDirectorProvider).pinLat, isNull);
 
         // Composing: panel open.
-        container.read(panelStackProvider.notifier).push(const CreatePostEntry());
+        container
+            .read(panelStackProvider.notifier)
+            .push(const CreatePostEntry());
         expect(container.read(mapDirectorProvider).pinLat, 51.5);
       });
     });
@@ -241,8 +269,10 @@ void main() {
         final container = ProviderContainer();
         addTearDown(container.dispose);
 
-        expect(container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
-            EmptyMapTap.none);
+        expect(
+          container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
+          EmptyMapTap.none,
+        );
       });
 
       test('fresh-create compose → bare-map tap adjusts the pin', () {
@@ -252,10 +282,14 @@ void main() {
         final pin = container.read(createPostProvider.notifier);
         pin.beginCreate();
         pin.commitPin(51.5, -0.1);
-        container.read(panelStackProvider.notifier).push(const CreatePostEntry());
+        container
+            .read(panelStackProvider.notifier)
+            .push(const CreatePostEntry());
 
-        expect(container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
-            EmptyMapTap.adjustPin);
+        expect(
+          container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
+          EmptyMapTap.adjustPin,
+        );
       });
 
       test('edit-draft compose → no map-tap adjust (location locked)', () {
@@ -268,8 +302,10 @@ void main() {
             .read(panelStackProvider.notifier)
             .push(CreatePostEntry(draft: draft));
 
-        expect(container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
-            EmptyMapTap.none);
+        expect(
+          container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
+          EmptyMapTap.none,
+        );
       });
 
       test('placement (no panel) → no map-tap adjust', () {
@@ -278,78 +314,105 @@ void main() {
 
         container.read(createPostProvider.notifier).beginCreate();
 
-        expect(container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
-            EmptyMapTap.none);
+        expect(
+          container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
+          EmptyMapTap.none,
+        );
       });
 
-      test('free top at a detent whose gestures are not live → yieldDetent', () {
-        final container = ProviderContainer(overrides: [
-          panelUxPolicyProvider.overrideWithValue(
-            const PanelUxPolicy(
-              panLiveDetents: {PanelDetent.medium},
-              mapTapYieldTarget: PanelDetent.medium,
-            ),
-          ),
-        ]);
-        addTearDown(container.dispose);
+      test(
+        'free top at a detent whose gestures are not live → yieldDetent',
+        () {
+          final container = ProviderContainer(
+            overrides: [
+              panelUxPolicyProvider.overrideWithValue(
+                const PanelUxPolicy(
+                  panLiveDetents: {PanelDetent.medium},
+                  mapTapYieldTarget: PanelDetent.medium,
+                ),
+              ),
+            ],
+          );
+          addTearDown(container.dispose);
 
-        container.read(panelStackProvider.notifier).push(const FriendsEntry());
-        container.read(panelDetentProvider.notifier).settle(PanelDetent.large);
+          container
+              .read(panelStackProvider.notifier)
+              .push(const FriendsEntry());
+          container
+              .read(panelDetentProvider.notifier)
+              .settle(PanelDetent.large);
 
-        expect(container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
-            EmptyMapTap.yieldDetent);
-      });
+          expect(
+            container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
+            EmptyMapTap.yieldDetent,
+          );
+        },
+      );
 
       test('free top at a detent whose gestures are live → default no-op', () {
-        final container = ProviderContainer(overrides: [
-          panelUxPolicyProvider.overrideWithValue(
-            const PanelUxPolicy(
-              panLiveDetents: {PanelDetent.medium},
-              mapTapYieldTarget: PanelDetent.medium,
+        final container = ProviderContainer(
+          overrides: [
+            panelUxPolicyProvider.overrideWithValue(
+              const PanelUxPolicy(
+                panLiveDetents: {PanelDetent.medium},
+                mapTapYieldTarget: PanelDetent.medium,
+              ),
             ),
-          ),
-        ]);
+          ],
+        );
         addTearDown(container.dispose);
 
         container.read(panelStackProvider.notifier).push(const FriendsEntry());
         container.read(panelDetentProvider.notifier).settle(PanelDetent.medium);
 
-        expect(container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
-            EmptyMapTap.none);
+        expect(
+          container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
+          EmptyMapTap.none,
+        );
       });
 
-      test('fresh-create compose keeps adjustPin even where a yield would apply',
-          () {
-        final container = ProviderContainer(overrides: [
-          panelUxPolicyProvider.overrideWithValue(
-            const PanelUxPolicy(
-              panLiveDetents: {PanelDetent.medium},
-              mapTapYieldTarget: PanelDetent.medium,
-            ),
-          ),
-        ]);
-        addTearDown(container.dispose);
+      test(
+        'fresh-create compose keeps adjustPin even where a yield would apply',
+        () {
+          final container = ProviderContainer(
+            overrides: [
+              panelUxPolicyProvider.overrideWithValue(
+                const PanelUxPolicy(
+                  panLiveDetents: {PanelDetent.medium},
+                  mapTapYieldTarget: PanelDetent.medium,
+                ),
+              ),
+            ],
+          );
+          addTearDown(container.dispose);
 
-        final pin = container.read(createPostProvider.notifier);
-        pin.beginCreate();
-        pin.commitPin(51.5, -0.1);
-        container.read(panelStackProvider.notifier).push(const CreatePostEntry());
-        container.read(panelDetentProvider.notifier).settle(PanelDetent.large);
+          final pin = container.read(createPostProvider.notifier);
+          pin.beginCreate();
+          pin.commitPin(51.5, -0.1);
+          container
+              .read(panelStackProvider.notifier)
+              .push(const CreatePostEntry());
+          container
+              .read(panelDetentProvider.notifier)
+              .settle(PanelDetent.large);
 
-        expect(container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
-            EmptyMapTap.adjustPin);
-      });
+          expect(
+            container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
+            EmptyMapTap.adjustPin,
+          );
+        },
+      );
     });
 
     group('tapPolicy: cluster drill on top (docs/ux-guidelines.md §4)', () {
       ClusterEntry clusterEntry(String seedId) => ClusterEntry(
-            seedId: seedId,
-            memberIds: const ['p1'],
-            lat: 51.5,
-            lng: -0.1,
-            seedLat: 51.5,
-            seedLng: -0.1,
-          );
+        seedId: seedId,
+        memberIds: const ['p1'],
+        lat: 51.5,
+        lng: -0.1,
+        seedLat: 51.5,
+        seedLng: -0.1,
+      );
 
       test('a ClusterEntry on top → drillOut regardless of detent', () {
         final container = ProviderContainer();
@@ -358,31 +421,38 @@ void main() {
         container.read(panelStackProvider.notifier).push(clusterEntry('s1'));
 
         container.read(panelDetentProvider.notifier).settle(PanelDetent.medium);
-        expect(container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
-            EmptyMapTap.drillOut);
+        expect(
+          container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
+          EmptyMapTap.drillOut,
+        );
 
         container.read(panelDetentProvider.notifier).settle(PanelDetent.large);
-        expect(container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
-            EmptyMapTap.drillOut);
+        expect(
+          container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
+          EmptyMapTap.drillOut,
+        );
       });
 
       test(
         'a post detail pushed over a drill keeps the anchored yield behaviour, not drillOut',
         () {
-          final container = ProviderContainer(overrides: [
-            panelUxPolicyProvider.overrideWithValue(
-              const PanelUxPolicy(
-                panLiveDetents: {PanelDetent.medium},
-                mapTapYieldTarget: PanelDetent.medium,
+          final container = ProviderContainer(
+            overrides: [
+              panelUxPolicyProvider.overrideWithValue(
+                const PanelUxPolicy(
+                  panLiveDetents: {PanelDetent.medium},
+                  mapTapYieldTarget: PanelDetent.medium,
+                ),
               ),
-            ),
-          ]);
+            ],
+          );
           addTearDown(container.dispose);
 
           container.read(panelStackProvider.notifier)
             ..push(clusterEntry('s1'))
             ..push(
-              const PostDetailEntry(hasPhoto: false, 
+              const PostDetailEntry(
+                hasPhoto: false,
                 postId: 'p1',
                 siblingIds: ['p1'],
                 lat: 51.5,
@@ -390,26 +460,34 @@ void main() {
               ),
             );
 
-          container.read(panelDetentProvider.notifier).settle(PanelDetent.large);
-          expect(container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
-              EmptyMapTap.yieldDetent);
+          container
+              .read(panelDetentProvider.notifier)
+              .settle(PanelDetent.large);
+          expect(
+            container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
+            EmptyMapTap.yieldDetent,
+          );
 
-          container.read(panelDetentProvider.notifier).settle(PanelDetent.medium);
-          expect(container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
-              EmptyMapTap.none);
+          container
+              .read(panelDetentProvider.notifier)
+              .settle(PanelDetent.medium);
+          expect(
+            container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
+            EmptyMapTap.none,
+          );
         },
       );
     });
 
     group('drillScope', () {
       ClusterEntry clusterEntry(String seedId) => ClusterEntry(
-            seedId: seedId,
-            memberIds: const ['p1'],
-            lat: 51.5,
-            lng: -0.1,
-            seedLat: 51.5,
-            seedLng: -0.1,
-          );
+        seedId: seedId,
+        memberIds: const ['p1'],
+        lat: 51.5,
+        lng: -0.1,
+        seedLat: 51.5,
+        seedLng: -0.1,
+      );
 
       test('null when no panel is open', () {
         final container = ProviderContainer();
@@ -436,50 +514,58 @@ void main() {
         expect(container.read(mapDirectorProvider).drillScope?.seedId, 's1');
       });
 
-      test('a ClusterEntry under a post-detail entry stays the drill scope', () {
-        final container = ProviderContainer();
-        addTearDown(container.dispose);
+      test(
+        'a ClusterEntry under a post-detail entry stays the drill scope',
+        () {
+          final container = ProviderContainer();
+          addTearDown(container.dispose);
 
-        container.read(panelStackProvider.notifier)
-          ..push(clusterEntry('s1'))
-          ..push(
-            const PostDetailEntry(hasPhoto: false, 
-              postId: 'p1',
-              siblingIds: ['p1'],
-              lat: 51.5,
-              lng: -0.1,
-            ),
-          );
+          container.read(panelStackProvider.notifier)
+            ..push(clusterEntry('s1'))
+            ..push(
+              const PostDetailEntry(
+                hasPhoto: false,
+                postId: 'p1',
+                siblingIds: ['p1'],
+                lat: 51.5,
+                lng: -0.1,
+              ),
+            );
 
-        expect(container.read(mapDirectorProvider).drillScope?.seedId, 's1');
-      });
+          expect(container.read(mapDirectorProvider).drillScope?.seedId, 's1');
+        },
+      );
 
-      test('a deeper ClusterEntry loses to a shallower one — the topmost wins', () {
-        final container = ProviderContainer();
-        addTearDown(container.dispose);
+      test(
+        'a deeper ClusterEntry loses to a shallower one — the topmost wins',
+        () {
+          final container = ProviderContainer();
+          addTearDown(container.dispose);
 
-        container.read(panelStackProvider.notifier)
-          ..push(clusterEntry('s1'))
-          ..push(
-            const PostDetailEntry(hasPhoto: false, 
-              postId: 'p1',
-              siblingIds: ['p1'],
-              lat: 51.5,
-              lng: -0.1,
-            ),
-          )
-          ..push(clusterEntry('s2'));
+          container.read(panelStackProvider.notifier)
+            ..push(clusterEntry('s1'))
+            ..push(
+              const PostDetailEntry(
+                hasPhoto: false,
+                postId: 'p1',
+                siblingIds: ['p1'],
+                lat: 51.5,
+                lng: -0.1,
+              ),
+            )
+            ..push(clusterEntry('s2'));
 
-        expect(container.read(mapDirectorProvider).drillScope?.seedId, 's2');
-      });
+          expect(container.read(mapDirectorProvider).drillScope?.seedId, 's2');
+        },
+      );
 
       test('ClusterDrillScope equality is seedId + element-wise memberIds', () {
         ClusterDrillScope scope(List<String> members) => ClusterDrillScope(
-              seedId: 's1',
-              memberIds: members,
-              seedLat: 51.5,
-              seedLng: -0.1,
-            );
+          seedId: 's1',
+          memberIds: members,
+          seedLat: 51.5,
+          seedLng: -0.1,
+        );
 
         expect(scope(['a', 'b']), scope(['a', 'b']));
         expect(scope(['a', 'b']), isNot(scope(['a'])));
@@ -494,13 +580,13 @@ void main() {
           addTearDown(container.dispose);
 
           ClusterEntry entryWith(List<String> memberIds) => ClusterEntry(
-                seedId: 's1',
-                memberIds: memberIds,
-                lat: 51.5,
-                lng: -0.1,
-                seedLat: 51.5,
-                seedLng: -0.1,
-              );
+            seedId: 's1',
+            memberIds: memberIds,
+            lat: 51.5,
+            lng: -0.1,
+            seedLat: 51.5,
+            seedLng: -0.1,
+          );
 
           // Observed the way clustersProvider consumes it — through a select
           // whose change detection is the scope's own ==. A plain read would

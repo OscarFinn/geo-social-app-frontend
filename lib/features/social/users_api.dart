@@ -23,12 +23,10 @@ Future<(List<Post>, Map<String, PostStats>)> getUserPosts(
   int limit = 50,
   int offset = 0,
 }) async {
-  final response = await dio.get('/users/$id/posts', queryParameters: {
-    'lat': lat,
-    'lng': lng,
-    'limit': limit,
-    'offset': offset,
-  });
+  final response = await dio.get(
+    '/users/$id/posts',
+    queryParameters: {'lat': lat, 'lng': lng, 'limit': limit, 'offset': offset},
+  );
   return _parsePostList(response.data as List);
 }
 

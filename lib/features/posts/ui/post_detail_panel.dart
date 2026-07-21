@@ -22,9 +22,9 @@ import 'detail_dots.dart';
 typedef PagingSession = ({String? firstSiblingId, int siblingCount});
 
 PagingSession pagingSessionFor(PostDetailEntry entry) => (
-      firstSiblingId: entry.siblingIds.isEmpty ? null : entry.siblingIds.first,
-      siblingCount: entry.siblingIds.length,
-    );
+  firstSiblingId: entry.siblingIds.isEmpty ? null : entry.siblingIds.first,
+  siblingCount: entry.siblingIds.length,
+);
 
 /// Post detail's mode for one paging session (docs/ux-guidelines.md §3):
 /// defaults to [PostDetailMode.content] per fresh session; paging within the
@@ -43,9 +43,9 @@ class PostDetailModeNotifier extends Notifier<PostDetailMode> {
 
 final postDetailModeProvider = NotifierProvider.autoDispose
     .family<PostDetailModeNotifier, PostDetailMode, PagingSession>(
-  (_) => PostDetailModeNotifier(),
-  name: 'postDetailMode',
-);
+      (_) => PostDetailModeNotifier(),
+      name: 'postDetailMode',
+    );
 
 /// Panel content for a single post opened from a cluster list — the shared
 /// target of [PostDetailEntry]. Resolves its sibling posts from
@@ -94,7 +94,9 @@ class _PostDetailPanelState extends ConsumerState<PostDetailPanel> {
       if (loaded.posts.any((p) => p.id == widget.entry.postId)) return;
       final pos = ref.read(locationProvider).value;
       if (pos == null) return;
-      ref.read(pagedPostsProvider.notifier).load(
+      ref
+          .read(pagedPostsProvider.notifier)
+          .load(
             allMemberIds: widget.entry.siblingIds,
             lat: pos.latitude,
             lng: pos.longitude,
@@ -208,7 +210,8 @@ class _PostDetailPanelState extends ConsumerState<PostDetailPanel> {
             // height keeps comments below the fold — docs/ux-guidelines.md
             // §5), so the dots can sit closer to the edge there — both also
             // clear the bottom safe area.
-            bottom: (detent == PanelDetent.medium ? 12.0 : 72.0) +
+            bottom:
+                (detent == PanelDetent.medium ? 12.0 : 72.0) +
                 MediaQuery.of(context).padding.bottom,
             left: 0,
             right: 0,
@@ -223,11 +226,16 @@ class _PostDetailPanelState extends ConsumerState<PostDetailPanel> {
               // effectively invisible (defect 4).
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: policy.chromeScrimOpacity),
+                  color: Colors.black.withValues(
+                    alpha: policy.chromeScrimOpacity,
+                  ),
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
                   child: DetailDots(
                     key: const Key('detail-dots'),
                     total: siblings.length,

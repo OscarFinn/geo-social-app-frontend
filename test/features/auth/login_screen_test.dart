@@ -30,13 +30,12 @@ void main() {
         },
       );
 
-      testWidgets(
-        'when rendered, then a link to register is visible',
-        (tester) async {
-          await tester.pumpWidget(buildLoginScreen());
-          expect(find.byKey(const Key('register-link')), findsOneWidget);
-        },
-      );
+      testWidgets('when rendered, then a link to register is visible', (
+        tester,
+      ) async {
+        await tester.pumpWidget(buildLoginScreen());
+        expect(find.byKey(const Key('register-link')), findsOneWidget);
+      });
     });
 
     group('given the user submits the form', () {
@@ -55,7 +54,10 @@ void main() {
         'when the email is invalid, then a validation error is shown',
         (tester) async {
           await tester.pumpWidget(buildLoginScreen());
-          await tester.enterText(find.byKey(const Key('email-field')), 'notanemail');
+          await tester.enterText(
+            find.byKey(const Key('email-field')),
+            'notanemail',
+          );
           await tester.tap(find.byKey(const Key('login-button')));
           await tester.pump();
           expect(find.text('Please enter a valid email'), findsOneWidget);
@@ -67,9 +69,13 @@ void main() {
         (tester) async {
           await tester.pumpWidget(buildLoginScreen());
           await tester.enterText(
-              find.byKey(const Key('email-field')), 'test@example.com');
+            find.byKey(const Key('email-field')),
+            'test@example.com',
+          );
           await tester.enterText(
-              find.byKey(const Key('password-field')), 'password123');
+            find.byKey(const Key('password-field')),
+            'password123',
+          );
           await tester.tap(find.byKey(const Key('login-button')));
           await tester.pump();
           expect(find.text('Please enter your email'), findsNothing);

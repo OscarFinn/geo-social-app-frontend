@@ -12,7 +12,8 @@ const double _kEarthCircumferenceMetres = 40075016.686;
 /// coordinate itself comes from the map's own projection (`toLatLng`), not this
 /// formula — this only sizes the framing.
 double zoomForPixelRadius(double metres, double pixelRadius, double latDeg) {
-  final twoPowZoom = pixelRadius *
+  final twoPowZoom =
+      pixelRadius *
       _kEarthCircumferenceMetres *
       cos(latDeg * pi / 180) /
       (metres * 512);

@@ -6,30 +6,29 @@ import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
 
 NearPoint _seed(String id) => NearPoint(
-      id: id,
-      lat: 51.5,
-      lng: -0.1,
-      score: 0,
-      publishedAt: DateTime.utc(2026, 1, 1),
-      visibility: Visibility.public,
-      isFriend: false,
-      isOwn: false,
-      postType: PostType.textOnly,
-    );
+  id: id,
+  lat: 51.5,
+  lng: -0.1,
+  score: 0,
+  publishedAt: DateTime.utc(2026, 1, 1),
+  visibility: Visibility.public,
+  isFriend: false,
+  isOwn: false,
+  postType: PostType.textOnly,
+);
 
 MarkerCluster _cluster(
   String id, {
   ({double lat, double lng}) centroid = const (lat: 0.0, lng: 0.0),
-}) =>
-    MarkerCluster(
-      seed: _seed(id),
-      count: 1,
-      radiusMetres: 100,
-      spread: 0,
-      memberIds: [id],
-      hull: const [],
-      centroid: centroid,
-    );
+}) => MarkerCluster(
+  seed: _seed(id),
+  count: 1,
+  radiusMetres: 100,
+  spread: 0,
+  memberIds: [id],
+  hull: const [],
+  centroid: centroid,
+);
 
 void main() {
   group('padBounds', () {
@@ -148,12 +147,10 @@ void main() {
     );
 
     test('pan-only recentres the box unchanged in size', () {
-      final live = approximateLiveBounds(
-        lastRegion,
-        14.0,
-        (lat: 50.0, lng: 200.0),
-        14.0,
-      );
+      final live = approximateLiveBounds(lastRegion, 14.0, (
+        lat: 50.0,
+        lng: 200.0,
+      ), 14.0);
       expect(live.minLat, closeTo(45.0, 1e-9));
       expect(live.maxLat, closeTo(55.0, 1e-9));
       expect(live.minLng, closeTo(195.0, 1e-9));
@@ -161,12 +158,10 @@ void main() {
     });
 
     test('a zoom delta scales the span by 2^Δzoom about the target', () {
-      final live = approximateLiveBounds(
-        lastRegion,
-        14.0,
-        (lat: 15.0, lng: 105.0),
-        15.0,
-      );
+      final live = approximateLiveBounds(lastRegion, 14.0, (
+        lat: 15.0,
+        lng: 105.0,
+      ), 15.0);
       expect(live.minLat, closeTo(12.5, 1e-9));
       expect(live.maxLat, closeTo(17.5, 1e-9));
       expect(live.minLng, closeTo(102.5, 1e-9));
@@ -174,12 +169,10 @@ void main() {
     });
 
     test('combined pan+zoom composes recentre and scale', () {
-      final live = approximateLiveBounds(
-        lastRegion,
-        14.0,
-        (lat: 50.0, lng: 200.0),
-        13.0,
-      );
+      final live = approximateLiveBounds(lastRegion, 14.0, (
+        lat: 50.0,
+        lng: 200.0,
+      ), 13.0);
       expect(live.minLat, closeTo(40.0, 1e-9));
       expect(live.maxLat, closeTo(60.0, 1e-9));
       expect(live.minLng, closeTo(190.0, 1e-9));
@@ -191,11 +184,7 @@ void main() {
     const bounds = (minLat: 10.0, maxLat: 20.0, minLng: 100.0, maxLng: 110.0);
 
     test('pan translates the box the right way', () {
-      const motion = (
-        panLatPerSec: 1.0,
-        panLngPerSec: 2.0,
-        zoomPerSec: 0.0,
-      );
+      const motion = (panLatPerSec: 1.0, panLngPerSec: 2.0, zoomPerSec: 0.0);
       final projected = extrapolateBounds(bounds, motion, 2.0, 100.0);
       expect(projected.minLat, closeTo(12.0, 1e-9));
       expect(projected.maxLat, closeTo(22.0, 1e-9));
@@ -204,11 +193,7 @@ void main() {
     });
 
     test('zoom-out (negative zoom rate) grows the box', () {
-      const motion = (
-        panLatPerSec: 0.0,
-        panLngPerSec: 0.0,
-        zoomPerSec: -1.0,
-      );
+      const motion = (panLatPerSec: 0.0, panLngPerSec: 0.0, zoomPerSec: -1.0);
       final projected = extrapolateBounds(bounds, motion, 1.0, 100.0);
       expect(projected.minLat, closeTo(5.0, 1e-9));
       expect(projected.maxLat, closeTo(25.0, 1e-9));
@@ -217,11 +202,7 @@ void main() {
     });
 
     test('zoom-in (positive zoom rate) shrinks toward a no-op', () {
-      const motion = (
-        panLatPerSec: 0.0,
-        panLngPerSec: 0.0,
-        zoomPerSec: 1.0,
-      );
+      const motion = (panLatPerSec: 0.0, panLngPerSec: 0.0, zoomPerSec: 1.0);
       final projected = extrapolateBounds(bounds, motion, 1.0, 100.0);
       expect(projected.minLat, closeTo(12.5, 1e-9));
       expect(projected.maxLat, closeTo(17.5, 1e-9));
@@ -230,11 +211,7 @@ void main() {
     });
 
     test('a hard zoom-out clamps at the area cap', () {
-      const motion = (
-        panLatPerSec: 0.0,
-        panLngPerSec: 0.0,
-        zoomPerSec: -10.0,
-      );
+      const motion = (panLatPerSec: 0.0, panLngPerSec: 0.0, zoomPerSec: -10.0);
       // Uncapped this would scale the span by 2^10 = 1024x; area factor 4.0
       // caps the *linear* scale at sqrt(4.0) = 2x per side.
       final projected = extrapolateBounds(bounds, motion, 1.0, 4.0);

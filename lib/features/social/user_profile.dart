@@ -26,17 +26,16 @@ class UserProfile {
   final Relationship relationship;
 
   factory UserProfile.fromJson(Map<String, dynamic> json) => UserProfile(
-        id: json['id'] as String,
-        username: json['username'] as String,
-        displayName: json['display_name'] as String?,
-        avatar: json['avatar'] != null
-            ? SignedMedia.fromJson(json['avatar'] as Map<String, dynamic>)
-            : null,
-        bio: json['bio'] as String?,
-        friendCount: json['friend_count'] as int,
-        postCount: json['post_count'] as int,
-        createdAt: DateTime.parse(json['created_at'] as String),
-        relationship:
-            Relationship.fromJson(json['relationship'] as String),
-      );
+    id: json['id'] as String,
+    username: json['username'] as String,
+    displayName: json['display_name'] as String?,
+    avatar: json['avatar'] != null
+        ? SignedMedia.fromJson(json['avatar'] as Map<String, dynamic>)
+        : null,
+    bio: json['bio'] as String?,
+    friendCount: json['friend_count'] as int,
+    postCount: json['post_count'] as int,
+    createdAt: DateTime.parse(json['created_at'] as String),
+    relationship: Relationship.fromJson(json['relationship'] as String),
+  );
 }

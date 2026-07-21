@@ -7,10 +7,8 @@ class SignedMedia {
   final String key;
   final String token;
 
-  factory SignedMedia.fromJson(Map<String, dynamic> json) => SignedMedia(
-        key: json['key'] as String,
-        token: json['token'] as String,
-      );
+  factory SignedMedia.fromJson(Map<String, dynamic> json) =>
+      SignedMedia(key: json['key'] as String, token: json['token'] as String);
 
   @override
   bool operator ==(Object other) =>

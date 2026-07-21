@@ -19,10 +19,10 @@ UserCard _card(String id, {String? username}) =>
     UserCard(id: id, username: username ?? 'user_$id');
 
 FriendRequestView _request(String reqId, UserCard user) => FriendRequestView(
-      requestId: reqId,
-      createdAt: DateTime(2026, 1, 1),
-      user: user,
-    );
+  requestId: reqId,
+  createdAt: DateTime(2026, 1, 1),
+  user: user,
+);
 
 // ── Fakes ─────────────────────────────────────────────────────────────────────
 
@@ -35,8 +35,7 @@ class _FakeUsersApi implements UsersApi {
   Future<List<UserCard>> searchUsers(String q) async => _results;
 
   @override
-  Future<UserProfile> getUser(String id) async =>
-      throw UnimplementedError();
+  Future<UserProfile> getUser(String id) async => throw UnimplementedError();
 
   @override
   Future<(List<Post>, Map<String, PostStats>)> getUserPosts(
@@ -45,16 +44,13 @@ class _FakeUsersApi implements UsersApi {
     required double lng,
     int limit = 50,
     int offset = 0,
-  }) async =>
-      throw UnimplementedError();
+  }) async => throw UnimplementedError();
 }
 
 class _FakeFriendsApi implements FriendsApi {
-  _FakeFriendsApi({
-    List<UserCard>? friends,
-    List<FriendRequestView>? outgoing,
-  })  : _friends = friends ?? [],
-        _outgoing = outgoing ?? [];
+  _FakeFriendsApi({List<UserCard>? friends, List<FriendRequestView>? outgoing})
+    : _friends = friends ?? [],
+      _outgoing = outgoing ?? [];
 
   final List<UserCard> _friends;
   final List<FriendRequestView> _outgoing;
@@ -73,10 +69,12 @@ class _FakeFriendsApi implements FriendsApi {
     lastSentTo = addresseeId;
     return Relationship.requestSent;
   }
+
   @override
   Future<void> acceptRequest(String requestId) async {
     lastAcceptedId = requestId;
   }
+
   @override
   Future<void> deleteRequest(String requestId) async {}
   @override
@@ -97,11 +95,13 @@ Future<ProviderContainer> _pump(
   required _FakeUsersApi usersApi,
   _FakeFriendsApi? friendsApi,
 }) async {
-  final container = ProviderContainer(overrides: [
-    authProvider.overrideWith(_AuthNotifier.new),
-    usersApiProvider.overrideWithValue(usersApi),
-    friendsApiProvider.overrideWithValue(friendsApi ?? _FakeFriendsApi()),
-  ]);
+  final container = ProviderContainer(
+    overrides: [
+      authProvider.overrideWith(_AuthNotifier.new),
+      usersApiProvider.overrideWithValue(usersApi),
+      friendsApiProvider.overrideWithValue(friendsApi ?? _FakeFriendsApi()),
+    ],
+  );
   addTearDown(container.dispose);
   await tester.pumpWidget(
     UncontrolledProviderScope(
@@ -117,8 +117,9 @@ Future<ProviderContainer> _pump(
 
 void main() {
   group('UserSearchScreen', () {
-    testWidgets('shows prompt text before any query is entered',
-        (tester) async {
+    testWidgets('shows prompt text before any query is entered', (
+      tester,
+    ) async {
       await _pump(tester, usersApi: _FakeUsersApi());
       expect(find.text('Search for people by username'), findsOneWidget);
     });
@@ -141,15 +142,15 @@ void main() {
         friendsApi: _FakeFriendsApi(),
       );
 
-
       await tester.enterText(find.byType(TextField), 'ali');
       await tester.pumpAndSettle();
 
       expect(find.byIcon(Icons.person_add), findsOneWidget);
     });
 
-    testWidgets('tapping Add calls sendRequest with the correct user id',
-        (tester) async {
+    testWidgets('tapping Add calls sendRequest with the correct user id', (
+      tester,
+    ) async {
       final alice = _card('a', username: 'alice');
       final friendsApi = _FakeFriendsApi();
       await _pump(
@@ -172,9 +173,7 @@ void main() {
       await _pump(
         tester,
         usersApi: _FakeUsersApi(results: [alice]),
-        friendsApi: _FakeFriendsApi(
-          outgoing: [_request('r1', alice)],
-        ),
+        friendsApi: _FakeFriendsApi(outgoing: [_request('r1', alice)]),
       );
 
       await tester.enterText(find.byType(TextField), 'ali');
@@ -202,11 +201,13 @@ void main() {
       final alice = _card('a', username: 'alice');
       // Seed the graph with alice as an incoming request via a fake that
       // overrides getIncoming.
-      final container = ProviderContainer(overrides: [
-        authProvider.overrideWith(_AuthNotifier.new),
-        usersApiProvider.overrideWithValue(_FakeUsersApi(results: [alice])),
-        friendsApiProvider.overrideWithValue(_IncomingFakeFriendsApi(alice)),
-      ]);
+      final container = ProviderContainer(
+        overrides: [
+          authProvider.overrideWith(_AuthNotifier.new),
+          usersApiProvider.overrideWithValue(_FakeUsersApi(results: [alice])),
+          friendsApiProvider.overrideWithValue(_IncomingFakeFriendsApi(alice)),
+        ],
+      );
       addTearDown(container.dispose);
       await tester.pumpWidget(
         UncontrolledProviderScope(
@@ -249,8 +250,9 @@ class _IncomingFakeFriendsApi implements FriendsApi {
   @override
   Future<List<UserCard>> getFriends() async => [];
   @override
-  Future<List<FriendRequestView>> getIncoming() async =>
-      [FriendRequestView(requestId: 'r1', createdAt: DateTime(2026), user: _user)];
+  Future<List<FriendRequestView>> getIncoming() async => [
+    FriendRequestView(requestId: 'r1', createdAt: DateTime(2026), user: _user),
+  ];
   @override
   Future<List<FriendRequestView>> getOutgoing() async => [];
   @override
@@ -260,6 +262,7 @@ class _IncomingFakeFriendsApi implements FriendsApi {
   Future<void> acceptRequest(String requestId) async {
     lastAcceptedId = requestId;
   }
+
   @override
   Future<void> deleteRequest(String requestId) async {}
   @override

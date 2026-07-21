@@ -28,29 +28,35 @@ class _FakeClusterSnippetsApi implements ClusterSnippetsApi {
   }) async {
     calls.add(ids);
     final byId = {for (final p in posts) p.id: p};
-    return ([for (final id in ids) if (byId.containsKey(id)) byId[id]!], <String, PostStats>{});
+    return (
+      [
+        for (final id in ids)
+          if (byId.containsKey(id)) byId[id]!,
+      ],
+      <String, PostStats>{},
+    );
   }
 }
 
 MarkerCluster _cluster(String seedId) => MarkerCluster(
-      seed: NearPoint(
-        id: seedId,
-        lat: 51.5,
-        lng: -0.1,
-        score: 0,
-        publishedAt: DateTime(2026, 1, 1),
-        visibility: Visibility.public,
-        isFriend: false,
-        isOwn: false,
-        postType: PostType.textOnly,
-      ),
-      count: 1,
-      radiusMetres: 50,
-      spread: 0,
-      memberIds: [seedId],
-      hull: const [],
-      centroid: const (lat: 51.5, lng: -0.1),
-    );
+  seed: NearPoint(
+    id: seedId,
+    lat: 51.5,
+    lng: -0.1,
+    score: 0,
+    publishedAt: DateTime(2026, 1, 1),
+    visibility: Visibility.public,
+    isFriend: false,
+    isOwn: false,
+    postType: PostType.textOnly,
+  ),
+  count: 1,
+  radiusMetres: 50,
+  spread: 0,
+  memberIds: [seedId],
+  hull: const [],
+  centroid: const (lat: 51.5, lng: -0.1),
+);
 
 // Extends the real notifier type so overrideWith type-checks, but skips its
 // worker/memo machinery — tests drive clustersProvider's fake value directly.

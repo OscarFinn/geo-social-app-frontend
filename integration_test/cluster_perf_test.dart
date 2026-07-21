@@ -48,7 +48,10 @@ const _london = LatLng(51.5074, -0.1278);
 
 /// Names this run in the printed steps and in `perf_results/<label>.json`
 /// (see `test_driver/integration_test.dart`).
-const _runLabel = String.fromEnvironment('RUNLABEL', defaultValue: 'cluster-perf');
+const _runLabel = String.fromEnvironment(
+  'RUNLABEL',
+  defaultValue: 'cluster-perf',
+);
 
 /// Camera settle time after each step's `animateCamera`. Fixed, never
 /// polled — `controller.cameraPosition` reads mid-animation abort the native

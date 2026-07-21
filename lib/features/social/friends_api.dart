@@ -10,8 +10,7 @@ Future<List<UserCard>> getFriends() async {
       .toList();
 }
 
-Future<void> removeFriend(String userId) =>
-    dio.delete('/me/friends/$userId');
+Future<void> removeFriend(String userId) => dio.delete('/me/friends/$userId');
 
 Future<List<FriendRequestView>> getIncomingRequests() async {
   final response = await dio.get('/me/friend-requests/incoming');
@@ -28,11 +27,13 @@ Future<List<FriendRequestView>> getOutgoingRequests() async {
 }
 
 Future<Relationship> sendRequest(String addresseeId) async {
-  final response = await dio.post('/friend-requests', data: {
-    'addressee_id': addresseeId,
-  });
+  final response = await dio.post(
+    '/friend-requests',
+    data: {'addressee_id': addresseeId},
+  );
   return Relationship.fromJson(
-      (response.data as Map<String, dynamic>)['relationship'] as String);
+    (response.data as Map<String, dynamic>)['relationship'] as String,
+  );
 }
 
 Future<void> acceptRequest(String requestId) =>

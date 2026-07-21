@@ -29,8 +29,7 @@ final deletedPostsApiProvider = Provider<DeletedPostsApi>(
   name: 'deletedPostsApi',
 );
 
-class DeletedPostsNotifier
-    extends AsyncNotifier<List<DeletedPostSummary>> {
+class DeletedPostsNotifier extends AsyncNotifier<List<DeletedPostSummary>> {
   @override
   Future<List<DeletedPostSummary>> build() =>
       ref.read(deletedPostsApiProvider).getDeletedPosts();
@@ -53,8 +52,8 @@ class DeletedPostsNotifier
   }
 }
 
-final deletedPostsProvider = AsyncNotifierProvider.autoDispose<
-    DeletedPostsNotifier, List<DeletedPostSummary>>(
-  DeletedPostsNotifier.new,
-  name: 'deletedPosts',
-);
+final deletedPostsProvider =
+    AsyncNotifierProvider.autoDispose<
+      DeletedPostsNotifier,
+      List<DeletedPostSummary>
+    >(DeletedPostsNotifier.new, name: 'deletedPosts');

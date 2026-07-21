@@ -51,11 +51,21 @@ void main() {
     () async {
       WidgetsFlutterBinding.ensureInitialized();
       FlutterError.onError = (details) {
-        faultLog.report(details.exception, details.stack, context: 'FlutterError', fatal: true);
+        faultLog.report(
+          details.exception,
+          details.stack,
+          context: 'FlutterError',
+          fatal: true,
+        );
         FlutterError.presentError(details);
       };
       PlatformDispatcher.instance.onError = (error, stack) {
-        faultLog.report(error, stack, context: 'PlatformDispatcher', fatal: true);
+        faultLog.report(
+          error,
+          stack,
+          context: 'PlatformDispatcher',
+          fatal: true,
+        );
         return true;
       };
 
@@ -72,12 +82,15 @@ void main() {
       await SystemChrome.setPreferredOrientations(const [
         DeviceOrientation.portraitUp,
       ]);
-      runApp(ProviderScope(
-        observers: [profilingObserver, FaultObserver()],
-        child: const GeoSocialApp(),
-      ));
+      runApp(
+        ProviderScope(
+          observers: [profilingObserver, FaultObserver()],
+          child: const GeoSocialApp(),
+        ),
+      );
     },
-    (error, stack) => faultLog.report(error, stack, context: 'runZonedGuarded', fatal: true),
+    (error, stack) =>
+        faultLog.report(error, stack, context: 'runZonedGuarded', fatal: true),
   );
 }
 
@@ -87,9 +100,6 @@ class GeoSocialApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(routerProvider);
-    return MaterialApp.router(
-      title: 'Geo Social',
-      routerConfig: router,
-    );
+    return MaterialApp.router(title: 'Geo Social', routerConfig: router);
   }
 }

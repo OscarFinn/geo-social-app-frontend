@@ -33,9 +33,7 @@ class MePostsNotifier extends AsyncNotifier<List<Post>> {
   void removePost(String postId) {
     final current = state.value;
     if (current == null) return;
-    state = AsyncValue.data(
-      current.where((p) => p.id != postId).toList(),
-    );
+    state = AsyncValue.data(current.where((p) => p.id != postId).toList());
   }
 
   void updatePost(Post updated) {
@@ -50,5 +48,7 @@ class MePostsNotifier extends AsyncNotifier<List<Post>> {
   }
 }
 
-final mePostsProvider =
-    AsyncNotifierProvider<MePostsNotifier, List<Post>>(MePostsNotifier.new, name: 'mePosts');
+final mePostsProvider = AsyncNotifierProvider<MePostsNotifier, List<Post>>(
+  MePostsNotifier.new,
+  name: 'mePosts',
+);

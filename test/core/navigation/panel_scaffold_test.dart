@@ -37,9 +37,7 @@ void main() {
     testWidgets('renders sliver content', (tester) async {
       await _pump(
         tester,
-        const PanelScaffold(
-          slivers: [SliverToBoxAdapter(child: Text('Body'))],
-        ),
+        const PanelScaffold(slivers: [SliverToBoxAdapter(child: Text('Body'))]),
       );
       expect(find.text('Body'), findsOneWidget);
     });
@@ -47,23 +45,24 @@ void main() {
     testWidgets('renders the trailing widget', (tester) async {
       await _pump(
         tester,
-        const PanelScaffold(
-          trailing: Icon(Icons.person_search),
-          slivers: [],
-        ),
+        const PanelScaffold(trailing: Icon(Icons.person_search), slivers: []),
       );
       expect(find.byIcon(Icons.person_search), findsOneWidget);
     });
 
-    testWidgets('CustomScrollView uses AlwaysScrollableScrollPhysics',
-        (tester) async {
+    testWidgets('CustomScrollView uses AlwaysScrollableScrollPhysics', (
+      tester,
+    ) async {
       await _pump(tester, const PanelScaffold(slivers: []));
-      final csv = tester.widget<CustomScrollView>(find.byType(CustomScrollView));
+      final csv = tester.widget<CustomScrollView>(
+        find.byType(CustomScrollView),
+      );
       expect(csv.physics, isA<AlwaysScrollableScrollPhysics>());
     });
 
-    testWidgets('attaches provided scrollController to the CustomScrollView',
-        (tester) async {
+    testWidgets('attaches provided scrollController to the CustomScrollView', (
+      tester,
+    ) async {
       final controller = ScrollController();
       addTearDown(controller.dispose);
 
@@ -83,8 +82,9 @@ void main() {
       expect(controller.hasClients, isTrue);
     });
 
-    testWidgets('title scrolls away with content (no structural header bar)',
-        (tester) async {
+    testWidgets('title scrolls away with content (no structural header bar)', (
+      tester,
+    ) async {
       await _pump(
         tester,
         PanelScaffold(
@@ -92,7 +92,8 @@ void main() {
           slivers: [
             SliverList.builder(
               itemCount: 50,
-              itemBuilder: (_, i) => SizedBox(height: 60, child: Text('Item $i')),
+              itemBuilder: (_, i) =>
+                  SizedBox(height: 60, child: Text('Item $i')),
             ),
           ],
         ),
@@ -118,8 +119,9 @@ void main() {
 
     // ── Chrome derivation (docs/ux-guidelines.md §5) ──────────────────────────
 
-    testWidgets('depth 1: only X shown; tapping it empties the stack',
-        (tester) async {
+    testWidgets('depth 1: only X shown; tapping it empties the stack', (
+      tester,
+    ) async {
       final c = await _pump(
         tester,
         const PanelScaffold(slivers: []),
@@ -163,8 +165,9 @@ void main() {
       expect(c.read(panelStackProvider), isEmpty);
     });
 
-    testWidgets('onClose override replaces the derived collapse behaviour',
-        (tester) async {
+    testWidgets('onClose override replaces the derived collapse behaviour', (
+      tester,
+    ) async {
       var intercepted = false;
       final c = await _pump(
         tester,
@@ -193,8 +196,9 @@ void main() {
       expect(find.byKey(const Key('panel-chrome-back')), findsNothing);
     });
 
-    testWidgets('back chrome key appears alongside close at back-shown depth',
-        (tester) async {
+    testWidgets('back chrome key appears alongside close at back-shown depth', (
+      tester,
+    ) async {
       await _pump(
         tester,
         const PanelScaffold(slivers: []),

@@ -48,8 +48,7 @@ class PostActionBar extends ConsumerWidget {
             constraints: const BoxConstraints(),
             icon: const Icon(Icons.edit_outlined),
             onPressed: () {
-              final height =
-                  MediaQuery.of(context).size.height * 0.75;
+              final height = MediaQuery.of(context).size.height * 0.75;
               showModalBottomSheet<void>(
                 context: context,
                 isScrollControlled: true,

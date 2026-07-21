@@ -11,16 +11,16 @@ const _origin = 'https://media.joinpatina.app';
 /// this same relative path, against different roots — that's what lets the
 /// placeholder resolver mirror the production directory layout on disk.
 String mediaVariantPath(String key, MediaVariant variant) => switch (variant) {
-      MediaVariant.postThumb =>
-        'cdn-cgi/image/width=256,height=256,fit=cover,format=auto/$key',
-      MediaVariant.postGrid =>
-        'cdn-cgi/image/width=1024,height=1024,fit=scale-down,format=auto/$key',
-      MediaVariant.postFull => key,
-      MediaVariant.avatarThumb =>
-        'cdn-cgi/image/width=128,height=128,fit=cover,format=auto/$key',
-      MediaVariant.avatarFull =>
-        'cdn-cgi/image/width=512,height=512,fit=cover,format=auto/$key',
-    };
+  MediaVariant.postThumb =>
+    'cdn-cgi/image/width=256,height=256,fit=cover,format=auto/$key',
+  MediaVariant.postGrid =>
+    'cdn-cgi/image/width=1024,height=1024,fit=scale-down,format=auto/$key',
+  MediaVariant.postFull => key,
+  MediaVariant.avatarThumb =>
+    'cdn-cgi/image/width=128,height=128,fit=cover,format=auto/$key',
+  MediaVariant.avatarFull =>
+    'cdn-cgi/image/width=512,height=512,fit=cover,format=auto/$key',
+};
 
 /// Production URL for [key] at [variant].
 String mediaVariantUrl(String key, MediaVariant variant) =>

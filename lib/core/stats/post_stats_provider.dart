@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../features/posts/posts_api.dart' as posts_api; // seam: core→posts; vote/stats should be abstracted behind an interface
+import '../../features/posts/posts_api.dart'
+    as posts_api; // seam: core→posts; vote/stats should be abstracted behind an interface
 import 'package:geo_social/core/models/post_stats.dart';
 
 class PostStatsNotifier extends Notifier<PostStats?> {
@@ -22,8 +23,8 @@ class PostStatsNotifier extends Notifier<PostStats?> {
     final delta = removing
         ? (direction == 'up' ? -1 : 1)
         : current.userVote == null
-            ? (direction == 'up' ? 1 : -1)
-            : (direction == 'up' ? 2 : -2);
+        ? (direction == 'up' ? 1 : -1)
+        : (direction == 'up' ? 2 : -2);
 
     state = current.copyWith(
       userVote: removing ? null : direction,
@@ -33,7 +34,11 @@ class PostStatsNotifier extends Notifier<PostStats?> {
     return _callApi(direction, removing, current);
   }
 
-  Future<void> _callApi(String direction, bool removing, PostStats previous) async {
+  Future<void> _callApi(
+    String direction,
+    bool removing,
+    PostStats previous,
+  ) async {
     try {
       if (removing) {
         await posts_api.removeVote(_postId);
@@ -48,9 +53,9 @@ class PostStatsNotifier extends Notifier<PostStats?> {
 
 final postStatsProvider =
     NotifierProvider.family<PostStatsNotifier, PostStats?, String>(
-  (postId) => PostStatsNotifier(postId),
-  name: 'postStats',
-);
+      (postId) => PostStatsNotifier(postId),
+      name: 'postStats',
+    );
 
 Future<void> refreshStats(List<String> ids, WidgetRef ref) async {
   final statsList = await posts_api.getStats(ids);
