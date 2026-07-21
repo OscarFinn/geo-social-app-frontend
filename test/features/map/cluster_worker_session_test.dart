@@ -108,6 +108,24 @@ void main() {
     });
   });
 
+  group('ClusterWorkerSession — assign timing', () {
+    test('assignMs measures a real sub-part of the total greedyMs sweep', () {
+      final points = generateSyntheticNearPoints(n: 3000, seed: 17);
+      final session = ClusterWorkerSession();
+      session.handle(_setPointsFrom(points, 1));
+
+      final reply = session.handle(
+        _clusterRequest(requestId: 1, generation: 1, radius: 40),
+      ) as ClusterReply;
+
+      // greedyMs is the whole two-sweep total (site selection + nearest-site
+      // assignment); assignMs isolates just the second sweep, so it can
+      // never exceed the total it's part of.
+      expect(reply.timings.assignMs, greaterThanOrEqualTo(0));
+      expect(reply.timings.greedyMs, greaterThanOrEqualTo(reply.timings.assignMs));
+    });
+  });
+
   group('ClusterWorkerSession — index cache', () {
     test('same origin, different radius on the second request → index cache hit', () {
       final points = generateSyntheticNearPoints(n: 2000, seed: 3);

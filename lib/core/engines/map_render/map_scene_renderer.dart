@@ -74,6 +74,21 @@ class MapSceneRenderer {
                   ),
               ]),
       );
+      // The hull depends on the same inputs as the circle/label feature
+      // above, so it rides the same changed-check rather than a separate one.
+      final hullFeatures = [
+        for (final c in scene.clusters)
+          if (c.hull.isNotEmpty)
+            clusterHullFeature(
+              c,
+              highlightIds: scene.highlightIds,
+              primaryId: scene.primaryId,
+            ),
+      ];
+      await _sink.setGeoJson(
+        kClusterHullSource,
+        hullFeatures.isEmpty ? emptyFc() : featureCollection(hullFeatures),
+      );
       _appliedClusters = scene.clusters;
       _appliedPrimaryId = scene.primaryId;
       _appliedHighlightIds = scene.highlightIds;
@@ -90,6 +105,16 @@ class MapSceneRenderer {
                 for (final c in scene.ghostClusters)
                   clusterFeature(c, scene.centerLat),
               ]),
+      );
+      final ghostHullFeatures = [
+        for (final c in scene.ghostClusters)
+          if (c.hull.isNotEmpty) clusterHullFeature(c),
+      ];
+      await _sink.setGeoJson(
+        kGhostClusterHullSource,
+        ghostHullFeatures.isEmpty
+            ? emptyFc()
+            : featureCollection(ghostHullFeatures),
       );
       _appliedGhostClusters = scene.ghostClusters;
     }

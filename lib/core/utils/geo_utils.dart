@@ -73,3 +73,13 @@ const double kMaxPinDistanceMetres = 50.0;
     lng: anchorLng + clamped.dx / (_kDegToRad * _kEarthRadiusMetres * cosLat),
   );
 }
+
+/// Ground distance in metres between two lat/lng points, via the same local
+/// equirectangular approximation as `LocalProjection` — accurate at the
+/// sub-kilometre scales the map clusters and frames over.
+double distanceMetres(double lat1, double lng1, double lat2, double lng2) {
+  final cosLat = cos(lat1 * _kDegToRad);
+  final dx = (lng2 - lng1) * _kDegToRad * _kEarthRadiusMetres * cosLat;
+  final dy = (lat2 - lat1) * _kDegToRad * _kEarthRadiusMetres;
+  return sqrt(dx * dx + dy * dy);
+}

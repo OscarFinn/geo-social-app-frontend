@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:typed_data';
 
 /// Static, flat (array-backed) 2D kd-tree for radius queries over a fixed
@@ -117,5 +118,90 @@ class KdTree {
     final dx = ax - bx;
     final dy = ay - by;
     return dx * dx + dy * dy;
+  }
+
+  // ── nearest() scratch state ──────────────────────────────────────────────
+  // Per-call query state lives on the instance rather than as recursion
+  // parameters or a captured closure, so a hot per-point caller (~150k
+  // calls/pass) pays zero heap allocation per query — only call-stack frames
+  // for the O(log n) recursion. Not reentrant: a call must finish before the
+  // same tree is queried again, which holds for every current caller
+  // (single-threaded, sequential per-point loop).
+  double _nqx = 0;
+  double _nqy = 0;
+  Int32List? _nTieBreak;
+  int _nBestIndex = -1;
+  double _nBestDistSq = 0;
+
+  /// Returns the index of the point nearest ([qx], [qy]) within [r], or `-1`
+  /// if none. Boundary is inclusive (distance == r is a hit), matching
+  /// [within]. Ties (equal squared distance) are broken by [tieBreak] — the
+  /// smaller value wins — falling back to the smaller point index when
+  /// [tieBreak] is omitted, so the result is always a deterministic total
+  /// order over the caller's domain.
+  ///
+  /// Allocation-free: unlike [within], this never builds a result list or a
+  /// traversal stack — it recurses the tree directly, shrinking the search
+  /// radius as a better candidate is found so most of the tree is pruned.
+  int nearest(double qx, double qy, double r, {Int32List? tieBreak}) {
+    if (_n == 0) return -1;
+    _nqx = qx;
+    _nqy = qy;
+    _nTieBreak = tieBreak;
+    _nBestIndex = -1;
+    _nBestDistSq = r * r;
+    _nearestVisit(0, _n - 1, 0);
+    return _nBestIndex;
+  }
+
+  void _nearestVisit(int left, int right, int axis) {
+    if (right - left <= nodeSize) {
+      for (var i = left; i <= right; i++) {
+        _considerNearest(_ids[i]);
+      }
+      return;
+    }
+
+    final m = left + ((right - left) >> 1);
+    final id = _ids[m];
+    _considerNearest(id);
+
+    final nextAxis = 1 - axis;
+    final coord = axis == 0 ? _nqx : _nqy;
+    final split = _coords[2 * id + axis];
+
+    // Descend the side containing the query first so `_nBestDistSq` shrinks
+    // before the far side's prune test runs — the pruning win over `within`,
+    // which must explore both sides unconditionally for a full radius query.
+    if (coord <= split) {
+      if (left <= m - 1) _nearestVisit(left, m - 1, nextAxis);
+      if (m + 1 <= right && coord + sqrt(_nBestDistSq) >= split) {
+        _nearestVisit(m + 1, right, nextAxis);
+      }
+    } else {
+      if (m + 1 <= right) _nearestVisit(m + 1, right, nextAxis);
+      if (left <= m - 1 && coord - sqrt(_nBestDistSq) <= split) {
+        _nearestVisit(left, m - 1, nextAxis);
+      }
+    }
+  }
+
+  // Inclusive far-side prune (`<=`/`>=`, mirroring [within]'s boundary) is
+  // load-bearing: a point sitting exactly at the current best distance on
+  // the far side must still be reachable, or a closer-tied candidate could
+  // be pruned away and the deterministic tie-break would pick the wrong one.
+  void _considerNearest(int id) {
+    final dSq = _sqDist(_coords[2 * id], _coords[2 * id + 1], _nqx, _nqy);
+    if (dSq > _nBestDistSq) return;
+    if (_nBestIndex == -1 || dSq < _nBestDistSq) {
+      _nBestIndex = id;
+      _nBestDistSq = dSq;
+      return;
+    }
+    // dSq == _nBestDistSq: equidistant, so the total order breaks the tie.
+    final tieBreak = _nTieBreak;
+    final candKey = tieBreak != null ? tieBreak[id] : id;
+    final bestKey = tieBreak != null ? tieBreak[_nBestIndex] : _nBestIndex;
+    if (candKey < bestKey) _nBestIndex = id;
   }
 }

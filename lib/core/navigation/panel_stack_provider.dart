@@ -150,6 +150,8 @@ class ClusterEntry extends PanelEntry {
     required this.lng,
     required this.seedLat,
     required this.seedLng,
+    this.centroidLat,
+    this.centroidLng,
     this.extentMetres = 0,
   });
 
@@ -160,13 +162,24 @@ class ClusterEntry extends PanelEntry {
   final double lat;
   final double lng;
 
-  /// Geographic centre of the cluster (the seed's lat/lng) — used for camera focus.
+  /// Leader (seed) pin — the drill-scope projection origin, and the camera
+  /// focus fallback when [centroidLat]/[centroidLng] are absent.
   final double seedLat;
   final double seedLng;
 
-  /// The tapped cluster's spread (metres, seed to farthest member) at the
-  /// moment this entry was pushed — the camera fits this to frame the whole
-  /// drilled scope instead of the parent cluster's old footprint. Excluded
+  /// Hull centroid the camera centres on when this drill opens — the marker
+  /// sits here, so the drilled scope frames on it rather than the off-centre
+  /// leader pin. Null for a lone post (its seed is its centre) and in tests
+  /// that don't exercise framing, both of which fall back to [seedLat]/
+  /// [seedLng]. A snapshot of the member set at push time, like [extentMetres];
+  /// excluded from [==]/[hashCode] for the same reason (identity is
+  /// seedId + members).
+  final double? centroidLat;
+  final double? centroidLng;
+
+  /// The cell's radius in metres from its centroid to its farthest member at
+  /// the moment this entry was pushed — the camera fits this around
+  /// [centroidLat]/[centroidLng] to frame the whole drilled scope. Excluded
   /// from [==]/[hashCode]: it's a fact of the member set, which identity
   /// already covers, not part of the entry's own identity.
   final double extentMetres;

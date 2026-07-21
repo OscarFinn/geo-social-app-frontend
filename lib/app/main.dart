@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
@@ -48,6 +49,7 @@ void main() {
   // moves inside here rather than running before any handler is installed.
   runZonedGuarded(
     () async {
+      WidgetsFlutterBinding.ensureInitialized();
       FlutterError.onError = (details) {
         faultLog.report(details.exception, details.stack, context: 'FlutterError', fatal: true);
         FlutterError.presentError(details);
@@ -64,6 +66,12 @@ void main() {
 
       await dotenv.load();
       profilingObserver.startTimer();
+      // Portrait-only for now: the panels' detent sizing is derived for a
+      // portrait viewport and breaks on landscape (see features/map context).
+      // Landscape is a separate design pass, not a config flip.
+      await SystemChrome.setPreferredOrientations(const [
+        DeviceOrientation.portraitUp,
+      ]);
       runApp(ProviderScope(
         observers: [profilingObserver, FaultObserver()],
         child: const GeoSocialApp(),

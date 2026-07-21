@@ -4,12 +4,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
+import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
 import 'package:geo_social/core/models/far_cell.dart';
 import 'package:geo_social/core/models/near_point.dart';
 import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
+import 'package:geo_social/features/map/camera_viewport_provider.dart';
 import 'package:geo_social/features/map/clusters_provider.dart';
 import 'package:geo_social/features/map/drill_ghosts_provider.dart';
 import 'package:geo_social/features/map/map_scene_provider.dart';
@@ -34,6 +36,15 @@ class _FakeClusters extends ClustersNotifier {
   void set(List<MarkerCluster> v) => state = v;
 }
 
+// Pins cameraViewportProvider to a fixed value for the life of the container,
+// rather than the real notifier's null-until-idle build.
+class _FixedCameraViewport extends CameraViewportNotifier {
+  _FixedCameraViewport(this._bounds);
+  final ViewportBounds? _bounds;
+  @override
+  ViewportBounds? build() => _bounds;
+}
+
 // ── Data helpers ──────────────────────────────────────────────────────────────
 
 NearPoint _point(String id) => NearPoint(
@@ -48,12 +59,18 @@ NearPoint _point(String id) => NearPoint(
       postType: PostType.textOnly,
     );
 
-MarkerCluster _cluster(String id) => MarkerCluster(
+MarkerCluster _cluster(
+  String id, {
+  ({double lat, double lng}) centroid = const (lat: 51.5, lng: -0.1),
+}) =>
+    MarkerCluster(
       seed: _point(id),
       count: 1,
       radiusMetres: 100,
       spread: 0,
       memberIds: [id],
+      hull: const [],
+      centroid: centroid,
     );
 
 FarCell _farCell(String id, {double lat = 51.5, double lng = -0.1}) => FarCell(
@@ -260,6 +277,64 @@ void main() {
         expect(container.read(mapSceneProvider).ghostClusters, isEmpty);
       },
     );
+  });
+
+  group('mapSceneProvider — viewport cull', () {
+    const bounds = (minLat: 0.0, maxLat: 10.0, minLng: 0.0, maxLng: 10.0);
+
+    test('culls both clusters and ghostClusters to the overridden viewport',
+        () {
+      final fakeClusters = _FakeClusters();
+      final fakeMap = _FakeMapNotifier();
+      final container = ProviderContainer(overrides: [
+        clustersProvider.overrideWith(() => fakeClusters),
+        mapDataProvider.overrideWith(() => fakeMap),
+        cameraViewportProvider.overrideWith(
+          () => _FixedCameraViewport(bounds),
+        ),
+      ]);
+      addTearDown(container.dispose);
+      container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
+      container.listen(mapDataProvider, (_, _) {}, fireImmediately: true);
+
+      fakeClusters.set([
+        _cluster('in', centroid: const (lat: 5.0, lng: 5.0)),
+        _cluster('out', centroid: const (lat: 50.0, lng: 50.0)),
+      ]);
+      container.read(drillGhostsProvider.notifier).pushLevel(
+        [
+          _cluster('ghostIn', centroid: const (lat: 5.0, lng: 5.0)),
+          _cluster('ghostOut', centroid: const (lat: 50.0, lng: 50.0)),
+        ],
+        excludingSeedId: 'nope',
+      );
+      container.read(panelStackProvider.notifier).push(
+            ClusterEntry(
+              seedId: 's1',
+              memberIds: const ['p1'],
+              lat: 51.5,
+              lng: -0.1,
+              seedLat: 51.5,
+              seedLng: -0.1,
+            ),
+          );
+
+      final scene = container.read(mapSceneProvider);
+      expect(scene.clusters.map((c) => c.seed.id), ['in']);
+      expect(scene.ghostClusters.map((c) => c.seed.id), ['ghostIn']);
+    });
+
+    test('every cluster passes through while the viewport is null', () {
+      final (:container, :clusters, map: _) = _setup();
+
+      clusters.set([
+        _cluster('a', centroid: const (lat: 5.0, lng: 5.0)),
+        _cluster('b', centroid: const (lat: 50.0, lng: 50.0)),
+      ]);
+
+      final scene = container.read(mapSceneProvider);
+      expect(scene.clusters.map((c) => c.seed.id), ['a', 'b']);
+    });
   });
 
   group('farBeyondDisc', () {

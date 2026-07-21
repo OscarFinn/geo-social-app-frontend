@@ -1,0 +1,294 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
+import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
+import 'package:geo_social/core/models/near_point.dart';
+import 'package:geo_social/core/models/post_type.dart';
+import 'package:geo_social/core/models/visibility.dart';
+
+NearPoint _seed(String id) => NearPoint(
+      id: id,
+      lat: 51.5,
+      lng: -0.1,
+      score: 0,
+      publishedAt: DateTime.utc(2026, 1, 1),
+      visibility: Visibility.public,
+      isFriend: false,
+      isOwn: false,
+      postType: PostType.textOnly,
+    );
+
+MarkerCluster _cluster(
+  String id, {
+  ({double lat, double lng}) centroid = const (lat: 0.0, lng: 0.0),
+}) =>
+    MarkerCluster(
+      seed: _seed(id),
+      count: 1,
+      radiusMetres: 100,
+      spread: 0,
+      memberIds: [id],
+      hull: const [],
+      centroid: centroid,
+    );
+
+void main() {
+  group('padBounds', () {
+    test('expands each side by half the span at fraction 0.5', () {
+      const b = (minLat: 10.0, maxLat: 20.0, minLng: 100.0, maxLng: 110.0);
+      final padded = padBounds(b, 0.5);
+      expect(padded.minLat, 5.0);
+      expect(padded.maxLat, 25.0);
+      expect(padded.minLng, 95.0);
+      expect(padded.maxLng, 115.0);
+    });
+
+    test('fraction 0 is a no-op', () {
+      const b = (minLat: 10.0, maxLat: 20.0, minLng: 100.0, maxLng: 110.0);
+      final padded = padBounds(b, 0);
+      expect(padded, b);
+    });
+  });
+
+  group('cullClustersToBounds', () {
+    const b = (minLat: 0.0, maxLat: 10.0, minLng: 0.0, maxLng: 10.0);
+
+    test('keeps clusters inside, drops clusters outside', () {
+      final inside = _cluster('in', centroid: const (lat: 5.0, lng: 5.0));
+      final outside = _cluster('out', centroid: const (lat: 50.0, lng: 50.0));
+      final result = cullClustersToBounds([inside, outside], b);
+      expect(result.map((c) => c.seed.id), ['in']);
+    });
+
+    test('keeps a centroid exactly on the boundary', () {
+      final onMin = _cluster('onMin', centroid: const (lat: 0.0, lng: 0.0));
+      final onMax = _cluster('onMax', centroid: const (lat: 10.0, lng: 10.0));
+      final result = cullClustersToBounds([onMin, onMax], b);
+      expect(result.map((c) => c.seed.id), ['onMin', 'onMax']);
+    });
+
+    test('preserves input order', () {
+      final a = _cluster('a', centroid: const (lat: 1.0, lng: 1.0));
+      final b2 = _cluster('b', centroid: const (lat: 2.0, lng: 2.0));
+      final c = _cluster('c', centroid: const (lat: 3.0, lng: 3.0));
+      final result = cullClustersToBounds([c, a, b2], b);
+      expect(result.map((cl) => cl.seed.id), ['c', 'a', 'b']);
+    });
+
+    test('empty cluster list does not throw', () {
+      expect(cullClustersToBounds(const [], b), isEmpty);
+    });
+
+    test('a degenerate (min == max) box does not throw', () {
+      const degenerate = (minLat: 5.0, maxLat: 5.0, minLng: 5.0, maxLng: 5.0);
+      final onPoint = _cluster('on', centroid: const (lat: 5.0, lng: 5.0));
+      final off = _cluster('off', centroid: const (lat: 5.0001, lng: 5.0));
+      final result = cullClustersToBounds([onPoint, off], degenerate);
+      expect(result.map((c) => c.seed.id), ['on']);
+    });
+  });
+
+  group('cameraVelocity', () {
+    test('derives pan vector and zoom rate from known endpoint deltas', () {
+      final window = [
+        (lat: 10.0, lng: 20.0, zoom: 14.0, timestampMs: 0),
+        (lat: 10.01, lng: 20.02, zoom: 14.5, timestampMs: 100),
+      ];
+      final motion = cameraVelocity(window);
+      expect(motion.panLatPerSec, closeTo(0.1, 1e-9));
+      expect(motion.panLngPerSec, closeTo(0.2, 1e-9));
+      expect(motion.zoomPerSec, closeTo(5.0, 1e-9));
+    });
+
+    test('ignores jittery intermediate samples — endpoints only', () {
+      final window = [
+        (lat: 10.0, lng: 20.0, zoom: 14.0, timestampMs: 0),
+        (lat: 9.5, lng: 25.0, zoom: 20.0, timestampMs: 30),
+        (lat: 11.0, lng: 18.0, zoom: 10.0, timestampMs: 70),
+        (lat: 10.01, lng: 20.02, zoom: 14.5, timestampMs: 100),
+      ];
+      final motion = cameraVelocity(window);
+      expect(motion.panLatPerSec, closeTo(0.1, 1e-9));
+      expect(motion.panLngPerSec, closeTo(0.2, 1e-9));
+      expect(motion.zoomPerSec, closeTo(5.0, 1e-9));
+    });
+
+    test('an empty window returns zero motion', () {
+      final motion = cameraVelocity(const []);
+      expect(motion.panLatPerSec, 0.0);
+      expect(motion.panLngPerSec, 0.0);
+      expect(motion.zoomPerSec, 0.0);
+    });
+
+    test('a single-sample window returns zero motion', () {
+      final motion = cameraVelocity([
+        (lat: 10.0, lng: 20.0, zoom: 14.0, timestampMs: 0),
+      ]);
+      expect(motion.panLatPerSec, 0.0);
+      expect(motion.panLngPerSec, 0.0);
+      expect(motion.zoomPerSec, 0.0);
+    });
+
+    test('a zero-dt window returns zero motion, no divide-by-zero', () {
+      final motion = cameraVelocity([
+        (lat: 10.0, lng: 20.0, zoom: 14.0, timestampMs: 50),
+        (lat: 12.0, lng: 25.0, zoom: 16.0, timestampMs: 50),
+      ]);
+      expect(motion.panLatPerSec, 0.0);
+      expect(motion.panLngPerSec, 0.0);
+      expect(motion.zoomPerSec, 0.0);
+    });
+  });
+
+  group('approximateLiveBounds', () {
+    const lastRegion = (
+      minLat: 10.0,
+      maxLat: 20.0,
+      minLng: 100.0,
+      maxLng: 110.0,
+    );
+
+    test('pan-only recentres the box unchanged in size', () {
+      final live = approximateLiveBounds(
+        lastRegion,
+        14.0,
+        (lat: 50.0, lng: 200.0),
+        14.0,
+      );
+      expect(live.minLat, closeTo(45.0, 1e-9));
+      expect(live.maxLat, closeTo(55.0, 1e-9));
+      expect(live.minLng, closeTo(195.0, 1e-9));
+      expect(live.maxLng, closeTo(205.0, 1e-9));
+    });
+
+    test('a zoom delta scales the span by 2^Δzoom about the target', () {
+      final live = approximateLiveBounds(
+        lastRegion,
+        14.0,
+        (lat: 15.0, lng: 105.0),
+        15.0,
+      );
+      expect(live.minLat, closeTo(12.5, 1e-9));
+      expect(live.maxLat, closeTo(17.5, 1e-9));
+      expect(live.minLng, closeTo(102.5, 1e-9));
+      expect(live.maxLng, closeTo(107.5, 1e-9));
+    });
+
+    test('combined pan+zoom composes recentre and scale', () {
+      final live = approximateLiveBounds(
+        lastRegion,
+        14.0,
+        (lat: 50.0, lng: 200.0),
+        13.0,
+      );
+      expect(live.minLat, closeTo(40.0, 1e-9));
+      expect(live.maxLat, closeTo(60.0, 1e-9));
+      expect(live.minLng, closeTo(190.0, 1e-9));
+      expect(live.maxLng, closeTo(210.0, 1e-9));
+    });
+  });
+
+  group('extrapolateBounds', () {
+    const bounds = (minLat: 10.0, maxLat: 20.0, minLng: 100.0, maxLng: 110.0);
+
+    test('pan translates the box the right way', () {
+      const motion = (
+        panLatPerSec: 1.0,
+        panLngPerSec: 2.0,
+        zoomPerSec: 0.0,
+      );
+      final projected = extrapolateBounds(bounds, motion, 2.0, 100.0);
+      expect(projected.minLat, closeTo(12.0, 1e-9));
+      expect(projected.maxLat, closeTo(22.0, 1e-9));
+      expect(projected.minLng, closeTo(104.0, 1e-9));
+      expect(projected.maxLng, closeTo(114.0, 1e-9));
+    });
+
+    test('zoom-out (negative zoom rate) grows the box', () {
+      const motion = (
+        panLatPerSec: 0.0,
+        panLngPerSec: 0.0,
+        zoomPerSec: -1.0,
+      );
+      final projected = extrapolateBounds(bounds, motion, 1.0, 100.0);
+      expect(projected.minLat, closeTo(5.0, 1e-9));
+      expect(projected.maxLat, closeTo(25.0, 1e-9));
+      expect(projected.minLng, closeTo(95.0, 1e-9));
+      expect(projected.maxLng, closeTo(115.0, 1e-9));
+    });
+
+    test('zoom-in (positive zoom rate) shrinks toward a no-op', () {
+      const motion = (
+        panLatPerSec: 0.0,
+        panLngPerSec: 0.0,
+        zoomPerSec: 1.0,
+      );
+      final projected = extrapolateBounds(bounds, motion, 1.0, 100.0);
+      expect(projected.minLat, closeTo(12.5, 1e-9));
+      expect(projected.maxLat, closeTo(17.5, 1e-9));
+      expect(projected.minLng, closeTo(102.5, 1e-9));
+      expect(projected.maxLng, closeTo(107.5, 1e-9));
+    });
+
+    test('a hard zoom-out clamps at the area cap', () {
+      const motion = (
+        panLatPerSec: 0.0,
+        panLngPerSec: 0.0,
+        zoomPerSec: -10.0,
+      );
+      // Uncapped this would scale the span by 2^10 = 1024x; area factor 4.0
+      // caps the *linear* scale at sqrt(4.0) = 2x per side.
+      final projected = extrapolateBounds(bounds, motion, 1.0, 4.0);
+      expect(projected.minLat, closeTo(5.0, 1e-9));
+      expect(projected.maxLat, closeTo(25.0, 1e-9));
+      expect(projected.minLng, closeTo(95.0, 1e-9));
+      expect(projected.maxLng, closeTo(115.0, 1e-9));
+    });
+  });
+
+  group('unionBounds', () {
+    test('covers the extent of both boxes', () {
+      const a = (minLat: 0.0, maxLat: 10.0, minLng: 0.0, maxLng: 10.0);
+      const b = (minLat: 5.0, maxLat: 15.0, minLng: -5.0, maxLng: 8.0);
+      final u = unionBounds(a, b);
+      expect(u.minLat, 0.0);
+      expect(u.maxLat, 15.0);
+      expect(u.minLng, -5.0);
+      expect(u.maxLng, 10.0);
+    });
+
+    test('a box union with itself is a no-op', () {
+      const a = (minLat: 0.0, maxLat: 10.0, minLng: 0.0, maxLng: 10.0);
+      expect(unionBounds(a, a), a);
+    });
+  });
+
+  group('boundsContains', () {
+    const outer = (minLat: 0.0, maxLat: 10.0, minLng: 0.0, maxLng: 10.0);
+
+    test('true when inner is strictly inside', () {
+      const inner = (minLat: 2.0, maxLat: 8.0, minLng: 2.0, maxLng: 8.0);
+      expect(boundsContains(outer, inner), isTrue);
+    });
+
+    test('true when inner exactly matches outer — boundary inclusive', () {
+      expect(boundsContains(outer, outer), isTrue);
+    });
+
+    test('false when inner exceeds outer on any single side', () {
+      const exceedsMinLat = (
+        minLat: -1.0,
+        maxLat: 8.0,
+        minLng: 2.0,
+        maxLng: 8.0,
+      );
+      const exceedsMaxLng = (
+        minLat: 2.0,
+        maxLat: 8.0,
+        minLng: 2.0,
+        maxLng: 11.0,
+      );
+      expect(boundsContains(outer, exceedsMinLat), isFalse);
+      expect(boundsContains(outer, exceedsMaxLng), isFalse);
+    });
+  });
+}

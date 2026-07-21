@@ -20,6 +20,12 @@ class ClusterRows {
     required this.memberRows,
     required this.memberOffsets,
     required this.spreads,
+    required this.hullLats,
+    required this.hullLngs,
+    required this.hullOffsets,
+    required this.hullScales,
+    required this.centroidLats,
+    required this.centroidLngs,
   });
 
   /// Row index of each cluster's seed, cluster order.
@@ -35,6 +41,33 @@ class ClusterRows {
 
   /// Metres from each cluster's seed to its farthest member, cluster order.
   final Float64List spreads;
+
+  /// Every cluster's hull vertex lats concatenated, CCW, in `convexHull`
+  /// order — sliced per-cluster by [hullOffsets]. Unprojected (lat/lng), not
+  /// member row indices — see `assignToNearestSite` for why.
+  final Float64List hullLats;
+
+  /// Parallel lngs to [hullLats].
+  final Float64List hullLngs;
+
+  /// Length `seedRows.length + 1`; `hullOffsets[c]..hullOffsets[c + 1]`
+  /// bounds cluster `c`'s slice of [hullLats]/[hullLngs]. An empty slice
+  /// means a degenerate/fallback cell — too few members, fully collinear, or
+  /// a hull that failed a shape gate in `assignToNearestSite`.
+  final Int32List hullOffsets;
+
+  /// Each cluster's display-only hull inflation, cluster order — `1.0` when
+  /// the hull is shown at its real size or the cell has no hull to inflate.
+  /// Applied about the centroid, never baked into [hullLats]/[hullLngs]
+  /// themselves, so drill framing keeps sizing off the hull's real extent.
+  final Float64List hullScales;
+
+  /// Each cluster's marker-label anchor: its hull's area centroid, or the
+  /// mean of member coordinates when the cell has no drawable hull.
+  final Float64List centroidLats;
+
+  /// Parallel lngs to [centroidLats].
+  final Float64List centroidLngs;
 }
 
 /// Rebuilds the [MarkerCluster] list [rows] describes over [points] — O(C)
@@ -59,6 +92,12 @@ List<MarkerCluster> materializeClusters(
           for (var j = rows.memberOffsets[i]; j < rows.memberOffsets[i + 1]; j++)
             points.ids[rows.memberRows[j]],
         ],
+        hull: [
+          for (var j = rows.hullOffsets[i]; j < rows.hullOffsets[i + 1]; j++)
+            (lat: rows.hullLats[j], lng: rows.hullLngs[j]),
+        ],
+        hullScale: rows.hullScales[i],
+        centroid: (lat: rows.centroidLats[i], lng: rows.centroidLngs[i]),
       ),
   ];
 }

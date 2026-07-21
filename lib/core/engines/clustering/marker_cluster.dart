@@ -16,9 +16,13 @@ class MarkerCluster {
     required this.radiusMetres,
     required this.spread,
     required this.memberIds,
+    required this.hull,
+    required this.centroid,
+    this.hullScale = 1.0,
   });
 
-  /// Highest-ranked member; the marker is drawn at its location.
+  /// Highest-ranked member; the drill/thumbnail anchor (the marker itself is
+  /// drawn at [centroid]).
   final NearPoint seed;
 
   /// Number of members, including the seed.
@@ -33,4 +37,17 @@ class MarkerCluster {
 
   /// Member post ids in sort order (seed first); kept for future drill-in.
   final List<String> memberIds;
+
+  /// The cell's convex-hull ring (CCW, not closed), in lat/lng — empty for a
+  /// degenerate/fallback cell (too few members, or fully collinear).
+  final List<({double lat, double lng})> hull;
+
+  /// Where the marker (count + post-type label) is drawn — [hull]'s area
+  /// centroid, or the plain mean of member coordinates when [hull] is empty.
+  final ({double lat, double lng}) centroid;
+
+  /// Display-only inflation applied to [hull] about [centroid] when a sound
+  /// hull is too small to read at its real size; `1.0` when unscaled or
+  /// [hull] is empty. [hull] itself always stays at real coordinates.
+  final double hullScale;
 }
