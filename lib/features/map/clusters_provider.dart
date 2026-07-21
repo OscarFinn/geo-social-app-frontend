@@ -62,6 +62,19 @@ const _kDrillBinSentinel = -1;
 /// [ClustersNotifier._drillRadiusMetres]).
 typedef _MemoEntry = ({ClusterRows rows, double radiusMetres});
 
+/// What a dispatched worker call is *for* — threaded through the dispatch
+/// continuation to [ClustersNotifier._onReply]/`_onError`, which need it to
+/// decide whether a landing counts as the displayed result and how a
+/// failure is handled (see the "Ladder drain" plan section).
+enum _Purpose {
+  /// A ladder-drain background warm — never parks in `_pending`, and a
+  /// failure only retries if it turns out to be the bin that's displayed.
+  warm,
+
+  /// The recompute behind what's currently on screen.
+  displayed,
+}
+
 /// Cluster markers over the full readable disc — or, while a cluster drill
 /// is active ([MapDirector.drillScope]), over just that cluster's members —
 /// with a single fixed-radius greedy pass run on [clusterWorkerProvider]'s
@@ -78,17 +91,20 @@ typedef _MemoEntry = ({ClusterRows rows, double radiusMetres});
 /// change and the output catching up, which the last-good list papers over.
 class ClustersNotifier extends Notifier<List<MarkerCluster>> {
   ClustersNotifier({
-    this.maxMemoEntries = 4,
+    int? maxMemoEntries,
     this.subdivisionDivisor = 3.0,
     double? subdivisionFloorMetres,
-  }) : subdivisionFloorMetres =
+  }) : maxMemoEntries = maxMemoEntries ?? kClusterBinBoundariesMetres.length + 2,
+       subdivisionFloorMetres =
            subdivisionFloorMetres ?? absorptionRadiusForBin(kMaxZoomBin);
 
   /// Cap on cached [_MemoEntry]s per point-set generation, LRU-evicted on
-  /// insert (a hit refreshes recency too). Bounds worker-result memory to a
-  /// predictable size instead of growing with however many `(sort, bin,
-  /// filter, drill)` combinations get visited before the point set next
-  /// changes.
+  /// insert (a hit refreshes recency too). Defaults to the full bin ladder
+  /// plus one drill slot ([kClusterBinBoundariesMetres]'s length + 2 —
+  /// currently 8 browse bins + 1 drill), so a fully warmed ladder (see
+  /// [warm]) never has to evict its own entries — never hand-pinned to a
+  /// number the table can drift from. Tests that need eviction pin their
+  /// own small explicit value instead.
   final int maxMemoEntries;
 
   /// A drill's subdivision radius is its scope's spread (seed to farthest
@@ -137,6 +153,15 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
   int _nextRequestId = 0;
   bool _disposed = false;
   Completer<void>? _settled;
+
+  /// Maintained by `map_screen`: true whenever the camera is mid-gesture (or
+  /// its state isn't yet known — see the default below), gating the ladder
+  /// drain off. Defaults `true` rather than "idle" specifically so a
+  /// provider-level test, which never touches the camera hooks at all,
+  /// never trips background warming its dispatch-count assertions don't
+  /// expect — the drain only ever wakes up after `map_screen`'s first real
+  /// [markCameraIdle] call.
+  bool _cameraBusy = true;
 
   @override
   List<MarkerCluster> build() {
@@ -203,6 +228,12 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
       _memo[key] = cached; // reinsert refreshes LRU recency on hit too
       final list = materializeClusters(near, cached.rows, cached.radiusMetres);
       _lastGood = list;
+      // A memo hit dispatches nothing itself, so it's otherwise invisible
+      // to the drain — without this kick, a combination that hits the memo
+      // the moment it becomes desired (e.g. a filter toggled back to one
+      // whose current-bin entry survived the LRU) would stay cold until
+      // the next camera event.
+      if (!_cameraBusy) _dispatchPendingOrSettle();
       return list;
     }
 
@@ -215,20 +246,26 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
     NearPointColumns near,
     ClusterDrillScope? drillScope,
   ) {
+    // Idempotent: a reply already coming (in flight or parked in _pending)
+    // for this exact key will serve it at landing, so a duplicate ask from
+    // any call site — a rebuild, a crossing back into an in-flight warm's
+    // bin — is absorbed here rather than dispatched again.
+    if (key == _inFlightKey || key == _pending) return;
     if (_inFlightKey != null) {
       _pending = key;
       _pendingNear = near;
       _pendingDrillScope = drillScope;
       return;
     }
-    _dispatch(key, near, drillScope);
+    _dispatch(key, near, drillScope, purpose: _Purpose.displayed);
   }
 
   void _dispatch(
     _ClusterKey key,
     NearPointColumns near,
-    ClusterDrillScope? drillScope,
-  ) {
+    ClusterDrillScope? drillScope, {
+    required _Purpose purpose,
+  }) {
     _inFlightKey = key;
     final client = ref.read(clusterWorkerProvider);
     final requestId = _nextRequestId++;
@@ -270,8 +307,9 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
       'cluster.roundTrip',
       () => client.cluster(pointsRequest, clusterRequest),
     ).then(
-      (reply) => _onReply(key, near, radiusMetres, reply),
-      onError: (Object error, StackTrace stack) => _onError(error, stack),
+      (reply) => _onReply(key, near, radiusMetres, reply, purpose),
+      onError: (Object error, StackTrace stack) =>
+          _onError(error, stack, key, purpose),
     );
   }
 
@@ -320,48 +358,59 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
     return max(spread / subdivisionDivisor, subdivisionFloorMetres);
   }
 
+  /// Whether [key] answers the intent currently on screen — every
+  /// [_ClusterKey] field but [_ClusterKey.generation], so a reply whose
+  /// data has since moved on can still be served (see [_onReply]) while one
+  /// whose sort/bin/origin/filter/drill changed cannot.
+  bool _matchesDesired(_ClusterKey key) {
+    final desired = _desired;
+    return desired != null &&
+        desired.sort == key.sort &&
+        desired.bin == key.bin &&
+        desired.originLat == key.originLat &&
+        desired.originLng == key.originLng &&
+        desired.filter == key.filter &&
+        desired.drillScope == key.drillScope;
+  }
+
+  /// Lands a worker reply — [purpose] distinguishes a background [warm]
+  /// from a displayed recompute; both take this same path (see the "Ladder
+  /// drain" plan section). Memoizing and serving are independent
+  /// conditions: a reply is memoized whenever [requestKey]'s generation is
+  /// still current — even a warm nobody asked to see, or a displayed reply
+  /// whose intent has since moved on, because the *data* it answers for
+  /// hasn't gone stale, only the current ask has — and it's served only
+  /// when [requestKey] still [_matchesDesired] at landing, independent of
+  /// generation, so a reply that's merely data-stale but intent-current is
+  /// still the freshest answer available and worth painting.
   void _onReply(
     _ClusterKey requestKey,
     NearPointColumns requestNear,
     double radiusMetres,
     ClusterReply reply,
+    _Purpose purpose,
   ) {
     _inFlightKey = null;
     // Mirrors MapNotifier._set: a reply landing after disposal must not
     // write state or reach for a Ref whose provider is gone.
     if (_disposed) return;
 
-    // a reply whose generation trails the current
-    // desired one is still served — not dropped — as long as sort/bin/
-    // origin/filter/drill still match, because only the data moved on (a
-    // fresher band landed) while the query intent itself did not; that's
-    // strictly closer to correct than whatever _lastGood is currently
-    // showing, and free progressive paint. It is never memoized under a
-    // generation it isn't the true answer for. A reply whose sort/bin/
-    // origin/filter/drill no longer match is dropped outright — the intent
-    // itself moved on, not just the data.
-    final desired = _desired;
-    final matchesIntent =
-        desired != null &&
-        desired.sort == requestKey.sort &&
-        desired.bin == requestKey.bin &&
-        desired.originLat == requestKey.originLat &&
-        desired.originLng == requestKey.originLng &&
-        desired.filter == requestKey.filter &&
-        desired.drillScope == requestKey.drillScope;
+    final matchesIntent = _matchesDesired(requestKey);
+    final isCurrentGeneration = requestKey.generation == _generation;
 
     var disposition = 'dropped';
+    if (isCurrentGeneration) {
+      _memo[requestKey] = (rows: reply.rows, radiusMetres: radiusMetres);
+      if (_memo.length > maxMemoEntries) {
+        _memo.remove(_memo.keys.first);
+      }
+      disposition = matchesIntent ? 'served+memoized' : 'memoized';
+    } else if (matchesIntent) {
+      disposition = 'served-stale';
+    }
+
     if (matchesIntent) {
       final list = materializeClusters(requestNear, reply.rows, radiusMetres);
-      if (requestKey.generation == desired.generation) {
-        _memo[requestKey] = (rows: reply.rows, radiusMetres: radiusMetres);
-        if (_memo.length > maxMemoEntries) {
-          _memo.remove(_memo.keys.first);
-        }
-        disposition = 'served+memoized';
-      } else {
-        disposition = 'served-stale';
-      }
       _lastGood = list;
       state = list;
     }
@@ -370,6 +419,7 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
       final t = reply.timings;
       debugPrint(
         '[PROFILING] cluster reply req=${reply.requestId} gen=${reply.generation} '
+        'purpose=${purpose.name} '
         'n=${requestNear.lats.length} '
         'projectTree=${t.projectTreeMs.toStringAsFixed(1)}ms '
         'sort=${t.sortMs.toStringAsFixed(1)}ms '
@@ -382,38 +432,175 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
     _dispatchPendingOrSettle();
   }
 
-  void _onError(Object error, StackTrace stack) {
+  /// Lands a worker exception for [purpose] — bounded, never a loop. A
+  /// displayed failure never retries (the next input change naturally
+  /// re-requests). A warm failure whose key still [_matchesDesired] is
+  /// re-dispatched once as displayed (via [_scheduleRecompute], so it
+  /// respects the displayed slot) — that path's own no-retry rule then
+  /// bounds it to two attempts total. An unwanted warm failure just stops
+  /// the drain here rather than retrying the same failing bin immediately;
+  /// the next idle kick resumes it, so a deterministic per-bin failure
+  /// costs one failed pass per kick, never a tight loop.
+  void _onError(
+    Object error,
+    StackTrace stack,
+    _ClusterKey failedKey,
+    _Purpose purpose,
+  ) {
     _inFlightKey = null;
     if (_disposed) return;
     faultLog.report(error, stack, context: 'clusterWorker');
-    // No retry loop — the next input change (near/sort/bin/origin) naturally
-    // re-requests; _lastGood, and therefore state, stay exactly as they were.
+
+    if (purpose == _Purpose.warm && !_matchesDesired(failedKey)) {
+      // Unwanted warm failure: _warmNextMissingBin would just pick this
+      // same still-unmemoized bin again, so the normal continuation would
+      // tight-loop — dispatch whatever's coalesced in _pending (if
+      // anything) and otherwise settle, leaving the bin for the next kick.
+      if (!_dispatchPending()) {
+        final settled = _settled;
+        _settled = null;
+        settled?.complete();
+      }
+      return;
+    }
+
+    if (purpose == _Purpose.warm) {
+      // Matches what's on screen — retry once as displayed; that path's
+      // own no-retry rule bounds it from here.
+      final desired = _desired;
+      final near = _lastNear;
+      if (desired != null && near != null) {
+        _scheduleRecompute(desired, near, desired.drillScope);
+      }
+    }
+    // A displayed failure falls straight through: no retry, but the
+    // ordinary continuation still runs so the drain can proceed if idle.
     _dispatchPendingOrSettle();
   }
 
-  void _dispatchPendingOrSettle() {
+  /// Dispatches whatever's parked in [_pending], if anything — the shared
+  /// first step every landing continuation takes before deciding whether to
+  /// warm the ladder or settle.
+  bool _dispatchPending() {
     final pendingKey = _pending;
     final pendingNear = _pendingNear;
-    if (pendingKey != null && pendingNear != null) {
-      _pending = null;
-      _pendingNear = null;
-      final pendingDrillScope = _pendingDrillScope;
-      _pendingDrillScope = null;
-      _dispatch(pendingKey, pendingNear, pendingDrillScope);
-      return;
-    }
+    if (pendingKey == null || pendingNear == null) return false;
+    _pending = null;
+    _pendingNear = null;
+    final pendingDrillScope = _pendingDrillScope;
+    _pendingDrillScope = null;
+    _dispatch(pendingKey, pendingNear, pendingDrillScope, purpose: _Purpose.displayed);
+    return true;
+  }
+
+  /// Every landing's continuation, plus the drain's other two kicks (an
+  /// idle event, a memo-hit rebuild — see [markCameraIdle] and [build]): a
+  /// displayed ask coalesced in [_pending] always outranks warming, so it
+  /// dispatches first; otherwise, while the camera is idle, warm the
+  /// nearest missing ladder bin; otherwise there's nothing left to do —
+  /// settle. No-ops outright while something is still in flight, so a
+  /// caller never has to check that itself.
+  void _dispatchPendingOrSettle() {
+    if (_inFlightKey != null) return;
+    if (_dispatchPending()) return;
+    if (!_cameraBusy && _warmNextMissingBin()) return;
     final settled = _settled;
     _settled = null;
     settled?.complete();
   }
 
-  /// Completes once no worker compute is in flight and none is queued in the
-  /// coalescing slot — an escape hatch for imperative callers (and tests)
-  /// that need to wait for a definitive result rather than accept whatever
-  /// [state] currently shows.
+  /// Requests a background clustering pass for [bin] under the current
+  /// browse inputs (see the "Ladder drain" plan section) — a memo warm-up,
+  /// not a displayed change. No-op when there's nothing to want ([_desired]
+  /// null), while a drill is active (no camera-bin concept to warm), when
+  /// [bin]'s key is already memoized, or while anything is in flight or
+  /// pending: warm only ever dispatches into a fully idle notifier.
+  @visibleForTesting
+  void warm(int bin) {
+    final desired = _desired;
+    final near = _lastNear;
+    if (desired == null || near == null) return;
+    if (desired.drillScope != null) return;
+    if (_inFlightKey != null || _pending != null) return;
+    final key = (
+      generation: desired.generation,
+      originLat: desired.originLat,
+      originLng: desired.originLng,
+      sort: desired.sort,
+      bin: bin,
+      filter: desired.filter,
+      drillScope: null,
+    );
+    if (_memo.containsKey(key)) return;
+    _dispatch(key, near, null, purpose: _Purpose.warm);
+  }
+
+  /// Bins the ladder drain visits, in order: [center] itself, then each
+  /// neighbour outward one step at a time with both sides offered before
+  /// widening further (the "Drain order" decision — the bins a gesture
+  /// reaches soonest are warmed soonest), clipped to the valid
+  /// [kMinZoomBin]–[kMaxZoomBin] range.
+  Iterable<int> _binsOutwardFrom(int center) sync* {
+    yield center;
+    for (
+      var step = 1;
+      center - step >= kMinZoomBin || center + step <= kMaxZoomBin;
+      step++
+    ) {
+      final lo = center - step;
+      final hi = center + step;
+      if (lo >= kMinZoomBin) yield lo;
+      if (hi <= kMaxZoomBin) yield hi;
+    }
+  }
+
+  /// Finds the nearest not-yet-memoized bin (see [_binsOutwardFrom]) for the
+  /// current browse inputs and [warm]s it. Returns whether one was found —
+  /// not whether [warm] actually dispatched, so callers rely on
+  /// [_dispatchPendingOrSettle]'s own in-flight/pending guards rather than
+  /// this return value to know whether a warm is now running.
+  bool _warmNextMissingBin() {
+    final desired = _desired;
+    if (desired == null || desired.drillScope != null) return false;
+    for (final bin in _binsOutwardFrom(desired.bin)) {
+      final key = (
+        generation: desired.generation,
+        originLat: desired.originLat,
+        originLng: desired.originLng,
+        sort: desired.sort,
+        bin: bin,
+        filter: desired.filter,
+        drillScope: null,
+      );
+      if (!_memo.containsKey(key)) {
+        warm(bin);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Completes once no worker compute is in flight — warm or displayed —
+  /// and none is queued in the coalescing slot — an escape hatch for
+  /// imperative callers (and tests) that need to wait for a definitive
+  /// result rather than accept whatever [state] currently shows.
   Future<void> whenSettled() {
     if (_inFlightKey == null && _pending == null) return Future.value();
     return (_settled ??= Completer<void>()).future;
+  }
+
+  /// Marks the camera mid-gesture — the ladder drain stays paused (see
+  /// [markCameraIdle]) so a background warm never contends with a displayed
+  /// recompute the gesture itself might trigger.
+  void markCameraBusy() {
+    _cameraBusy = true;
+  }
+
+  /// Marks the camera settled and kicks the ladder drain — the resume
+  /// signal `map_screen` calls from `_onCameraIdle`.
+  void markCameraIdle() {
+    _cameraBusy = false;
+    _dispatchPendingOrSettle();
   }
 
   /// Test-only: current memo size. The direct, implementation-observable way

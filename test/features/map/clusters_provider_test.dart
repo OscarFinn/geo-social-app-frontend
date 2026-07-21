@@ -173,6 +173,21 @@ MapState _state({
 List<String> _memberIds(List<MarkerCluster> clusters) =>
     clusters.expand((c) => c.memberIds).toList();
 
+// Releases every gate the notifier issues, one at a time, until none are
+// left outstanding (the single in-flight invariant guarantees there's never
+// more than one to release at a time) — the ladder drain's own continuation
+// keeps producing new gates until it's fully warmed, so a test that wants
+// "let it finish" without asserting each intermediate step drives it with
+// this instead of hand-counting releases. Bounded so a wiring bug that
+// re-warms the same bin forever fails fast instead of hanging the suite.
+Future<void> _drainFully(FakeClusterCompute compute) async {
+  for (var i = 0; i < 30; i++) {
+    if (compute.gates.every((g) => g.isCompleted)) return;
+    compute.releaseLatest();
+    await pumpEventQueue();
+  }
+}
+
 // Pinned table [clusterBinProvider] is overridden with throughout this file
 // (see `_setup`) — kept to 3 boundaries so every bin these tests can drive it
 // to still falls inside the range ClustersNotifier's own production-default
@@ -1281,5 +1296,767 @@ void main() {
       // the .then callback — an uncaught async error that fails this test.
       await pumpEventQueue();
     });
+  });
+
+  group('clustersProvider — ladder drain', () {
+    test(
+      '1. a displayed landing with the camera idle drains missing bins one '
+      'at a time, outward from current, until every bin is memoized — '
+      'state/lastGood/desired untouched throughout',
+      () async {
+        final (:container, :points, :compute) = _setup();
+        final notifier = container.read(clustersProvider.notifier);
+        notifier.markCameraIdle();
+
+        // Bin 16 sits in the middle of the full production 13..20 ladder,
+        // so the outward order (both neighbours before widening) is
+        // actually observable: 15, 17, 14, 18, 13, 19, 20.
+        container
+            .read(clusterBinProvider.notifier)
+            .update(_dEffForBin(kMinZoomBin + 3));
+        points.set(
+          _state(points: [_point(id: 'p1')], sweepPosition: _centre),
+        );
+
+        container.read(clustersProvider); // dispatch #1 (bin 16)
+        compute.releaseLatest();
+        await pumpEventQueue(); // lands; kicks the drain's first warm
+        final established = container.read(clustersProvider);
+        expect(compute.callCount, 2, reason: '1 initial + the first warm');
+        expect(notifier.debugMemoLength, 1);
+
+        // Each iteration's dispatched request is the previous iteration's
+        // warm landing kicking the next one — order[0] is already in
+        // flight by the time the loop starts.
+        final order = [15, 17, 14, 18, 13, 19, 20];
+        for (var i = 0; i < order.length; i++) {
+          expect(
+            compute.requests.last.radiusMetres,
+            absorptionRadiusForBin(order[i]),
+            reason: 'warming bin ${order[i]} next, outward from 16',
+          );
+          expect(
+            container.read(clustersProvider),
+            same(established),
+            reason: 'state/lastGood untouched by a warm reply',
+          );
+          compute.releaseLatest();
+          await pumpEventQueue();
+        }
+
+        await container.read(clustersProvider.notifier).whenSettled();
+        expect(compute.callCount, 1 + order.length);
+        expect(notifier.debugMemoLength, 1 + order.length);
+        expect(container.read(clustersProvider), same(established));
+      },
+    );
+
+    test(
+      '2. gesture pause: camera-busy set means no background dispatch; the '
+      'idle kick resumes it',
+      () async {
+        final (:container, :points, :compute) = _setup();
+        final notifier = container.read(clustersProvider.notifier);
+        notifier.markCameraBusy(); // explicit, though already the default
+
+        container
+            .read(clusterBinProvider.notifier)
+            .update(_dEffForBin(kMinZoomBin));
+        points.set(
+          _state(points: [_point(id: 'p1')], sweepPosition: _centre),
+        );
+        container.read(clustersProvider); // dispatch #1
+        compute.releaseLatest();
+        await notifier.whenSettled();
+        expect(
+          compute.callCount,
+          1,
+          reason: 'busy — the drain stays inert after landing',
+        );
+
+        notifier.markCameraIdle();
+        expect(
+          compute.callCount,
+          2,
+          reason: 'the idle kick warms the first missing bin',
+        );
+
+        await _drainFully(compute);
+      },
+    );
+
+    test(
+      '3. a _desired change landing on a memo hit while idle still kicks '
+      'the drain, with no camera event',
+      () async {
+        final (:container, :points, :compute) = _setup();
+        final notifier = container.read(clustersProvider.notifier);
+
+        container
+            .read(clusterBinProvider.notifier)
+            .update(_dEffForBin(kMinZoomBin)); // bin 13, never moves
+        points.set(
+          _state(points: [_point(id: 'p1')], sweepPosition: _centre),
+        );
+
+        notifier.markCameraIdle();
+        container.read(clustersProvider); // dispatch #1 (filter=default)
+        // Toggle before it lands, so the reply memoizes without serving and
+        // only bin 13 of the default filter's ladder ever fills.
+        container.read(filterProvider.notifier).setPeople(PeopleScope.mine);
+        container.read(clustersProvider); // parks the mine-filter ask
+        compute.releaseLatest(); // #1 (default) lands, unmatched
+        await pumpEventQueue();
+        expect(
+          compute.callCount,
+          2,
+          reason: 'the pending mine-filter ask dispatched next',
+        );
+
+        await _drainFully(compute); // mine's ladder drains undisturbed
+        final fullLadderCount = compute.callCount;
+        expect(
+          notifier.debugMemoLength,
+          9,
+          reason: 'default-filter bin 13 plus mine\'s full 8-bin ladder — '
+              'exactly at the cap, nothing evicted yet',
+        );
+
+        // Toggle back: bin 13's default-filter entry survived (cap never
+        // exceeded), so this is a memo hit with no camera event — yet bins
+        // 14..20 for the default filter were never warmed.
+        container.read(filterProvider.notifier).reset();
+        container.read(clustersProvider);
+
+        expect(
+          compute.callCount,
+          fullLadderCount + 1,
+          reason: 'the memo-hit rebuild kicked the drain for the next '
+              'missing bin',
+        );
+        await _drainFully(compute);
+      },
+    );
+
+    test(
+      '4. priority: no warm dispatch while anything is in flight or '
+      'pending; a displayed ask arriving mid-warm parks and dispatches on '
+      'the warm landing, never concurrently',
+      () async {
+        final (:container, :points, :compute) = _setup();
+        final notifier = container.read(clustersProvider.notifier);
+        notifier.markCameraIdle();
+
+        container
+            .read(clusterBinProvider.notifier)
+            .update(_dEffForBin(kMinZoomBin));
+        points.set(
+          _state(points: [_point(id: 'p1')], sweepPosition: _centre),
+        );
+
+        container.read(clustersProvider); // dispatch #1 (bin 13)
+        compute.releaseLatest();
+        await pumpEventQueue(); // lands; kicks warm(bin 14), in flight
+        expect(compute.callCount, 2);
+
+        container.read(mapSortProvider.notifier).setSort(ClusterSort.recency);
+        container.read(clustersProvider);
+        expect(
+          compute.callCount,
+          2,
+          reason: 'parks in _pending — never dispatched concurrently with '
+              'the warm',
+        );
+
+        compute.releaseLatest(); // warm(bin 14) lands
+        await pumpEventQueue();
+        expect(
+          compute.callCount,
+          3,
+          reason: 'the parked sort-flip dispatched only once the warm '
+              'landed',
+        );
+
+        await _drainFully(compute);
+      },
+    );
+
+    test(
+      '5. warm never queues: a warm ask while anything is in flight no-ops '
+      'and never occupies _pending',
+      () async {
+        final (:container, :points, :compute) = _setup();
+        final notifier = container.read(clustersProvider.notifier);
+
+        container
+            .read(clusterBinProvider.notifier)
+            .update(_dEffForBin(kMinZoomBin));
+        points.set(
+          _state(points: [_point(id: 'p1')], sweepPosition: _centre),
+        );
+
+        container.read(clustersProvider); // dispatch #1, gated
+        expect(compute.callCount, 1);
+
+        notifier.warm(kMinZoomBin + 1);
+        expect(
+          compute.callCount,
+          1,
+          reason: 'warm never dispatches while something is in flight',
+        );
+
+        // Prove _pending wasn't touched either: a genuine displayed ask
+        // still coalesces normally, not blocked by a phantom warm entry.
+        points.set(
+          _state(
+            points: [_point(id: 'p1'), _point(id: 'p2', lat: 51.501)],
+            sweepPosition: _centre,
+          ),
+        );
+        container.read(clustersProvider); // becomes the pending ask
+        expect(compute.callCount, 1);
+
+        compute.releaseLatest(); // #1 lands
+        await pumpEventQueue();
+        expect(
+          compute.callCount,
+          2,
+          reason: 'the pending displayed ask dispatched, not a warm',
+        );
+
+        compute.releaseLatest();
+        await notifier.whenSettled();
+      },
+    );
+
+    test(
+      '6. crossing hit: changing the live bin to a memoized bin is a memo '
+      'hit — no dispatch, instant materialize',
+      () async {
+        final (:container, :points, :compute) = _setup();
+        points.set(
+          _state(
+            points: [_point(id: 'p1'), _point(id: 'p2', lat: 51.5009)],
+            sweepPosition: _centre,
+          ),
+        );
+
+        container
+            .read(clusterBinProvider.notifier)
+            .update(_dEffForBin(kMinZoomBin));
+        container.read(clustersProvider);
+        compute.releaseLatest();
+        await container.read(clustersProvider.notifier).whenSettled();
+        final binA = container.read(clustersProvider);
+
+        container
+            .read(clusterBinProvider.notifier)
+            .update(_dEffForBin(kMinZoomBin + 1));
+        container.read(clustersProvider);
+        compute.releaseLatest();
+        await container.read(clustersProvider.notifier).whenSettled();
+
+        container
+            .read(clusterBinProvider.notifier)
+            .update(_dEffForBin(kMinZoomBin)); // crossing back
+        final crossedBack = container.read(clustersProvider);
+
+        expect(compute.callCount, 2, reason: 'no third dispatch — a memo hit');
+        // MarkerCluster has no value equality, and a memo hit re-materializes
+        // fresh instances from the cached rows — compare content, not identity.
+        expect(crossedBack.length, binA.length);
+        expect(
+          crossedBack.first.radiusMetres,
+          absorptionRadiusForBin(kMinZoomBin),
+        );
+        expect(_memberIds(crossedBack), _memberIds(binA));
+      },
+    );
+
+    test(
+      '7. crossing mid-warm: changing the live bin to the in-flight warm\'s '
+      'bin before its reply lands means no second dispatch, and the '
+      'landing reply serves as state and memoizes',
+      () async {
+        final (:container, :points, :compute) = _setup();
+        final notifier = container.read(clustersProvider.notifier);
+        notifier.markCameraIdle();
+
+        container
+            .read(clusterBinProvider.notifier)
+            .update(_dEffForBin(kMinZoomBin));
+        points.set(
+          _state(points: [_point(id: 'p1')], sweepPosition: _centre),
+        );
+
+        container.read(clustersProvider); // dispatch #1 (bin 13)
+        compute.releaseLatest();
+        await pumpEventQueue(); // lands; kicks warm(bin 14), in flight
+        expect(compute.callCount, 2);
+        expect(notifier.debugMemoLength, 1);
+
+        container
+            .read(clusterBinProvider.notifier)
+            .update(_dEffForBin(kMinZoomBin + 1)); // cross into bin 14
+        container.read(clustersProvider);
+        expect(
+          compute.callCount,
+          2,
+          reason: 'dedups against the in-flight warm — no second dispatch',
+        );
+
+        compute.releaseLatest(); // the warm's reply lands
+        await pumpEventQueue();
+
+        expect(notifier.debugMemoLength, 2);
+        expect(_memberIds(container.read(clustersProvider)), ['p1']);
+        expect(
+          container.read(clustersProvider).first.radiusMetres,
+          absorptionRadiusForBin(kMinZoomBin + 1),
+          reason: 'served as bin 14\'s own result, not left over from bin 13',
+        );
+
+        await _drainFully(compute);
+      },
+    );
+
+    test(
+      '8. idempotent asks: a rebuild with an unchanged key while that key '
+      'is in flight dispatches nothing; the landing reply still serves',
+      () async {
+        final (:container, :points, :compute) = _setup();
+        container
+            .read(clusterBinProvider.notifier)
+            .update(_dEffForBin(kMinZoomBin));
+        points.set(
+          _state(
+            points: [_point(id: 'p1'), _point(id: 'p2', lat: 51.5009)],
+            sweepPosition: _centre,
+          ),
+        );
+
+        container.read(clustersProvider); // dispatch #1 (score sort) — key A
+        expect(compute.callCount, 1);
+
+        container.read(mapSortProvider.notifier).setSort(ClusterSort.recency); // key B
+        container.read(clustersProvider);
+        expect(
+          compute.callCount,
+          1,
+          reason: 'B parks — A is still in flight',
+        );
+
+        container.read(mapSortProvider.notifier).setSort(ClusterSort.score); // back to key A
+        container.read(clustersProvider);
+        expect(
+          compute.callCount,
+          1,
+          reason: 'unchanged relative to the in-flight ask — deduped',
+        );
+
+        compute.releaseLatest(); // A's reply lands; desired is A
+        await pumpEventQueue();
+
+        expect(
+          _memberIds(container.read(clustersProvider)),
+          containsAll(['p1', 'p2']),
+          reason: 'A was served, not dropped',
+        );
+        expect(
+          compute.callCount,
+          2,
+          reason: 'the stale B ask, still parked, dispatches next',
+        );
+
+        compute.releaseLatest();
+        await container.read(clustersProvider.notifier).whenSettled();
+      },
+    );
+
+    test(
+      '9. mid-warm coalescing: two displayed asks arriving mid-warm '
+      'collapse to the newest — only it dispatches after the warm lands',
+      () async {
+        final (:container, :points, :compute) = _setup();
+        final notifier = container.read(clustersProvider.notifier);
+        notifier.markCameraIdle();
+
+        container
+            .read(clusterBinProvider.notifier)
+            .update(_dEffForBin(kMinZoomBin));
+        points.set(
+          _state(points: [_point(id: 'p1')], sweepPosition: _centre),
+        );
+
+        container.read(clustersProvider); // dispatch #1 (bin 13)
+        compute.releaseLatest();
+        await pumpEventQueue(); // lands; kicks warm(bin 14), in flight
+        expect(compute.callCount, 2);
+
+        points.set(
+          _state(
+            points: [_point(id: 'p1'), _point(id: 'p2', lat: 51.501)],
+            sweepPosition: _centre,
+          ),
+        );
+        container.read(clustersProvider); // becomes pending
+        points.set(
+          _state(
+            points: [
+              _point(id: 'p1'),
+              _point(id: 'p2', lat: 51.501),
+              _point(id: 'p3', lat: 51.502),
+            ],
+            sweepPosition: _centre,
+          ),
+        );
+        container.read(clustersProvider); // overwrites pending
+
+        expect(
+          compute.callCount,
+          2,
+          reason: 'the middle update never dispatches — still just the '
+              'warm in flight',
+        );
+
+        compute.releaseLatest(); // warm(bin 14) lands
+        await pumpEventQueue();
+        expect(
+          compute.callCount,
+          3,
+          reason: 'the newest pending ask dispatched on the warm landing',
+        );
+
+        compute.releaseLatest();
+        await pumpEventQueue();
+        expect(
+          _memberIds(container.read(clustersProvider)),
+          containsAll(['p1', 'p2', 'p3']),
+        );
+        // The near change bumped generation twice, wiping bin 14's earlier
+        // memo entry — the drain re-warms it for the new generation, so
+        // settle by draining rather than awaiting whenSettled directly.
+        await _drainFully(compute);
+      },
+    );
+
+    test(
+      '10. crossing miss: changing to an un-warmed bin returns last-good '
+      'and schedules a recompute (unchanged existing behaviour)',
+      () async {
+        final (:container, :points, :compute) = _setup();
+        container
+            .read(clusterBinProvider.notifier)
+            .update(_dEffForBin(kMinZoomBin));
+        points.set(
+          _state(points: [_point(id: 'p1')], sweepPosition: _centre),
+        );
+
+        container.read(clustersProvider);
+        compute.releaseLatest();
+        await container.read(clustersProvider.notifier).whenSettled();
+        final binA = container.read(clustersProvider);
+
+        container
+            .read(clusterBinProvider.notifier)
+            .update(_dEffForBin(kMinZoomBin + 1));
+        final duringFlight = container.read(clustersProvider);
+
+        expect(
+          identical(duringFlight, binA),
+          isTrue,
+          reason: 'last-good held while the recompute is in flight',
+        );
+        expect(compute.callCount, 2);
+        compute.releaseLatest();
+        await container.read(clustersProvider.notifier).whenSettled();
+      },
+    );
+
+    test(
+      '11. failure bounds: a warm failure matching desired retries once as '
+      'displayed; a displayed failure never retries; an unwanted warm '
+      'failure stops the drain until the next kick',
+      () async {
+        final (:container, :points, :compute) = _setup();
+        final notifier = container.read(clustersProvider.notifier);
+
+        container
+            .read(clusterBinProvider.notifier)
+            .update(_dEffForBin(kMinZoomBin));
+        points.set(
+          _state(points: [_point(id: 'p1')], sweepPosition: _centre),
+        );
+
+        // ── warm failure matching desired retries once as displayed ──
+        notifier.markCameraIdle();
+        container.read(clustersProvider); // dispatch #1 (bin 13)
+        compute.releaseLatest();
+        await pumpEventQueue(); // lands; kicks warm(bin 14), in flight
+        expect(compute.callCount, 2);
+
+        container
+            .read(clusterBinProvider.notifier)
+            .update(_dEffForBin(kMinZoomBin + 1)); // cross into bin 14
+        container.read(clustersProvider); // dedups against the in-flight warm
+        compute.throwNext(ClusterWorkerException('warm boom'));
+        compute.releaseLatest(); // bin 14's warm fails, matching desired
+        await pumpEventQueue();
+        expect(
+          compute.callCount,
+          3,
+          reason: 'retried once as displayed',
+        );
+
+        // Busy now, before releasing the retry — otherwise its landing
+        // would kick the drain onward to the next bin and this phase's
+        // callCount bookkeeping would have to account for that too.
+        notifier.markCameraBusy();
+        compute.releaseLatest(); // the retry succeeds
+        await pumpEventQueue();
+        expect(
+          container.read(clustersProvider).first.radiusMetres,
+          absorptionRadiusForBin(kMinZoomBin + 1),
+          reason: 'the retried displayed request served',
+        );
+
+        // ── a displayed failure is never retried ──
+        final beforeDisplayedFailure = compute.callCount;
+        points.set(
+          _state(
+            points: [_point(id: 'p1'), _point(id: 'p2', lat: 51.5009)],
+            sweepPosition: _centre,
+          ),
+        ); // new generation → miss → displayed dispatch
+        container.read(clustersProvider);
+        expect(compute.callCount, beforeDisplayedFailure + 1);
+        compute.throwNext(ClusterWorkerException('displayed boom'));
+        compute.releaseLatest();
+        await pumpEventQueue();
+        expect(
+          compute.callCount,
+          beforeDisplayedFailure + 1,
+          reason: 'no retry — camera is busy so the drain cannot mask this',
+        );
+
+        // ── an unwanted warm failure stops the drain until the next kick ──
+        notifier.markCameraIdle(); // re-warms this generation from bin 14
+        compute.releaseLatest(); // bin 14 (desired) warms and succeeds
+        await pumpEventQueue();
+        expect(notifier.debugMemoLength, 1);
+
+        final unwantedRequest = compute.requests.last;
+        expect(
+          unwantedRequest.radiusMetres,
+          isNot(absorptionRadiusForBin(kMinZoomBin + 1)),
+          reason: 'the drain has moved to a neighbour, not what\'s displayed',
+        );
+        final beforeUnwantedFailure = compute.callCount;
+
+        compute.throwNext(ClusterWorkerException('unwanted warm boom'));
+        compute.releaseLatest();
+        await pumpEventQueue();
+        expect(
+          compute.callCount,
+          beforeUnwantedFailure,
+          reason: 'the drain stops here, not retried immediately',
+        );
+
+        notifier.markCameraIdle(); // the next kick
+        expect(
+          compute.callCount,
+          beforeUnwantedFailure + 1,
+          reason: 'the same missing bin is retried on the next kick',
+        );
+
+        await _drainFully(compute);
+      },
+    );
+
+    test(
+      '12. superseded displayed reply: a current-generation reply whose '
+      'intent no longer matches is memoized, not served; crossing back is '
+      'a memo hit',
+      () async {
+        final (:container, :points, :compute) = _setup();
+        container
+            .read(clusterBinProvider.notifier)
+            .update(_dEffForBin(kMinZoomBin));
+        final notifier = container.read(clustersProvider.notifier);
+
+        points.set(
+          _state(points: [_point(id: 'p1')], sweepPosition: _centre),
+        );
+        container.read(clustersProvider); // dispatch #1 (bin 13), gated
+        expect(compute.callCount, 1);
+
+        container
+            .read(clusterBinProvider.notifier)
+            .update(_dEffForBin(kMinZoomBin + 1)); // cross before #1 lands
+        final duringFlight = container.read(clustersProvider); // parks (bin 14)
+        expect(
+          compute.callCount,
+          1,
+          reason: 'bin 14 parks — only one thing is ever in flight',
+        );
+        expect(notifier.debugMemoLength, 0);
+
+        compute.releaseLatest(); // #1 (bin 13) lands; desired is bin 14 now
+        await pumpEventQueue();
+
+        expect(
+          identical(container.read(clustersProvider), duringFlight),
+          isTrue,
+          reason: 'not served — the crossing moved on',
+        );
+        expect(
+          notifier.debugMemoLength,
+          1,
+          reason: 'memoized anyway — the data is still a good answer',
+        );
+        expect(
+          compute.callCount,
+          2,
+          reason: 'the parked bin-14 request dispatched next',
+        );
+
+        compute.releaseLatest(); // #2 (bin 14) lands and serves+memoizes
+        await container.read(clustersProvider.notifier).whenSettled();
+
+        container
+            .read(clusterBinProvider.notifier)
+            .update(_dEffForBin(kMinZoomBin)); // back to bin 13
+        final crossedBack = container.read(clustersProvider);
+
+        expect(
+          compute.callCount,
+          2,
+          reason: 'no third dispatch — bin 13 hit the memo',
+        );
+        expect(
+          crossedBack.first.radiusMetres,
+          absorptionRadiusForBin(kMinZoomBin),
+        );
+      },
+    );
+
+    test(
+      '13. generation bump: a new near instance clears the memo and the '
+      'next drain refills it; a stale-generation warm landing is not '
+      'memoized',
+      () async {
+        final (:container, :points, :compute) = _setup();
+        final notifier = container.read(clustersProvider.notifier);
+        notifier.markCameraIdle();
+
+        container
+            .read(clusterBinProvider.notifier)
+            .update(_dEffForBin(kMinZoomBin));
+        points.set(
+          _state(points: [_point(id: 'p1')], sweepPosition: _centre),
+        );
+
+        container.read(clustersProvider); // dispatch #1 (gen 1, bin 13)
+        compute.releaseLatest();
+        await pumpEventQueue(); // lands; kicks warm(bin 14), gen 1, in flight
+        expect(notifier.debugMemoLength, 1);
+        expect(compute.callCount, 2);
+
+        points.set(
+          _state(
+            points: [_point(id: 'p1'), _point(id: 'p2', lat: 51.5009)],
+            sweepPosition: _centre,
+          ),
+        ); // bumps the generation while bin 14's gen-1 warm is in flight
+        container.read(clustersProvider); // gen 2, miss (memo cleared), parks
+        expect(
+          notifier.debugMemoLength,
+          0,
+          reason: 'the generation bump clears the memo outright',
+        );
+
+        compute.releaseLatest(); // the stale gen-1 warm(bin 14) lands
+        await pumpEventQueue();
+        expect(
+          notifier.debugMemoLength,
+          0,
+          reason: 'a stale-generation warm landing is never memoized',
+        );
+        expect(
+          compute.callCount,
+          3,
+          reason: 'the pending gen-2 displayed ask dispatched next',
+        );
+
+        compute.releaseLatest(); // gen-2 bin 13 lands
+        await pumpEventQueue();
+        expect(notifier.debugMemoLength, 1);
+
+        await _drainFully(compute); // gen 2's own drain refills the ladder
+        expect(
+          notifier.debugMemoLength,
+          greaterThan(1),
+          reason: 'the drain refilled under the new generation',
+        );
+      },
+    );
+
+    test('14. drill: no drain while drillScope is active', () async {
+      final (:container, :points, :compute) = _setup();
+      final notifier = container.read(clustersProvider.notifier);
+      notifier.markCameraIdle();
+
+      points.set(
+        _state(
+          points: [_point(id: 'p1'), _point(id: 'p2', lat: 51.5009)],
+          sweepPosition: _centre,
+        ),
+      );
+      container
+          .read(panelStackProvider.notifier)
+          .push(_drillEntry('s1', ['p1', 'p2']));
+
+      container.read(clustersProvider); // dispatch #1 (drill s1)
+      compute.releaseLatest();
+      await pumpEventQueue();
+      expect(
+        compute.callCount,
+        1,
+        reason: 'drilled — no camera-bin concept, nothing left to warm',
+      );
+
+      await pumpEventQueue(); // give any accidental continuation a chance
+      expect(compute.callCount, 1);
+    });
+
+    test(
+      '15. whenSettled: not settled while a warm is in flight; completes '
+      'when nothing is in flight and nothing is pending',
+      () async {
+        final (:container, :points, :compute) = _setup();
+        final notifier = container.read(clustersProvider.notifier);
+        notifier.markCameraIdle();
+
+        container
+            .read(clusterBinProvider.notifier)
+            .update(_dEffForBin(kMinZoomBin));
+        points.set(
+          _state(points: [_point(id: 'p1')], sweepPosition: _centre),
+        );
+
+        container.read(clustersProvider); // dispatch #1 (bin 13)
+        compute.releaseLatest();
+        await pumpEventQueue(); // lands; kicks warm(bin 14), in flight
+
+        var settledFlag = false;
+        notifier.whenSettled().then((_) => settledFlag = true);
+        await pumpEventQueue();
+        expect(settledFlag, isFalse, reason: 'a warm is in flight');
+
+        await _drainFully(compute);
+        await pumpEventQueue();
+        expect(settledFlag, isTrue);
+      },
+    );
   });
 }

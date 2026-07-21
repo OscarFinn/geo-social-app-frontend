@@ -92,7 +92,7 @@ const kLookaheadSeconds = 0.5;
 // uncapped hard pinch-out would ship a huge transient set of the current
 // (fine) bin's clusters right before the bin switch replaces them with
 // coarser ones anyway. Judged on device, not pinned by any test. Tunable.
-const kMaxLeadAreaFactor = 4.0;
+const kMaxLeadAreaFactor = 1.0;
 
 // The velocity-smoothing window, in milliseconds, cameraVelocity differences
 // across — endpoints only, so raw per-frame jitter never reaches the pad.
@@ -914,6 +914,28 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   // ── Camera ─────────────────────────────────────────────────────────────────
 
+  /// Evaluates a camera pose against [clusterBinProvider] — called from both
+  /// [_onCameraMove] (mid-gesture, so a bin crossing swaps the display the
+  /// moment it happens) and [_onCameraIdle] (the settle-confirm), so a
+  /// parameter other than zoom/latDeg — `viewportRatio` especially, once a
+  /// compact view feeds a smaller one — can only ever change in one place.
+  /// The notifier's own hysteresis decides whether this actually crosses a
+  /// bin boundary, so calling it on every gesture frame doesn't thrash.
+  ///
+  /// viewportRatio is always 1.0 this pass — no compact/drill-in view feeds
+  /// a smaller window yet; see the map context.md Todo.
+  void _evaluateClusterBin({required double zoom, required double latDeg}) {
+    ref
+        .read(clusterBinProvider.notifier)
+        .update(
+          effectiveDistanceMetres(
+            zoom: zoom,
+            latDeg: latDeg,
+            viewportRatio: 1.0,
+          ),
+        );
+  }
+
   Future<void> _onCameraIdle() async {
     if (_controller == null || !_styleLoaded) return;
     final pos = _controller!.cameraPosition;
@@ -925,17 +947,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       latDeg: latDeg,
       viewportHeightPx: MediaQuery.of(context).size.height,
     );
-    // viewportRatio is always 1.0 this pass — no compact/drill-in view feeds
-    // a smaller window yet; see the map context.md Todo.
-    ref
-        .read(clusterBinProvider.notifier)
-        .update(
-          effectiveDistanceMetres(
-            zoom: zoom,
-            latDeg: latDeg,
-            viewportRatio: 1.0,
-          ),
-        );
+    _evaluateClusterBin(zoom: zoom, latDeg: latDeg);
+    // The settle-confirm: resumes the ladder drain the gesture paused (see
+    // ClustersNotifier.markCameraBusy).
+    ref.read(clustersProvider.notifier).markCameraIdle();
 
     final region = await _controller!.getVisibleRegion();
     if (!mounted) return;
@@ -959,6 +974,13 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   /// otherwise never round-trips to the platform.
   void _onCameraMove(CameraPosition position) {
     if (_controller == null || !_styleLoaded) return;
+    // Pauses the ladder drain for the gesture's duration (see
+    // ClustersNotifier.markCameraBusy) — placed above the early returns
+    // below so a crossing swaps the display even before the first real
+    // _onCameraIdle has ever fired.
+    ref.read(clustersProvider.notifier).markCameraBusy();
+    _evaluateClusterBin(zoom: position.zoom, latDeg: position.target.latitude);
+
     final lastRegion = _lastRealRegion;
     if (lastRegion == null) return; // nothing to approximate from yet
 
