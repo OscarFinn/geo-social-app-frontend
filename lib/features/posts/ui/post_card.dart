@@ -250,7 +250,13 @@ class _PostCardState extends ConsumerState<PostCard> {
   // viewport — recomputed after every scroll notification and once per
   // build so late-arriving comments or an already-short list are picked up
   // without requiring an actual scroll gesture.
+  //
+  // Skipped while the keyboard is up: its viewport shrink reads as "anchor
+  // scrolled out of view" and would unmount the input mid-type. View.of, not
+  // MediaQuery — the Scaffold's keyboard resize consumes the inset before
+  // descendants see it.
   void _updateCommentInputVisibility() {
+    if (View.of(context).viewInsets.bottom > 0) return;
     final viewportBox =
         _viewportKey.currentContext?.findRenderObject() as RenderBox?;
     final anchorBox =

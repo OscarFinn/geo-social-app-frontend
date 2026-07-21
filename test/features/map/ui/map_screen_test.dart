@@ -1275,5 +1275,99 @@ void main() {
         },
       );
     });
+
+    group('comment input survives the keyboard opening', () {
+      // Body long enough that the keyboard-shrunk viewport loses the comments
+      // divider while the unshrunk one keeps it.
+      Future<ProviderContainer> pushAtLargeWithCommentInputVisible(
+        WidgetTester tester,
+      ) async {
+        _setPortraitViewport(tester);
+        final post = buildPost(
+          id: 'p1',
+          body: List.generate(18, (i) => 'long post body line $i').join('\n'),
+        );
+        final container = _containerWithLocation(
+          51.5,
+          -0.1,
+          pagedPostsApi: _FakePagedPostsApi([post]),
+          commentsApi: _FakeCommentsApi(),
+        );
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(home: MapScreen()),
+          ),
+        );
+        await tester.pump();
+
+        container
+            .read(panelStackProvider.notifier)
+            .push(
+              const PostDetailEntry(
+                hasPhoto: false,
+                postId: 'p1',
+                siblingIds: ['p1'],
+                lat: 51.5,
+                lng: -0.1,
+              ),
+            );
+        await tester.pumpAndSettle();
+
+        expect(container.read(panelDetentProvider), PanelDetent.large);
+        expect(find.byKey(const Key('comment-input-bar')), findsOneWidget);
+        return container;
+      }
+
+      testWidgets(
+        'focusing the comment input keeps it mounted and focused once the '
+        'keyboard resizes the sheet',
+        (tester) async {
+          final container = await pushAtLargeWithCommentInputVisible(tester);
+
+          await tester.tap(find.byType(TextField));
+          await tester.pump();
+          final focusedNode = FocusManager.instance.primaryFocus;
+          expect(focusedNode, isNotNull);
+          expect(focusedNode!.hasFocus, isTrue);
+
+          tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+          addTearDown(tester.view.resetViewInsets);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 50));
+          await tester.pump(const Duration(milliseconds: 250));
+
+          // Detent and yield untouched — pinned against regressions.
+          expect(container.read(panelDetentProvider), PanelDetent.large);
+          expect(find.byKey(const Key('comment-input-bar')), findsOneWidget);
+          expect(FocusManager.instance.primaryFocus, same(focusedNode));
+        },
+      );
+
+      testWidgets(
+        'dismissing the keyboard resumes normal comment-input visibility '
+        'tracking (a scroll away from comments still hides it)',
+        (tester) async {
+          await pushAtLargeWithCommentInputVisible(tester);
+
+          await tester.tap(find.byType(TextField));
+          await tester.pump();
+          tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+          addTearDown(tester.view.resetViewInsets);
+          await tester.pumpAndSettle();
+          expect(find.byKey(const Key('comment-input-bar')), findsOneWidget);
+
+          tester.view.viewInsets = FakeViewPadding.zero;
+          await tester.pumpAndSettle();
+          expect(find.byKey(const Key('comment-input-bar')), findsOneWidget);
+
+          // The gate only pauses the recompute — scroll-out still hides the bar.
+          await tester.drag(find.byType(ListView), const Offset(0, 400));
+          await tester.pump();
+          await tester.pump();
+          expect(find.byKey(const Key('comment-input-bar')), findsNothing);
+        },
+      );
+    });
   });
 }

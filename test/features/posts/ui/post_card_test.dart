@@ -1336,6 +1336,33 @@ void main() {
             expect(find.byType(TextField), findsOneWidget);
           },
         );
+
+        testWidgets(
+          'stays visible while the keyboard is up, even once a scroll would '
+          'otherwise have carried the comments anchor out of view',
+          (tester) async {
+            await _pump(
+              tester,
+              _stats(),
+              comments: _manyComments(30),
+              height: 400,
+            );
+            expect(find.byType(TextField), findsOneWidget);
+
+            // Raw platform inset: a resizeToAvoidBottomInset Scaffold zeroes
+            // MediaQuery's copy.
+            tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+            addTearDown(tester.view.resetViewInsets);
+            await tester.pump();
+
+            // Without the keyboard gate this drag would hide the bar.
+            await tester.drag(find.byType(ListView), const Offset(0, -3000));
+            await tester.pump();
+            await tester.pump();
+
+            expect(find.byType(TextField), findsOneWidget);
+          },
+        );
       },
     );
 
