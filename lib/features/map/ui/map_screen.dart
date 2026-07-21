@@ -73,13 +73,44 @@ const _kDrillFitPaddingFactor = 1.4;
 // tiny or single-post cluster (extentMetres == 0) fits as though it had this
 // spread, instead of the camera slamming to its closest possible zoom.
 // Tunable.
-const _kDrillFitFloorMetres = 20.0;
+const _kDrillFitFloorMetres = 3.0;
 
 // How far past the visible region the viewport cull's pad extends, as a
 // fraction of the region's own span — covers how far a fling travels before
 // idle fires, so only a fling past the pad shows a momentary edge. Judged on
 // device, not pinned by any test. Tunable.
 const kCullPadFraction = 0.25;
+
+// How far ahead, in seconds, the motion-aware pad leads the camera during a
+// gesture (the "predict" half of predict-and-pad). Bigger = fewer edge gaps
+// on a fling, at the cost of a larger transient render set. Judged on
+// device, not pinned by any test. Tunable.
+const kLookaheadSeconds = 0.5;
+
+// Cap on the extrapolated lead box's area relative to the current box.
+// Zoom-out extrapolation grows the box exponentially with zoom rate, so an
+// uncapped hard pinch-out would ship a huge transient set of the current
+// (fine) bin's clusters right before the bin switch replaces them with
+// coarser ones anyway. Judged on device, not pinned by any test. Tunable.
+const kMaxLeadAreaFactor = 4.0;
+
+// The velocity-smoothing window, in milliseconds, cameraVelocity differences
+// across — endpoints only, so raw per-frame jitter never reaches the pad.
+// Judged on device, not pinned by any test. Tunable.
+const kVelocityWindowMs = 100;
+
+// Pan speed, in metres per second, below which a gesture's pan component is
+// treated as zero for leading purposes. A "stopped" finger still reports a
+// tiny sub-pixel pan velocity, which would otherwise send the lead box off
+// in a meaningless direction; zoom leading is unaffected by this floor.
+// Judged on device, not pinned by any test. Tunable.
+const kMinPanSpeedMetresPerSec = 0.5;
+
+// How far inside the last-written pad's edge, as a fraction of the pad's own
+// span, the approximated live view must stay before a re-cull fires —
+// absorbs the live-box approximation's error (it ignores bearing/tilt).
+// Judged on device, not pinned by any test. Tunable.
+const kCullTriggerMarginFraction = 0.1;
 
 /// Radius in metres from [c]'s centroid to its farthest member — what a drill
 /// fits the camera to, now that the marker sits at the centroid. The farthest
@@ -146,6 +177,22 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   MapLibreMapController? _controller;
   bool _styleLoaded = false;
   MapSceneRenderer? _renderer;
+
+  // ── Predict-and-pad culling ────────────────────────────────────────────────
+  // Ring buffer of recent camera samples, trimmed to kVelocityWindowMs on
+  // every move — cameraVelocity differences its oldest and newest entries.
+  final List<CameraSample> _cameraSamples = [];
+  // The last accurate getVisibleRegion() box and the zoom it was fetched at
+  // — the live-box approximation's baseline. Null until the first camera
+  // idle, mirroring cameraViewportProvider's own null-until-first-idle state.
+  ViewportBounds? _lastRealRegion;
+  double _zoomAtFetch = kInitialZoom;
+  // The last bounds actually written to cameraViewportProvider — the
+  // re-cull gate compares the approximated live box against this.
+  ViewportBounds? _lastWrittenPad;
+  // Guards against a second re-cull's getVisibleRegion firing while one from
+  // an earlier move is still in flight (onCameraMove fires every frame).
+  bool _recullInFlight = false;
 
   final _pitchNotifier = ValueNotifier<double>(0.0);
   // Debug HUD only — the physical camera distance (cameraDistanceMetres),
@@ -305,7 +352,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final post = loaded?.posts.where((p) => p.id == entry.postId).firstOrNull;
     if (post == null) return policy.contentTextMinFraction;
 
-    final style = Theme.of(context).textTheme.bodyLarge ?? kContentTextFallbackStyle;
+    final style =
+        Theme.of(context).textTheme.bodyLarge ?? kContentTextFallbackStyle;
     return contentTextFraction(
       body: post.body,
       style: style,
@@ -443,7 +491,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       // the one-item list beneath it — back lands on the list, X collapses
       // the whole stack, one consistent model regardless of cluster size.
       if (cluster.memberIds.length == 1) {
-        ref.read(panelStackProvider.notifier).push(
+        ref
+            .read(panelStackProvider.notifier)
+            .push(
               PostDetailEntry(
                 postId: cluster.memberIds.single,
                 siblingIds: cluster.memberIds,
@@ -454,11 +504,13 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               ),
             );
       }
-    } else if (layerId == kGhostClustersLayer || layerId == kGhostClusterHullLayer) {
+    } else if (layerId == kGhostClustersLayer ||
+        layerId == kGhostClusterHullLayer) {
       final levels = ref.read(drillGhostsProvider);
       if (levels.isEmpty) return;
-      final ghost =
-          levels.last.clusters.where((c) => c.seed.id == id).firstOrNull;
+      final ghost = levels.last.clusters
+          .where((c) => c.seed.id == id)
+          .firstOrNull;
       final pos = ref.read(locationProvider).value;
       if (ghost == null || pos == null) return;
       _transferDrillRoot(
@@ -510,7 +562,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     if (rootIndex == -1 || stack[rootIndex] == entry) return;
     ref.read(drillGhostsProvider.notifier).retarget(entry.seedId);
     ref.read(panelStackProvider.notifier).replaceDrillRoot(entry);
-    ref.read(mapFocusProvider.notifier).centreOnPosition(
+    ref
+        .read(mapFocusProvider.notifier)
+        .centreOnPosition(
           entry.centroidLat ?? entry.seedLat,
           entry.centroidLng ?? entry.seedLng,
           extentMetres: entry.extentMetres,
@@ -614,15 +668,22 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   // ring, rather than the cluster-bin model's own (differently calibrated)
   // metresPerPixel — both convert ground distance to zoom, but only this one
   // has been validated against a real on-screen framing target.
-  double _drillFitZoom(double extentMetres, double latDeg, double bottomFraction) {
+  double _drillFitZoom(
+    double extentMetres,
+    double latDeg,
+    double bottomFraction,
+  ) {
     final size = MediaQuery.of(context).size;
     final topInset = MediaQuery.of(context).padding.top;
     final bandHeightPx = size.height - topInset - size.height * bottomFraction;
     final availableRadiusPx = min(size.width, bandHeightPx) / 2;
     final framedMetres =
         max(extentMetres, _kDrillFitFloorMetres) * _kDrillFitPaddingFactor;
-    return zoomForPixelRadius(framedMetres, availableRadiusPx, latDeg)
-        .clamp(kMinZoom, kMaxZoom);
+    return zoomForPixelRadius(
+      framedMetres,
+      availableRadiusPx,
+      latDeg,
+    ).clamp(kMinZoom, kMaxZoom);
   }
 
   Future<void> _onStyleLoaded() async {
@@ -884,9 +945,110 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       minLng: region.southwest.longitude,
       maxLng: region.northeast.longitude,
     );
-    ref
-        .read(cameraViewportProvider.notifier)
-        .update(padBounds(bounds, kCullPadFraction));
+    _lastRealRegion = bounds;
+    _zoomAtFetch = zoom;
+    final padded = padBounds(bounds, kCullPadFraction);
+    _lastWrittenPad = padded;
+    ref.read(cameraViewportProvider.notifier).update(padded);
+  }
+
+  /// Fires on every frame of a camera gesture (push from native, no
+  /// request/response await) — records a sample and, only when the
+  /// approximated live view is about to outrun the pad we last wrote,
+  /// triggers a re-cull that leads the pad ahead of travel. The hot path
+  /// otherwise never round-trips to the platform.
+  void _onCameraMove(CameraPosition position) {
+    if (_controller == null || !_styleLoaded) return;
+    final lastRegion = _lastRealRegion;
+    if (lastRegion == null) return; // nothing to approximate from yet
+
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    _cameraSamples.add((
+      lat: position.target.latitude,
+      lng: position.target.longitude,
+      zoom: position.zoom,
+      timestampMs: nowMs,
+    ));
+    _pruneCameraSamples(nowMs);
+
+    final rawMotion = cameraVelocity(_cameraSamples);
+    final panSpeedMetresPerSec = distanceMetres(
+      position.target.latitude,
+      position.target.longitude,
+      position.target.latitude + rawMotion.panLatPerSec,
+      position.target.longitude + rawMotion.panLngPerSec,
+    );
+    // A "stopped" finger still reports sub-pixel pan noise; below the floor
+    // that noise is discarded rather than leading the pad in a spurious
+    // direction. Zoom rate is never floored — a pinch is the heavy case.
+    final motion = panSpeedMetresPerSec < kMinPanSpeedMetresPerSec
+        ? (
+            panLatPerSec: 0.0,
+            panLngPerSec: 0.0,
+            zoomPerSec: rawMotion.zoomPerSec,
+          )
+        : rawMotion;
+
+    final live = approximateLiveBounds(
+      lastRegion,
+      _zoomAtFetch,
+      (lat: position.target.latitude, lng: position.target.longitude),
+      position.zoom,
+    );
+
+    final lastPad = _lastWrittenPad;
+    if (lastPad != null) {
+      final safeInner = padBounds(lastPad, -kCullTriggerMarginFraction);
+      if (boundsContains(safeInner, live)) return; // still safely covered
+    }
+
+    _recullForMotion(motion);
+  }
+
+  /// Trims samples older than [kVelocityWindowMs] from the front of the ring
+  /// buffer, always leaving at least two so cameraVelocity has an oldest and
+  /// a newest to difference.
+  void _pruneCameraSamples(int nowMs) {
+    final cutoffMs = nowMs - kVelocityWindowMs;
+    while (_cameraSamples.length > 2 &&
+        _cameraSamples.first.timestampMs < cutoffMs) {
+      _cameraSamples.removeAt(0);
+    }
+  }
+
+  /// The actual re-cull: fetches the accurate box, then writes a pad that
+  /// unions it with where [motion] says the camera is heading — the one
+  /// round trip the demand-driven gate exists to keep infrequent.
+  Future<void> _recullForMotion(CameraMotion motion) async {
+    if (_recullInFlight || _controller == null) return;
+    _recullInFlight = true;
+    try {
+      final region = await _controller!.getVisibleRegion();
+      if (!mounted) return;
+      final bounds = (
+        minLat: region.southwest.latitude,
+        maxLat: region.northeast.latitude,
+        minLng: region.southwest.longitude,
+        maxLng: region.northeast.longitude,
+      );
+      _lastRealRegion = bounds;
+      _zoomAtFetch = _controller!.cameraPosition?.zoom ?? _zoomAtFetch;
+
+      final extrapolated = extrapolateBounds(
+        bounds,
+        motion,
+        kLookaheadSeconds,
+        kMaxLeadAreaFactor,
+      );
+      final motionPad = padBounds(
+        unionBounds(bounds, extrapolated),
+        kCullPadFraction,
+      );
+      _lastWrittenPad = motionPad;
+      ref.read(cameraViewportProvider.notifier).update(motionPad);
+    } finally {
+      _recullInFlight = false;
+    }
   }
 
   void _recentre() {
@@ -1162,13 +1324,16 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           // on `cp.photo`; an edited draft's is on the original post (photos
           // can only be removed during edit, never swapped — see
           // CreatePostState.photoCleared).
-          ref.read(panelStackProvider.notifier).push(
+          ref
+              .read(panelStackProvider.notifier)
+              .push(
                 PostDetailEntry(
                   postId: id,
                   siblingIds: [id],
                   lat: lat,
                   lng: lng,
-                  hasPhoto: cp.photo != null ||
+                  hasPhoto:
+                      cp.photo != null ||
                       (cp.originalDraft?.image != null && !cp.photoCleared),
                 ),
               );
@@ -1228,22 +1393,27 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   void _applyRevealedFocus(PanelEntry entry, {bool preservePrimaryId = false}) {
     switch (entry) {
       case ClusterEntry(
-          :final seedLat,
-          :final seedLng,
-          :final centroidLat,
-          :final centroidLng,
-          :final extentMetres
-        ):
-        final preservedId =
-            preservePrimaryId ? ref.read(mapFocusProvider).primaryId : null;
-        ref.read(mapFocusProvider.notifier).centreOnPosition(
+        :final seedLat,
+        :final seedLng,
+        :final centroidLat,
+        :final centroidLng,
+        :final extentMetres,
+      ):
+        final preservedId = preservePrimaryId
+            ? ref.read(mapFocusProvider).primaryId
+            : null;
+        ref
+            .read(mapFocusProvider.notifier)
+            .centreOnPosition(
               centroidLat ?? seedLat,
               centroidLng ?? seedLng,
               extentMetres: extentMetres,
               postId: preservedId,
             );
       case PostDetailEntry(:final lat, :final lng, :final postId):
-        ref.read(mapFocusProvider.notifier).centreOnPosition(lat, lng, postId: postId);
+        ref
+            .read(mapFocusProvider.notifier)
+            .centreOnPosition(lat, lng, postId: postId);
       case ProfileEntry() || UserProfileEntry():
         final pos = ref.read(locationProvider).value;
         if (pos != null) {
@@ -1514,6 +1684,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             onMapCreated: _onMapCreated,
             onStyleLoadedCallback: _onStyleLoaded,
             onCameraIdle: _onCameraIdle,
+            onCameraMove: _onCameraMove,
             onMapClick: _onMapTap,
           ),
           // TODO: remove before release
@@ -1818,8 +1989,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       ),
     );
     final existingImage = draft?.image;
-    final hasPhoto =
-        photo != null || (!photoCleared && existingImage != null);
+    final hasPhoto = photo != null || (!photoCleared && existingImage != null);
 
     Widget media = const SizedBox.shrink();
     if (photo != null) {
@@ -1831,11 +2001,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     } else if (!photoCleared && existingImage != null) {
       media = Image(
         image: ref.watch(postImageResolverProvider)(
-            existingImage, MediaVariant.postFull),
+          existingImage,
+          MediaVariant.postFull,
+        ),
         fit: BoxFit.contain,
         width: double.infinity,
-        errorBuilder: (context, error, stackTrace) =>
-            const SizedBox.shrink(),
+        errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
       );
     }
 
@@ -1906,9 +2077,8 @@ class MapScreenTestHooks {
   /// first and hops the rest so one run shows shape quality degrade from clean
   /// (top rank) to gerrymandered (low rank).
   List<String> rankSpreadSeedIds() => [
-        for (final c in rankSpreadClusters(_ref.read(clustersProvider)))
-          c.seed.id,
-      ];
+    for (final c in rankSpreadClusters(_ref.read(clustersProvider))) c.seed.id,
+  ];
 
   /// Drills into the highest-ranked cluster under the live sort.
   Future<void> drillIntoTopCluster() async {
@@ -1944,7 +2114,9 @@ class MapScreenTestHooks {
       ),
     );
     if (target.memberIds.length == 1) {
-      _ref.read(panelStackProvider.notifier).push(
+      _ref
+          .read(panelStackProvider.notifier)
+          .push(
             PostDetailEntry(
               postId: target.memberIds.single,
               siblingIds: target.memberIds,
@@ -1973,8 +2145,9 @@ class MapScreenTestHooks {
   Future<void> transferToGhost(String seedId) async {
     final levels = _ref.read(drillGhostsProvider);
     if (levels.isEmpty) return;
-    final ghost =
-        levels.last.clusters.where((c) => c.seed.id == seedId).firstOrNull;
+    final ghost = levels.last.clusters
+        .where((c) => c.seed.id == seedId)
+        .firstOrNull;
     final pos = _ref.read(locationProvider).value;
     if (ghost == null || pos == null) return;
     _transferDrillRoot(
