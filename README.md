@@ -1,66 +1,67 @@
-# geo-social
+# Patina
 
-A location-based social app where posts are **pinned to GPS coordinates** and only readable when
-you're physically near them. Within 500m of a post you can read it in full; beyond that you can see
-that activity *exists* (presence dots and clusters) but not its content — so discovering posts means
-physically moving toward them.
+Patina is a location-based social app where posts are pinned to the GPS coordinates they
+were written at, and are only readable when you're physically near them. Posts are traces
+left in a place for whoever comes next: within 500 m of a post's pin you can read it in
+full; beyond that the map shows only that activity exists — clusters and presence, never
+content. Discovering something means actually going there.
 
-This repository is the **Flutter mobile client** (iOS + Android). It talks to a separate Rust/Axum
-REST backend.
+This repository is the **Flutter mobile client** (iOS + Android). It talks to a separate
+Rust/Axum REST backend (hosted — you don't need to run it).
 
-## Core concept
+## The idea
 
-- **500m readable radius** — a post's full content is only visible within 500m of where it was
+- **500 m readable radius** — a post's content is only served within 500 m of where it was
   created. Enforced server-side on every read.
-- **Discovery layer** — beyond 500m (out to ~5km) the map shows aggregate presence only (counts per
-  area), never content.
-- **Author bypass** — you can always read your own posts from anywhere.
-- **Immutable posts** — body and location are fixed at creation; posts can be soft-deleted (30-day
-  recovery) but not edited.
+- **Far field** — beyond the readable radius the map shows aggregate activity per area
+  (clusters, counts), never content.
+- **Pinned for good** — a post's location is fixed at creation; the post lives where it
+  was written.
+- **Author bypass** — your own posts are always readable, from anywhere.
 
 ## Features (MVP)
 
-- Map view of nearby posts with full content within range
-- Discovery clusters beyond the readable radius
-- Create posts with text and images, pinned to your current GPS location
-- Flat comments and up/down voting
-- Time-based feed filtering (all-time, today, this week/month/year, month picker)
+- Map of nearby posts, clustered by proximity; tap a cluster to drill into it
+- Full post content in range: text and photo posts, flat comments, up/down voting
+- Create posts pinned to a chosen spot near your location, with in-app camera capture;
+  drafts
+- Feed filtering and sorting (score/recency, time windows)
+- Profiles and friends
 - Username/email/password accounts with JWT auth
 
 ## Stack
 
 - **Flutter** (Dart SDK `^3.12`)
 - **Riverpod** — state management
-- **go_router** — navigation with auth-gated redirects
-- **Dio** — HTTP client
 - **MapLibre GL** — vector map rendering (MapTiler tiles)
-- **H3** — geospatial cell bucketing for viewport culling and clustering
+- Pure-Dart engines for clustering (kd-tree, Voronoi cells, convex hulls — run in a
+  worker isolate) and map scene rendering, over a custom binary wire format
+- **H3** — geospatial cell bucketing
+- **Dio** — HTTP client
 - **geolocator** — GPS position stream
-- **image_picker** — post images
+- **camerawesome** / **image_picker** — capture and gallery
 - **flutter_secure_storage** — JWT persistence
 - **flutter_dotenv** — environment config
 
-## Getting started
+## Getting it running
 
 ### Prerequisites
 
-- Flutter SDK (stable channel; developed against 3.44.x)
-- An iOS Simulator / Android emulator or a physical device
-- A running instance of the [backend API](#backend) (defaults to `http://localhost:3000`)
-- A [MapTiler](https://www.maptiler.com/) API key for map tiles
+- Flutter SDK, stable channel (developed against 3.44.x; Dart `^3.12`)
+- iOS: Xcode + an iOS Simulator or device. Android: **a physical device** — the Android
+  emulator's GL translation can't handle the native map (constant ANRs); don't debug the
+  app through it.
+- A MapTiler API key
 
-### 1. Configure environment
+### 1. Environment
 
-Create a `.env` file in the project root:
-
-```env
-API_BASE_URL=http://localhost:3000
-MAPTILER_API_KEY=your_maptiler_key_here
+```bash
+cp .env.example .env
 ```
 
-> `.env` is gitignored — never commit your keys.
+Then fill in `MAPTILER_API_KEY`. The defaults point `API_BASE_URL` at the hosted backend.
 
-### 2. Install dependencies
+### 2. Dependencies
 
 ```bash
 flutter pub get
@@ -72,41 +73,34 @@ flutter pub get
 flutter run
 ```
 
-To measure performance, run in profile mode (debug-mode numbers are not representative):
+### First run
 
-```bash
-flutter run --profile
-```
-
-## Testing
-
-```bash
-flutter test
-```
-
-Provider tests fake the network through `*Api` abstraction providers; widget tests cover the auth,
-map, create-post, and card-stack flows.
+- Grant location permission — everything is keyed on where you are; the app is a blank
+  map without it.
+- You'll only see posts that exist near your location. For testing, tell me roughly where
+  you are and I'll seed your area with data beforehand.
+- Sign up in-app, dont use important info.
 
 ## Project structure
 
 ```
 lib/
-  api/        Thin Dio wrappers, one file per resource (auth, posts, comments, me).
-              client.dart holds the shared Dio instance + auth interceptor.
-  models/     Plain Dart data classes (hand-written fromJson).
-  providers/  Riverpod providers. AsyncNotifier families keyed on records
-              (FeedKey/MapPostsKey/DiscoveryKey) drive viewport/filter-scoped fetches;
-              postStatsProvider is a shared vote/stats cache seeded from feed/map/profile loads.
-  screens/    Full-page widgets (auth/, map/, post/, filter/).
-  widgets/    Reusable UI (post card, card stack, content panel, list items).
-  utils/      H3 helpers, geo and time formatting.
+  app/        Entry point and app shell wiring.
+  core/       Shared kernel. engines/ (clustering + map scene rendering — pure Dart,
+              no Flutter imports), codec/ (binary /map wire decoders), plus auth,
+              navigation (panel stack), network, filter, location, media, models,
+              stats, utils.
+  features/   Feature slices: map, posts, profile, social, auth, camera.
 ```
+
+Tests mirror `lib/` under `test/`. `integration_test/` holds on-device harnesses
+(screenshot and perf rigs) — not part of the normal test run.
 
 ## Backend
 
-The client expects a Rust/Axum REST API providing auth, posts (with H3-bucketed map/feed/discovery
-endpoints), comments, voting, and profile endpoints. Auth is a JWT bearer token (7-day expiry) sent
-in the `Authorization` header. Point the client at it via `API_BASE_URL`.
+A separate Rust/Axum REST API (hosted) provides auth, the binary map/delta/stats
+endpoints, posts, comments, voting, and profiles. Auth is a JWT bearer token in the
+`Authorization` header. The live API spec is served at `/api.json` on the API host.
 
 ## License
 
