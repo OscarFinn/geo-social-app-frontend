@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' hide Visibility;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -50,6 +50,8 @@ import '../top_cluster.dart';
 import './camera_control_glyphs.dart';
 import './cluster_panel.dart';
 import './filter_sheet.dart';
+import './patina_repaint_spike.dart';
+import './patina_spike.dart';
 import '../../profile/ui/drafts_screen.dart';
 import '../../profile/ui/edit_profile_screen.dart';
 import '../../social/ui/friends_screen.dart';
@@ -235,6 +237,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   MapLibreMapController? _controller;
   bool _styleLoaded = false;
   MapSceneRenderer? _renderer;
+  PatinaSpike? _patinaSpike;
+  PatinaRepaintSpike? _patinaRepaintSpike;
 
   // ── Predict-and-pad culling ────────────────────────────────────────────────
   // Ring buffer of recent camera samples, trimmed to kVelocityWindowMs on
@@ -1028,6 +1032,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   Future<void> _onCameraIdle() async {
     if (_controller == null || !_styleLoaded) return;
+    _patinaSpike?.onCameraIdle();
+    _patinaRepaintSpike?.onCameraIdle();
     final pos = _controller!.cameraPosition;
     final zoom = pos?.zoom ?? kInitialZoom;
     final latDeg = pos?.target.latitude ?? kClusterBinReferenceLatDeg;
@@ -1886,6 +1892,90 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               ),
             ),
           ),
+          if (kDebugMode)
+            Positioned(
+              top: 4,
+              right: 8,
+              child: SafeArea(
+                child: (_patinaSpike?.enabled ?? false)
+                    ? FilledButton(
+                        style: FilledButton.styleFrom(
+                          minimumSize: Size.zero,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: () async {
+                          await _patinaSpike?.disable();
+                          if (mounted) setState(() {});
+                        },
+                        child: const Text('cal'),
+                      )
+                    : OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: Size.zero,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: () async {
+                          final controller = _controller;
+                          if (controller == null) return;
+                          await (_patinaSpike ??= PatinaSpike(
+                            controller,
+                          )).enable();
+                          if (mounted) setState(() {});
+                        },
+                        child: const Text('cal'),
+                      ),
+              ),
+            ),
+          if (kDebugMode)
+            Positioned(
+              top: 44,
+              right: 8,
+              child: SafeArea(
+                child: (_patinaRepaintSpike?.enabled ?? false)
+                    ? FilledButton(
+                        style: FilledButton.styleFrom(
+                          minimumSize: Size.zero,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: () async {
+                          await _patinaRepaintSpike?.disable();
+                          if (mounted) setState(() {});
+                        },
+                        child: const Text('rep'),
+                      )
+                    : OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: Size.zero,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: () async {
+                          final controller = _controller;
+                          if (controller == null) return;
+                          await (_patinaRepaintSpike ??= PatinaRepaintSpike(
+                            controller,
+                          )).enable();
+                          if (mounted) setState(() {});
+                        },
+                        child: const Text('rep'),
+                      ),
+              ),
+            ),
           if (!director.locked) ...[
             // Right-handed production default: the column sits on the left
             // screen edge so the precision pull (toward centre) falls under

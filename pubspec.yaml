@@ -56,6 +56,10 @@ dependencies:
   google_fonts: ^8.1.0
   cached_network_image: ^3.4.1
 
+  # Spike-only: MVT decode for the vector-tile repaint feasibility spike
+  # (see docs/patina-spike-plan.md). Remove alongside the spike code.
+  vector_tile: ^4.0.0
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
