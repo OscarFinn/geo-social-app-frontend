@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 import 'hold_adjust_engine.dart';
 
 /// Long-press duration before hold-adjust engages.
-const Duration kHoldAdjustDefaultHoldThreshold = Duration(milliseconds: 150);
+const Duration kHoldAdjustDefaultHoldThreshold = Duration(milliseconds: 300);
 
 /// Diameter of the square button.
 const double kHoldAdjustDefaultButtonSize = 40;
@@ -497,10 +497,20 @@ class _HoldAdjustRailStack extends StatelessWidget {
               fit: OverflowBoxFit.deferToChild,
               child: _HoldAdjustPill(
                 padding: pillPadding,
-                child: Text(
-                  event.zone.label,
-                  key: const Key('hold-adjust-zone-label'),
-                  style: textTheme.labelSmall,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      event.zone.label,
+                      key: const Key('hold-adjust-zone-label'),
+                      style: textTheme.labelSmall,
+                    ),
+                    Text(
+                      ' · ${event.pullPx.round()}px',
+                      key: const Key('hold-adjust-pull'),
+                      style: textTheme.labelSmall,
+                    ),
+                  ],
                 ),
               ),
             ),

@@ -121,16 +121,17 @@ const kCullTriggerMarginFraction = 0.1;
 /// covers a thumb resting just past the rail, which sits ~52px out. Tunable.
 const _kHoldAdjustZones = [
   HoldAdjustZone(thresholdPx: 0, multiplier: 1.0, label: '1x'),
-  HoldAdjustZone(thresholdPx: 120, multiplier: 0.5, label: '0.5x'),
-  HoldAdjustZone(thresholdPx: 220, multiplier: 0.25, label: 'fine'),
+  HoldAdjustZone(thresholdPx: 90, multiplier: 0.5, label: '0.5x'),
+  HoldAdjustZone(thresholdPx: 180, multiplier: 0.25, label: '0.25x'),
+  HoldAdjustZone(thresholdPx: 270, multiplier: 0.125, label: '0.125x'),
 ];
 
-/// Pitch's full 0-60° range over ~200 logical px of drag at the 1x zone.
+/// Pitch's full 0-60° range over ~120 logical px of drag at the 1x zone.
 /// Tunable.
-const _kPitchHoldSensitivity = 60.0 / 200.0;
+const _kPitchHoldSensitivity = 60.0 / 120.0;
 
-/// One full turn over ~400 logical px of drag at the 1x zone. Tunable.
-const _kBearingHoldSensitivity = 360.0 / 400.0;
+/// One full turn over ~180 logical px of drag at the 1x zone. Tunable.
+const _kBearingHoldSensitivity = 360.0 / 180.0;
 
 /// Pitch ticks every 5°, majors every 20°, landing on 0/20/40/60 — the same
 /// points as the hard stops. Tunable.
@@ -1809,10 +1810,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                       final deg = wrapDegrees(v);
                       return '${_cardinalLabel(deg)} ${deg.round()}°';
                     },
-                    // showReadout/showZoneLabel default off in production —
-                    // the map itself and the compass/pitch glyphs are the
-                    // feedback now (readoutSizingTemplate is unused unless
-                    // showReadout is turned on for debugging).
+                    // Debug aid while tuning the zone thresholds: shows the
+                    // active zone and the live pull distance it was selected
+                    // from. Turn off before shipping.
+                    showZoneLabel: false,
                     config: _compassHoldConfig,
                     getStartValue: () =>
                         _controller?.cameraPosition?.bearing ?? 0.0,
@@ -1825,6 +1826,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                     onTap: _resetPitch,
                     onValueChanged: _onPitchDrag,
                     valueFormatter: (v) => '${v.round()}°',
+                    showZoneLabel: false,
                     config: _pitchHoldConfig,
                     getStartValue: () =>
                         _controller?.cameraPosition?.tilt ?? 0.0,

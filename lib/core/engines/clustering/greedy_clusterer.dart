@@ -39,7 +39,7 @@ extension ClusterIndexGeometry on ClusterIndex {
 /// fraction of the whole hull's area doesn't count as a corner, so the corner
 /// gate sees through epsilon bevels and chamfers that inflate the raw vertex
 /// count of a shape still reading as a triangle.
-const double kMinHullCornerAreaFraction = 0.08;
+const double kMinHullCornerAreaFraction = 0.05;
 
 /// Minimum hull width-to-diameter ratio a hull must clear to render as a
 /// shape rather than a sliver; below this the cell falls back to no hull

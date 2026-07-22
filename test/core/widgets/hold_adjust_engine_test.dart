@@ -241,6 +241,30 @@ void main() {
     });
   });
 
+  group('HoldAdjustEngine pull reporting', () {
+    group('given a drag with a perpendicular component', () {
+      test('when applied, then the event reports the oriented pull that '
+          'selected the zone', () {
+        final engine = HoldAdjustEngine(config: _config(), startValue: 0);
+
+        expect(engine.onDrag(const Offset(0, 0)).pullPx, 0);
+        expect(engine.onDrag(const Offset(143, -20)).pullPx, 143);
+        expect(engine.onDrag(const Offset(-90, 0)).pullPx, -90);
+      });
+    });
+
+    group('given the pull sits exactly on a zone boundary', () {
+      test('when applied, then the reported pull matches the threshold that '
+          'zone selection used', () {
+        final engine = HoldAdjustEngine(config: _config(), startValue: 0);
+
+        final event = engine.onDrag(const Offset(80, 0));
+        expect(event.pullPx, 80);
+        expect(event.zone.thresholdPx, 80);
+      });
+    });
+  });
+
   group('HoldAdjustEngine tick crossing', () {
     group('given a single event whose value jumps across several minor '
         'ticks at once, none of them major', () {

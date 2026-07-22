@@ -3,7 +3,7 @@ import 'dart:math';
 /// Default cluster absorption radius in *screen pixels*. A seed claims every
 /// unclaimed point within this many pixels (converted to metres at the current
 /// zoom). Smaller ⇒ more, tighter clusters at every zoom. Tunable.
-const double kClusterPx = 72;
+const double kClusterPx = 104;
 
 const double _earthCircumference = 40075016.686;
 

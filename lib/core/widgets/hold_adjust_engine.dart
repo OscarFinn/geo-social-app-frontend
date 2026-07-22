@@ -102,6 +102,7 @@ class HoldAdjustEvent {
   const HoldAdjustEvent({
     required this.value,
     required this.zone,
+    required this.pullPx,
     required this.zoneChanged,
     required this.hitHardStop,
     required this.tickCrossing,
@@ -109,6 +110,10 @@ class HoldAdjustEvent {
 
   final double value;
   final HoldAdjustZone zone;
+
+  /// The oriented perpendicular pull [zone] was selected from, in logical
+  /// pixels. Negative when the drag went away from the precision direction.
+  final double pullPx;
 
   /// True on the one event the active zone changed.
   final bool zoneChanged;
@@ -203,6 +208,7 @@ class HoldAdjustEngine {
     return HoldAdjustEvent(
       value: _value,
       zone: _zone,
+      pullPx: relativeToPress.dx,
       zoneChanged: zoneChanged,
       hitHardStop: hitHardStop,
       tickCrossing: tickCrossing,
