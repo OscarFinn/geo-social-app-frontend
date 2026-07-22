@@ -3,7 +3,6 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart' hide Visibility;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -86,12 +85,8 @@ const _kDrillFitFloorMetres = 3.0;
 /// Weight on the drill fit's pitch compensation, `log2(1/cos(tilt))` — a
 /// pitched camera sees more ground than the top-down fit accounts for, so
 /// the fit lands needlessly far out. At 1.0 the boost reaches a full zoom
-/// level at 60° tilt; 0 disables it. Per platform because the native
-/// cameras differ: iOS re-derives its viewing distance as tilt changes,
-/// Android preserves zoom under tilt — each needs its own compensation,
-/// tuned on its own hardware. Tunable.
-const _kDrillFitPitchZoomFactorAndroid = 1.0;
-const _kDrillFitPitchZoomFactorIos = 0.0;
+/// level at 60° tilt; 0 disables it. Tunable.
+const _kDrillFitPitchZoomFactor = 1.0;
 
 /// How far past the visible region the viewport cull's pad extends, as a
 /// fraction of the region's own span. Covers how far a fling travels before
@@ -731,12 +726,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final framedMetres =
         max(extentMetres, _kDrillFitFloorMetres) * _kDrillFitPaddingFactor;
     // The pixel-radius fit assumes a top-down view; compensate for the extra
-    // ground a pitched camera covers (see the per-platform factors above).
-    final pitchFactor = defaultTargetPlatform == TargetPlatform.iOS
-        ? _kDrillFitPitchZoomFactorIos
-        : _kDrillFitPitchZoomFactorAndroid;
+    // ground a pitched camera covers (see _kDrillFitPitchZoomFactor).
     final tiltDeg = _controller?.cameraPosition?.tilt ?? 0.0;
-    final pitchBoost = pitchFactor * (log(1 / cos(tiltDeg * pi / 180)) / ln2);
+    final pitchBoost =
+        _kDrillFitPitchZoomFactor * (log(1 / cos(tiltDeg * pi / 180)) / ln2);
     return (zoomForPixelRadius(framedMetres, availableRadiusPx, latDeg) +
             pitchBoost)
         .clamp(kMinZoom, kMaxZoom);
@@ -1184,15 +1177,56 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   }
 
   /// Tap-reset for the pitch control — tilt only, bearing untouched.
-  void _resetPitch() => _controller?.animateCamera(CameraUpdate.tiltTo(0));
+  void _resetPitch() {
+    final camera = _controller?.cameraPosition;
+    if (camera == null) return;
+    final newCameraPosition = CameraPosition(
+      bearing: camera.bearing,
+      target: camera.target,
+      tilt: 0.0,
+      zoom: camera.zoom,
+    );
+    _controller?.animateCamera(
+      CameraUpdate.newCameraPosition(newCameraPosition),
+    );
+  }
 
   /// Tap-reset for the compass control — bearing only, tilt untouched.
   void _resetCompass() => _controller?.animateCamera(CameraUpdate.bearingTo(0));
 
-  /// Live camera write during a pitch hold-drag — `moveCamera` for 1:1 feel,
-  /// unlike the animated tap-reset above.
-  void _onPitchDrag(double tilt) =>
-      _controller?.moveCamera(CameraUpdate.tiltTo(tilt));
+  // Target and zoom captured when a pitch hold engages, re-asserted on every
+  // drag tick — see _onPitchDrag.
+  LatLng? _pitchHoldTarget;
+  double? _pitchHoldZoom;
+
+  /// Start value for the pitch hold; also anchors the camera's target and
+  /// zoom for the duration of the hold (the control calls this exactly once,
+  /// when the hold engages).
+  double _pitchHoldStart() {
+    final camera = _controller?.cameraPosition;
+    _pitchHoldTarget = camera?.target;
+    _pitchHoldZoom = camera?.zoom;
+    return camera?.tilt ?? 0.0;
+  }
+
+  /// Live camera write during a pitch hold-drag — `moveCamera` for 1:1 feel.
+  /// Sends the full camera position with target and zoom pinned to the
+  /// hold's anchors: iOS's altitude-based camera re-derives its viewing
+  /// distance when a write leaves them unspecified.
+  void _onPitchDrag(double tilt) {
+    final camera = _controller?.cameraPosition;
+    if (camera == null) return;
+    _controller?.moveCamera(
+      CameraUpdate.newCameraPosition(
+        CameraPosition(
+          target: _pitchHoldTarget ?? camera.target,
+          zoom: _pitchHoldZoom ?? camera.zoom,
+          bearing: camera.bearing,
+          tilt: tilt,
+        ),
+      ),
+    );
+  }
 
   /// Live camera write during a compass hold-drag. [bearing] is the engine's
   /// unbounded accumulated value (can exceed 0-360 in either direction);
@@ -1567,7 +1601,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   Widget build(BuildContext context) {
     final apiKey = dotenv.env['MAPTILER_API_KEY']!;
     final styleUrl =
-        'https://api.maptiler.com/maps/streets-v2/style.json?key=$apiKey';
+        'https://api.maptiler.com/maps/019f8a86-9a7d-76c0-a07a-acf328922c3d/style.json?key=$apiKey';
     final panelStack = ref.watch(panelStackProvider);
     // Debug HUD readout — physical dist, cluster bin (the clustering key),
     // pitch, cluster count.
@@ -1896,8 +1930,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                     valueFormatter: (v) => '${v.round()}°',
                     showZoneLabel: false,
                     config: _pitchHoldConfig,
-                    getStartValue: () =>
-                        _controller?.cameraPosition?.tilt ?? 0.0,
+                    getStartValue: _pitchHoldStart,
                   ),
                   const SizedBox(height: 12),
                   FloatingActionButton.small(
