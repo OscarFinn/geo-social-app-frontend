@@ -26,6 +26,14 @@ class _FixedCameraViewport extends CameraViewportNotifier {
   ViewportBounds? build() => _bounds;
 }
 
+// The strict-viewport counterpart of _FixedCameraViewport.
+class _FixedStrictViewport extends CameraStrictViewportNotifier {
+  _FixedStrictViewport(this._bounds);
+  final ViewportBounds? _bounds;
+  @override
+  ViewportBounds? build() => _bounds;
+}
+
 MarkerCluster _cluster(
   String id, {
   int count = 1,
@@ -97,6 +105,37 @@ void main() {
 
     final selection = container.read(previewSelectionProvider);
     expect(selection.selected.map((c) => c.seed.id), ['in']);
+  });
+
+  test('an on-screen cluster takes the slot before a pad-zone cluster', () {
+    final fakeClusters = _FakeClusters();
+    const padded = (minLat: 0.0, maxLat: 10.0, minLng: 0.0, maxLng: 10.0);
+    const strict = (minLat: 4.0, maxLat: 6.0, minLng: 4.0, maxLng: 6.0);
+    final container = ProviderContainer(
+      overrides: [
+        clustersProvider.overrideWith(() => fakeClusters),
+        cameraViewportProvider.overrideWith(() => _FixedCameraViewport(padded)),
+        cameraStrictViewportProvider.overrideWith(
+          () => _FixedStrictViewport(strict),
+        ),
+        previewSelectionProvider.overrideWith(
+          () => PreviewSelectionNotifier(budget: 1, stickinessMargin: 1),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
+    container.listen(previewSelectionProvider, (_, _) {}, fireImmediately: true);
+
+    // Both clusters are inside the padded candidate area; only 'vis' is on
+    // the actual screen.
+    fakeClusters.set([
+      _cluster('pad', count: 9, centroid: const (lat: 1, lng: 1)),
+      _cluster('vis', count: 2, centroid: const (lat: 5, lng: 5)),
+    ]);
+
+    final selection = container.read(previewSelectionProvider);
+    expect(selection.selected.map((c) => c.seed.id), ['vis']);
   });
 
   test('slot stickiness persists across a reactive reselection', () {

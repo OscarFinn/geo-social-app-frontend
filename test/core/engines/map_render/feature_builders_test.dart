@@ -145,4 +145,69 @@ void main() {
       });
     });
   });
+
+  group('previewSlotName', () {
+    test('names a slot by its index', () {
+      expect(previewSlotName(0), 'preview-0');
+      expect(previewSlotName(7), 'preview-7');
+    });
+  });
+
+  group('previewFeature', () {
+    test('sits at the centroid and carries its slot name as iconImage', () {
+      final c = _cluster('a', centroid: const (lat: 52.0, lng: -0.2));
+      final f = previewFeature(c, 3);
+
+      expect(f['id'], 'a');
+      expect(f['geometry'], {
+        'type': 'Point',
+        'coordinates': [-0.2, 52.0],
+      });
+      expect(f['properties'], {'iconImage': 'preview-3'});
+    });
+  });
+
+  group('dotFeature', () {
+    test('sits at the seed\'s real GPS coordinate, not the centroid', () {
+      final c = _cluster('a', centroid: const (lat: 52.0, lng: -0.2));
+      final f = dotFeature(c);
+
+      expect(f['id'], 'a');
+      expect(f['geometry'], {
+        'type': 'Point',
+        'coordinates': [-0.1, 51.5],
+      });
+    });
+  });
+
+  group('stemFeature', () {
+    test('runs straight from the seed to the centroid once separation '
+        'clears the threshold', () {
+      final c = _cluster('a', centroid: const (lat: 51.6, lng: -0.1));
+      final f = stemFeature(c, minSeparationMetres: 5.0);
+
+      expect(f, isNotNull);
+      expect(f!['id'], 'a');
+      expect(f['geometry'], {
+        'type': 'LineString',
+        'coordinates': [
+          [-0.1, 51.5],
+          [-0.1, 51.6],
+        ],
+      });
+    });
+
+    test('a degenerate stem (seed and centroid coincide) is omitted', () {
+      final c = _cluster('a', centroid: const (lat: 51.5, lng: -0.1));
+
+      expect(stemFeature(c, minSeparationMetres: 5.0), isNull);
+    });
+
+    test('a small but nonzero separation under the threshold is omitted', () {
+      // ~4.4 m north of the seed at this latitude (0.00004deg lat ~ 4.4m).
+      final c = _cluster('a', centroid: const (lat: 51.50004, lng: -0.1));
+
+      expect(stemFeature(c, minSeparationMetres: 10.0), isNull);
+    });
+  });
 }

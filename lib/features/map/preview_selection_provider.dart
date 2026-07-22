@@ -30,9 +30,17 @@ class PreviewSelectionNotifier extends Notifier<PreviewSlotAssignment> {
         ? clusters
         : cullClustersToBounds(clusters, viewport);
 
+    // The candidate viewport above is padded; the strict bounds mark which
+    // candidates are actually on screen so they take slots first.
+    final strict = ref.watch(cameraStrictViewportProvider);
+    final priorityIds = strict == null
+        ? const <String>{}
+        : {for (final c in cullClustersToBounds(visible, strict)) c.seed.id};
+
     final result = selectPreviewSlots(
       clusters: visible,
       previousSlots: _previousSlots,
+      priorityIds: priorityIds,
       budget: budget,
       stickinessMargin: stickinessMargin,
     );

@@ -36,22 +36,28 @@ typedef ClusterPreviewLayout = ({
 /// symbol pins. [riserLengthPx] must be at least the avatar's vertical spill
 /// (`avatarDiameterPx * avatarOverlapFraction`) or the avatar clips against
 /// the canvas's bottom edge.
+///
+/// [bleedPx] widens the canvas padding past the avatar's geometric extent —
+/// the avatar's left edge otherwise lands exactly on the canvas edge, so a
+/// border stroke (drawn centred on that edge) clips to a flat side.
 ClusterPreviewLayout computeClusterPreviewLayout({
   required ui.Size size,
   required double avatarDiameterPx,
   required double avatarOverlapFraction,
   required double riserLengthPx,
   required double riserWidthPx,
+  double bleedPx = 0,
 }) {
   final avatarRadius = avatarDiameterPx / 2;
   final overlapPx = avatarDiameterPx * avatarOverlapFraction;
-  final frameRect = ui.Rect.fromLTWH(overlapPx, 0, size.width, size.height);
+  final inset = overlapPx + bleedPx;
+  final frameRect = ui.Rect.fromLTWH(inset, 0, size.width, size.height);
   final canvasSize = ui.Size(
-    size.width + 2 * overlapPx,
+    size.width + 2 * inset,
     size.height + riserLengthPx,
   );
   final avatarCenter = ui.Offset(
-    avatarRadius,
+    bleedPx + avatarRadius,
     frameRect.bottom - avatarRadius + overlapPx,
   );
   final riserRect = ui.Rect.fromCenter(
@@ -83,9 +89,17 @@ ClusterPreviewLayout computeClusterPreviewLayout({
 /// — so the frame never resizes or moves when content lands. Missing bytes
 /// for a [ClusterPreviewVariant.photo]/[ClusterPreviewVariant.text] frame
 /// degrade to the same flat fill a loading frame uses, rather than failing.
+///
+/// [scale] multiplies the output's pixel dimensions without touching the
+/// logical geometry — every other dimension parameter stays in logical px.
+/// MapLibre's `addImage` carries no pixel-ratio metadata, so registered
+/// pixels render at device-pixel granularity; composing at the device pixel
+/// ratio keeps a preview at its logical [size] on screen and crisp on
+/// high-density displays.
 Future<Uint8List> composeClusterPreviewImage({
   required ClusterPreviewVariant variant,
   required ui.Size size,
+  double scale = 1.0,
   Uint8List? imageBytes,
   Uint8List? avatarBytes,
   String? textSnippet,
@@ -98,7 +112,7 @@ Future<Uint8List> composeClusterPreviewImage({
   double textPaddingPx = 8.0,
   double textFontSizePx = 12.0,
   double textLineHeightMultiple = 1.2,
-  int textMaxLines = 3,
+  int textMaxLines = 2,
   String? fontFamily,
   ui.Color frameBorderColor = const ui.Color(0xFFFFFFFF),
   ui.Color avatarBorderColor = const ui.Color(0xFFFFFFFF),
@@ -113,15 +127,16 @@ Future<Uint8List> composeClusterPreviewImage({
     avatarOverlapFraction: avatarOverlapFraction,
     riserLengthPx: riserLengthPx,
     riserWidthPx: riserWidthPx,
+    bleedPx: avatarBorderWidthPx,
   );
-  final width = layout.canvasSize.width.ceil();
-  final height = layout.canvasSize.height.ceil();
+  final width = (layout.canvasSize.width * scale).ceil();
+  final height = (layout.canvasSize.height * scale).ceil();
 
   final recorder = ui.PictureRecorder();
   final canvas = ui.Canvas(
     recorder,
     ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
-  );
+  )..scale(scale);
 
   canvas.drawRect(layout.riserRect, ui.Paint()..color = riserColor);
 

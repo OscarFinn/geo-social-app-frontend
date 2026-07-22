@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/models/far_cell.dart';
 import 'package:geo_social/core/engines/map_render/feature_builders.dart';
@@ -9,14 +11,25 @@ import 'package:geo_social/core/engines/map_render/scene_diff.dart';
 
 abstract interface class GeoJsonSink {
   Future<void> setGeoJson(String sourceId, Map<String, dynamic> fc);
+
+  /// Registers [bytes] under the pooled image name [name] (an `addImage`
+  /// call). The plugin has no `removeImage`, so [MapSceneRenderer] reuses a
+  /// fixed pool of names across a session rather than ever freeing one.
+  Future<void> addImage(String name, Uint8List bytes);
 }
 
 // ── MapSceneRenderer ──────────────────────────────────────────────────────────
 
 class MapSceneRenderer {
-  MapSceneRenderer(this._sink);
+  MapSceneRenderer(
+    this._sink, {
+    this.stemMinSeparationMetres = kDefaultStemMinSeparationMetres,
+  });
 
   final GeoJsonSink _sink;
+
+  /// Forwarded to [stemFeature] for every preview-holding cluster.
+  final double stemMinSeparationMetres;
 
   // Per-source applied state — updated after each successful send so a
   // partial failure leaves the next diff correct for the sources that did land.
@@ -29,6 +42,12 @@ class MapSceneRenderer {
   double? _appliedPinLng;
   double? _appliedPinAnchorLat;
   double? _appliedPinAnchorLng;
+  Map<String, int> _appliedPreviewSlots = const {};
+
+  // Last bytes actually registered per slot — an addImage call only fires
+  // when a slot's bytes differ from this, so a slot whose seed's thumbnail
+  // hasn't changed since the last apply isn't re-registered.
+  Map<int, Uint8List> _registeredPreviewImages = const {};
 
   // Latest-wins queue — a second apply() arriving mid-send is held in
   // _pending and dispatched after the in-flight send finishes.
@@ -92,6 +111,69 @@ class MapSceneRenderer {
       _appliedClusters = scene.clusters;
       _appliedPrimaryId = scene.primaryId;
       _appliedHighlightIds = scene.highlightIds;
+    }
+
+    // The ground-tie dot, at every cluster's seed regardless of whether it
+    // holds a preview — rides clustersChanged alone, since dots carry no
+    // highlight state.
+    if (clustersChanged) {
+      await _sink.setGeoJson(
+        kDotSource,
+        scene.clusters.isEmpty
+            ? emptyFc()
+            : featureCollection([for (final c in scene.clusters) dotFeature(c)]),
+      );
+    }
+
+    // Slot registration precedes the preview feature referencing it: a
+    // slot's bytes only re-register when they actually changed, since the
+    // pooled name persists across reclusters (the plugin has no removeImage).
+    var registeredNew = false;
+    for (final entry in scene.previewImages.entries) {
+      if (_registeredPreviewImages[entry.key] != entry.value) {
+        await _sink.addImage(previewSlotName(entry.key), entry.value);
+        registeredNew = true;
+      }
+    }
+    _registeredPreviewImages = scene.previewImages;
+
+    final previewSlotsChanged = !previewSlotsSame(
+      scene.previewSlots,
+      _appliedPreviewSlots,
+    );
+    // registeredNew forces the source through even when slots are unchanged:
+    // a symbol laid out against a then-missing or since-replaced image name
+    // doesn't re-resolve on its own, so without a fresh source set the
+    // preview stays blank (or stale) until the next recluster.
+    if (clustersChanged || previewSlotsChanged || registeredNew) {
+      final previewClusters = [
+        for (final c in scene.clusters)
+          if (scene.previewSlots.containsKey(c.seed.id)) c,
+      ];
+      await _sink.setGeoJson(
+        kPreviewSource,
+        previewClusters.isEmpty
+            ? emptyFc()
+            : featureCollection([
+                for (final c in previewClusters)
+                  previewFeature(c, scene.previewSlots[c.seed.id]!),
+              ]),
+      );
+
+      final stemFeatures = <Map<String, dynamic>>[];
+      for (final c in previewClusters) {
+        final feature = stemFeature(
+          c,
+          minSeparationMetres: stemMinSeparationMetres,
+        );
+        if (feature != null) stemFeatures.add(feature);
+      }
+      await _sink.setGeoJson(
+        kStemSource,
+        stemFeatures.isEmpty ? emptyFc() : featureCollection(stemFeatures),
+      );
+
+      _appliedPreviewSlots = scene.previewSlots;
     }
 
     // Ghosts carry no highlight state — they're never in the panel list or

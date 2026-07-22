@@ -109,6 +109,42 @@ void main() {
     },
   );
 
+  test('a priority seed takes a slot before a higher-count non-priority seed', () {
+    final result = selectPreviewSlots(
+      clusters: [_cluster('pad', count: 9), _cluster('vis', count: 2)],
+      previousSlots: const {},
+      priorityIds: const {'vis'},
+      budget: 1,
+      stickinessMargin: 1,
+    );
+
+    expect(_ids(result.selected), ['vis']);
+  });
+
+  test('non-priority seeds fill the slots priority seeds leave', () {
+    final result = selectPreviewSlots(
+      clusters: [_cluster('pad', count: 9), _cluster('vis', count: 2)],
+      previousSlots: const {},
+      priorityIds: const {'vis'},
+      budget: 2,
+      stickinessMargin: 1,
+    );
+
+    expect(_ids(result.selected), ['vis', 'pad']);
+  });
+
+  test('a priority newcomer displaces a non-priority incumbent', () {
+    final result = selectPreviewSlots(
+      clusters: [_cluster('pad', count: 9), _cluster('vis', count: 2)],
+      previousSlots: const {'pad': 0},
+      priorityIds: const {'vis'},
+      budget: 1,
+      stickinessMargin: 1,
+    );
+
+    expect(_ids(result.selected), ['vis']);
+  });
+
   test('surviving seeds keep their slot numbers across a reselection', () {
     final first = selectPreviewSlots(
       clusters: [_cluster('a', count: 5), _cluster('b', count: 3)],

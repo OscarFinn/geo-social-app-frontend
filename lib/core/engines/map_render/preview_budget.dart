@@ -1,8 +1,12 @@
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 
-/// Default cap on how many clusters get a rendered preview bitmap at once —
-/// [selectPreviewSlots]'s `budget`. Tunable.
-const int kDefaultPreviewBudget = 24;
+/// Default preview image-slot pool size — [selectPreviewSlots]'s `budget`.
+/// Headroom over the largest on-screen cluster count, not a visual selector:
+/// every visible cluster should hold a preview, with field density governed
+/// by cluster-bin coarsening. Each slot pins one registered style image for
+/// the session, so keep this near the real on-screen ceiling rather than
+/// generous. Tunable.
+const int kDefaultPreviewBudget = 48;
 
 /// Default stickiness margin — [selectPreviewSlots]'s `stickinessMargin`.
 /// Tunable.
@@ -20,14 +24,21 @@ typedef PreviewSlotAssignment = ({
 /// and which fixed image slot (`0` until [budget], exclusive) each one's
 /// seed occupies.
 ///
-/// Ranks by member count then [MarkerCluster.seed] score, both descending,
-/// with seed id ascending as a final deterministic tiebreak, capped at
-/// [budget]. A seed already holding a slot (a key of [previousSlots]) gets a
-/// [stickinessMargin]-count boost before ranking, so it keeps its preview
-/// against a challenger that has only marginally overtaken it — the
-/// boundary would otherwise flicker every recluster a count nudges past a
-/// neighbour, and each flicker is a discarded bitmap and a fresh thumbnail
-/// fetch. A tie after the boost still favours the incumbent.
+/// Seeds in [priorityIds] rank above all others, regardless of count,
+/// incumbency or score — the candidate list is culled to a *padded*
+/// viewport, so without this tier a large just-off-screen cluster could
+/// take a slot from a small visible one whenever candidates outnumber
+/// [budget]. Callers pass the seeds inside the true (unpadded) viewport.
+///
+/// Within a tier, ranks by member count then [MarkerCluster.seed] score,
+/// both descending, with seed id ascending as a final deterministic
+/// tiebreak, capped at [budget]. A seed already holding a slot (a key of
+/// [previousSlots]) gets a [stickinessMargin]-count boost before ranking, so
+/// it keeps its preview against a challenger that has only marginally
+/// overtaken it — the boundary would otherwise flicker every recluster a
+/// count nudges past a neighbour, and each flicker is a discarded bitmap
+/// and a fresh thumbnail fetch. A tie after the boost still favours the
+/// incumbent.
 ///
 /// Slot assignment keeps every surviving seed's prior slot number, frees the
 /// slots of seeds no longer selected, and hands those freed slots to
@@ -39,12 +50,13 @@ typedef PreviewSlotAssignment = ({
 PreviewSlotAssignment selectPreviewSlots({
   required List<MarkerCluster> clusters,
   required Map<String, int> previousSlots,
+  Set<String> priorityIds = const {},
   int budget = kDefaultPreviewBudget,
   int stickinessMargin = kDefaultStickinessMargin,
 }) {
   final incumbents = previousSlots.keys.toSet();
   final ranked = [...clusters]
-    ..sort((a, b) => _compare(a, b, incumbents, stickinessMargin));
+    ..sort((a, b) => _compare(a, b, incumbents, priorityIds, stickinessMargin));
   final selected = ranked.take(budget).toList();
 
   final survivingIds = {for (final c in selected) c.seed.id};
@@ -73,8 +85,12 @@ int _compare(
   MarkerCluster a,
   MarkerCluster b,
   Set<String> incumbents,
+  Set<String> priorityIds,
   int stickinessMargin,
 ) {
+  final aPriority = priorityIds.contains(a.seed.id);
+  final bPriority = priorityIds.contains(b.seed.id);
+  if (aPriority != bPriority) return aPriority ? -1 : 1;
   final aIncumbent = incumbents.contains(a.seed.id);
   final bIncumbent = incumbents.contains(b.seed.id);
   final effectiveA = a.count + (aIncumbent ? stickinessMargin : 0);

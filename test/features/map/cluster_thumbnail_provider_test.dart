@@ -72,7 +72,11 @@ PreviewSlotAssignment _selectionOf(List<String> seedIds) => (
   _FakePreviewSelection selection,
   _FakeThumbnailApi api,
 })
-_setup({required Map<String, Post> posts, _FakeThumbnailApi? api}) {
+_setup({
+  required Map<String, Post> posts,
+  _FakeThumbnailApi? api,
+  ClusterThumbnailNotifier Function()? notifier,
+}) {
   final fakeSelection = _FakePreviewSelection();
   final fakeApi = api ?? _FakeThumbnailApi();
   final container = ProviderContainer(
@@ -80,6 +84,7 @@ _setup({required Map<String, Post> posts, _FakeThumbnailApi? api}) {
       previewSelectionProvider.overrideWith(() => fakeSelection),
       clusterSnippetsProvider.overrideWith(() => _FakeClusterSnippets(posts)),
       clusterThumbnailApiProvider.overrideWithValue(fakeApi),
+      if (notifier != null) clusterThumbnailProvider.overrideWith(notifier),
     ],
   );
   addTearDown(container.dispose);
@@ -183,6 +188,46 @@ void main() {
       expect(container.read(clusterThumbnailProvider), isNot(contains('posts/a.webp')));
     },
   );
+
+  test('a failed key is retried once retryAfter has elapsed', () async {
+    final posts = {
+      'a': buildPost(
+        id: 'a',
+        image: const SignedMedia(key: 'posts/a.webp', token: 't'),
+      ),
+    };
+    var now = DateTime.utc(2026, 7, 22, 12);
+    final fakeApi = _FakeThumbnailApi()..failKeys.add('posts/a.webp');
+    final (:container, :selection, :api) = _setup(
+      posts: posts,
+      api: fakeApi,
+      notifier: () => ClusterThumbnailNotifier(
+        retryAfter: const Duration(seconds: 10),
+        clock: () => now,
+      ),
+    );
+    await container.read(clusterSnippetsProvider.future);
+
+    selection.set(_selectionOf(['a']));
+    await container.read(clusterThumbnailProvider.notifier).whenIdle();
+    expect(api.calls, hasLength(1));
+
+    // Inside the retry window — still no refetch.
+    now = now.add(const Duration(seconds: 5));
+    selection.set(_selectionOf(['a']));
+    await container.read(clusterThumbnailProvider.notifier).whenIdle();
+    expect(api.calls, hasLength(1));
+
+    // Past the window — the same key is attempted again, and a success now
+    // caches it.
+    now = now.add(const Duration(seconds: 6));
+    api.failKeys.clear();
+    api.bytesByKey['posts/a.webp'] = Uint8List.fromList([7]);
+    selection.set(_selectionOf(['a']));
+    await container.read(clusterThumbnailProvider.notifier).whenIdle();
+    expect(api.calls, hasLength(2));
+    expect(container.read(clusterThumbnailProvider), contains('posts/a.webp'));
+  });
 
   test('fetches both the post image and the avatar for a seed', () async {
     final posts = {

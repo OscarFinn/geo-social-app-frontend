@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart' hide Visibility;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -73,13 +75,23 @@ const _ghostClusterOpacity = 0.35;
 /// Breathing room around a drill's extent circle when the camera fits it, so
 /// members at the edge of the spread aren't flush against the band edge.
 /// Tunable.
-const _kDrillFitPaddingFactor = 1.4;
+const _kDrillFitPaddingFactor = 1.2;
 
 /// Floor under the extent a drill fit frames to, acting as the effective zoom
 /// clamp: a tiny or single-post cluster (extentMetres == 0) fits as though it
 /// had this spread rather than slamming the camera to its closest zoom.
 /// Tunable.
 const _kDrillFitFloorMetres = 3.0;
+
+/// Weight on the drill fit's pitch compensation, `log2(1/cos(tilt))` — a
+/// pitched camera sees more ground than the top-down fit accounts for, so
+/// the fit lands needlessly far out. At 1.0 the boost reaches a full zoom
+/// level at 60° tilt; 0 disables it. Per platform because the native
+/// cameras differ: iOS re-derives its viewing distance as tilt changes,
+/// Android preserves zoom under tilt — each needs its own compensation,
+/// tuned on its own hardware. Tunable.
+const _kDrillFitPitchZoomFactorAndroid = 1.0;
+const _kDrillFitPitchZoomFactorIos = 0.0;
 
 /// How far past the visible region the viewport cull's pad extends, as a
 /// fraction of the region's own span. Covers how far a fling travels before
@@ -718,11 +730,16 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final availableRadiusPx = min(size.width, bandHeightPx) / 2;
     final framedMetres =
         max(extentMetres, _kDrillFitFloorMetres) * _kDrillFitPaddingFactor;
-    return zoomForPixelRadius(
-      framedMetres,
-      availableRadiusPx,
-      latDeg,
-    ).clamp(kMinZoom, kMaxZoom);
+    // The pixel-radius fit assumes a top-down view; compensate for the extra
+    // ground a pitched camera covers (see the per-platform factors above).
+    final pitchFactor = defaultTargetPlatform == TargetPlatform.iOS
+        ? _kDrillFitPitchZoomFactorIos
+        : _kDrillFitPitchZoomFactorAndroid;
+    final tiltDeg = _controller?.cameraPosition?.tilt ?? 0.0;
+    final pitchBoost = pitchFactor * (log(1 / cos(tiltDeg * pi / 180)) / ln2);
+    return (zoomForPixelRadius(framedMetres, availableRadiusPx, latDeg) +
+            pitchBoost)
+        .clamp(kMinZoom, kMaxZoom);
   }
 
   Future<void> _onStyleLoaded() async {
@@ -760,6 +777,30 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           textHaloWidth: 1,
           textIgnorePlacement: true,
           textAllowOverlap: true,
+        ),
+        enableInteraction: false,
+      );
+
+      // Ground tie for cluster previews: the dot at every seed's real GPS
+      // coordinate, and the stem tying it back to the preview riser at the
+      // centroid. Added before any hull fill so both paint underneath it.
+      await c.addGeoJsonSource(kStemSource, empty);
+      await c.addLineLayer(
+        kStemSource,
+        kStemLayer,
+        const LineLayerProperties(lineColor: '#FFFFFF', lineWidth: 1.5),
+        enableInteraction: false,
+      );
+
+      await c.addGeoJsonSource(kDotSource, empty);
+      await c.addCircleLayer(
+        kDotSource,
+        kDotLayer,
+        const CircleLayerProperties(
+          circleRadius: 3,
+          circleColor: '#FFFFFF',
+          circleStrokeWidth: 1,
+          circleStrokeColor: '#000000',
         ),
         enableInteraction: false,
       );
@@ -899,6 +940,31 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         enableInteraction: false,
       );
 
+      await c.addGeoJsonSource(kPreviewSource, empty);
+      // Above every cluster layer, so the composed bitmap always wins the
+      // paint order over the plain circle/hull it floats above.
+      // iconRotationAlignment/iconPitchAlignment are pinned to viewport
+      // (rather than left at auto) so previews billboard toward the camera
+      // at any bearing or pitch; iconSize 1 renders the bitmap at its own
+      // pixel size — constant screen size across top-down zoom.
+      // iconAllowOverlap is on: MapLibre's collision handling would
+      // otherwise silently drop overlapping previews, hiding field density.
+      await c.addSymbolLayer(
+        kPreviewSource,
+        kPreviewLayer,
+        const SymbolLayerProperties(
+          iconImage: [Expressions.get, 'iconImage'],
+          iconSize: 1,
+          iconAnchor: 'bottom',
+          iconRotationAlignment: 'viewport',
+          iconPitchAlignment: 'viewport',
+          iconAllowOverlap: true,
+          // Under pitch, lower-on-screen (nearer) previews must paint over
+          // farther ones; the default draw order ignores screen depth.
+          symbolZOrder: 'viewport-y',
+        ),
+      );
+
       await c.addGeoJsonSource(kPinRadiusSource, empty);
       await c.addCircleLayer(
         kPinRadiusSource,
@@ -996,6 +1062,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _zoomAtFetch = zoom;
     final padded = padBounds(bounds, kCullPadFraction);
     _lastWrittenPad = padded;
+    ref.read(cameraStrictViewportProvider.notifier).update(bounds);
     ref.read(cameraViewportProvider.notifier).update(padded);
   }
 
@@ -1101,6 +1168,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         kCullPadFraction,
       );
       _lastWrittenPad = motionPad;
+      ref.read(cameraStrictViewportProvider.notifier).update(bounds);
       ref.read(cameraViewportProvider.notifier).update(motionPad);
     } finally {
       _recullInFlight = false;
@@ -2146,6 +2214,10 @@ class _ControllerGeoJsonSink implements GeoJsonSink {
   @override
   Future<void> setGeoJson(String sourceId, Map<String, dynamic> fc) =>
       _controller.setGeoJsonSource(sourceId, fc);
+
+  @override
+  Future<void> addImage(String name, Uint8List bytes) =>
+      _controller.addImage(name, bytes);
 }
 
 // ── Test seam ─────────────────────────────────────────────────────────────

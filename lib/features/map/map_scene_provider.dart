@@ -6,12 +6,14 @@ import 'package:geo_social/core/engines/map_render/map_scene.dart';
 import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
 import 'package:geo_social/core/models/far_cell.dart';
 import './camera_viewport_provider.dart';
+import './cluster_preview_images_provider.dart';
 import './clusters_provider.dart';
 import './drill_ghosts_provider.dart';
 import './last_known_position_provider.dart';
 import './map_director_provider.dart';
 import './map_fetch_provider.dart';
 import './cluster_snippets_provider.dart';
+import './preview_selection_provider.dart';
 
 export 'package:geo_social/core/engines/map_render/map_scene.dart'
     show MapScene;
@@ -82,6 +84,18 @@ final mapSceneProvider = Provider<MapScene>((ref) {
     clusters = cullClustersToBounds(clusters, viewport);
     ghostClusters = cullClustersToBounds(ghostClusters, viewport);
   }
+  final selectionSlots = ref.watch(previewSelectionProvider).slots;
+  final slotImages = ref.watch(clusterPreviewImagesProvider);
+  // Provenance gate: a slot whose registered bitmap was composed for a
+  // different seed (a reassignment whose recomposition hasn't landed yet)
+  // renders no preview on the new seed rather than the old seed's content.
+  final previewSlots = {
+    for (final e in selectionSlots.entries)
+      if (slotImages[e.value]?.seedId == e.key) e.key: e.value,
+  };
+  final previewImages = {
+    for (final e in slotImages.entries) e.key: e.value.bytes,
+  };
   return MapScene(
     clusters: clusters,
     ghostClusters: ghostClusters,
@@ -90,5 +104,7 @@ final mapSceneProvider = Provider<MapScene>((ref) {
     highlightIds: director.highlightIds,
     primaryId: director.primaryId,
     seedSnippets: snippets,
+    previewSlots: previewSlots,
+    previewImages: previewImages,
   );
 }, name: 'mapScene');

@@ -24,6 +24,7 @@ void main() {
       avatarOverlapFraction: _tunables.avatarOverlapFraction,
       riserLengthPx: _tunables.riserLengthPx,
       riserWidthPx: _tunables.riserWidthPx,
+      bleedPx: _tunables.avatarBorderWidthPx,
     );
 
     final bytes = await composeClusterPreviewImage(
@@ -139,6 +140,7 @@ Future<void> _expectLoadingMatchesLoaded({
     avatarOverlapFraction: _tunables.avatarOverlapFraction,
     riserLengthPx: _tunables.riserLengthPx,
     riserWidthPx: _tunables.riserWidthPx,
+    bleedPx: _tunables.avatarBorderWidthPx,
   );
 
   Future<Uint8List> compose(

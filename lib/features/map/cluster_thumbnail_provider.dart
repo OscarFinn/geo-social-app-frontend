@@ -55,13 +55,28 @@ final clusterThumbnailApiProvider = Provider<ClusterThumbnailApi>(
   name: 'clusterThumbnailApi',
 );
 
+/// How long a failed thumbnail fetch blanks its key before the next
+/// selection rebuild may re-attempt it. Tunable.
+const Duration kDefaultThumbnailRetryAfter = Duration(seconds: 15);
+
 /// Background fetch: whenever [previewSelectionProvider]'s selected set
 /// changes, fetches postThumb/avatarThumb bytes for any of its seeds' media
 /// keys not yet cached. The cache is additive and keyed by media key —
-/// entries are never evicted mid-session, and a key that failed once is
-/// never retried.
+/// entries are never evicted mid-session. A failed key is re-attempted by
+/// the first rebuild at least [retryAfter] after the failure (rebuilds ride
+/// selection changes, so retry cadence tracks camera activity rather than a
+/// timer), and stays in its loading state until an attempt succeeds.
 class ClusterThumbnailNotifier extends Notifier<Map<String, Uint8List>> {
+  ClusterThumbnailNotifier({
+    this.retryAfter = kDefaultThumbnailRetryAfter,
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now;
+
+  final Duration retryAfter;
+  final DateTime Function() _clock;
+
   final Set<String> _resolved = {};
+  final Map<String, DateTime> _failedAt = {};
   final Map<String, Future<void>> _pending = {};
   Map<String, Uint8List> _bytes = const {};
 
@@ -84,6 +99,8 @@ class ClusterThumbnailNotifier extends Notifier<Map<String, Uint8List>> {
   void _maybeFetch(SignedMedia media, MediaVariant variant) {
     final key = media.key;
     if (_resolved.contains(key) || _pending.containsKey(key)) return;
+    final failedAt = _failedAt[key];
+    if (failedAt != null && _clock().difference(failedAt) < retryAfter) return;
     _pending[key] = _fetch(media, variant);
   }
 
@@ -95,12 +112,13 @@ class ClusterThumbnailNotifier extends Notifier<Map<String, Uint8List>> {
           .fetchBytes(media, variant);
       if (!ref.mounted) return;
       _resolved.add(key);
+      _failedAt.remove(key);
       _bytes = {..._bytes, key: bytes};
       state = _bytes;
     } catch (_) {
-      // Leaves the marker in its loading state — no bytes cached, and
-      // marking the key resolved means no future rebuild retries it.
-      _resolved.add(key);
+      // Leaves the marker in its loading state — no bytes cached; the
+      // failure timestamp holds retries off until retryAfter has passed.
+      _failedAt[key] = _clock();
     } finally {
       _pending.remove(key);
     }

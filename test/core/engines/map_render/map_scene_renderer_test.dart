@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/map_render/feature_builders.dart';
@@ -13,10 +15,23 @@ import 'package:geo_social/core/models/visibility.dart';
 
 class _RecordingGeoJsonSink implements GeoJsonSink {
   final calls = <(String, Map<String, dynamic>)>[];
+  final imageCalls = <(String, Uint8List)>[];
+
+  // Append-only log shared by both call kinds, in call order — the only way
+  // to prove an addImage lands before the setGeoJson referencing it, since
+  // that ordering spans the two separate lists above.
+  final order = <String>[];
 
   @override
   Future<void> setGeoJson(String sourceId, Map<String, dynamic> fc) async {
     calls.add((sourceId, fc));
+    order.add('geojson:$sourceId');
+  }
+
+  @override
+  Future<void> addImage(String name, Uint8List bytes) async {
+    imageCalls.add((name, bytes));
+    order.add('image:$name');
   }
 }
 
@@ -119,9 +134,18 @@ void main() {
 
       await renderer.apply(MapScene(clusters: [_mc('b')], far: far));
 
-      expect(sink.calls, hasLength(2));
-      expect(sink.calls.first.$1, kClustersSource);
-      expect(sink.calls.last.$1, kClusterHullSource);
+      // clustersChanged fans out to every source derived from clusters
+      // (circle/label, hull, dot, preview, stem) — never far.
+      expect(
+        sink.calls.map((c) => c.$1),
+        unorderedEquals([
+          kClustersSource,
+          kClusterHullSource,
+          kDotSource,
+          kPreviewSource,
+          kStemSource,
+        ]),
+      );
     });
 
     test('empty scene applied to empty renderer → zero calls', () async {
@@ -193,9 +217,10 @@ void main() {
         MapScene(clusters: [_mc('a', count: 2, spread: 200)], centerLat: 51.5),
       );
 
-      // clusters-source plus its paired (here empty) cluster-hull-source.
-      expect(sink.calls, hasLength(2));
-      final features = (sink.calls.first.$2['features'] as List)
+      final clustersCall = sink.calls.singleWhere(
+        (c) => c.$1 == kClustersSource,
+      );
+      final features = (clustersCall.$2['features'] as List)
           .cast<Map<String, dynamic>>();
       final props = features.first['properties'] as Map<String, dynamic>;
       expect(props.containsKey('coverPx'), isTrue);
@@ -463,6 +488,231 @@ void main() {
           expect(radiusCall.$2['features'], isEmpty);
         },
       );
+    });
+
+    group('preview / stem / dot', () {
+      test(
+        'a cluster without a preview contributes a dot but no preview feature',
+        () async {
+          final sink = _RecordingGeoJsonSink();
+          final renderer = MapSceneRenderer(sink);
+
+          await renderer.apply(MapScene(clusters: [_mc('a')]));
+
+          final dotCall = sink.calls.singleWhere((c) => c.$1 == kDotSource);
+          final dotFeatures = (dotCall.$2['features'] as List)
+              .cast<Map<String, dynamic>>();
+          expect(dotFeatures.map((f) => f['id']), ['a']);
+
+          final previewCall = sink.calls.singleWhere(
+            (c) => c.$1 == kPreviewSource,
+          );
+          expect(previewCall.$2['features'], isEmpty);
+        },
+      );
+
+      test(
+        'a cluster holding a preview slot gets a preview feature naming its slot',
+        () async {
+          final sink = _RecordingGeoJsonSink();
+          final renderer = MapSceneRenderer(sink);
+
+          await renderer.apply(
+            MapScene(clusters: [_mc('a')], previewSlots: const {'a': 2}),
+          );
+
+          final previewCall = sink.calls.singleWhere(
+            (c) => c.$1 == kPreviewSource,
+          );
+          final previewFeatures = (previewCall.$2['features'] as List)
+              .cast<Map<String, dynamic>>();
+          expect(previewFeatures, hasLength(1));
+          expect(
+            (previewFeatures.first['properties'] as Map)['iconImage'],
+            'preview-2',
+          );
+        },
+      );
+
+      test(
+        'a degenerate stem (seed and centroid coincide) is omitted from the '
+        'stem source',
+        () async {
+          final sink = _RecordingGeoJsonSink();
+          final renderer = MapSceneRenderer(sink);
+
+          // _mc's default centroid matches the fixed seed lat/lng (51.5, -0.1).
+          await renderer.apply(
+            MapScene(clusters: [_mc('a')], previewSlots: const {'a': 0}),
+          );
+
+          final stemCall = sink.calls.singleWhere((c) => c.$1 == kStemSource);
+          expect(stemCall.$2['features'], isEmpty);
+        },
+      );
+
+      test('a preview-holding cluster with real separation gets a stem', () async {
+        final sink = _RecordingGeoJsonSink();
+        final renderer = MapSceneRenderer(sink);
+
+        await renderer.apply(
+          MapScene(
+            clusters: [_mc('a', centroid: const (lat: 51.6, lng: -0.1))],
+            previewSlots: const {'a': 0},
+          ),
+        );
+
+        final stemCall = sink.calls.singleWhere((c) => c.$1 == kStemSource);
+        final stemFeatures = (stemCall.$2['features'] as List)
+            .cast<Map<String, dynamic>>();
+        expect(stemFeatures.map((f) => f['id']), ['a']);
+      });
+
+      test(
+        'unchanged clusters/previewSlots/previewImages → no dot, stem, '
+        'preview or image calls on reapply',
+        () async {
+          final sink = _RecordingGeoJsonSink();
+          final renderer = MapSceneRenderer(sink);
+          final bytes = Uint8List.fromList([1, 2, 3]);
+
+          final scene = MapScene(
+            clusters: [_mc('a', centroid: const (lat: 51.6, lng: -0.1))],
+            previewSlots: const {'a': 0},
+            previewImages: {0: bytes},
+          );
+          await renderer.apply(scene);
+          sink.calls.clear();
+          sink.imageCalls.clear();
+
+          await renderer.apply(scene); // same instance
+          expect(sink.calls, isEmpty);
+          expect(sink.imageCalls, isEmpty);
+        },
+      );
+
+      test(
+        'slot registration (addImage) lands before the preview feature '
+        'referencing it',
+        () async {
+          final sink = _RecordingGeoJsonSink();
+          final renderer = MapSceneRenderer(sink);
+          final bytes = Uint8List.fromList([9, 9, 9]);
+
+          await renderer.apply(
+            MapScene(
+              clusters: [_mc('a')],
+              previewSlots: const {'a': 0},
+              previewImages: {0: bytes},
+            ),
+          );
+
+          expect(sink.imageCalls, [('preview-0', bytes)]);
+          final imageIndex = sink.order.indexOf('image:preview-0');
+          final featureIndex = sink.order.indexOf('geojson:$kPreviewSource');
+          expect(imageIndex, greaterThanOrEqualTo(0));
+          expect(featureIndex, greaterThan(imageIndex));
+        },
+      );
+
+      test('an unchanged slot image is not re-registered on reapply', () async {
+        final sink = _RecordingGeoJsonSink();
+        final renderer = MapSceneRenderer(sink);
+        final bytes = Uint8List.fromList([1]);
+
+        await renderer.apply(
+          MapScene(
+            clusters: [_mc('a')],
+            previewSlots: const {'a': 0},
+            previewImages: {0: bytes},
+          ),
+        );
+        sink.imageCalls.clear();
+
+        // A recluster that leaves this slot's bytes at the same reference.
+        await renderer.apply(
+          MapScene(
+            clusters: [_mc('a', count: 2)],
+            previewSlots: const {'a': 0},
+            previewImages: {0: bytes},
+          ),
+        );
+
+        expect(sink.imageCalls, isEmpty);
+      });
+
+      test(
+        'a changed slot image is re-registered under the same pooled name',
+        () async {
+          final sink = _RecordingGeoJsonSink();
+          final renderer = MapSceneRenderer(sink);
+          final first = Uint8List.fromList([1]);
+          final second = Uint8List.fromList([2]);
+
+          await renderer.apply(
+            MapScene(
+              clusters: [_mc('a')],
+              previewSlots: const {'a': 0},
+              previewImages: {0: first},
+            ),
+          );
+          sink.imageCalls.clear();
+
+          await renderer.apply(
+            MapScene(
+              clusters: [_mc('a')],
+              previewSlots: const {'a': 0},
+              previewImages: {0: second},
+            ),
+          );
+
+          expect(sink.imageCalls, [('preview-0', second)]);
+        },
+      );
+
+      test(
+        'a new slot registration re-sends the preview source so placed '
+        'symbols re-resolve the pooled name',
+        () async {
+          final sink = _RecordingGeoJsonSink();
+          final renderer = MapSceneRenderer(sink);
+          final first = Uint8List.fromList([1]);
+          final second = Uint8List.fromList([2]);
+
+          await renderer.apply(
+            MapScene(
+              clusters: [_mc('a')],
+              previewSlots: const {'a': 0},
+              previewImages: {0: first},
+            ),
+          );
+          sink.calls.clear();
+
+          // Same clusters, same slots — only the registered bytes change.
+          await renderer.apply(
+            MapScene(
+              clusters: [_mc('a')],
+              previewSlots: const {'a': 0},
+              previewImages: {0: second},
+            ),
+          );
+
+          expect(sink.calls.map((c) => c.$1), contains(kPreviewSource));
+        },
+      );
+
+      test('dot source resets to empty when clusters are cleared', () async {
+        final sink = _RecordingGeoJsonSink();
+        final renderer = MapSceneRenderer(sink);
+
+        await renderer.apply(MapScene(clusters: [_mc('a')]));
+        sink.calls.clear();
+
+        await renderer.apply(const MapScene());
+
+        final dotCall = sink.calls.singleWhere((c) => c.$1 == kDotSource);
+        expect(dotCall.$2['features'], isEmpty);
+      });
     });
   });
 }
