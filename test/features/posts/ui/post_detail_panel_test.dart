@@ -537,7 +537,7 @@ void main() {
           .dy;
       // MediaQuery has no bottom inset in this harness, so this only proves
       // the offset is computed from it (padding.bottom + a fixed clearance)
-      // rather than a bare constant — regression coverage for defect 6.
+      // rather than a bare constant.
       expect(dotsBottom, lessThanOrEqualTo(screenBottom));
     });
 
@@ -577,60 +577,23 @@ void main() {
       },
     );
 
-    group(
-      'the dots sit on a scrim for legibility over any content (defect: fix 4)',
-      () {
-        testWidgets(
-          'a text post (plain theme surface behind) still gets the scrim backing',
-          (tester) async {
-            await _pump(
-              tester,
-              posts: [
-                buildPost(id: 'p1'),
-                buildPost(id: 'p2'),
-              ],
-              entry: const PostDetailEntry(
-                hasPhoto: false,
-                postId: 'p1',
-                siblingIds: ['p1', 'p2'],
-                lat: 51.5,
-                lng: -0.1,
-              ),
-            );
-
-            final decoratedBox = tester.widget<DecoratedBox>(
-              find.ancestor(
-                of: find.byKey(const Key('detail-dots')),
-                matching: find.byType(DecoratedBox),
-              ),
-            );
-            final decoration = decoratedBox.decoration as BoxDecoration;
-            expect(
-              decoration.color,
-              Colors.black.withValues(
-                alpha: const PanelUxPolicy().chromeScrimOpacity,
-              ),
-            );
-          },
-        );
-
-        testWidgets('a photo post gets the identical scrim backing', (
-          tester,
-        ) async {
+    group('the dots sit on a scrim for legibility over any content', () {
+      testWidgets(
+        'a text post (plain theme surface behind) still gets the scrim backing',
+        (tester) async {
           await _pump(
             tester,
             posts: [
-              buildPost(id: 'p1', image: media('posts/a.jpg')),
+              buildPost(id: 'p1'),
               buildPost(id: 'p2'),
             ],
             entry: const PostDetailEntry(
-              hasPhoto: true,
+              hasPhoto: false,
               postId: 'p1',
               siblingIds: ['p1', 'p2'],
               lat: 51.5,
               lng: -0.1,
             ),
-            withImages: true,
           );
 
           final decoratedBox = tester.widget<DecoratedBox>(
@@ -646,9 +609,43 @@ void main() {
               alpha: const PanelUxPolicy().chromeScrimOpacity,
             ),
           );
-        });
-      },
-    );
+        },
+      );
+
+      testWidgets('a photo post gets the identical scrim backing', (
+        tester,
+      ) async {
+        await _pump(
+          tester,
+          posts: [
+            buildPost(id: 'p1', image: media('posts/a.jpg')),
+            buildPost(id: 'p2'),
+          ],
+          entry: const PostDetailEntry(
+            hasPhoto: true,
+            postId: 'p1',
+            siblingIds: ['p1', 'p2'],
+            lat: 51.5,
+            lng: -0.1,
+          ),
+          withImages: true,
+        );
+
+        final decoratedBox = tester.widget<DecoratedBox>(
+          find.ancestor(
+            of: find.byKey(const Key('detail-dots')),
+            matching: find.byType(DecoratedBox),
+          ),
+        );
+        final decoration = decoratedBox.decoration as BoxDecoration;
+        expect(
+          decoration.color,
+          Colors.black.withValues(
+            alpha: const PanelUxPolicy().chromeScrimOpacity,
+          ),
+        );
+      });
+    });
 
     testWidgets(
       'paging sets hasPhoto on the replacement entry from the next post',

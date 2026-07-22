@@ -1,9 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Who owns attention while a panel is up. Detents are band contracts — each
-/// is defined by what must remain visible above the sheet (see
-/// `docs/ux-guidelines.md` §3); the fraction is a derived tunable owned by
-/// [PanelUxPolicy], never by this enum.
+/// is defined by what must remain visible above the sheet; the fraction is a
+/// derived tunable owned by [PanelUxPolicy], never by this enum.
 enum PanelDetent {
   /// Attention shared: the map band above the sheet stays genuinely usable.
   medium,
@@ -30,10 +29,10 @@ enum AnchorMode {
 /// Where the remembered detent applies when a new entry opens.
 enum DetentMemoryScope { global, perEntryType }
 
-/// The app-wide interaction contract for panels — the single source of truth
-/// described in `docs/ux-guidelines.md`. Cross-surface rules only: anything
-/// true of a single entry is a fact declared on that entry, not a field here.
-/// All values are constructor-settable tunables; tests inject explicit ones.
+/// The app-wide interaction contract for panels. Cross-surface rules only:
+/// anything true of a single entry is a fact declared on that entry, not a
+/// field here. All values are constructor-settable tunables; tests inject
+/// explicit ones.
 class PanelUxPolicy {
   const PanelUxPolicy({
     this.contentAspect = 1.0,
@@ -81,14 +80,13 @@ class PanelUxPolicy {
 
   final DetentMemoryScope detentMemory;
 
-  /// Fill opacity of floating chrome circles — the §6 scrim treatment, tuned
-  /// on device over photos.
+  /// Fill opacity of floating chrome circles, tuned on device over photos.
   final double chromeScrimOpacity;
 
-  /// Floor for a text post's measured medium-content-mode fraction (§3) — a
-  /// very short body still opens to a window this tall rather than
-  /// collapsing toward zero. The ceiling is the photo window's own fraction,
-  /// not a tunable: text never opens taller than a photo would.
+  /// Floor for a text post's measured medium-content-mode fraction — a very
+  /// short body still opens to a window this tall rather than collapsing
+  /// toward zero. The ceiling is the photo window's own fraction, not a
+  /// tunable: text never opens taller than a photo would.
   final double contentTextMinFraction;
 
   /// Resolves a detent to a sheet fraction — both remaining detents are flat

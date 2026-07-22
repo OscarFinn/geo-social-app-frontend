@@ -18,9 +18,8 @@ class MapScene {
 
   final List<MarkerCluster> clusters;
 
-  /// The level above the active drill (docs/ux-guidelines.md §8) — dimmed,
-  /// non-interactive context rendered beneath [clusters]. Empty outside a
-  /// drill.
+  /// The level above the active drill — dimmed, non-interactive context
+  /// rendered beneath [clusters]. Empty outside a drill.
   final List<MarkerCluster> ghostClusters;
 
   final List<FarCell> far;

@@ -67,11 +67,10 @@ class ClusterWorkerException implements Exception {
 /// [SetPointsRequest.generation] it believes the worker currently holds and
 /// only sends a new [SetPointsRequest] when a [cluster] call's
 /// `points.generation` differs from that belief — the common case (repeated
-/// queries over an unchanged point set) pays for one points send, not one
-/// per query. A crash or [dispose] forgets that belief: a freshly spawned
-/// worker has an empty heap, so the next [cluster] call must re-send points
-/// even when its generation number happens to be unchanged from before the
-/// crash.
+/// queries over an unchanged point set) pays for one points send, not one per
+/// query. A crash or [dispose] forgets that belief: a freshly spawned worker
+/// has an empty heap, so the next [cluster] call re-sends points whatever its
+/// generation number.
 class IsolateClusterWorker implements ClusterCompute {
   Isolate? _isolate;
   ReceivePort? _receivePort;
@@ -249,10 +248,9 @@ class IsolateClusterWorker implements ClusterCompute {
   void _onWorkerDeath(String reason) {
     final exception = ClusterWorkerException('cluster worker $reason');
 
-    // Covers the (rare) case of a worker dying before ever completing its
-    // handshake — without this, a spawn stuck awaiting handshake.future
-    // would hang forever instead of failing the cluster() call that
-    // triggered it.
+    // A worker can die before completing its handshake, leaving a spawn
+    // awaiting handshake.future; failing it here surfaces as a failed
+    // cluster() call rather than a hang.
     final handshake = _handshake;
     if (handshake != null && !handshake.isCompleted) {
       handshake.completeError(exception);

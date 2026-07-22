@@ -6,23 +6,21 @@ import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 
 /// Shared scaffold for panel-stack screens.
 ///
-/// Derives its own chrome (docs/ux-guidelines.md §5, "Enforcement" —
-/// centralised chrome wiring) so screens never wire X/back themselves: X
+/// Derives its own chrome centrally so screens never wire X/back themselves: X
 /// always collapses the whole stack to browse, and back (pop one level)
-/// appears only once [PanelUxPolicy.showsBack] says the current depth
-/// warrants it. Screens pass [title]/[trailing] content only; [onClose] is
-/// an escape hatch for a screen that must intercept close for its own
-/// teardown (e.g. a discard-confirmation guard) — even then, the navigation
-/// action it eventually takes should still clear the whole surface.
+/// appears only once [PanelUxPolicy.showsBack] says the current depth warrants
+/// it. Screens pass [title]/[trailing] content only; [onClose] is an escape
+/// hatch for a screen that must intercept close for its own teardown (e.g. a
+/// discard-confirmation guard) — even then, the navigation action it
+/// eventually takes should still clear the whole surface.
 ///
-/// No structural header bar (docs/ux-guidelines.md §6): content bleeds flush
-/// to the sheet edges in a single [CustomScrollView] driven by
-/// [scrollController] (the DSS controller threaded in via the panel entry),
-/// and chrome floats over it as a separate layer — back/close are scrim
-/// circles, not a pinned bar. [title], when given, is content: it is
-/// prepended as the first sliver with top padding that clears the floating
-/// chrome row, and scrolls away with the rest of [slivers] like any other
-/// content.
+/// No structural header bar: content bleeds flush to the sheet edges in a
+/// single [CustomScrollView] driven by [scrollController] (the DSS controller
+/// threaded in via the panel entry), and chrome floats over it as a separate
+/// layer — back/close are scrim circles, not a pinned bar. [title], when
+/// given, is content: it is prepended as the first sliver with top padding
+/// that clears the floating chrome row, and scrolls away with the rest of
+/// [slivers] like any other content.
 ///
 /// [AlwaysScrollableScrollPhysics] ensures the sheet is draggable even when
 /// content doesn't overflow — short lists and empty states can still be swiped
@@ -103,10 +101,9 @@ class PanelScaffold extends ConsumerWidget {
   }
 }
 
-/// The floating scrim-circle chrome vocabulary (docs/ux-guidelines.md §6): a
-/// translucent circle over content, standing in for the structural header
-/// bars this app doesn't use. Shared by non-scaffold panels (cluster/detail
-/// reuse it next).
+/// The floating scrim-circle chrome vocabulary: a translucent circle over
+/// content, standing in for the structural header bars this app doesn't use.
+/// Shared by non-scaffold panels (cluster/detail reuse it next).
 class PanelChromeButton extends ConsumerWidget {
   const PanelChromeButton({
     super.key,

@@ -26,14 +26,12 @@ PagingSession pagingSessionFor(PostDetailEntry entry) => (
   siblingCount: entry.siblingIds.length,
 );
 
-/// Post detail's mode for one paging session (docs/ux-guidelines.md §3):
-/// defaults to [PostDetailMode.content] per fresh session; paging within the
-/// same session (same [PagingSession]) keeps whatever the user last chose.
-/// Scoped to [PostDetailPanel] rather than living in its State because
-/// [PanelRegion] keys panels by entry identity — a paging step's
-/// `replaceTop` changes the postId, which remounts a fresh [PostDetailPanel]
-/// State every time, so only provider state (not widget State) can actually
-/// survive it.
+/// Post detail's mode for one paging session: defaults to
+/// [PostDetailMode.content] per fresh session; paging within the same session
+/// (same [PagingSession]) keeps whatever the user last chose. Held here rather
+/// than in [PostDetailPanel]'s State because [PanelRegion] keys panels by
+/// entry identity: a paging step's `replaceTop` changes the postId and
+/// remounts a fresh State, which only provider state survives.
 class PostDetailModeNotifier extends Notifier<PostDetailMode> {
   @override
   PostDetailMode build() => PostDetailMode.content;
@@ -52,7 +50,7 @@ final postDetailModeProvider = NotifierProvider.autoDispose
 /// [pagedPostsProvider] (the same state the cluster list panel loaded) and
 /// hosts a [CardStack] positioned at the entry's post; paging replaces the
 /// stack's top entry rather than pushing, so a different post is a fresh
-/// panel (see docs/ux-guidelines.md §9).
+/// panel.
 class PostDetailPanel extends ConsumerStatefulWidget {
   const PostDetailPanel({
     super.key,
@@ -168,8 +166,8 @@ class _PostDetailPanelState extends ConsumerState<PostDetailPanel> {
 
     return Stack(
       children: [
-        // No top padding on the card (docs/ux-guidelines.md §6): the photo
-        // bleeding under the floating chrome is the intended look.
+        // No top padding on the card: the photo bleeding under the floating
+        // chrome is the intended look.
         Positioned.fill(
           child: CardStack(
             posts: siblings,
@@ -206,24 +204,23 @@ class _PostDetailPanelState extends ConsumerState<PostDetailPanel> {
           Positioned(
             // Clears the comment input row pinned to the card's bottom edge;
             // tuned by eye with the rest of the chrome. Medium never shows
-            // that row (content mode has none; regular mode's clamped
-            // height keeps comments below the fold — docs/ux-guidelines.md
-            // §5), so the dots can sit closer to the edge there — both also
-            // clear the bottom safe area.
+            // that row (content mode has none; regular mode's clamped height
+            // keeps comments below the fold), so the dots can sit closer to
+            // the edge there — both also clear the bottom safe area.
             bottom:
                 (detent == PanelDetent.medium ? 12.0 : 72.0) +
                 MediaQuery.of(context).padding.bottom,
             left: 0,
             right: 0,
             // Dots may sit behind the content-detent action bar when it's
-            // revealed (docs/ux-guidelines.md §6) — both float over the card,
-            // never intercepting its gestures (paging fling, comment input).
+            // revealed — both float over the card, never intercepting its
+            // gestures (paging fling, comment input).
             child: Center(
               // The same chrome-scrim treatment PanelChromeButton gives the
               // back/close/toggle circles — without it the dots are plain
-              // white and only read against a dark-enough photo; a text
-              // post's plain theme surface behind them made them
-              // effectively invisible (defect 4).
+              // white and only read against a dark-enough photo; a text post's
+              // plain theme surface behind them made them effectively
+              // invisible.
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   color: Colors.black.withValues(

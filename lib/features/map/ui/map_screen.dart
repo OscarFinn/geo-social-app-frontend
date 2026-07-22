@@ -58,95 +58,87 @@ import '../../social/ui/user_profile_screen.dart';
 import 'package:geo_social/core/auth/guest_gate_helper.dart';
 import 'package:geo_social/core/auth/ui/guest_gate.dart';
 
-// Margin between the pin-placement ring and the shorter screen edge, so the
-// 50 m circle fills most of the view with a little breathing room.
+/// Margin between the pin-placement ring and the shorter screen edge, so the
+/// 50 m circle fills most of the view with a little breathing room.
 const _pinRingMarginPx = 24.0;
-// How long the invalid-drop "X" lingers on the map after a release outside the ring.
+
+/// How long the invalid-drop "X" lingers on the map after a release outside
+/// the ring.
 const _invalidDropFlash = Duration(milliseconds: 800);
-// Opacity step for the ghost cluster layer (docs/ux-guidelines.md §8: "dim,
-// don't hide") — dim enough to read as background context, not another
-// interactive layer. Tunable.
+
+/// Opacity step for the ghost cluster layer: dim, but not hidden — enough to
+/// read as background rather than another interactive layer. Tunable.
 const _ghostClusterOpacity = 0.35;
 
-// Breathing room around a drill's extent circle when the camera fits it, so
-// members at the very edge of the spread aren't flush against the band edge.
-// Tunable.
+/// Breathing room around a drill's extent circle when the camera fits it, so
+/// members at the edge of the spread aren't flush against the band edge.
+/// Tunable.
 const _kDrillFitPaddingFactor = 1.4;
-// Floor under the extent a drill fit frames to — the effective zoom clamp: a
-// tiny or single-post cluster (extentMetres == 0) fits as though it had this
-// spread, instead of the camera slamming to its closest possible zoom.
-// Tunable.
+
+/// Floor under the extent a drill fit frames to, acting as the effective zoom
+/// clamp: a tiny or single-post cluster (extentMetres == 0) fits as though it
+/// had this spread rather than slamming the camera to its closest zoom.
+/// Tunable.
 const _kDrillFitFloorMetres = 3.0;
 
-// How far past the visible region the viewport cull's pad extends, as a
-// fraction of the region's own span — covers how far a fling travels before
-// idle fires, so only a fling past the pad shows a momentary edge. Judged on
-// device, not pinned by any test. Tunable.
+/// How far past the visible region the viewport cull's pad extends, as a
+/// fraction of the region's own span. Covers how far a fling travels before
+/// idle fires, so only a fling past the pad shows a momentary edge. Tunable.
 const kCullPadFraction = 0.25;
 
-// How far ahead, in seconds, the motion-aware pad leads the camera during a
-// gesture (the "predict" half of predict-and-pad). Bigger = fewer edge gaps
-// on a fling, at the cost of a larger transient render set. Judged on
-// device, not pinned by any test. Tunable.
+/// How far ahead, in seconds, the motion-aware pad leads the camera during a
+/// gesture. Bigger means fewer edge gaps on a fling, at the cost of a larger
+/// transient render set. Tunable.
 const kLookaheadSeconds = 0.5;
 
-// Cap on the extrapolated lead box's area relative to the current box.
-// Zoom-out extrapolation grows the box exponentially with zoom rate, so an
-// uncapped hard pinch-out would ship a huge transient set of the current
-// (fine) bin's clusters right before the bin switch replaces them with
-// coarser ones anyway. Judged on device, not pinned by any test. Tunable.
+/// Cap on the extrapolated lead box's area relative to the current box.
+/// Zoom-out extrapolation grows the box exponentially with zoom rate, so
+/// without a cap a hard pinch-out ships a huge transient set of the current
+/// bin's clusters just before the bin switch replaces them. Tunable.
 const kMaxLeadAreaFactor = 1.0;
 
-// The velocity-smoothing window, in milliseconds, cameraVelocity differences
-// across — endpoints only, so raw per-frame jitter never reaches the pad.
-// Judged on device, not pinned by any test. Tunable.
+/// The window, in milliseconds, cameraVelocity differences across. Endpoints
+/// only, so raw per-frame jitter never reaches the pad. Tunable.
 const kVelocityWindowMs = 100;
 
-// Pan speed, in metres per second, below which a gesture's pan component is
-// treated as zero for leading purposes. A "stopped" finger still reports a
-// tiny sub-pixel pan velocity, which would otherwise send the lead box off
-// in a meaningless direction; zoom leading is unaffected by this floor.
-// Judged on device, not pinned by any test. Tunable.
+/// Pan speed, in metres per second, below which a gesture's pan component
+/// counts as zero for leading. A stopped finger still reports a tiny sub-pixel
+/// pan velocity that would send the lead box off in a meaningless direction.
+/// Zoom leading ignores this floor. Tunable.
 const kMinPanSpeedMetresPerSec = 0.5;
 
-// How far inside the last-written pad's edge, as a fraction of the pad's own
-// span, the approximated live view must stay before a re-cull fires —
-// absorbs the live-box approximation's error (it ignores bearing/tilt).
-// Judged on device, not pinned by any test. Tunable.
+/// How far inside the last-written pad's edge, as a fraction of the pad's own
+/// span, the approximated live view must stay before a re-cull fires. Absorbs
+/// the live-box approximation's error, which ignores bearing/tilt. Tunable.
 const kCullTriggerMarginFraction = 0.1;
 
 // ── Pitch / compass hold-adjust ─────────────────────────────────────────────
 // Feel tunables for the two camera hold-adjust controls (see
-// core/widgets/hold_adjust_control.dart) — Oscar will device-tune these on
-// top of the starting values below.
+// core/widgets/hold_adjust_control.dart).
 
-// Shared precision-zone table: 0-120px pull = 1x, 120-220px = 0.5x, beyond =
-// fine 0.25x. Distances are from the press point. 0-120 (not the earlier
-// 0-80) so the 1x zone comfortably covers a thumb resting just past the
-// rail (button-width rail + gap sits ~52px out) rather than tipping into
-// 0.5x almost immediately. Tunable.
+/// Shared precision-zone table: 0-120px pull = 1x, 120-220px = 0.5x, beyond =
+/// fine 0.25x, measured from the press point. The 1x zone runs to 120 so it
+/// covers a thumb resting just past the rail, which sits ~52px out. Tunable.
 const _kHoldAdjustZones = [
   HoldAdjustZone(thresholdPx: 0, multiplier: 1.0, label: '1x'),
   HoldAdjustZone(thresholdPx: 120, multiplier: 0.5, label: '0.5x'),
   HoldAdjustZone(thresholdPx: 220, multiplier: 0.25, label: 'fine'),
 ];
 
-// Pitch's full 0-60° range over ~200 logical px of drag at the 1x zone.
-// Tunable.
+/// Pitch's full 0-60° range over ~200 logical px of drag at the 1x zone.
+/// Tunable.
 const _kPitchHoldSensitivity = 60.0 / 200.0;
 
-// One full turn over ~400 logical px of drag at the 1x zone. Tunable.
+/// One full turn over ~400 logical px of drag at the 1x zone. Tunable.
 const _kBearingHoldSensitivity = 360.0 / 400.0;
 
-// Minor ribbon tick / selectionClick bump every 5° of pitch; major tick /
-// lightImpact every 20° — landing on 0/20/40/60, the same points as the
-// hard stops (by construction: 60 is a multiple of 20). Tunable.
+/// Pitch ticks every 5°, majors every 20°, landing on 0/20/40/60 — the same
+/// points as the hard stops. Tunable.
 const _kPitchMinorTickValue = 5.0;
 const _kPitchMajorTickValue = 20.0;
 
-// Minor ribbon tick / selectionClick bump every 15° of bearing; major tick /
-// lightImpact every 45° — the compass points, matching the cardinal
-// readout. Tunable.
+/// Bearing ticks every 15°, majors every 45° on the compass points, matching
+/// the cardinal readout. Tunable.
 const _kBearingMinorTickValue = 15.0;
 const _kBearingMajorTickValue = 45.0;
 
@@ -172,12 +164,11 @@ const _kCardinalPoints = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 String _cardinalLabel(double bearingDeg) =>
     _kCardinalPoints[(bearingDeg / 45).round() % 8];
 
-/// Radius in metres from [c]'s centroid to its farthest member — what a drill
-/// fits the camera to, now that the marker sits at the centroid. The farthest
-/// member is always an extreme point, hence a hull vertex, so the max
-/// centroid-to-vertex distance is exact. Falls back to [MarkerCluster.spread]
-/// (leader-to-farthest) for a hull-less cell (1–2 members), where the fit
-/// floor dominates anyway.
+/// Radius in metres from [c]'s centroid to its farthest member, which is what
+/// a drill fits the camera to. The farthest member is an extreme point and so
+/// a hull vertex, making the max centroid-to-vertex distance exact. A
+/// hull-less cell (1-2 members) falls back to [MarkerCluster.spread], where
+/// the fit floor dominates anyway.
 double _cellFitExtentMetres(MarkerCluster c) {
   if (c.hull.isEmpty) return c.spread;
   var maxMetres = 0.0;
@@ -215,11 +206,10 @@ class MapScreen extends ConsumerStatefulWidget {
   @visibleForTesting
   final void Function(MapLibreMapController controller)? onMapReadyForTest;
 
-  /// Test seam: called once with a [MapScreenTestHooks] bound to this
-  /// screen's state, alongside [onMapReadyForTest] — lets an integration
-  /// test drive a drill programmatically instead of through native-map
-  /// hit-testing, which real feature taps don't route through reliably on
-  /// the platform view. Never set in production.
+  /// Test seam: called once with a [MapScreenTestHooks] bound to this screen's
+  /// state, alongside [onMapReadyForTest], so an integration test can drive a
+  /// drill programmatically rather than through native-map hit-testing. Never
+  /// set in production.
   @visibleForTesting
   final void Function(MapScreenTestHooks hooks)? onTestHooksReady;
 
@@ -316,10 +306,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     super.dispose();
   }
 
-  // The sheet controller notifies during layout when the sheet rebuilds with
-  // a new initial size (any panel push/pop/replace does this), and provider
-  // writes are illegal mid-build — so writes triggered by size changes are
-  // deferred to end-of-frame unless the scheduler is already idle.
+  /// Defers [write] to end-of-frame unless the scheduler is already idle. The
+  /// sheet controller notifies during layout whenever a panel push/pop/replace
+  /// gives the sheet a new initial size, and provider writes are illegal
+  /// mid-build.
   void _writeOutsideBuild(VoidCallback write) {
     final phase = SchedulerBinding.instance.schedulerPhase;
     if (phase == SchedulerPhase.idle ||
@@ -349,10 +339,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     for (final d in stack.last.supportedDetents) {
       final fraction = _fractionFor(d, stack.last);
       if ((size - fraction).abs() < epsilon) {
-        // A detent change reframes — re-centre and refit the zoom for the new
-        // band, as if the entry had opened at this detent. Settling onto the
-        // current detent (a drag that returns to where it was) only re-applies
-        // insets, so a jiggle never animates the camera.
+        // A detent change re-centres and refits the zoom for the new band, as
+        // if the entry had opened at this detent. Settling back onto the
+        // current detent only re-applies insets, so a jiggle never animates
+        // the camera.
         final detentChanged = ref.read(panelDetentProvider) != d;
         _writeOutsideBuild(
           () => ref.read(panelDetentProvider.notifier).settle(d),
@@ -376,15 +366,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     );
   }
 
-  // The single source of a detent's sheet fraction (screen-derived, per
-  // §PanelUxPolicy.fractionFor) — except PostDetailEntry's medium fraction,
-  // which is per-entry AND mode-dependent: content mode keeps the dynamic
-  // window (a photo's fixed contentAspect window, or a text post's measured
-  // body), regular mode is the policy's flat mediumFraction like everything
-  // else. Every call site that used to call `policy.fractionFor` directly
-  // routes through here instead, so the sheet's snap sizes and the settle-
-  // detection loop can never disagree about what medium means for a given
-  // entry.
+  /// The single source of a detent's sheet fraction, so the sheet's snap sizes
+  /// and the settle-detection loop can't disagree about what a detent means
+  /// for a given entry. Defers to [PanelUxPolicy.fractionFor] except for a
+  /// [PostDetailEntry] at medium, whose fraction is mode-dependent: content
+  /// mode keeps the dynamic window (see [_contentFractionForEntry]), regular
+  /// mode takes the policy's flat one.
   double _fractionFor(PanelDetent d, PanelEntry? top) {
     final policy = ref.read(panelUxPolicyProvider);
     if (d == PanelDetent.medium && top is PostDetailEntry) {
@@ -401,13 +388,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     return policy.fractionFor(d);
   }
 
-  // A photo keeps the existing width-derived window. A text post is sized to
-  // its own measured body height (attribution row + padding included),
-  // clamped between the policy's text floor and the photo window's own
-  // fraction — never taller than a photo would open. Falls back to the floor
-  // when the post body hasn't loaded yet (pagedPostsProvider not resolved to
-  // this postId): a real height can't be measured yet, and the floor is the
-  // smallest legitimate answer.
+  /// The content-mode sheet fraction for [entry]. A photo takes the
+  /// width-derived window; a text post takes its measured body height
+  /// (attribution row and padding included), clamped between the policy's text
+  /// floor and that photo window, so it never opens taller than a photo would.
+  /// Returns the floor while the post body is still unresolved and no height
+  /// can be measured.
   double _contentFractionForEntry(
     PostDetailEntry entry, {
     required PanelUxPolicy policy,
@@ -465,15 +451,13 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       snapSizes: snapSizes,
       builder: (context, scrollController) => LayoutBuilder(
         builder: (context, constraints) {
-          // Below its smallest supported detent the sheet is mid-dismissal:
-          // content holds that detent's layout and gets clipped instead of
-          // being asked to shrink further, so fixed-height rows (comment
-          // input, load-more footer) can never overflow during collapse.
-          // At/above the floor this is a no-op (constraints.maxHeight >=
-          // floorPx). The floor is the entry's own smallest detent, not a
-          // global constant — post detail's content detent is smaller than
-          // medium, and forcing it up to medium's height would clip the
-          // photo's own floating chrome out of view.
+          // Below its smallest supported detent the sheet is mid-dismissal, so
+          // content holds that detent's layout and clips rather than shrinking
+          // further, keeping fixed-height rows (comment input, load-more
+          // footer) from overflowing during collapse. A no-op at or above the
+          // floor. The floor is the entry's own smallest detent, not a global
+          // one, since forcing post detail's content detent up to medium would
+          // clip the photo's floating chrome.
           final floorPx = fractionOf(top.supportedDetents.first) * screenHeight;
           final height = max(constraints.maxHeight, floorPx);
           return ClipRect(
@@ -510,12 +494,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     );
   }
 
-  /// Jumps the top panel entry to its medium detent (the interactive
-  /// counterpart is [_animateAndSettle]). The harness settles inside
-  /// `tester.runAsync`, where Flutter frames aren't pumped, so an awaited
-  /// Ticker-driven `animateTo` would never advance and would hang the run — a
-  /// `jumpTo` is instant and needs no frame pump. The camera reframe is native
-  /// (maplibre), so it runs regardless.
+  /// Jumps the top panel entry to its medium detent; [_animateAndSettle] is
+  /// the interactive counterpart. Jumps rather than animates because callers
+  /// run inside `tester.runAsync`, where frames aren't pumped and an awaited
+  /// Ticker-driven `animateTo` would never advance. The camera reframe is
+  /// native, so it runs either way.
   Future<void> _settleTopToMedium() async {
     final stack = ref.read(panelStackProvider);
     if (stack.isEmpty) return;
@@ -598,14 +581,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     }
   }
 
-  /// Captures the ghost level (docs/ux-guidelines.md §8) and pushes [entry]
-  /// as one unit. Repeats [PanelStackNotifier.push]'s re-push guard up front:
-  /// a subdivision cluster often carries the drilled seed's own id (the
-  /// greedy pass seeds by rank), so re-tapping it would no-op the push while
-  /// a bare capture still landed — a ghost level with no owning
-  /// [ClusterEntry], which the count-based shrink can never reconcile.
-  /// Capture stays before the push — see [DrillGhostsNotifier] for why it
-  /// can't be reactive.
+  /// Captures the ghost level and pushes [entry] as one unit, capture first —
+  /// see [DrillGhostsNotifier] for why the capture can't be reactive. Repeats
+  /// [PanelStackNotifier.push]'s re-push guard up front: a subdivision cluster
+  /// often carries the drilled seed's own id, so re-tapping it would no-op the
+  /// push while the capture still landed, leaving a ghost level with no owning
+  /// [ClusterEntry] that the count-based shrink can't reconcile.
   void _pushDrillEntry(ClusterEntry entry) {
     final stack = ref.read(panelStackProvider);
     if (stack.isNotEmpty && stack.last == entry) return;
@@ -615,16 +596,13 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     ref.read(panelStackProvider.notifier).push(entry);
   }
 
-  /// Ghost-tap drill-root transfer (docs/ux-guidelines.md §4, §8 open
-  /// question 3 resolved): retargets the ghost stack, then swaps the panel
-  /// stack's drill root, mirroring [_pushDrillEntry]'s capture-then-mutate
-  /// order as one unit. Repeats [PanelStackNotifier.replaceDrillRoot]'s
-  /// decline guard up front for the same reason [_pushDrillEntry] repeats
-  /// push's: if the replacement declined after the retarget already ran, the
-  /// exclusion would desync from the actual root. Pans the camera to the new
-  /// root exactly as a fresh drill push does — replaceDrillRoot doesn't
-  /// change stack length, so the length-keyed focus listener in [build]
-  /// never fires for it.
+  /// Ghost-tap drill-root transfer: retargets the ghost stack, then swaps the
+  /// panel stack's drill root, in [_pushDrillEntry]'s capture-then-mutate
+  /// order. Repeats [PanelStackNotifier.replaceDrillRoot]'s decline guard up
+  /// front, since a replacement declining after the retarget ran would desync
+  /// the exclusion from the actual root. Pans the camera itself:
+  /// replaceDrillRoot leaves stack length unchanged, so [build]'s length-keyed
+  /// focus listener never fires for it.
   void _transferDrillRoot(ClusterEntry entry) {
     final stack = ref.read(panelStackProvider);
     final rootIndex = stack.lastIndexWhere((e) => e is ClusterEntry);
@@ -640,11 +618,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         );
   }
 
-  // A tap on bare map; the director's tap policy decides what it means.
-  // Compose overrides it (→ return to pin placement); a free/anchored surface
-  // at a detent where map gestures aren't live treats the tap as a yield bid
-  // (docs/ux-guidelines.md §4); a drilled cluster on top drills out one level;
-  // everywhere else the policy is the default no-op, so this changes nothing.
+  /// A tap on bare map, routed through the director's tap policy: compose
+  /// returns to pin placement, a surface whose gestures aren't live at this
+  /// detent treats it as a yield bid, a drilled cluster drills out one level,
+  /// and everything else is a no-op.
   void _onMapTap(Point<double> point, LatLng coords) {
     switch (ref.read(mapDirectorProvider).tapPolicy.onEmptyMap) {
       case EmptyMapTap.adjustPin:
@@ -658,11 +635,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     }
   }
 
-  // Yielding law: a bare-map tap on a surface whose gestures aren't live at
-  // this detent steps the sheet down to the policy's landing detent and
-  // hands the map back, instead of being ignored. Re-derives the top entry
-  // and detent rather than trusting the tap policy snapshot, since the tap
-  // handler can fire after a stack/detent change invalidates it.
+  /// Steps the sheet down to the policy's landing detent and hands the map
+  /// back, rather than ignoring the tap. Re-derives the top entry and detent
+  /// instead of trusting the tap policy snapshot, since the handler can fire
+  /// after a stack or detent change invalidates it.
   Future<void> _onMapTapYield() async {
     final stack = ref.read(panelStackProvider);
     if (stack.isEmpty) return;
@@ -671,25 +647,22 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final detent = ref.read(panelDetentProvider);
     final rawTarget = policy.mapTapYield(top.anchorMode, detent);
     if (rawTarget == null) return;
-    // The policy's yield target is a cross-surface constant (medium) that a
-    // narrow-detent entry may not support — post detail has no medium, so
-    // this lands on the nearest supported detent below it instead (content).
+    // The policy's yield target is a cross-surface constant a narrow-detent
+    // entry may not support, so it clamps to the nearest supported detent
+    // below.
     final target = policy.clampDetent(rawTarget, top.supportedDetents);
 
     await _animateAndSettle(target, top);
   }
 
-  // Shared by every path that moves the sheet to a specific detent
-  // programmatically (yield, push, paging-at-content, a detent request):
-  // awaits the sheet's own animation before flipping panelDetentProvider,
-  // rather than settling immediately alongside starting it. PostCard reads
-  // panelDetentProvider to decide which of two structurally different
-  // ListViews to render (_buildFull vs _buildContent) — settling immediately
-  // swaps that structure out from under the sheet's controller mid-animation
-  // and stalls DraggableScrollableController.animateTo entirely (observed:
-  // zero ticks). Waiting for the animation to finish first means nothing
-  // touches the content scrollable until the sheet has already stopped
-  // moving.
+  /// Moves the sheet to [target] for every programmatic path (yield, push,
+  /// paging-at-content, a detent request), awaiting the sheet's own animation
+  /// before flipping panelDetentProvider.
+  ///
+  /// The order matters: PostCard reads panelDetentProvider to choose between
+  /// two structurally different ListViews, and settling first swaps that
+  /// structure out from under the sheet's controller mid-animation, stalling
+  /// `DraggableScrollableController.animateTo`.
   Future<void> _animateAndSettle(PanelDetent target, PanelEntry top) async {
     final fraction = _fractionFor(target, top);
     if (_sheetController.isAttached) {
@@ -704,11 +677,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _reframeToFocal(fraction);
   }
 
-  // Shared by the yield path and the focal-change listener: reapplies panel
-  // insets for the given band, then re-centres on the director's current
-  // focal point (if any) so the camera stays framed after the band changes.
-  // An extent-bearing focal (a cluster drill) also fits the zoom to its
-  // spread instead of only panning — see [_drillFitZoom].
+  /// Reapplies panel insets for the given band, then re-centres on the
+  /// director's focal point so the camera stays framed after the band changes.
+  /// A focal carrying an extent (a cluster drill) also fits the zoom to its
+  /// spread — see [_drillFitZoom].
   void _reframeToFocal(double fraction) {
     _applyPanelInsets(fraction);
     final director = ref.read(mapDirectorProvider);
@@ -728,15 +700,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     );
   }
 
-  // The zoom at which a circle of [extentMetres] radius around [latDeg],
-  // padded by [_kDrillFitPaddingFactor], fills the smaller dimension of the
-  // visible band above the panel (at [bottomFraction]) — so a drilled
-  // cluster's whole spread lands on-screen instead of rendering inside its
-  // parent's old, tighter footprint. Reuses [zoomForPixelRadius], the same
-  // metres-to-zoom framing math already calibrated for the pin-placement
-  // ring, rather than the cluster-bin model's own (differently calibrated)
-  // metresPerPixel — both convert ground distance to zoom, but only this one
-  // has been validated against a real on-screen framing target.
+  /// The zoom at which a circle of [extentMetres] radius around [latDeg],
+  /// padded by [_kDrillFitPaddingFactor], fills the smaller dimension of the
+  /// band left visible above the panel at [bottomFraction], putting a drilled
+  /// cluster's whole spread on screen. Frames via [zoomForPixelRadius],
+  /// calibrated against the pin-placement ring, rather than the cluster-bin
+  /// model's separately calibrated metresPerPixel.
   double _drillFitZoom(
     double extentMetres,
     double latDeg,
@@ -795,11 +764,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       );
 
       await c.addGeoJsonSource(kGhostClusterHullSource, empty);
-      // Ghost hull layers first, then the ghost circle, then the live hull
-      // layers, then the live circle — the whole ghost stratum stays beneath
-      // the whole live stratum (style paint order == call order). Dimmed like
-      // the ghost circle: interactive fill (a tap transfers the drill root),
-      // flat neutral outline — ghosts carry no `hl`, so no highlight match.
+      // Style paint order follows call order, so adding both ghost layers
+      // before both live ones keeps the whole ghost stratum underneath. The
+      // fill is interactive (a tap transfers the drill root); the outline is
+      // flat neutral, since ghosts carry no `hl` to match a highlight on.
       await c.addFillLayer(
         kGhostClusterHullSource,
         kGhostClusterHullLayer,
@@ -813,13 +781,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       );
 
       await c.addGeoJsonSource(kGhostClustersSource, empty);
-      // Added before the live clusters layer so it paints underneath — the
-      // scoped-out context a drill leaves visible. Interactive (a tap
-      // transfers the drill root, docs/ux-guidelines.md §4/§8), but the live
-      // kClustersLayer is added after this one and so sits on top in style
-      // order: the plugin resolves a tap to a single (topmost) interactive
-      // layer per point, so an overlapping tap always resolves to the live
-      // layer, never both.
+      // The scoped-out context a drill leaves visible, painting under the live
+      // clusters layer. Interactive — a tap transfers the drill root — but the
+      // plugin resolves a tap to the single topmost interactive layer, so an
+      // overlapping tap reaches the live layer only.
       await c.addCircleLayer(
         kGhostClustersSource,
         kGhostClustersLayer,
@@ -839,10 +804,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       );
 
       await c.addGeoJsonSource(kClusterHullSource, empty);
-      // Added before the live clusters layer (same insert-before-via-
-      // call-order convention as kFarLayer/kGhostClustersLayer above), so
-      // both hull layers paint below kClustersLayer — the marker itself
-      // sits on top of its own hull fill, not the other way round.
+      // Added before kClustersLayer so both hull layers paint below it, with
+      // each marker on top of its own hull fill.
       await c.addFillLayer(
         kClusterHullSource,
         kClusterHullLayer,
@@ -983,16 +946,14 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   // ── Camera ─────────────────────────────────────────────────────────────────
 
-  /// Evaluates a camera pose against [clusterBinProvider] — called from both
-  /// [_onCameraMove] (mid-gesture, so a bin crossing swaps the display the
-  /// moment it happens) and [_onCameraIdle] (the settle-confirm), so a
-  /// parameter other than zoom/latDeg — `viewportRatio` especially, once a
-  /// compact view feeds a smaller one — can only ever change in one place.
-  /// The notifier's own hysteresis decides whether this actually crosses a
-  /// bin boundary, so calling it on every gesture frame doesn't thrash.
+  /// Evaluates a camera pose against [clusterBinProvider]. Called from both
+  /// [_onCameraMove], so a bin crossing swaps the display mid-gesture, and
+  /// [_onCameraIdle] to confirm the settle, keeping every parameter besides
+  /// zoom/latDeg in one place. The notifier's hysteresis decides whether a
+  /// boundary is actually crossed, so a per-frame call doesn't thrash.
   ///
-  /// viewportRatio is always 1.0 this pass — no compact/drill-in view feeds
-  /// a smaller window yet; see the map context.md Todo.
+  /// viewportRatio stays 1.0 until a compact/drill-in view feeds a smaller
+  /// window.
   void _evaluateClusterBin({required double zoom, required double latDeg}) {
     ref
         .read(clusterBinProvider.notifier)
@@ -1018,7 +979,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       viewportHeightPx: MediaQuery.of(context).size.height,
     );
     _evaluateClusterBin(zoom: zoom, latDeg: latDeg);
-    // The settle-confirm: resumes the ladder drain the gesture paused (see
+    // Resumes the ladder drain the gesture paused (see
     // ClustersNotifier.markCameraBusy).
     ref.read(clustersProvider.notifier).markCameraIdle();
 
@@ -1037,24 +998,21 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     ref.read(cameraViewportProvider.notifier).update(padded);
   }
 
-  /// Fires on every frame of a camera gesture (push from native, no
-  /// request/response await) — records a sample and, only when the
-  /// approximated live view is about to outrun the pad we last wrote,
-  /// triggers a re-cull that leads the pad ahead of travel. The hot path
-  /// otherwise never round-trips to the platform.
+  /// Fires on every frame of a camera gesture, pushed from native with no
+  /// await. Records a sample and, only when the approximated live view is
+  /// about to outrun the last-written pad, triggers a re-cull that leads the
+  /// pad ahead of travel. The hot path otherwise never round-trips to the
+  /// platform.
   void _onCameraMove(CameraPosition position) {
     if (_controller == null || !_styleLoaded) return;
-    // The compass needle and pitch glyph are always on screen (unlike the
-    // debug HUD text, which only needs to be right once settled), so both
-    // track live mid-gesture — including during a hold-drag's own
-    // moveCamera writes, which fire this same callback — rather than
-    // waiting for camera idle.
+    // The compass needle and pitch glyph are always on screen, so they track
+    // live mid-gesture rather than waiting for camera idle — including during
+    // a hold-drag's own moveCamera writes, which fire this callback.
     _bearingNotifier.value = position.bearing;
     _pitchNotifier.value = position.tilt;
     // Pauses the ladder drain for the gesture's duration (see
-    // ClustersNotifier.markCameraBusy) — placed above the early returns
-    // below so a crossing swaps the display even before the first real
-    // _onCameraIdle has ever fired.
+    // ClustersNotifier.markCameraBusy). Above the early returns below, so a
+    // crossing swaps the display even before the first _onCameraIdle.
     ref.read(clustersProvider.notifier).markCameraBusy();
     _evaluateClusterBin(zoom: position.zoom, latDeg: position.target.latitude);
 
@@ -1077,9 +1035,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       position.target.latitude + rawMotion.panLatPerSec,
       position.target.longitude + rawMotion.panLngPerSec,
     );
-    // A "stopped" finger still reports sub-pixel pan noise; below the floor
-    // that noise is discarded rather than leading the pad in a spurious
-    // direction. Zoom rate is never floored — a pinch is the heavy case.
+    // A stopped finger still reports sub-pixel pan noise, discarded below the
+    // floor rather than leading the pad in a spurious direction. Zoom rate is
+    // never floored.
     final motion = panSpeedMetresPerSec < kMinPanSpeedMetresPerSec
         ? (
             panLatPerSec: 0.0,
@@ -1113,9 +1071,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     }
   }
 
-  /// The actual re-cull: fetches the accurate box, then writes a pad that
-  /// unions it with where [motion] says the camera is heading — the one
-  /// round trip the demand-driven gate exists to keep infrequent.
+  /// Fetches the accurate box, then writes a pad unioning it with where
+  /// [motion] says the camera is heading. The one platform round trip the
+  /// demand-driven gate exists to keep infrequent.
   Future<void> _recullForMotion(CameraMotion motion) async {
     if (_recullInFlight || _controller == null) return;
     _recullInFlight = true;
@@ -1156,9 +1114,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     );
   }
 
-  /// Tap-reset for the pitch control — tilt only, bearing untouched. Split
-  /// from the old combined `_resetTilt` now that compass/pitch are separate
-  /// controls (see the hold-adjust column below).
+  /// Tap-reset for the pitch control — tilt only, bearing untouched.
   void _resetPitch() => _controller?.animateCamera(CameraUpdate.tiltTo(0));
 
   /// Tap-reset for the compass control — bearing only, tilt untouched.
@@ -1279,10 +1235,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     });
   }
 
-  // Dropped coordinate, computed from the camera state placement itself set
-  // (anchor/zoom/bearing) rather than the plugin's screen→ground projection —
-  // that call takes device pixels on Android but logical pixels on iOS, so it
-  // can't be trusted here. Result is clamped to the 50 m radius in metres.
+  /// The dropped coordinate, clamped to the 50 m radius in metres. Derived
+  /// from the camera state placement itself set (anchor/zoom/bearing) rather
+  /// than the plugin's screen→ground projection, whose pixel units differ
+  /// between Android and iOS.
   ({double lat, double lng}) _pinLatLng() {
     final ground = latLngForScreenOffset(
       offset: _pinOffset.value,
@@ -1465,8 +1421,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   // Cancel / discard: clear provider state and close the whole surface. Used
   // both by the pre-compose cancel button (stack empty, a no-op collapse) and
-  // by compose's discard (X always clears the whole stack — docs/ux-guidelines
-  // §5 — so an edit-draft discard lands on browse, not back on Drafts).
+  // by compose's discard (X always clears the whole stack, so an edit-draft
+  // discard lands on browse, not back on Drafts).
   void _cancelCreate() {
     ref.read(createPostProvider.notifier).cancel();
     ref.read(panelStackProvider.notifier).collapse();
@@ -1483,18 +1439,16 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       ref.read(panelStackProvider.notifier).push(const ProfileEntry());
   }
 
-  // Camera focal point for the entry revealed on top of the stack — shared by
-  // the push and pop branches of the panel-stack listener so the mapping
-  // can't drift between the two. [preservePrimaryId] carries the outgoing
-  // focus's primaryId through into a revealed ClusterEntry rather than
-  // clearing it — set only on a pop (the push branch below always leaves it
-  // false), and only actually preserves anything when the entry popped off
-  // was a PostDetailEntry, since that's the only thing that ever sets
-  // primaryId. [mapFocusProvider]'s primaryId is already kept correctly
-  // in sync with whichever sibling is on screen during paging (see
-  // PostDetailPanel._onCardChanged) — reading it live here rather than
-  // tracking a duplicate field means a pop always preserves whichever post
-  // was actually last viewed, paging included.
+  /// Sets the camera focal point for the entry revealed on top of the stack,
+  /// shared by the panel-stack listener's push and pop branches so the mapping
+  /// can't drift between them.
+  ///
+  /// [preservePrimaryId] carries the outgoing focus's primaryId into a
+  /// revealed [ClusterEntry] instead of clearing it. Only pops set it, and it
+  /// only preserves anything when a [PostDetailEntry] was popped, the sole
+  /// setter of primaryId. It reads [mapFocusProvider] live rather than
+  /// tracking a duplicate field, so a pop preserves whichever sibling paging
+  /// last left on screen (see PostDetailPanel._onCardChanged).
   void _applyRevealedFocus(PanelEntry entry, {bool preservePrimaryId = false}) {
     switch (entry) {
       case ClusterEntry(
@@ -1669,12 +1623,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       }
     });
 
-    // Camera choreography (docs/ux-guidelines.md §7): a push applies the new
-    // top's focal point; a pop re-applies the *revealed* entry's focal point
-    // (drilling out must land back where that level was looking) and popping
-    // to empty clears focus entirely. Only push settles the sheet to the
-    // entry's own detent — a pop reveals an entry that's already showing at
-    // whatever detent it was left at.
+    // Camera choreography: a push applies the new top's focal point; a pop
+    // re-applies the *revealed* entry's focal point (drilling out must land
+    // back where that level was looking) and popping to empty clears focus
+    // entirely. Only push settles the sheet to the entry's own detent — a pop
+    // reveals an entry that's already showing at whatever detent it was left
+    // at.
     ref.listen(panelStackProvider.select((s) => s.length), (prev, curr) {
       final prevLength = prev ?? 0;
       if (curr == prevLength) return;
@@ -1705,16 +1659,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       _animateAndSettle(target, top);
     });
 
-    // Paging within post detail (replaceTop) doesn't change stack length, so
-    // the push-settle listener above never fires for it — but a sibling can
-    // need a different medium fraction (photo vs text content-mode window,
-    // or a longer body), so the sheet must re-animate when settled there.
-    // Deferred a frame: CardStack keys PostCard by post id, so paging mounts
-    // a fresh card (and a fresh content scrollable) on the very next
-    // rebuild — starting the sheet's animation before that rebuild lands
-    // hits the same stalled-ticker issue _animateAndSettle works around for
-    // the settle path (see its doc comment), just triggered by CardStack's
-    // own rebuild instead of a panelDetentProvider write.
+    // Paging within post detail (replaceTop) leaves stack length unchanged, so
+    // the push-settle listener above never fires for it, yet a sibling can
+    // need a different medium fraction. Deferred a frame because CardStack
+    // keys PostCard by post id: paging mounts a fresh card and scrollable on
+    // the next rebuild, and animating before that lands stalls the sheet's
+    // ticker the same way [_animateAndSettle] guards against.
     ref.listen(panelStackProvider.select((s) => s.isEmpty ? null : s.last), (
       prev,
       curr,
@@ -1732,10 +1682,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       });
     });
 
-    // A panel surface's bid to move the sheet to a specific detent (defect
-    // 8: the content-detent action bar's comment count asking for room to
-    // read) — mirrors the yield path's animate mechanism, clamped to the
-    // top entry's supported detents the same way a yield target is.
+    // A panel surface's bid to move the sheet to a specific detent, e.g. the
+    // content-detent action bar asking for room to read comments. Uses the
+    // yield path's animate mechanism, clamped to the top entry's supported
+    // detents the same way a yield target is.
     ref.listen(panelDetentRequestProvider, (_, requested) {
       if (requested == null) return;
       final stack = ref.read(panelStackProvider);
@@ -2217,9 +2167,8 @@ class MapScreenTestHooks {
   final Future<void> Function() _settleToMedium;
 
   /// Seed ids of a rank spread of drillable clusters (see
-  /// [rankSpreadClusters]) — highest-ranked first. The harness drills the
-  /// first and hops the rest so one run shows shape quality degrade from clean
-  /// (top rank) to gerrymandered (low rank).
+  /// [rankSpreadClusters]), highest-ranked first, so one harness run covers
+  /// shape quality from clean at top rank to gerrymandered at low rank.
   List<String> rankSpreadSeedIds() => [
     for (final c in rankSpreadClusters(_ref.read(clustersProvider))) c.seed.id,
   ];

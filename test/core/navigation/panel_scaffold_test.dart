@@ -117,7 +117,7 @@ void main() {
       expect(titleTop, greaterThanOrEqualTo(8 + 40));
     });
 
-    // ── Chrome derivation (docs/ux-guidelines.md §5) ──────────────────────────
+    // ── Chrome derivation ──────────────────────────
 
     testWidgets('depth 1: only X shown; tapping it empties the stack', (
       tester,

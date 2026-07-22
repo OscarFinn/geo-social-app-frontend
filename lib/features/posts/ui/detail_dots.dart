@@ -16,14 +16,13 @@ const _kShrunkDotSize = 4.0;
 
 const _kDotSpacing = 6.0;
 
-/// The content detent's sibling-position readout (docs/ux-guidelines.md §6):
-/// one dot per loaded sibling, the active one emphasized, replacing the
-/// literal "x / y" counter. Past [_kWindowThreshold] siblings only a
-/// [_kWindowSize] window around the active dot renders — Instagram-style,
-/// with the window's own edges shrunk to signal "more, not shown"; a window
-/// edge that happens to be the true first or last sibling never shrinks,
-/// since there's nothing beyond it to hide. Display-only: paging is a card
-/// gesture, not a dot tap.
+/// The content detent's sibling-position readout: one dot per loaded sibling,
+/// the active one emphasized, replacing the literal "x / y" counter. Past
+/// [_kWindowThreshold] siblings only a [_kWindowSize] window around the active
+/// dot renders — Instagram-style, with the window's own edges shrunk to signal
+/// "more, not shown"; a window edge that happens to be the true first or last
+/// sibling never shrinks, since there's nothing beyond it to hide.
+/// Display-only: paging is a card gesture, not a dot tap.
 class DetailDots extends StatelessWidget {
   const DetailDots({
     super.key,

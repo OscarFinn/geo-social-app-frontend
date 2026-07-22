@@ -157,8 +157,7 @@ class _PostComposeFormState extends State<PostComposeForm> {
       // Adjust-pin returns to pin placement (create only); a draft's location
       // is locked, so it has no adjust action. PanelScaffold's back arrow is
       // reserved for stack navigation, so this rides in the trailing slot
-      // instead (core/context.md's PanelHeader-leading-slot Todo covers giving
-      // it a proper leading position later).
+      // until PanelHeader grows a leading slot of its own.
       trailing: widget.onAdjustPin == null
           ? null
           : IconButton(

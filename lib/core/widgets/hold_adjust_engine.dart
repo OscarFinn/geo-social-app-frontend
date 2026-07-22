@@ -45,10 +45,8 @@ class UnboundedRange extends HoldAdjustRange {
   const UnboundedRange();
 }
 
-/// Tunable config for one [HoldAdjustEngine] instance. Every field is a
-/// production-default-carrying constructor parameter at the call site (see
-/// `features/map/ui/map_screen.dart`), so retuning feel never touches this
-/// file or the widget.
+/// Tunable config for one [HoldAdjustEngine] instance. Production values are
+/// supplied by the call site, not defaulted here.
 class HoldAdjustConfig {
   HoldAdjustConfig({
     required this.baseSensitivity,
@@ -77,21 +75,15 @@ class HoldAdjustConfig {
 
   final HoldAdjustRange range;
 
-  /// Value interval between minor ribbon ticks — e.g. 5.0 for pitch degrees,
-  /// 15.0 for bearing degrees. Ticks are anchored to absolute multiples of
-  /// this value (0, ±minorTickValue, ±2*minorTickValue, …), not to wherever
-  /// the current hold happened to start, and each one crossed is a
-  /// `TickCrossing.minor` haptic (see [HoldAdjustEvent.tickCrossing]).
+  /// Value interval between minor ribbon ticks. Ticks sit at absolute
+  /// multiples of this value (0, ±minorTickValue, …); crossing one reports
+  /// [TickCrossing.minor].
   final double minorTickValue;
 
-  /// Value interval between major ribbon ticks (the longer-line style, a
-  /// stronger `TickCrossing.major` haptic) — e.g. 20.0 for pitch (so the
-  /// majors land on 0/20/40/60, the same points as the hard stops), 45.0 for
-  /// bearing (so the majors are the compass points). Must be an integer
-  /// multiple of [minorTickValue]: majorness is decided by integer index
-  /// math on the minor grid (`round(v / minorTickValue) % (majorTickValue /
-  /// minorTickValue) == 0`), never by floating-point modulo on the raw
-  /// value, so it stays exact regardless of float drift.
+  /// Value interval between major ribbon ticks — the longer-line style,
+  /// reporting [TickCrossing.major]. Must be an integer multiple of
+  /// [minorTickValue]; majorness is decided by integer index math on the minor
+  /// grid rather than float modulo on the value.
   final double majorTickValue;
 }
 
@@ -100,9 +92,8 @@ bool _isIntegerMultiple(double a, double b) {
   return (ratio - ratio.roundToDouble()).abs() < 1e-9;
 }
 
-/// Strongest tick crossing a single [HoldAdjustEngine.onDrag] event
-/// produced — see [HoldAdjustEvent.tickCrossing]. Ordered weakest to
-/// strongest so `crossing.index` can be compared if ever useful.
+/// Strongest tick a single [HoldAdjustEngine.onDrag] event crossed, ordered
+/// weakest to strongest.
 enum TickCrossing { none, minor, major }
 
 /// What one [HoldAdjustEngine.onDrag] event produced — read by the widget to
@@ -119,42 +110,31 @@ class HoldAdjustEvent {
   final double value;
   final HoldAdjustZone zone;
 
-  /// True the one event the active zone changed. Zone changes are shown via
-  /// the rail's zone label only — no haptic fires on this.
+  /// True on the one event the active zone changed.
   final bool zoneChanged;
 
-  /// True the one event a [ClampedRange] edge was newly hit — fire
-  /// `HapticFeedback.heavyImpact()` on this, not on every event the drag
-  /// stays pinned there. Can coincide with [tickCrossing] being
-  /// [TickCrossing.major] when a stop sits on a major tick (pitch's 60° by
-  /// construction) — the widget gives the stop's haptic precedence over the
-  /// tick's on that one event, rather than firing both.
+  /// True on the one event a [ClampedRange] edge is newly hit, staying false
+  /// while the drag remains pinned there. Can coincide with a
+  /// [TickCrossing.major] when a stop sits on a major tick.
   final bool hitHardStop;
 
-  /// The strongest tick the ribbon's needle crossed this event —
-  /// [TickCrossing.none] if it stayed within the same minor band. A single
-  /// event that jumps across several ticks still reports one crossing (the
-  /// strongest among them: a major among several minors reports major, not
-  /// minor), not a burst; crossing the same boundary again later (forward or
-  /// back) reports again.
+  /// The strongest tick the needle crossed this event, or [TickCrossing.none]
+  /// if it stayed within one minor band. An event spanning several ticks
+  /// reports a single crossing.
   final TickCrossing tickCrossing;
 }
 
-/// Pure, widget-free hold-adjust interaction. Consumes a stream of pointer
-/// positions relative to the press point (via [onDrag]) and turns them into
-/// a value, given a base sensitivity and stepped precision zones selected by
-/// horizontal pull distance. No Flutter imports beyond [Offset].
+/// Pure, widget-free hold-adjust interaction: turns pointer positions relative
+/// to the press point (via [onDrag]) into a value, given a base sensitivity
+/// and stepped precision zones selected by pull distance.
 ///
-/// Integrates per-event — `value += eventDy * baseSensitivity *
-/// zone.multiplier`, where `eventDy` is the incremental step since the last
-/// call, not the cumulative offset since press — rather than rescaling the
-/// accumulated total when the zone changes. So entering a finer zone changes
-/// the rate of *subsequent* movement only: the value never jumps on a zone
-/// boundary crossing.
+/// Integrates per-event
+/// (`value += eventDy * baseSensitivity * zone.multiplier`, over the step
+/// since the last call), so entering a finer zone changes the rate of
+/// subsequent movement only and the value never jumps on a zone boundary.
 ///
-/// One instance is scoped to a single hold gesture — construct a fresh
-/// engine on hold-engage (with the value read live from whatever it
-/// controls) and discard it on release.
+/// One instance is scoped to a single hold gesture: construct on engage with
+/// the live value of whatever it controls, discard on release.
 class HoldAdjustEngine {
   HoldAdjustEngine({required this.config, required double startValue})
     : _value = startValue,
@@ -169,27 +149,20 @@ class HoldAdjustEngine {
   HoldAdjustZone _zone;
   bool _pinnedAtMin = false;
   bool _pinnedAtMax = false;
-  // Baselined from startValue (not assumed 0) so a hold that engages
-  // mid-range doesn't cross on its first event just for sitting in whatever
-  // tick band startValue already occupies.
+  // Baselined from startValue so a hold engaging mid-range doesn't report a
+  // crossing on its first event.
   int _lastMinorIndex;
   int _lastMajorIndex;
 
   double get value => _value;
   HoldAdjustZone get zone => _zone;
 
-  /// Applies one drag event. [relativeToPress] is the pointer's current
-  /// offset from the press point, both axes pre-oriented by the caller — the
-  /// engine itself has no notion of screen edges or handedness:
-  /// - `dy` positive means the pointer has moved toward increasing value
-  ///   (e.g. negate a screen-space dy so "drag up" increases the value).
-  /// - `dx` positive means the pointer has pulled toward the precision
-  ///   direction (e.g. negate a screen-space dx for a button whose "pull
-  ///   toward the thumb's base" direction is screen-left). A non-positive
-  ///   `dx` — pulling the *other* way, which has no precision meaning —
-  ///   resolves to the base (least-precise) zone rather than also scaling
-  ///   with distance, since [_zoneFor] only matches zones at or below a
-  ///   non-negative threshold.
+  /// Applies one drag event. [relativeToPress] is the pointer's offset from
+  /// the press point with both axes pre-oriented by the caller; the engine
+  /// has no notion of screen edges or handedness:
+  /// - `dy` positive moves toward increasing value.
+  /// - `dx` positive pulls toward the precision direction. A non-positive
+  ///   `dx` resolves to the base zone.
   HoldAdjustEvent onDrag(Offset relativeToPress) {
     final eventDy = relativeToPress.dy - _lastDy;
     _lastDy = relativeToPress.dy;
@@ -214,13 +187,9 @@ class HoldAdjustEngine {
       _value = unclamped;
     }
 
-    // Two independent index trackers (not one derived from the other) —
-    // crossing a major always implies crossing a minor (majorTickValue is a
-    // multiple of minorTickValue), but the reverse direction of that
-    // derivation doesn't hold for a *downward* crossing that passes through
-    // a major without landing exactly on its aligned minor index, so major
-    // crossing is tracked independently rather than inferred from the minor
-    // index's alignment.
+    // Major crossings are tracked on their own index rather than inferred from
+    // the minor index's alignment, which misses downward crossings that pass a
+    // major without landing on its aligned minor.
     final newMinorIndex = _tickIndexFor(_value, config.minorTickValue);
     final newMajorIndex = _tickIndexFor(_value, config.majorTickValue);
     final crossedMinor = newMinorIndex != _lastMinorIndex;
@@ -252,17 +221,14 @@ HoldAdjustZone _zoneFor(List<HoldAdjustZone> zones, double perpendicularPx) {
   return selected;
 }
 
-/// Normalises an unbounded value (e.g. a bearing that has spun past a full
-/// turn, in either direction) into 0-360 for display or for a camera write
-/// that expects a plain compass bearing. Dart's `%` on doubles already
-/// floors toward the divisor's sign, so this is exact for negative inputs
-/// too (`wrapDegrees(-10) == 350`).
+/// Normalises an unbounded value into 0-360. Exact for negative inputs
+/// (`wrapDegrees(-10) == 350`), since Dart's `%` on doubles floors toward the
+/// divisor's sign.
 double wrapDegrees(double value) => value % 360;
 
-/// One ribbon tick's paint position, anchored to an absolute [value]
-/// multiple of `minorTickValue` — not to wherever the hold happened to
-/// start, so the same physical mark (e.g. pitch's 15°) always lands in the
-/// same place regardless of where the drag began.
+/// One ribbon tick's paint position, anchored to an absolute [value] multiple
+/// of `minorTickValue`, so a given mark always lands in the same place
+/// regardless of where the drag began.
 class RibbonTick {
   const RibbonTick({
     required this.value,
@@ -274,26 +240,22 @@ class RibbonTick {
   final bool isMajor;
 }
 
-/// Pure ribbon geometry for one paint frame — everything [ribbonLayoutFor]
-/// derives from an engine's live state, with no Flutter painting types.
+/// Ribbon geometry for one paint frame, as produced by [ribbonLayoutFor].
 class RibbonLayout {
   const RibbonLayout({required this.ticks, required this.endStops});
 
-  /// Ordinary ticks currently within the visible extent. For a
-  /// [ClampedRange], a tick whose value falls outside the range is omitted
-  /// rather than drawn past the bound.
+  /// Ordinary ticks within the visible extent. Under a [ClampedRange], ticks
+  /// outside the range are omitted.
   final List<RibbonTick> ticks;
 
-  /// Hard end-stop line positions currently within the visible extent —
-  /// always empty for [UnboundedRange]. 0, 1 or 2 entries for a
-  /// [ClampedRange] depending on how much of it is in view.
+  /// End-stop line positions within the visible extent: always empty for
+  /// [UnboundedRange], 0-2 entries for a [ClampedRange].
   final List<double> endStops;
 }
 
-/// Maps a value [v] to its ribbon y-position, given the ribbon's live
-/// [value] sitting at [centreY] (the fixed needle). The same formula
-/// resolves both ordinary ticks (at multiples of a tick value) and
-/// [ClampedRange] end stops (at the range's bounds) — same value, same line.
+/// Maps a value [v] to its ribbon y-position, given the ribbon's live [value]
+/// sitting at [centreY] (the fixed needle). Resolves both ordinary ticks and
+/// [ClampedRange] end stops, so equal values share a line.
 double _yForValue({
   required double v,
   required double value,
@@ -301,20 +263,16 @@ double _yForValue({
   required double centreY,
 }) => centreY + (value - v) / baseSensitivity;
 
-/// Ribbon geometry for one paint frame: minor ticks at every absolute
-/// multiple of [minorTickValue] (flagged [RibbonTick.isMajor] at every
-/// multiple of [majorTickValue] too), mapped to pixels via [baseSensitivity]
-/// around the fixed needle at [centreY] — plus, for a [ClampedRange], the
-/// [range]'s end-stop line positions and the suppression of any tick whose
-/// value falls outside it. Pure geometry; the painter consuming this decides
-/// stroke widths and colours.
+/// Builds one paint frame's geometry: minor ticks at every absolute multiple
+/// of [minorTickValue] (flagged [RibbonTick.isMajor] on multiples of
+/// [majorTickValue]), mapped to pixels via [baseSensitivity] around the fixed
+/// needle at [centreY], plus a [ClampedRange]'s end stops. Stroke widths and
+/// colours are the painter's business.
 ///
-/// Ticks are anchored to absolute value space, not to wherever the drag
-/// started — a drag beginning at pitch 13° shows the needle sitting between
-/// the fixed 10° and 15° ticks, not at some arbitrary zero. [pixelsPerTick]
-/// for the minor grid is derived (`minorTickValue / baseSensitivity`)
-/// instead of being its own knob, so tick pixel spacing is never allowed to
-/// drift out of sync with what a tick actually represents.
+/// Ticks are anchored in absolute value space, so a drag beginning at pitch
+/// 13° puts the needle between the fixed 10° and 15° ticks. Minor tick pixel
+/// spacing is derived as `minorTickValue / baseSensitivity` rather than being
+/// its own knob.
 RibbonLayout ribbonLayoutFor({
   required double value,
   required double baseSensitivity,
@@ -333,13 +291,11 @@ RibbonLayout ribbonLayoutFor({
     centreY: centreY,
   );
 
-  // Inverts yForIndex to find which k lands at a given y — solving
-  // y = centreY + (value - k*minorTickValue) / baseSensitivity for k.
+  // Inverse of yForIndex: which k lands at a given y.
   double kForY(double y) =>
       (value - (y - centreY) * baseSensitivity) / minorTickValue;
 
-  // Solves for the k at each visible edge directly rather than walking an
-  // unbounded loop; the two are sorted (not assumed ascending) since the
+  // The edge k values are min/maxed rather than assumed ascending, since the
   // sign of the mapping's slope isn't pinned by this function's contract.
   final kAtTop = kForY(0);
   final kAtBottom = kForY(extentPx);

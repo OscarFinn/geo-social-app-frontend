@@ -108,7 +108,7 @@ void main() {
       expect(find.text('profile'), findsNothing);
     });
 
-    // ── Panel identity (docs/ux-guidelines.md §9) ─────────────────────────────
+    // ── Panel identity ─────────────────────────────
     //
     // Replacing the top entry with a *different* entry of the same runtimeType
     // must be a fresh panel (new initState), never a silently-reused Element —
@@ -197,7 +197,7 @@ void main() {
     );
   });
 
-  // ── Grabber pill (docs/ux-guidelines.md §6) ───────────────────────────────
+  // ── Grabber pill ───────────────────────────────
   //
   // Chrome floats over content rather than displacing it, so the pill lives
   // in PanelRegion — the one layer every panel body passes through,

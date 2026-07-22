@@ -19,18 +19,18 @@ import '../comments_provider.dart';
 import 'package:geo_social/core/utils/time_utils.dart';
 import 'post_action_bar.dart';
 
-/// Which of medium's two layouts a post detail card shows (docs/ux-
-/// guidelines.md §3) — irrelevant at [PanelDetent.large], which always
-/// renders the one regular card with no mode of its own. Lives here (not in
-/// post_detail_panel.dart, which owns the paging-session-scoped provider for
-/// it) because [PostCard] and [CardStack] are its leaf consumers and both
-/// sit below post_detail_panel.dart in the import graph.
+/// Which of medium's two layouts a post detail card shows — irrelevant at
+/// [PanelDetent.large], which always renders the one regular card with no mode
+/// of its own. Lives here (not in post_detail_panel.dart, which owns the
+/// paging-session-scoped provider for it) because [PostCard] and [CardStack]
+/// are its leaf consumers and both sit below post_detail_panel.dart in the
+/// import graph.
 enum PostDetailMode {
   /// Pure content glance. A photo fills a fixed-aspect window with nothing
-  /// about the discussion until tapped (§6). A text post has no photo to
-  /// hide anything behind, so its measured body renders alongside its full
-  /// static info block instead — attribution, timestamp, and the
-  /// vote/comment-count row, none of it tap-revealed (§3, §6).
+  /// about the discussion until tapped. A text post has no photo to hide
+  /// anything behind, so its measured body renders alongside its full static
+  /// info block instead — attribution, timestamp, and the vote/comment-count
+  /// row, none of it tap-revealed.
   content,
 
   /// The standard card, clamped to guarantee the whole post (photo + footer,
@@ -43,19 +43,18 @@ enum PostDetailMode {
 /// auto-hiding.
 const _kContentInfoRevealTimeout = Duration(seconds: 3);
 
-/// Fixed height of the content-mode action bar's own zone — sized so it
-/// never crowds the fixed-position mode toggle above it regardless of reveal
-/// state (docs/ux-guidelines.md §6).
+/// Fixed height of the content-mode action bar's own zone — sized so it never
+/// crowds the fixed-position mode toggle above it regardless of reveal state.
 const _kContentActionBarHeight = 48.0;
 
 /// Vertical clearance reserved at the top of a card render so the floating
 /// back/close/mode-toggle chrome (drawn by post_detail_panel.dart, above the
-/// card) never sits over the post's own attribution. A photo fills this
-/// space naturally by bleeding under the chrome; any render with no photo —
-/// a text post's regular-mode header or its content-mode attribution row —
-/// reserves it explicitly. The mode toggle itself anchors here too (§6): one
-/// fixed position for every mode/post-type combination, rather than a
-/// position computed from photo height or reveal state.
+/// card) never sits over the post's own attribution. A photo fills this space
+/// naturally by bleeding under the chrome; any render with no photo — a text
+/// post's regular-mode header or its content-mode attribution row — reserves
+/// it explicitly. The mode toggle itself anchors here too: one fixed position
+/// for every mode/post-type combination, rather than a position computed from
+/// photo height or reveal state.
 const kFloatingChromeClearance = 56.0;
 
 /// Padding around a text post's content-mode render (attribution row + body
@@ -78,9 +77,10 @@ const kContentAttributionRowHeight = 24.0;
 /// Gap between the attribution row and the body below it.
 const kContentAttributionGap = 8.0;
 
-/// Fixed height of a text post's static content-mode timestamp row — fixed
-/// (rather than intrinsic) for the same reason [kContentAttributionRowHeight]
-/// is: map_screen.dart's content-fraction measurement needs an exact number.
+/// Fixed height of a text post's static content-mode timestamp row. Fixed
+/// rather than intrinsic for the same reason as
+/// [kContentAttributionRowHeight]: map_screen.dart's content-fraction
+/// measurement needs an exact number.
 const kContentTimestampRowHeight = 20.0;
 
 /// Fixed height of a text post's static content-mode upvote/downvote/
@@ -104,10 +104,9 @@ const kContentDotsBandClearance = 32.0;
 /// happens, rather than each guessing independently.
 const kContentTextFallbackStyle = TextStyle(fontSize: 16);
 
-/// Minimum height regular-medium mode guarantees the footer (header +
-/// caption + action bar) below a photo — a tall photo shrinks before this
-/// floor is crossed (docs/ux-guidelines.md §3, "regular-medium layout
-/// guarantees the whole post").
+/// Minimum height regular-medium mode guarantees the footer (header + caption
+/// + action bar) below a photo — a tall photo shrinks before this floor is
+/// crossed, so the regular-medium layout always shows the whole post.
 const kRegularMediumFooterMinHeight = 140.0;
 
 /// Minimum height regular-medium mode guarantees a photo — a long caption is
@@ -166,7 +165,7 @@ double contentTextFraction({
 /// today's full read (header, body, action bar, comments, comment input);
 /// [PanelDetent.medium] renders either the pure content glance ([mode] ==
 /// [PostDetailMode.content]) or the same full read clamped to guarantee the
-/// whole post fits ([PostDetailMode.regular]) — docs/ux-guidelines.md §3.
+/// whole post fits ([PostDetailMode.regular]).
 class PostCard extends ConsumerStatefulWidget {
   const PostCard({
     super.key,
@@ -191,11 +190,11 @@ class PostCard extends ConsumerStatefulWidget {
   final ScrollController? scrollController;
   final ScrollPhysics? physics;
 
-  /// Medium's active mode — a controlled prop (docs/ux-guidelines.md §3):
-  /// PostCard holds no mode state of its own, so a host that keeps this
-  /// value stable across paging (e.g. PostDetailPanel's paging-session
-  /// state) gets a persistent mode choice for free. The toggle reports the
-  /// flipped value via [onModeChanged] rather than mutating anything locally.
+  /// Medium's active mode — a controlled prop: PostCard holds no mode state of
+  /// its own, so a host that keeps this value stable across paging (e.g.
+  /// PostDetailPanel's paging-session state) gets a persistent mode choice for
+  /// free. The toggle reports the flipped value via [onModeChanged] rather
+  /// than mutating anything locally.
   final PostDetailMode mode;
   final ValueChanged<PostDetailMode>? onModeChanged;
 
@@ -207,10 +206,10 @@ class _PostCardState extends ConsumerState<PostCard> {
   bool _infoRevealed = false;
   Timer? _infoRevealTimer;
 
-  // Comments-visibility-driven comment input (docs/ux-guidelines.md §5):
-  // the pinned input renders only while the comments section is actually
-  // on screen inside the scrolled viewport, checked via these two render
-  // object positions rather than a detent/mode rule.
+  // Comments-visibility-driven comment input: the pinned input renders only
+  // while the comments section is actually on screen inside the scrolled
+  // viewport, checked via these two render object positions rather than a
+  // detent/mode rule.
   final _viewportKey = GlobalKey();
   final _commentsAnchorKey = GlobalKey();
   bool _commentInputVisible = false;
@@ -291,17 +290,16 @@ class _PostCardState extends ConsumerState<PostCard> {
     return _buildFull(context, ref, clamped: detent == PanelDetent.medium);
   }
 
-  // Today's full read. At large ([clamped] false) this is unchanged. At
-  // medium in regular mode ([clamped] true) the same structure renders with
-  // two guarantees layered on (docs/ux-guidelines.md §3): a photo's height is
-  // capped so the footer below it never drops under
-  // [kRegularMediumFooterMinHeight], and the body/caption is ellipsis-clamped
-  // to [kRegularMediumBodyMaxLines] so it can never crush the photo below
-  // [kRegularMediumPhotoMinHeight]. Comments still sit below the footer in
-  // the same scrollable — clamped medium's short height just means they
-  // rarely scroll into view, which is what naturally keeps the comment input
-  // (governed uniformly by comments-visibility, see [_updateCommentInputVisibility])
-  // from showing there.
+  // Today's full read. At large ([clamped] false) this is unchanged. At medium
+  // in regular mode ([clamped] true) the same structure renders with two
+  // guarantees layered on: a photo's height is capped so the footer below it
+  // never drops under [kRegularMediumFooterMinHeight], and the body/caption is
+  // ellipsis-clamped to [kRegularMediumBodyMaxLines] so it can never crush the
+  // photo below [kRegularMediumPhotoMinHeight]. Comments still sit below the
+  // footer in the same scrollable — clamped medium's short height just means
+  // they rarely scroll into view, which is what naturally keeps the comment
+  // input (governed uniformly by comments-visibility, see
+  // [_updateCommentInputVisibility]) from showing there.
   Widget _buildFull(
     BuildContext context,
     WidgetRef ref, {
@@ -345,8 +343,8 @@ class _PostCardState extends ConsumerState<PostCard> {
                   padding: EdgeInsets.zero,
                   children: [
                     if (post.image case final image?)
-                      // Flush against the top: the floating back/close
-                      // chrome overlays the photo by design (§6).
+                      // Flush against the top: the floating back/close chrome
+                      // overlays the photo by design.
                       Image(
                         image: ref.watch(postImageResolverProvider)(
                           image,
@@ -440,11 +438,11 @@ class _PostCardState extends ConsumerState<PostCard> {
                             ],
                     ),
                     // Tail clearance matching the floating input bar's own
-                    // height (docs/ux-guidelines.md §5) — the bar sits over
-                    // the list rather than beside it (see the class doc
-                    // above), so without this the list's own scroll extent
-                    // never accounts for it and the last comment can get
-                    // stuck underneath, unreachable by scrolling.
+                    // height — the bar sits over the list rather than beside
+                    // it (see the class doc above), so without this the list's
+                    // own scroll extent never accounts for it and the last
+                    // comment can get stuck underneath, unreachable by
+                    // scrolling.
                     if (_commentInputVisible)
                       SizedBox(
                         height:
@@ -456,9 +454,8 @@ class _PostCardState extends ConsumerState<PostCard> {
                 ),
               ),
               // The mode toggle only exists at medium — large's regular card
-              // has no mode of its own. Fixed position regardless of photo
-              // vs. text or mode (§6, defect: fix 5) — see
-              // kFloatingChromeClearance.
+              // has no mode of its own. Fixed position regardless of photo vs.
+              // text or mode — see kFloatingChromeClearance.
               if (clamped)
                 Positioned(
                   right: 8,
@@ -513,15 +510,13 @@ class _PostCardState extends ConsumerState<PostCard> {
     );
   }
 
-  // The content mode's whole-window glance: a photo fills it edge to edge
-  // (always cover — the per-user fit choice this used to carry died with
-  // the fit concept, docs/ux-guidelines.md §3), nothing about the discussion
-  // until tapped; a text post's body renders with its full static info block
-  // instead (docs/ux-guidelines.md §3) — there's no photo to hide anything
-  // behind, so nothing here is tap-revealed. The base layer is a
-  // single-child ListView (docs/ux-guidelines.md §6): the child is sized to
-  // exactly fill the window, so there's nothing to scroll and every drag
-  // hands off to the enclosing sheet, exactly like _buildFull's ListView.
+  // The content mode's whole-window glance: a photo fills it edge to edge,
+  // always cover, showing nothing of the discussion until tapped; a text post
+  // renders its body with the full static info block instead, with no photo to
+  // hide anything behind and so nothing tap-revealed. The base layer is a
+  // single-child ListView: the child is sized to exactly fill the window, so
+  // there's nothing to scroll and every drag hands off to the enclosing sheet,
+  // exactly like _buildFull's ListView.
   Widget _buildContent(BuildContext context, WidgetRef ref) {
     final post = widget.post;
     final hasPhoto = post.image != null;
@@ -547,7 +542,7 @@ class _PostCardState extends ConsumerState<PostCard> {
                     behavior: HitTestBehavior.opaque,
                     // Text posts show their info statically — nothing to
                     // reveal, so no tap handler and no auto-hide timer ever
-                    // starts for them (defect: fix 3).
+                    // starts for them.
                     onTap: hasPhoto ? _revealInfo : null,
                     child: ColoredBox(
                       key: const Key('content-window-background'),
@@ -579,12 +574,11 @@ class _PostCardState extends ConsumerState<PostCard> {
                 ),
               ],
             ),
-            // Siblings of the ListView, not descendants: each hit-tests on
-            // its own bounds, so tapping the toggle never also fires the
-            // reveal. Both post types get the mode toggle now — content
-            // mode is symmetric between photo and text (docs/ux-guidelines
-            // §3), unlike the old fit toggle which was photo-only. Fixed
-            // position regardless of photo vs. text (§6, defect: fix 5).
+            // Siblings of the ListView, not descendants: each hit-tests on its
+            // own bounds, so tapping the toggle never also fires the reveal.
+            // Both post types carry the mode toggle, at the same position,
+            // content mode being symmetric between photo and text
+            //.
             Positioned(
               right: 8,
               top: kFloatingChromeClearance,
@@ -625,15 +619,14 @@ class _PostCardState extends ConsumerState<PostCard> {
   }
 }
 
-/// A text post's content-mode render — the full info block, statically (§3,
-/// defect: fix 2 + fix 3): top chrome clearance, a compact attribution row
-/// (same look as list items), the body clamped to the window with a bottom
-/// fade applied only when it doesn't fit, a timestamp, a stats row, and a
-/// clear band below for the floating sibling dots
-/// ([kContentDotsBandClearance]) — nothing tap-revealed, since nothing here
-/// is hidden. map_screen.dart sizes the window to fit this exactly (see
-/// [contentTextFraction]) except when a long body is clamped to the photo
-/// window's own height ceiling.
+/// A text post's content-mode render — the full info block, statically: top
+/// chrome clearance, a compact attribution row (same look as list items), the
+/// body clamped to the window with a bottom fade applied only when it doesn't
+/// fit, a timestamp, a stats row, and a clear band below for the floating
+/// sibling dots ([kContentDotsBandClearance]) — nothing tap-revealed, since
+/// nothing here is hidden. map_screen.dart sizes the window to fit this
+/// exactly (see [contentTextFraction]) except when a long body is clamped to
+/// the photo window's own height ceiling.
 class _TextContent extends StatelessWidget {
   const _TextContent({
     required this.post,
@@ -671,8 +664,8 @@ class _TextContent extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Reserves room for the floating back/close/mode-toggle chrome above
-        // (docs/ux-guidelines.md §6) — mirrors _buildFull's text-post spacer.
+        // Reserves room for the floating back/close/mode-toggle chrome above —
+        // mirrors _buildFull's text-post spacer.
         const SizedBox(height: kFloatingChromeClearance),
         Expanded(
           child: Padding(
@@ -749,12 +742,11 @@ class _TextContent extends StatelessWidget {
   }
 }
 
-/// A text post's static content-mode stats row (docs/ux-guidelines.md §3,
-/// defect: fix 3): upvote/downvote and comment count, themed rather than the
-/// photo bar's white-on-scrim treatment — nothing here needs contrast
-/// against a photo. Reuses [castVote] and [postStatsProvider], the same
-/// mechanism [PostActionBar] and the photo content bar use, so a vote here
-/// can never diverge from either.
+/// A text post's static content-mode stats row: upvote/downvote and comment
+/// count, themed rather than the photo bar's white-on-scrim treatment —
+/// nothing here needs contrast against a photo. Reuses [castVote] and
+/// [postStatsProvider], the same mechanism [PostActionBar] and the photo
+/// content bar use, so a vote here can never diverge from either.
 class _TextStatsRow extends ConsumerWidget {
   const _TextStatsRow({required this.postId});
 
@@ -803,11 +795,11 @@ class _TextStatsRow extends ConsumerWidget {
   }
 }
 
-/// The content mode's tap-revealed action bar (docs/ux-guidelines.md §6):
-/// username tap routes through [onAuthorTap]; up/down vote and comment count
-/// use the exact same mechanism as [PostActionBar] ([castVote],
-/// [postStatsProvider]) — this bar is a different visual treatment of the
-/// same actions, not a second implementation of them.
+/// The content mode's tap-revealed action bar: username tap routes through
+/// [onAuthorTap]; up/down vote and comment count use the exact same mechanism
+/// as [PostActionBar] ([castVote], [postStatsProvider]) — this bar is a
+/// different visual treatment of the same actions, not a second implementation
+/// of them.
 class _ContentActionBar extends ConsumerWidget {
   const _ContentActionBar({
     super.key,

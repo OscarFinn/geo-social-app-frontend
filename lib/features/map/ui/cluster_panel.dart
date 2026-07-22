@@ -15,12 +15,11 @@ const _kChromeClearance = 56.0;
 /// Panel content for a drilled-into cluster: loads the member posts on mount
 /// and renders them as a [PostPanel] list. Tapping an item pushes a
 /// [PostDetailEntry] — post detail is a separate stack entry, not internal
-/// list/card state (docs/ux-guidelines.md §9).
+/// list/card state.
 ///
-/// Camera centring is wired via [mapFocusProvider] (plan §12). Pagination
-/// for clusters > [kPostsByIdsLimit] members is supported via a "Load more"
-/// footer; the full [memberIds] list is passed to the notifier and paged
-/// client-side.
+/// Camera centring is wired via [mapFocusProvider]. Pagination for clusters >
+/// [kPostsByIdsLimit] members is supported via a "Load more" footer; the full
+/// [memberIds] list is passed to the notifier and paged client-side.
 class ClusterPanel extends ConsumerStatefulWidget {
   const ClusterPanel({
     super.key,
@@ -67,9 +66,9 @@ class _ClusterPanelState extends ConsumerState<ClusterPanel> {
     });
   }
 
-  // X always collapses the whole stack (docs/ux-guidelines.md §5) — a cluster
-  // drill can sit under other entries (e.g. tapping a cluster while browsing
-  // Friends), and closing it must return to browse, not reveal what's under.
+  // X always collapses the whole stack — a cluster drill can sit under other
+  // entries (e.g. tapping a cluster while browsing Friends), and closing it
+  // must return to browse, not reveal what's under.
   void _dismiss() {
     ref.read(mapFocusProvider.notifier).clear();
     ref.read(panelStackProvider.notifier).collapse();

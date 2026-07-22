@@ -48,7 +48,7 @@ DateRangeLens _normalizedDateRange(int a, int b) =>
 
 /// Throwaway dev controls for on-map feel-testing of the filter substrate —
 /// plain Material, zero styling effort, ahead of the real carousel-of-lenses
-/// design (`core/filter/context.md`).
+/// design.
 class FilterSheet extends ConsumerWidget {
   const FilterSheet({super.key});
 

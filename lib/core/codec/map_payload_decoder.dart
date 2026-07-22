@@ -1,9 +1,9 @@
-/// Decoders for the three `/map` binary payloads (v4 full load, v5 delta,
-/// v6 stats poll). Pure and Flutter-free by design — this only touches
+/// Decoders for the three `/map` binary payloads (v4 full load, v5 delta, v6
+/// stats poll). Pure and Flutter-free by design — this only touches
 /// `dart:typed_data` and the sibling codec files, so it can be unit tested
-/// without a widget harness and reused outside the app if needed. The byte
-/// layout this implements is authoritatively documented in the backend's
-/// `docs/map_wire_format.md`; read that before changing section decoding.
+/// without a widget harness and reused outside the app if needed. The
+/// backend's encoder is authoritative for the byte layout this implements;
+/// check it before changing section decoding.
 library;
 
 import 'byte_reader.dart';

@@ -42,9 +42,9 @@ class CardStack extends StatefulWidget {
   final ScrollPhysics? physics;
 
   /// Medium's active mode, threaded straight through to [PostCard] — a
-  /// controlled prop CardStack holds no state of its own for, so paging
-  /// (which mounts a fresh [PostCard] per card id) never resets it. Owned by
-  /// whatever hosts the stack (docs/ux-guidelines.md §3 paging session).
+  /// controlled prop CardStack holds no state of its own for, so paging (which
+  /// mounts a fresh [PostCard] per card id) never resets it. Owned by whatever
+  /// hosts the stack, per paging session.
   final PostDetailMode mode;
   final ValueChanged<PostDetailMode>? onModeChanged;
 

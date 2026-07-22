@@ -1,29 +1,27 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/features/map/band_planner.dart';
 
-// Expected numbers below are computed independently (not derived from the
-// implementation) from the agreed algorithm: payloadTime = rtt - serverTime -
-// healthRttMs (floor 1); throughput += payloadBytes/payloadTime; density +=
-// payloadBytes/area — both updated by record() regardless of isFirstBand.
-// serverTime is split: record(isFirstBand: true) feeds firstBandServerTime,
-// record(isFirstBand: false) feeds laterBandServerTime, and the two never mix.
-// planNext(targetRtt, healthRttMs:, isFirstBand:) then computes: timeBudget =
-// targetRtt - healthRttMs - predicted serverTime (floor 50), where the
-// predicted serverTime is read from the matching estimator (later-band falls
-// back to firstBandServerTime only when laterBandServerTime has no sample
-// yet); byteBudget = timeBudget * throughput; nextArea = byteBudget /
-// density, growth-capped at growthCapFactor times the previous band's area
-// (a constructor-settable field, production default 2.0 — tests that assert
-// on the cap binding pass an explicit value so their hand-verified numbers
-// never depend on that default); outer =
-// sqrt(prevOuter^2 + nextArea/pi), clamped to [minOuter, maxOuter]. Until
-// density has a sample, planNext short-circuits to the cold-start default
-// instead of running the budget formula. Every test below passes
-// healthRttMs: 20 explicitly — the numbers were computed with health = 20,
-// matching what a real sweep would read from networkHealthProvider. Tests
-// that aren't about the first/later split itself keep every record/planNext
-// call in the same regime (isFirstBand: false throughout) so the arithmetic
-// matches a single shared estimator, same as before the split.
+// Expected numbers below are computed independently of the implementation,
+// from the specified algorithm:
+//
+//   payloadTime = rtt - serverTime - healthRttMs, floored at 1
+//   throughput += payloadBytes / payloadTime
+//   density    += payloadBytes / area
+//   timeBudget = targetRtt - healthRttMs - predicted serverTime, floored at 50
+//   byteBudget = timeBudget * throughput
+//   nextArea   = byteBudget / density, capped at growthCapFactor * prevArea
+//   outer      = sqrt(prevOuter^2 + nextArea/pi), clamped to min/maxOuter
+//
+// record() updates throughput and density regardless of isFirstBand, but
+// routes serverTime to firstBandServerTime or laterBandServerTime, which never
+// mix; planNext predicts from the matching estimator, later-band falling back
+// to firstBandServerTime only while it has no sample. Before density has a
+// sample, planNext returns the cold-start default instead.
+//
+// Every test passes healthRttMs: 20 explicitly, the value the numbers were
+// computed against. Tests not about the first/later split stay in one regime
+// (isFirstBand: false) so the arithmetic runs through a single estimator, and
+// tests asserting on the growth cap pass growthCapFactor explicitly.
 
 void main() {
   group('BandPlanner.record + planNext', () {

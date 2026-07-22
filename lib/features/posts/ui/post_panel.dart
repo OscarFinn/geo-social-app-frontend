@@ -5,8 +5,8 @@ import 'post_list.dart';
 
 /// A cluster's member posts as a scrollable list. Opening one is a
 /// navigational decision the caller owns — see [onTap]. Stack semantics
-/// (dismiss/back) belong to the enclosing panel's floating chrome
-/// (docs/ux-guidelines.md §6) — this widget renders content only.
+/// (dismiss/back) belong to the enclosing panel's floating chrome — this
+/// widget renders content only.
 class PostPanel extends StatefulWidget {
   const PostPanel({
     super.key,
@@ -35,9 +35,8 @@ class PostPanel extends StatefulWidget {
   /// in a sheet.
   final ScrollController? scrollController;
 
-  /// Leading space above the list (or the empty-state placeholder), so
-  /// content can clear a host's floating chrome (docs/ux-guidelines.md §6)
-  /// instead of starting flush under it.
+  /// Leading space above the list (or the empty-state placeholder), so content
+  /// can clear a host's floating chrome instead of starting flush under it.
   final double topPadding;
 
   /// Forwarded to [PostList.initialScrollPostId] — see there.

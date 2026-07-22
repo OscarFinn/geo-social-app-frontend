@@ -15,13 +15,12 @@ enum EmptyMapTap {
   adjustPin,
 
   /// A free/anchored surface at a detent where map gestures aren't live — the
-  /// yielding law (docs/ux-guidelines.md §4): the tap steps the sheet down to
+  /// yielding law: the tap steps the sheet down to
   /// [PanelUxPolicy.mapTapYield]'s target instead of being ignored.
   yieldDetent,
 
-  /// A cluster drill scene on top — a bare-map tap drills out one level
-  /// (docs/ux-guidelines.md §4: "tap outside the drilled scope → drill out
-  /// one level").
+  /// A cluster drill scene on top: a tap outside the drilled scope drills out
+  /// one level.
   drillOut,
 }
 

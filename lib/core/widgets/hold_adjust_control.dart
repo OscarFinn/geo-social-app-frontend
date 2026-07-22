@@ -5,13 +5,7 @@ import 'package:flutter/services.dart';
 
 import 'hold_adjust_engine.dart';
 
-// Production defaults for the feel/look tunables. Each is also a named
-// constructor parameter on [HoldAdjustControl], so a call site can override
-// without touching this file.
-
-/// Long-press duration before hold-adjust engages — Flutter's own
-/// [kLongPressTimeout], deliberately unchanged so the control's tap-vs-hold
-/// split feels like every other long-press in the app.
+/// Long-press duration before hold-adjust engages.
 const Duration kHoldAdjustDefaultHoldThreshold = Duration(milliseconds: 150);
 
 /// Diameter of the square button.
@@ -24,9 +18,8 @@ const double kHoldAdjustDefaultButtonCornerRadius = 8;
 /// readout/zone-label pills above and below it.
 const double kHoldAdjustDefaultRailLength = 160;
 
-/// Width of the rail's own box — pinned to the button width so the column
-/// reads as one continuous strip. The readout/zone-label pills are allowed
-/// to be wider.
+/// Width of the rail's own box, pinned to the button width so the column reads
+/// as one continuous strip. The pills may be wider.
 const double kHoldAdjustDefaultRailWidth = kHoldAdjustDefaultButtonSize;
 
 /// Gap between the button and the rail stack it anchors to.
@@ -41,13 +34,11 @@ const EdgeInsets kHoldAdjustDefaultPillPadding = EdgeInsets.symmetric(
   vertical: 4,
 );
 
-/// Haptic fired the moment a hold engages and the rail appears — physical
-/// acknowledgment of the grab. Deliberately stronger than the minor tick's
-/// selectionClick, so "you've grabbed it" reads as distinct from "you're
-/// moving past bumps".
+/// Haptic fired when a hold engages and the rail appears. Stronger than the
+/// minor tick's, so the grab reads as distinct from movement past bumps.
 const HoldAdjustHaptic kHoldAdjustDefaultEngageHaptic = HoldAdjustHaptic.light;
 
-/// Haptic fired on a minor tick crossing — see [HoldAdjustHaptic].
+/// Haptic fired on a minor tick crossing.
 const HoldAdjustHaptic kHoldAdjustDefaultMinorHaptic =
     HoldAdjustHaptic.selection;
 
@@ -58,10 +49,8 @@ const HoldAdjustHaptic kHoldAdjustDefaultMajorHaptic = HoldAdjustHaptic.light;
 const HoldAdjustHaptic kHoldAdjustDefaultHardStopHaptic =
     HoldAdjustHaptic.medium;
 
-/// The closed set of haptic strengths a rung of the tick-crossing ladder
-/// can fire — a typed vocabulary over `HapticFeedback`'s static methods, so
-/// a call site can only pick a strength platform haptics actually
-/// distinguish.
+/// The haptic strengths a hold-adjust event can fire: a closed vocabulary over
+/// the `HapticFeedback` calls the platform actually distinguishes.
 enum HoldAdjustHaptic { none, selection, light, medium, heavy }
 
 void _fireHaptic(HoldAdjustHaptic haptic) {
@@ -79,24 +68,17 @@ void _fireHaptic(HoldAdjustHaptic haptic) {
   }
 }
 
-/// Which screen edge the button sits on — orients both the precision-pull
-/// direction and which side the rail overlay opens on, so either always
-/// points toward screen centre (a pull away from centre, off the near
-/// screen edge, has no ergonomic "toward the thumb's base" meaning and the
-/// rail has nowhere to open but back across the button).
+/// Which screen edge the button sits on. Orients the precision-pull direction
+/// and the side the rail overlay opens on, both toward screen centre.
 enum HoldAdjustSide { leftEdge, rightEdge }
 
 /// A square hold-adjust button: tap resets (via [onTap]); holding past
 /// [holdThreshold] and dragging vertically opens a rail overlay and streams
 /// live values through [onValueChanged], pulling toward screen centre (see
-/// [side]) across the pinned [HoldAdjustConfig.zones] for stepped precision.
-/// See the map feature's wiring (`features/map/ui/map_screen.dart`) for the
-/// pitch/compass instances and the full interaction contract.
+/// [side]) across [HoldAdjustConfig.zones] for stepped precision.
 ///
-/// Generic and Flutter-only beyond [HoldAdjustEngine] — the future basis for
-/// filter dial widgets, not map-specific. [icon] is a plain caller-built
-/// widget; the caller owns its rotation, colour, and any other reactivity
-/// (e.g. the map's compass needle).
+/// [icon] is a plain caller-built widget; the caller owns its rotation, colour
+/// and any other reactivity.
 class HoldAdjustControl extends StatefulWidget {
   const HoldAdjustControl({
     super.key,
@@ -133,32 +115,27 @@ class HoldAdjustControl extends StatefulWidget {
   final ValueChanged<double> onValueChanged;
   final String Function(double value) valueFormatter;
 
-  /// The widest string the readout is ever expected to format to (e.g.
-  /// `'NW 315°'` for the compass, `'60°'` for pitch) — measured once per
-  /// build to give the readout pill a fixed width, so it doesn't visibly
-  /// resize as the live value's formatted length changes (`'N 0°'` vs
-  /// `'NW 315°'`). Doesn't need to be exact, just as wide as the widest real
-  /// reading; a narrower live value centres inside it. Required when
-  /// [showReadout] is true, unused otherwise.
+  /// A string at least as wide as the widest reading the readout can format
+  /// (e.g. `'NW 315°'`), measured once per build to fix the pill's width so it
+  /// doesn't resize with the live value. Narrower values centre inside it.
+  /// Required when [showReadout] is true, unused otherwise.
   final String? readoutSizingTemplate;
 
-  /// Shows the live-value readout pill above the rail while held — off by
-  /// default in production (the map itself, plus the compass/pitch glyphs,
-  /// are the feedback); a debug/dev aid. Requires [readoutSizingTemplate].
+  /// Shows the live-value readout pill above the rail while held. A dev aid,
+  /// off by default. Requires [readoutSizingTemplate].
   final bool showReadout;
 
-  /// Shows the precision-zone label pill below the rail while held — off by
-  /// default, same rationale as [showReadout].
+  /// Shows the precision-zone label pill below the rail while held. A dev aid,
+  /// off by default.
   final bool showZoneLabel;
 
   final HoldAdjustConfig config;
 
-  /// Called fresh on every hold-engage to read the live value the drag
-  /// should start from (e.g. the camera's current tilt) — never cached
-  /// across gestures.
+  /// Called on every hold-engage to read the live value the drag starts from;
+  /// the result is never cached across gestures.
   final double Function() getStartValue;
 
-  /// Which screen edge the button sits on — see [HoldAdjustSide].
+  /// Which screen edge the button sits on.
   final HoldAdjustSide side;
 
   final Duration holdThreshold;
@@ -170,21 +147,18 @@ class HoldAdjustControl extends StatefulWidget {
   final double pillGap;
   final EdgeInsets pillPadding;
 
-  /// Fires the moment the hold engages and the rail appears — physical
-  /// acknowledgment of the grab, before any drag movement.
+  /// Fires when the hold engages, before any drag movement.
   final HoldAdjustHaptic engageHaptic;
 
-  /// Fires on a [TickCrossing.minor] event — production default
-  /// [HoldAdjustHaptic.selection], the softest rung.
+  /// Fires on a [TickCrossing.minor] event.
   final HoldAdjustHaptic minorHaptic;
 
-  /// Fires on a [TickCrossing.major] event (not also [minorHaptic] — the
-  /// stronger bump replaces the softer one, a real bump isn't two bumps).
+  /// Fires on a [TickCrossing.major] event, replacing [minorHaptic] rather
+  /// than firing alongside it.
   final HoldAdjustHaptic majorHaptic;
 
   /// Fires on [HoldAdjustEvent.hitHardStop], taking precedence over
-  /// [majorHaptic] on an event where both are true (e.g. pitch's 60° stop,
-  /// which sits exactly on a major tick by construction).
+  /// [majorHaptic] when both are true on one event.
   final HoldAdjustHaptic hardStopHaptic;
 
   @override
@@ -197,14 +171,10 @@ class _HoldAdjustControlState extends State<HoldAdjustControl> {
   HoldAdjustEngine? _engine;
   HoldAdjustEvent? _lastEvent;
 
-  // Tap is owned by the button's InkWell (splash feedback on press). Two
-  // routes engage the rail — long-press (discovery: hold still until the
-  // threshold) and pan (instant: move past touch slop before the
-  // threshold, for users who already know the gesture) — and the arena
-  // resolves the either-or naturally: whichever recognizer's condition is
-  // met first wins, and a quick tap-and-release before either loses both
-  // to the InkWell's tap. See hold_adjust_control_test.dart's "either-or
-  // engagement" group.
+  // Tap stays with the button's InkWell. Two routes engage the rail:
+  // long-press (hold still past the threshold) and pan (move past touch slop
+  // before it). The arena resolves the either-or — first condition met wins,
+  // and a quick tap-and-release loses both to the InkWell.
   late final Map<Type, GestureRecognizerFactory> _gestures = {
     LongPressGestureRecognizer:
         GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
@@ -226,57 +196,45 @@ class _HoldAdjustControlState extends State<HoldAdjustControl> {
         ),
   };
 
-  // Set on pan engage, cleared on release — the pan route's own "press
-  // point" to measure subsequent movement from. The long-press route needs
-  // no equivalent: LongPressMoveUpdateDetails.offsetFromOrigin already
-  // reports cumulative-since-press natively.
+  // The pan route's press point, set on engage and cleared on release. The
+  // long-press route needs no equivalent — its
+  // LongPressMoveUpdateDetails.offsetFromOrigin is already cumulative.
   Offset? _panOrigin;
 
   void _handleLongPressStart(LongPressStartDetails details) => _handleEngage();
 
   void _handlePanStart(DragStartDetails details) {
-    // DragStartBehavior.start (the default, left unchanged) reports this
-    // position as where the recognizer *won the arena* — i.e. already past
-    // touch slop — not the original pointer-down point. Baselining the
-    // origin here, not at the down point, is deliberate: it's what makes
-    // engaging via a big first movement never count the slop distance
-    // itself as part of the emitted value delta (see the "no jump" test).
+    // Under DragStartBehavior.start this position is where the recognizer won
+    // the arena — already past touch slop — so baselining here keeps the slop
+    // distance out of the emitted value delta.
     _panOrigin = details.globalPosition;
     _handleEngage();
   }
 
-  /// Shared by both engage routes: creates the engine, seeds the rail's
-  /// first frame at rest, shows the overlay, and fires the engage haptic.
-  /// Guarded so double-engagement is impossible regardless of arena
-  /// behaviour — in practice the arena only ever lets one route win for a
-  /// given pointer, but this makes that a guarantee, not an assumption.
+  /// Shared by both engage routes: creates the engine, seeds the rail's first
+  /// frame at rest, shows the overlay and fires the engage haptic. Guarded so
+  /// double-engagement is impossible regardless of arena behaviour.
   void _handleEngage() {
     if (_engine != null) return;
     final engine = HoldAdjustEngine(
       config: widget.config,
       startValue: widget.getStartValue(),
     );
-    // Seeds the rail's first frame at rest (zero drag) rather than leaving
-    // it briefly blank until the pointer's first move event. Correct for
-    // both routes: each defines "zero" as wherever its own origin is set
-    // at this exact engage moment (the original press point for long-press,
-    // the post-slop start point for pan).
+    // Seeds the rail's first frame at rest so it isn't blank until the first
+    // move event. Each route's origin is set at this same moment, so zero drag
+    // means the same thing for both.
     final atRest = engine.onDrag(Offset.zero);
     setState(() {
       _engine = engine;
       _lastEvent = atRest;
     });
     _overlayController.show();
-    // Physical acknowledgment of the grab, before any drag movement, on
-    // either engage route.
     _fireHaptic(widget.engageHaptic);
   }
 
-  // A leftEdge button's "toward screen centre" (the ergonomic precision-pull
-  // direction) is screen-right — positive raw dx already — while a
-  // rightEdge button's is screen-left, so its raw (negative) dx is negated
-  // to match the same "positive means toward precision" contract the
-  // side-agnostic engine expects (see HoldAdjustEngine.onDrag).
+  // Toward screen centre is screen-right for a leftEdge button (raw dx is
+  // already positive) and screen-left for a rightEdge one, whose dx is negated
+  // to match the engine's "positive means toward precision".
   double _orientedPerpendicular(double rawDx) =>
       widget.side == HoldAdjustSide.leftEdge ? rawDx : -rawDx;
 
@@ -300,16 +258,13 @@ class _HoldAdjustControlState extends State<HoldAdjustControl> {
     );
   }
 
-  /// Shared by both engage routes' move callbacks — [relativeToOrigin] is
+  /// Shared by both engage routes' move callbacks. [relativeToOrigin] is
   /// already oriented (dy negated, dx side-oriented) by the caller.
   void _applyDrag(Offset relativeToOrigin) {
     final engine = _engine;
     if (engine == null) return;
     final event = engine.onDrag(relativeToOrigin);
-    // The ribbon ticks ARE the haptic bumps — but a hard stop always wins
-    // outright: pitch's 60° stop sits exactly on a major tick by
-    // construction, and a real bump isn't two bumps, so the stop's haptic
-    // suppresses the major's on that one event rather than firing both.
+    // One event fires at most one haptic, strongest wins.
     if (event.hitHardStop) {
       _fireHaptic(widget.hardStopHaptic);
     } else if (event.tickCrossing == TickCrossing.major) {
@@ -343,20 +298,17 @@ class _HoldAdjustControlState extends State<HoldAdjustControl> {
       link: _railAnchor,
       child: OverlayPortal(
         controller: _overlayController,
-        // Overlay gives a non-positioned entry tight fullscreen constraints;
-        // Align (wrapping the follower, not wrapped by it — see
-        // hold_adjust_control_test.dart's "not fullscreen" pin) absorbs
-        // that tight constraint itself while loosening it for its child, so
-        // the follower's own size — which the FollowerLayer's
-        // targetAnchor/followerAnchor maths is computed against — ends up
-        // matching the rail stack's real size rather than the screen's.
+        // Overlay gives a non-positioned entry tight fullscreen constraints.
+        // Align must wrap the follower (not the reverse) so it absorbs that
+        // tight constraint and loosens it for its child, leaving the follower
+        // sized to the rail stack rather than the screen — the size the
+        // FollowerLayer's anchor maths runs against.
         overlayChildBuilder: (context) => Align(
           child: CompositedTransformFollower(
             link: _railAnchor,
             showWhenUnlinked: false,
-            // A leftEdge button opens its rail to the right (toward screen
-            // centre); rightEdge opens it to the left, as before — the
-            // three anchor knobs all flip together.
+            // The rail opens toward screen centre: right for a leftEdge
+            // button, left for a rightEdge one.
             targetAnchor: mirrored
                 ? Alignment.centerRight
                 : Alignment.centerLeft,
@@ -419,8 +371,8 @@ class _HoldAdjustButton extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final borderRadius = BorderRadius.circular(cornerRadius);
     return Material(
-      // Engaged matches the rail's surface rather than tinting to primary —
-      // a primary-coloured glyph (the pitch icon) would vanish against it.
+      // Engaged matches the rail's surface; tinting to primary would hide a
+      // primary-coloured glyph.
       color: engaged ? scheme.surface : scheme.primaryContainer,
       shape: RoundedRectangleBorder(borderRadius: borderRadius),
       clipBehavior: Clip.antiAlias,
@@ -438,25 +390,16 @@ class _HoldAdjustButton extends StatelessWidget {
   }
 }
 
-/// The overlay's full assembly: the narrow chevron+ribbon+chevron rail (the
-/// one keyed `hold-adjust-rail`, sized exactly [width] x [length]), plus —
-/// when [showReadout]/[showZoneLabel] opt them in — the readout pill above
-/// and the zone-label pill below. Both pills are debug/dev aids, off by
-/// default; production shows the bare rail.
+/// The overlay's full assembly: the chevron+ribbon+chevron rail (keyed
+/// `hold-adjust-rail`, sized [width] x [length]), plus the readout pill above
+/// and zone-label pill below when [showReadout]/[showZoneLabel] opt them in.
 ///
-/// The outer [SizedBox] pins this whole stack's reported width to the
-/// rail's own [width], with each pill wrapped in an [OverflowBox] so it can
-/// still be wider than that (a readout like "NW 315°" doesn't fit in 40px)
-/// without feeding its width back into the stack's reported size. This is
-/// what fixes the anchoring bug: [_HoldAdjustControlState.build]'s
-/// `CompositedTransformFollower` computes `targetAnchor`/`followerAnchor`
-/// from *this widget's own reported size* — before the fix, that was a
-/// `Column`'s natural width (whichever child was widest, i.e. the pill),
-/// so two controls with differently-sized pills anchored their rails at
-/// different offsets from their buttons even with identical [width]/
-/// [railGap]. Now the reported size is always exactly [width], so the
-/// anchor point — and therefore the rail's offset from the button — is
-/// identical regardless of any pill's content.
+/// The outer [SizedBox] pins the stack's reported width to [width], and each
+/// pill sits in an [OverflowBox] so it can paint wider without feeding that
+/// width back into the reported size. Anchoring depends on it:
+/// [_HoldAdjustControlState.build]'s `CompositedTransformFollower` computes
+/// its anchors from this widget's reported size, so a pill-dependent width
+/// would offset the rail differently per control.
 class _HoldAdjustRailStack extends StatelessWidget {
   const _HoldAdjustRailStack({
     required this.event,
@@ -525,12 +468,10 @@ class _HoldAdjustRailStack extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (readoutPill != null) ...[
-            // deferToChild (not the default max) sizes this OverflowBox to
-            // its actual (finite) child instead of the incoming
-            // constraints' biggest — which, under the Align/
-            // CompositedTransformFollower chain above, has unbounded
-            // height and would otherwise report an infinite-height size
-            // here, producing a NaN alignment offset.
+            // deferToChild sizes this to its finite child rather than the
+            // incoming constraints' biggest, which is unbounded in height
+            // under the Align/follower chain above and would report an
+            // infinite size here, producing a NaN alignment offset.
             OverflowBox(
               minWidth: 0,
               maxWidth: double.infinity,
@@ -582,9 +523,8 @@ double _measureTextWidth(
   return painter.width;
 }
 
-/// A small rounded surface for the readout/zone-label text — same Material
-/// styling as the rail itself, just its own stadium shape so it always
-/// reads as a pill regardless of its content's width.
+/// A small stadium-shaped surface for the readout/zone-label text, styled to
+/// match the rail.
 class _HoldAdjustPill extends StatelessWidget {
   const _HoldAdjustPill({
     super.key,
@@ -686,12 +626,9 @@ class _HoldAdjustRail extends StatelessWidget {
   }
 }
 
-/// Draws ticks per [ribbonLayoutFor] — anchored to absolute multiples of
-/// [minorTickValue]/[majorTickValue], mapped to pixels via
-/// [baseSensitivity], suppressed beyond a [ClampedRange]'s bounds — plus,
-/// for a [ClampedRange], a full-rail end-stop line (heavier than a major
-/// tick) at each bound currently in view. An [UnboundedRange] never draws
-/// end stops.
+/// Draws the ticks [ribbonLayoutFor] returns, plus a full-rail end-stop line —
+/// heavier than a major tick — at each [ClampedRange] bound in view. An
+/// [UnboundedRange] draws no end stops.
 class _TickRibbonPainter extends CustomPainter {
   const _TickRibbonPainter({
     required this.value,

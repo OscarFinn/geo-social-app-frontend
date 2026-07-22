@@ -9,11 +9,11 @@ import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 ///
 /// The provider is the single source of truth for the stack; this widget just
 /// reflects its top. Empty stack → nothing (browse). Deliberately **no nested
-/// `Navigator`**: rendering only the top means there is no second stack to keep
-/// in sync, so back handling is a single `PopScope` → `pop()` with no
-/// dual-state ambiguity. (Per-entry state that must survive a return — e.g. a
+/// `Navigator`**: rendering only the top means there is no second stack to
+/// keep in sync, so back handling is a single `PopScope` → `pop()` with no
+/// dual-state ambiguity. Per-entry state that must survive a return — e.g. a
 /// list's scroll position — is reconstructed from providers, not preserved
-/// off-screen; see §12 of docs/panels_and_screens_plan.md.)
+/// off-screen.
 class PanelRegion extends ConsumerWidget {
   const PanelRegion({super.key, required this.builder, this.scrollController});
 
@@ -51,11 +51,11 @@ class PanelRegion extends ConsumerWidget {
       // below — it floats over whichever entry happens to be on top.
       child: Stack(
         children: [
-          // Keyed by the entry's own value (docs/ux-guidelines.md §9): entries
-          // compare equal by identity-carrying fields (ClusterEntry by seedId,
-          // UserProfileEntry by userId), so a *different* entry of the same
-          // runtimeType gets a fresh Element/State instead of silently reusing
-          // the outgoing one — the mechanism behind the stale-cluster-list bug.
+          // Keyed by the entry's own value: entries compare equal by
+          // identity-carrying fields (ClusterEntry by seedId, UserProfileEntry
+          // by userId), so a *different* entry of the same runtimeType gets a
+          // fresh Element/State instead of silently reusing the outgoing one —
+          // the mechanism behind the stale-cluster-list bug.
           KeyedSubtree(
             key: ValueKey(top),
             child: builder(context, top, scrollController),
@@ -67,9 +67,9 @@ class PanelRegion extends ConsumerWidget {
   }
 }
 
-/// Floating grip affordance at a sheet's top edge (docs/ux-guidelines.md §6)
-/// — chrome layered over whatever the panel renders, never a structural
-/// header row that would displace content.
+/// Floating grip affordance at a sheet's top edge — chrome layered over
+/// whatever the panel renders, never a structural header row that would
+/// displace content.
 class _GrabberPill extends StatelessWidget {
   const _GrabberPill();
 

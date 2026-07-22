@@ -164,10 +164,9 @@ void main() {
     });
 
     testWidgets(
-      // The OverlayPortal overlay child gets tight fullscreen constraints
-      // from the ambient Overlay for a non-positioned entry; without
-      // loosening them before they reach the rail's own SizedBox, the rail
-      // is forced to fill the screen instead of its configured dimensions.
+      // The ambient Overlay hands a non-positioned entry tight fullscreen
+      // constraints, which force the rail to fill the screen unless they are
+      // loosened before reaching its own SizedBox.
       'when held past the threshold, then the rail is exactly the '
       'configured rail size, not fullscreen',
       (tester) async {
@@ -444,14 +443,12 @@ void main() {
     );
 
     testWidgets(
-      // Regression pin: the overlay anchors by ITS OWN reported size (see
-      // _HoldAdjustRailStack's doc comment) — before the fix that size was
-      // a Column's natural width, i.e. whichever pill was widest, so a
-      // compass-like control ('NW 315°') and a pitch-like one ('60°')
-      // anchored their rails at different offsets from their buttons
-      // despite identical railWidth/railGap. This also directly verifies
-      // (by layout maths, not by feel) that the same zone thresholds mean
-      // the same pull distance on both.
+      // The overlay anchors by its own reported size (see
+      // _HoldAdjustRailStack's doc comment), so a pill-dependent width would
+      // offset a compass-like control ('NW 315°') and a pitch-like one ('60°')
+      // differently despite identical railWidth/railGap. Pinning equal offsets
+      // also pins that a given zone threshold means the same pull distance on
+      // both.
       'given two controls with very different readoutSizingTemplate '
       'widths, when both are held with showReadout on, then their rails '
       'sit at identical offsets from their buttons',
@@ -1121,7 +1118,7 @@ void main() {
 
     testWidgets(
       'when the pointer stays still until the hold threshold, then the '
-      'rail still engages via the long-press route (unchanged)',
+      'rail engages via the long-press route',
       (tester) async {
         await tester.pumpWidget(_harness(onTap: () {}, onValueChanged: (_) {}));
 

@@ -36,9 +36,9 @@ extension ClusterIndexGeometry on ClusterIndex {
 // ── Hull shape gates ─────────────────────────────────────────────────────────
 
 /// A hull vertex whose removal changes the ring's area by less than this
-/// fraction of the whole hull's area isn't a real corner — how the corner
-/// gate sees through epsilon bevels and chamfers that inflate the raw
-/// vertex count of a shape that still reads as a triangle.
+/// fraction of the whole hull's area doesn't count as a corner, so the corner
+/// gate sees through epsilon bevels and chamfers that inflate the raw vertex
+/// count of a shape still reading as a triangle.
 const double kMinHullCornerAreaFraction = 0.08;
 
 /// Minimum hull width-to-diameter ratio a hull must clear to render as a
@@ -46,14 +46,13 @@ const double kMinHullCornerAreaFraction = 0.08;
 /// (the circle marker) regardless of size.
 const double kMinHullAspect = 0.35;
 
-/// Hull diameter floor, as a fraction of the pass's `radiusMetres`, below
-/// which a shape-sound hull is too small to read at its real size and is
-/// inflated for display instead.
+/// Hull diameter floor, as a fraction of the pass's `radiusMetres`. A
+/// shape-sound hull below it is inflated for display rather than drawn at its
+/// real, unreadable size.
 const double kMinHullExtentFraction = 0.3;
 
-/// Ceiling on how far [kMinHullExtentFraction] may inflate a hull before the
-/// shape reads as magnified point-noise and the cell falls back to no hull
-/// instead.
+/// Ceiling on how far [kMinHullExtentFraction] may inflate a hull. Past it the
+/// cell falls back to no hull instead.
 const double kMaxHullInflation = 4.0;
 
 /// Traversal order and reverse-lookup for rank-seeded greedy.
@@ -113,12 +112,11 @@ RankOrder buildRankOrder(NearPointColumns points, ClusterSort sort) {
   );
 }
 
-/// Builds rank traversal order from bare id/score/timestamp columns — the
-/// typed-array entry point a clustering worker calls directly. Ids are
-/// still required for the tiebreak: within an isolate group they're a
-/// pointer-array send, not a string copy, so the comparator and id tiebreak
-/// stay byte-identical to the whole-columns path. Callers must ensure all
-/// three columns are the same length and non-empty.
+/// Builds rank traversal order from bare id/score/timestamp columns: the
+/// typed-array entry point a clustering worker calls directly. Ids are still
+/// required for the tiebreak; within an isolate group they cross as a
+/// pointer-array send rather than a string copy. Callers must ensure all three
+/// columns are the same length and non-empty.
 RankOrder buildRankOrderTyped({
   required List<String> ids,
   required Int32List scores,
@@ -153,24 +151,20 @@ RankOrder buildRankOrderTyped({
   });
 }
 
-/// Selects the greedy **site** set: walking [rankOrder] highest-ranked
-/// first, each still-unclaimed in-scope point becomes a site and claims
-/// every unclaimed in-scope point within [radiusMetres] of itself (no
-/// chained absorption) — the sweep the single-pass clusterer used to pick
-/// its seeds, kept as its own unit so the site set can be pinned
-/// byte-identical to that behaviour. Discards the sweep's provisional
-/// member grouping; only [assignToNearestSite] turns sites into cells.
+/// Selects the greedy **site** set: walking [rankOrder] highest-ranked first,
+/// each still-unclaimed in-scope point becomes a site and claims every
+/// unclaimed in-scope point within [radiusMetres] of itself (no chained
+/// absorption). The sweep's provisional member grouping is discarded; only
+/// [assignToNearestSite] turns sites into cells.
 ///
-/// Two properties fall out of this sweep and nothing else needs to build
-/// them separately: sites end up pairwise more than [radiusMetres] apart (a
-/// site claims everything within R, so no later point inside that disc can
-/// itself become a site), and every in-scope point ends up within R of some
-/// site (a point within R of no existing site would itself have become
-/// one). Coverage is what makes nearest-site assignment always defined.
+/// Two properties fall out of the sweep. Sites are pairwise more than
+/// [radiusMetres] apart, since a site claims everything within R and no later
+/// point inside that disc can seed. And every in-scope point lies within R of
+/// some site, since a point within R of none would have seeded itself — the
+/// coverage that makes nearest-site assignment always defined.
 ///
-/// [scope] narrows the sweep to a subset of point indices — out-of-scope
-/// points can neither seed nor be claimed — exactly as [greedyClusterRows]'s
-/// own [scope] does. `null` (the default) sweeps the whole set.
+/// [scope] narrows the sweep to a subset of point indices; out-of-scope points
+/// can neither seed nor be claimed. `null` sweeps the whole set.
 ///
 /// Callers must ensure [index] and [rankOrder] were built from the same
 /// point set.
@@ -182,9 +176,8 @@ Int32List selectSites({
 }) {
   return span('cluster.selectSites', () {
     final n = index.coords.length ~/ 2;
-    // Scoped: claimed starts all-true (nothing seeds/absorbs) then scope
-    // indices are opened up — so claimed keeps meaning exactly "claimed
-    // during this sweep" rather than doubling as an out-of-scope marker.
+    // When scoped, claimed starts all-true and only scope indices open up, so
+    // it never doubles as an out-of-scope marker.
     final claimed = List<bool>.filled(n, scope != null);
     if (scope != null) {
       for (final i in scope) {
@@ -209,13 +202,12 @@ Int32List selectSites({
 }
 
 /// True when [hull] keeps at least four vertices under effective-area
-/// simplification: repeatedly drop the vertex whose removal changes the
-/// ring's area least — for a convex ring exactly the triangle (prev, v,
-/// next); ties break to the lowest index for determinism — while that
-/// change stays below [areaThreshold], stopping the moment the smallest
-/// change clears the threshold (true) or the ring would drop below four
-/// (false). Self-limiting cost: an honest quad or pentagon stops after one
-/// or two scans; O(h²) worst case on tiny h.
+/// simplification: repeatedly drops the vertex whose removal changes the
+/// ring's area least — for a convex ring, the triangle (prev, v, next), ties
+/// breaking to the lowest index — while that change stays below
+/// [areaThreshold]. Stops when the smallest change clears the threshold (true)
+/// or the ring would drop below four vertices (false). O(h²) worst case, on
+/// hull vertex counts that stay small.
 bool _hasFourSignificantCorners(
   List<Point<double>> hull,
   double areaThreshold,
@@ -249,25 +241,20 @@ bool _hasFourSignificantCorners(
 /// (`1.0` unless it's sound but too small, in which case it's inflated), or
 /// `null` when [hull] fails a gate and the cell must fall back to no hull:
 ///
-/// 1. Corner gate: fewer than 4 *significant* vertices can't bound a shape
-///    distinct from a triangle read as a shard. Raw count below 4 fails
-///    immediately; otherwise [_hasFourSignificantCorners] decides, since
-///    `convexHull` only drops exactly-collinear points — a vertex epsilon
-///    off an edge, or a corner chamfered into two near-coincident
-///    vertices, passes the raw count but still draws as a triangle. The
-///    threshold base is the **original** hull area, fixed across drops,
-///    and the count is all the simplification is for: the emitted hull
-///    stays the full vertex set (insignificant vertices don't change how
-///    the shape reads), and the gates below measure the full hull too.
+/// 1. Corner gate: a hull needs 4 *significant* vertices. A raw count below
+///    4 fails immediately; otherwise [_hasFourSignificantCorners] decides,
+///    since `convexHull` drops only exactly-collinear points and a vertex
+///    epsilon off an edge still draws as a triangle. Its threshold base is
+///    the original hull area, fixed across drops. Simplification feeds the
+///    count alone — the emitted hull and the gates below use the full
+///    vertex set.
 /// 2. Aspect: `width / diameter < minHullAspect` reads as a sliver, where
-///    diameter is the farthest vertex pair (brute force — hull vertex
-///    counts are small enough that rotating calipers isn't warranted) and
-///    width is the spread of every vertex's signed perpendicular offset
-///    from the diameter line.
+///    diameter is the farthest vertex pair (found brute-force; hull vertex
+///    counts don't warrant rotating calipers) and width is the spread of
+///    every vertex's signed perpendicular offset from the diameter line.
 /// 3. Extent floor: a hull shorter than `minHullExtentFraction *
-///    radiusMetres` is inflated up to that floor rather than shown
-///    unreadably small, capped at [maxHullInflation] past which the shape
-///    is magnified point-noise rather than signal.
+///    radiusMetres` is inflated up to that floor, capped at
+///    [maxHullInflation].
 double? _hullGateScale(
   List<Point<double>> hull, {
   required double radiusMetres,
@@ -325,39 +312,33 @@ double? _hullGateScale(
   return scale <= maxHullInflation ? scale : null;
 }
 
-/// Assigns every in-scope point to its nearest [siteRows] site and emits
-/// the resulting cells — the second of [greedyClusterRows]'s two sweeps.
+/// Assigns every in-scope point to its nearest [siteRows] site and emits the
+/// resulting cells: the second of [greedyClusterRows]'s two sweeps.
 ///
-/// Builds a compact kd-tree over just the site coordinates, then for each
-/// in-scope point runs a single allocation-free [KdTree.nearest] query
-/// against it, tie-broken by the site's own rank position ([RankOrder.rank]
-/// is already a total order, so no separate id tiebreak is needed).
-/// [selectSites]'s coverage guarantee means every in-scope point has at
-/// least one site within [radiusMetres]; a query returning `-1` indicates
-/// [siteRows] and [scope] weren't built from the same sweep as this call.
+/// Builds a compact kd-tree over just the site coordinates, then runs one
+/// allocation-free [KdTree.nearest] query per in-scope point against it,
+/// tie-broken by the site's rank position ([RankOrder.rank] is a total order).
+/// [selectSites] guarantees a site within [radiusMetres] of every in-scope
+/// point, so a query returning `-1` means [siteRows] and [scope] came from a
+/// different sweep than this call.
 ///
 /// Groups points by assigned site, emitting cells in site-discovery (rank)
-/// order. Within a cell, the emitted seed is the **leader** — the member
-/// with the lowest rank, which can be a different point from the site
-/// itself when a higher-ranked point elsewhere lands in this cell by
-/// proximity — and [ClusterRows.spreads] measures leader-to-farthest-member
-/// distance (not site-to-member).
+/// order. A cell's emitted seed is its **leader**, the lowest-ranked member,
+/// which is not always the site itself; [ClusterRows.spreads] measures
+/// leader-to-farthest-member distance.
 ///
 /// Also computes each cell's convex hull and marker-label centroid. A cell
-/// with ≥ 3 non-collinear members gets its hull's true area centroid
-/// ([polygonCentroid]) regardless of whether the hull passes
-/// [_hullGateScale] below — the label sits where the mass is even when the
-/// shape itself isn't drawn. A degenerate cell (too few members, or fully
-/// collinear) has no polygon to centre on, so the centroid falls back to
-/// the plain mean of member points instead. A hull that fails a shape gate
-/// emits an empty [ClusterRows.hullOffsets] slice — the same
-/// degenerate/fallback signal a too-few-members cell already produces, so
-/// callers need no separate flag to tell the two apart.
+/// with ≥ 3 non-collinear members takes its hull's area centroid
+/// ([polygonCentroid]) whether or not the hull clears [_hullGateScale], so the
+/// label sits at the mass even when the shape isn't drawn. A degenerate cell —
+/// too few members, or fully collinear — falls back to the plain mean of
+/// member points. A hull failing a shape gate emits an empty
+/// [ClusterRows.hullOffsets] slice, the same signal a degenerate cell
+/// produces.
 ///
 /// [scope] must be the same scope [siteRows] was selected under.
-/// [minHullCornerAreaFraction], [minHullAspect], [minHullExtentFraction],
-/// and [maxHullInflation] gate and scale each cell's hull — see
-/// [_hullGateScale].
+/// [minHullCornerAreaFraction], [minHullAspect], [minHullExtentFraction] and
+/// [maxHullInflation] gate and scale each cell's hull — see [_hullGateScale].
 ClusterRows assignToNearestSite({
   required ClusterIndex index,
   required RankOrder rankOrder,
@@ -377,8 +358,8 @@ ClusterRows assignToNearestSite({
       siteCoords[2 * i + 1] = index.coords[2 * siteRows[i] + 1];
     }
     final siteTree = KdTree(siteCoords);
-    // Slot-indexed (not point-index-indexed) so it lines up with what
-    // `nearest` returns — a site tree index, i.e. a position in `siteRows`.
+    // Slot-indexed, matching what `nearest` returns: a site tree index, i.e. a
+    // position in `siteRows`.
     final siteRank = Int32List(s);
     for (var i = 0; i < s; i++) {
       siteRank[i] = rankOrder.rank[siteRows[i]];
@@ -432,10 +413,8 @@ ClusterRows assignToNearestSite({
       final hull = convexHull(memberPts);
       Point<double> centroidProj;
       if (hull.length >= 3) {
-        // The area centroid is well-defined off the hull alone whether or
-        // not the hull itself clears the shape gates below — the label
-        // stays put at the mass's centre even when the shape falls back to
-        // a circle.
+        // Taken before the shape gates, so the label stays at the mass's
+        // centre even when the hull falls back to a circle.
         centroidProj = polygonCentroid(hull);
         final scale = _hullGateScale(
           hull,
@@ -456,10 +435,9 @@ ClusterRows assignToNearestSite({
           hullScales.add(1.0);
         }
       } else {
-        // Too few members, or fully collinear — no polygon area to take a
-        // centroid of. Fall back to the plain mean of every member point
-        // (not just the hull's, which for a collinear run is only the two
-        // extreme endpoints).
+        // Too few members, or fully collinear: no polygon area to take a
+        // centroid of. The mean covers every member point, not just the hull's
+        // two endpoints.
         var sumX = 0.0, sumY = 0.0;
         for (final p in memberPts) {
           sumX += p.x;
@@ -500,25 +478,21 @@ ClusterRows assignToNearestSite({
   });
 }
 
-/// Rank-seeded greedy site selection ([selectSites]) followed by
-/// nearest-site assignment ([assignToNearestSite]) — the full two-sweep
-/// pass, emitting row indices rather than materialized [MarkerCluster]s.
-/// The split lets a clustering worker time the two sweeps separately (see
-/// `ClusterTimings.assignMs`) while this combined entry point still runs
-/// the whole pass without ever touching [NearPointColumns] (and its
-/// non-isolate-crossable `List<String>` ids beyond what [rankOrder] already
-/// captured).
+/// The full two-sweep pass: rank-seeded site selection ([selectSites]) then
+/// nearest-site assignment ([assignToNearestSite]), emitting row indices
+/// rather than materialized [MarkerCluster]s. Runs without touching
+/// [NearPointColumns], whose `List<String>` ids can't cross an isolate
+/// boundary; callers that need the sweeps timed separately (see
+/// `ClusterTimings.assignMs`) can invoke the two directly.
 ///
-/// [scope] narrows the sweep to a subset of point indices — out-of-scope
-/// points can neither seed nor be absorbed, letting one shared [index]/tree
-/// serve multiple concurrent passes (e.g. drill-in) without a per-scope
-/// rebuild. `null` (the default) sweeps the whole set, unchanged from before
-/// scoping existed.
+/// [scope] narrows the sweep to a subset of point indices; out-of-scope points
+/// can neither seed nor be absorbed, so one shared [index]/tree can serve
+/// concurrent passes (e.g. drill-in) without a per-scope rebuild. `null`
+/// sweeps the whole set.
 ///
-/// Callers must ensure [index] and [rankOrder] were built from the same
-/// point set. [minHullCornerAreaFraction], [minHullAspect],
-/// [minHullExtentFraction], and [maxHullInflation] pass straight through to
-/// [assignToNearestSite] — see its doc for what they gate.
+/// Callers must ensure [index] and [rankOrder] were built from the same point
+/// set. [minHullCornerAreaFraction], [minHullAspect], [minHullExtentFraction]
+/// and [maxHullInflation] pass through to [assignToNearestSite].
 ClusterRows greedyClusterRows({
   required ClusterIndex index,
   required RankOrder rankOrder,
@@ -551,9 +525,8 @@ ClusterRows greedyClusterRows({
 }
 
 /// Greedy pass over a pre-built [index] and [rankOrder], materialized to
-/// [MarkerCluster]s in one step — see [greedyClusterRows] for the sweep
-/// itself and [materializeClusters] for the rebuild. Kept as the direct
-/// entry point so every existing caller/test needs no split-awareness.
+/// [MarkerCluster]s in one step — see [greedyClusterRows] for the sweep and
+/// [materializeClusters] for the rebuild.
 ///
 /// Callers must ensure [points] is non-empty and consistent with [index].
 List<MarkerCluster> greedyCluster({
@@ -579,8 +552,8 @@ List<MarkerCluster> greedyCluster({
 /// Points are projected into local metres about ([centerLat], [centerLng]),
 /// indexed in a [KdTree], then walked in rank order: each still-unclaimed post
 /// **seeds** a cluster and claims every unclaimed point within [radiusMetres]
-/// of *itself* (no chained absorption). A contested point is claimed by the
-/// first seed to reach it — which, because we walk highest-rank-first, is the
+/// of *itself* (no chained absorption). A contested point goes to the first
+/// seed to reach it, which under highest-rank-first traversal is the
 /// highest-ranked seed in range. A post that absorbs no neighbours becomes a
 /// standalone marker (`count == 1`).
 ///

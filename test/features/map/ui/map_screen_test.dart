@@ -230,7 +230,7 @@ ProviderContainer _containerWithLocation(
 }
 
 /// Post detail's content detent derives its fraction from the screen width
-/// (docs/ux-guidelines.md §3), so any test that pushes a [PostDetailEntry]
+///, so any test that pushes a [PostDetailEntry]
 /// onto a real [MapScreen] needs a portrait-shaped surface — the default
 /// flutter_test surface is landscape-shaped (800x600), which would make the
 /// content fraction the *largest* of the four and violate
@@ -426,11 +426,9 @@ void main() {
       );
 
       testWidgets(
-        // The reset split (map_screen.dart _resetPitch/_resetCompass, was
-        // one combined _resetTilt) each independently animateCamera through
-        // a null-safe controller — this pins that the split still no-ops
-        // safely with no controller attached, same as the old combined
-        // method did.
+        // _resetPitch and _resetCompass each animateCamera through a null-safe
+        // controller; this pins that both no-op safely with no controller
+        // attached.
         'when the compass or pitch control is tapped, then the split reset '
         'methods run without a controller attached',
         (tester) async {
@@ -734,7 +732,7 @@ void main() {
       });
     });
 
-    group('pop-refocus (docs/ux-guidelines.md §7)', () {
+    group('pop-refocus', () {
       testWidgets(
         'popping from a pushed profile back to a cluster re-applies the '
         "cluster's seed focus",
@@ -855,7 +853,7 @@ void main() {
       });
     });
 
-    group('post-detail focus (docs/ux-guidelines.md §7)', () {
+    group('post-detail focus', () {
       testWidgets(
         'pushing a PostDetailEntry applies its lat/lng as map focus',
         (tester) async {
@@ -999,7 +997,7 @@ void main() {
       },
     );
 
-    group('empty-map tap yield (docs/ux-guidelines.md §4)', () {
+    group('empty-map tap yield', () {
       testWidgets(
         'a bare-map tap at large on a free surface lands the sheet at medium',
         (tester) async {
@@ -1029,10 +1027,8 @@ void main() {
       );
 
       testWidgets(
-        'a bare-map tap at large on post detail lands at medium, same as '
-        'every other entry — post detail supports medium directly now, so '
-        "the yield target's clamp (docs/ux-guidelines.md §4) never needs to "
-        'step it down further',
+        'a bare-map tap at large on post detail lands at medium, the same '
+        'detent every other entry yields to',
         (tester) async {
           _setPortraitViewport(tester);
           final container = _containerWithLocation(51.5, -0.1);
@@ -1074,55 +1070,52 @@ void main() {
       );
     });
 
-    group(
-      'swipe below medium collapses the stack (docs/ux-guidelines.md §5)',
-      () {
-        testWidgets(
-          'dragging a loaded post-detail panel down past medium collapses to browse',
-          (tester) async {
-            _setPortraitViewport(tester);
-            final post = buildPost(id: 'p1', body: 'swipe body');
-            final container = _containerWithLocation(
-              51.5,
-              -0.1,
-              pagedPostsApi: _FakePagedPostsApi([post]),
-              commentsApi: _FakeCommentsApi(),
-            );
-            await tester.pumpWidget(
-              UncontrolledProviderScope(
-                container: container,
-                child: const MaterialApp(home: MapScreen()),
-              ),
-            );
-            await tester.pump();
+    group('swipe below medium collapses the stack', () {
+      testWidgets(
+        'dragging a loaded post-detail panel down past medium collapses to browse',
+        (tester) async {
+          _setPortraitViewport(tester);
+          final post = buildPost(id: 'p1', body: 'swipe body');
+          final container = _containerWithLocation(
+            51.5,
+            -0.1,
+            pagedPostsApi: _FakePagedPostsApi([post]),
+            commentsApi: _FakeCommentsApi(),
+          );
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const MaterialApp(home: MapScreen()),
+            ),
+          );
+          await tester.pump();
 
-            container
-                .read(panelStackProvider.notifier)
-                .push(
-                  const PostDetailEntry(
-                    hasPhoto: false,
-                    postId: 'p1',
-                    siblingIds: ['p1'],
-                    lat: 51.5,
-                    lng: -0.1,
-                  ),
-                );
-            await tester.pumpAndSettle();
-            expect(find.text('swipe body'), findsOneWidget);
+          container
+              .read(panelStackProvider.notifier)
+              .push(
+                const PostDetailEntry(
+                  hasPhoto: false,
+                  postId: 'p1',
+                  siblingIds: ['p1'],
+                  lat: 51.5,
+                  lng: -0.1,
+                ),
+              );
+          await tester.pumpAndSettle();
+          expect(find.text('swipe body'), findsOneWidget);
 
-            // A single large downward drag on the card body: the scroll-edge
-            // handoff (docs/ux-guidelines.md §6) hands it to the sheet, taking
-            // it well past medium and through the sheet's true minChildSize.
-            await tester.drag(find.text('swipe body'), const Offset(0, 900));
-            await tester.pumpAndSettle();
+          // A single large downward drag on the card body: the scroll-edge
+          // handoff hands it to the sheet, taking it well past medium and
+          // through the sheet's true minChildSize.
+          await tester.drag(find.text('swipe body'), const Offset(0, 900));
+          await tester.pumpAndSettle();
 
-            expect(container.read(panelStackProvider), isEmpty);
-          },
-        );
-      },
-    );
+          expect(container.read(panelStackProvider), isEmpty);
+        },
+      );
+    });
 
-    group("medium's content-mode fraction is per-entry (defect 4)", () {
+    group("medium's content-mode fraction is per-entry", () {
       Future<double> pumpAndMeasureContentHeight(
         WidgetTester tester, {
         required bool hasPhoto,
@@ -1262,7 +1255,7 @@ void main() {
       });
     });
 
-    group('content-mode action bar requests a detent (defect 8)', () {
+    group('content-mode action bar requests a detent', () {
       testWidgets(
         'a pending panelDetentRequestProvider bid animates the sheet, '
         'settles it, and clears the request',
@@ -1341,7 +1334,7 @@ void main() {
       );
     });
 
-    group('drill-out via bare-map tap (docs/ux-guidelines.md §4)', () {
+    group('drill-out via bare-map tap', () {
       testWidgets(
         'a bare-map tap while a ClusterEntry is on top pops one drill level',
         (tester) async {

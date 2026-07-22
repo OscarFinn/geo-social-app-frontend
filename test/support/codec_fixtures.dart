@@ -1,8 +1,8 @@
 /// Loads the vendored `.bin`/`.json` golden fixture pairs from
-/// `test/fixtures/codec/` and parses each sidecar into the same wire types
-/// the decoder produces, so golden tests can assert decoder output against
-/// it directly. See `tool/sync_codec_fixtures.sh` to re-vendor from the
-/// backend and `backend/docs/map_wire_format.md` for the sidecar's source.
+/// `test/fixtures/codec/` and parses each sidecar into the same wire types the
+/// decoder produces, so golden tests can assert decoder output against it
+/// directly. See `tool/sync_codec_fixtures.sh` to re-vendor from the backend,
+/// whose encoder is the sidecar's source.
 library;
 
 import 'dart:convert';

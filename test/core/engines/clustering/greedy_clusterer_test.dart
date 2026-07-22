@@ -13,7 +13,7 @@ import '../../../support/synthetic_near_points.dart';
 
 // All fixtures are placed relative to this centre, and the clusterer is given
 // the same centre, so a point built at (east, north) metres projects back to
-// ~(east, north) — letting tests reason in plain metres.
+// ~(east, north) and the tests below can reason in plain metres.
 const _baseLat = 51.5;
 const _baseLng = -0.12;
 final double _mPerDegLat = 6378137.0 * pi / 180;
@@ -383,42 +383,36 @@ void main() {
           expect(c.spread, closeTo(maxMember, 1e-6));
         }
 
-        // What no longer holds under nearest-site membership, and is
-        // pinned elsewhere instead: "every member within R of its seed"
-        // and "no two seeds within R of each other" were properties of the
-        // *site* (guaranteed by the greedy separation/coverage sweep) —
-        // see the `selectSites` and site-relative-bounds groups below.
-        // The leader is not the site, so neither bound holds against
-        // `c.seed` here (plan §1.8 Q1: adjacent leaders can land within R
-        // of each other).
+        // Not asserted here: "every member within R of its seed" and "no two
+        // seeds within R of each other" are properties of the *site*,
+        // guaranteed by the separation/coverage sweep and pinned in the
+        // `selectSites` and site-relative-bounds groups below. A cell's leader
+        // is not its site, so neither bound holds against `c.seed`.
       }
     });
   });
 
   group('selectSites', () {
-    test(
-      'pins the exact site set for a hand-built fixture (seeding unchanged)',
-      () {
-        // a claims p (40m, within 50m R); b sits 80m from a — out of reach —
-        // and is unclaimed when its turn comes, so it seeds separately. This
-        // is the exact site set the pre-split single-loop clusterer produced
-        // for this fixture.
-        final points = [
-          _pt('a', east: 0, north: 0, score: 10),
-          _pt('b', east: 80, north: 0, score: 5),
-          _pt('p', east: 40, north: 0, score: 1),
-        ];
-        final cols = _columns(points);
-        final index = buildClusterIndex(cols, _baseLat, _baseLng);
-        final order = buildRankOrder(cols, ClusterSort.score);
-        final sites = selectSites(
-          index: index,
-          rankOrder: order,
-          radiusMetres: 50,
-        );
-        expect([for (final i in sites) cols.ids[i]], ['a', 'b']);
-      },
-    );
+    test('pins the exact site set for a hand-built fixture', () {
+      // a claims p (40m, within 50m R); b sits 80m from a — out of reach — and
+      // is unclaimed when its turn comes, so it seeds separately. This is the
+      // exact site set the pre-split single-loop clusterer produced for this
+      // fixture.
+      final points = [
+        _pt('a', east: 0, north: 0, score: 10),
+        _pt('b', east: 80, north: 0, score: 5),
+        _pt('p', east: 40, north: 0, score: 1),
+      ];
+      final cols = _columns(points);
+      final index = buildClusterIndex(cols, _baseLat, _baseLng);
+      final order = buildRankOrder(cols, ClusterSort.score);
+      final sites = selectSites(
+        index: index,
+        rankOrder: order,
+        radiusMetres: 50,
+      );
+      expect([for (final i in sites) cols.ids[i]], ['a', 'b']);
+    });
 
     test('chain fixture: no chained absorption in the site sweep either', () {
       final points = [
@@ -437,8 +431,8 @@ void main() {
       expect([for (final i in sites) cols.ids[i]], ['a', 'c']);
     });
 
-    test('respects scope exactly as the old single-loop seeding did: '
-        'out-of-scope points can neither seed nor be claimed', () {
+    test('respects scope: out-of-scope points can neither seed nor be '
+        'claimed', () {
       final points = [
         _pt('a', east: 0, north: 0, score: 5),
         _pt('out', east: 10, north: 0, score: 100),
@@ -496,7 +490,7 @@ void main() {
     });
   });
 
-  group('A/B/C/D worked example (plan §1.5)', () {
+  group('A/B/C/D worked example', () {
     test(
       'nearest-site membership splits {A} and {B, C, D}, second cell led by B',
       () {

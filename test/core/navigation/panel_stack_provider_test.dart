@@ -365,7 +365,7 @@ void main() {
     });
   });
 
-  group('drill-out via bare-map tap (docs/ux-guidelines.md §4)', () {
+  group('drill-out via bare-map tap', () {
     test(
       'popping a lone ClusterEntry drill at depth 1 collapses to browse',
       () {

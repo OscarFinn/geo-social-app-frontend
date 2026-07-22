@@ -83,12 +83,11 @@ enum _Purpose {
 /// derived from the scope's own spread (see [_drillRadiusMetres]) and scopes
 /// the sweep to the drilled members (intersected with any active filter).
 ///
-/// Stays a synchronous `List<MarkerCluster>` on the outside, not an
-/// `AsyncValue`: [build] always returns immediately — a memo hit
-/// materializes and returns fresh data, a miss returns the last-good list
-/// and schedules a worker recompute that lands later via a direct `state =`
-/// write. Consumers never see a loading state, only a lag between an input
-/// change and the output catching up, which the last-good list papers over.
+/// Stays a synchronous `List<MarkerCluster>` rather than an `AsyncValue`:
+/// [build] always returns immediately, a memo hit with fresh data and a miss
+/// with the last-good list plus a scheduled worker recompute that lands via a
+/// direct `state =` write. Consumers see no loading state, only a lag between
+/// an input change and the output catching up.
 class ClustersNotifier extends Notifier<List<MarkerCluster>> {
   ClustersNotifier({
     int? maxMemoEntries,
@@ -431,15 +430,13 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
     _dispatchPendingOrSettle();
   }
 
-  /// Lands a worker exception for [purpose] — bounded, never a loop. A
-  /// displayed failure never retries (the next input change naturally
-  /// re-requests). A warm failure whose key still [_matchesDesired] is
-  /// re-dispatched once as displayed (via [_scheduleRecompute], so it
-  /// respects the displayed slot) — that path's own no-retry rule then
-  /// bounds it to two attempts total. An unwanted warm failure just stops
-  /// the drain here rather than retrying the same failing bin immediately;
-  /// the next idle kick resumes it, so a deterministic per-bin failure
-  /// costs one failed pass per kick, never a tight loop.
+  /// Lands a worker exception for [purpose], always bounded. A displayed
+  /// failure never retries; the next input change re-requests. A warm failure
+  /// whose key still [_matchesDesired] is re-dispatched once as displayed
+  /// through [_scheduleRecompute], which its own no-retry rule then caps at
+  /// two attempts. An unwanted warm failure stops the drain until the next
+  /// idle kick, so a deterministic per-bin failure costs one pass per kick
+  /// rather than a tight loop.
   void _onError(
     Object error,
     StackTrace stack,

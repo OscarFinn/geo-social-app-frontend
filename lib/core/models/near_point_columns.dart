@@ -157,8 +157,8 @@ class NearPointColumns {
 }
 
 // The wire encodes visibility/post_type as small ints in enum declaration
-// order (see map_wire_format.md's flags-byte table) — there's no separate
-// tag map to keep in sync, just this ordering assumption.
+// order — there's no separate tag map to keep in sync, just this ordering
+// assumption.
 Visibility _visFromInt(int i) {
   return Visibility.values[i];
 }

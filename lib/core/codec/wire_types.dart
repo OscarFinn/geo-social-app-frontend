@@ -151,8 +151,8 @@ class MapPayload {
 /// Decoded `/map/delta` (v5) response. Section presence on this endpoint
 /// tracks which call of the banded sweep produced it, not whether anything
 /// changed — a null field means "this call didn't carry that section", never
-/// "nothing happened". Interpreting that absence is the caller's job; see
-/// `map_wire_format.md` §4 for which sections appear on which call.
+/// "nothing happened". Interpreting that absence is the caller's job; which
+/// sections appear on which call is the backend's contract.
 class MapDeltaPayload {
   const MapDeltaPayload({
     required this.header,
@@ -168,10 +168,10 @@ class MapDeltaPayload {
   final List<String>? removedCells;
 }
 
-/// Decoded `/map/stats` (v6) response. Unlike [MapDeltaPayload], this
-/// endpoint reconciles all three sections in every call, so a null field
-/// here *does* mean "nothing changed" — the opposite presence convention
-/// from `/map/delta`, per `map_wire_format.md` §5.
+/// Decoded `/map/stats` (v6) response. Unlike [MapDeltaPayload], this endpoint
+/// reconciles all three sections in every call, so a null field here *does*
+/// mean "nothing changed" — the opposite presence convention from
+/// `/map/delta`.
 class MapStatsPayload {
   const MapStatsPayload({
     required this.baseTime,
@@ -186,8 +186,8 @@ class MapStatsPayload {
 }
 
 // The wire encodes visibility/post_type as small ints in enum declaration
-// order (see map_wire_format.md's flags-byte table) — there's no separate
-// tag map to keep in sync, just this ordering assumption.
+// order — there's no separate tag map to keep in sync, just this ordering
+// assumption.
 Visibility _visFromInt(int i) {
   return Visibility.values[i];
 }

@@ -173,13 +173,11 @@ MapState _state({
 List<String> _memberIds(List<MarkerCluster> clusters) =>
     clusters.expand((c) => c.memberIds).toList();
 
-// Releases every gate the notifier issues, one at a time, until none are
-// left outstanding (the single in-flight invariant guarantees there's never
-// more than one to release at a time) — the ladder drain's own continuation
-// keeps producing new gates until it's fully warmed, so a test that wants
-// "let it finish" without asserting each intermediate step drives it with
-// this instead of hand-counting releases. Bounded so a wiring bug that
-// re-warms the same bin forever fails fast instead of hanging the suite.
+// Releases the notifier's gates one at a time until none are outstanding, for
+// tests that want the ladder drain to finish without asserting on each
+// intermediate step. The single in-flight invariant means there is never more
+// than one to release at a time. Bounded, so a wiring bug that re-warms the
+// same bin forever fails fast rather than hanging the suite.
 Future<void> _drainFully(FakeClusterCompute compute) async {
   for (var i = 0; i < 30; i++) {
     if (compute.gates.every((g) => g.isCompleted)) return;
@@ -378,8 +376,8 @@ void main() {
             .read(clusterBinProvider.notifier)
             .update(_dEffForBin(kMinZoomBin));
 
-        // p1 has the higher score, p2 is more recent — placed 2 km apart so
-        // they stay separate regardless of sort, letting us assert seeding.
+        // p1 has the higher score, p2 is more recent, placed 2 km apart so
+        // they stay separate under either sort and seeding is assertable.
         final p1 = _point(
           id: 'p1',
           score: 10,

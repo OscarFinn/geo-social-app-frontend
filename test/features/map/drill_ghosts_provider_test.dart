@@ -242,41 +242,38 @@ void main() {
       });
     });
 
-    group(
-      'drill-root transfer coherence (docs/ux-guidelines.md §4, §8 open question 3)',
-      () {
-        test('replaceDrillRoot + retarget together: detail popped, level count '
-            'unchanged, top level retargeted', () {
-          final container = ProviderContainer();
-          addTearDown(container.dispose);
-          final stack = container.read(panelStackProvider.notifier);
-          final ghosts = container.read(drillGhostsProvider.notifier);
-          container.read(drillGhostsProvider); // force build before pushes
+    group('drill-root transfer coherence', () {
+      test('replaceDrillRoot + retarget together: detail popped, level count '
+          'unchanged, top level retargeted', () {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        final stack = container.read(panelStackProvider.notifier);
+        final ghosts = container.read(drillGhostsProvider.notifier);
+        container.read(drillGhostsProvider); // force build before pushes
 
-          stack.push(_entry('s1'));
-          ghosts.pushLevel([
-            _cluster('s1'),
-            _cluster('a'),
-            _cluster('b'),
-          ], excludingSeedId: 's1');
-          stack.push(
-            const PostDetailEntry(
-              hasPhoto: false,
-              postId: 'p1',
-              siblingIds: ['p1'],
-              lat: 51.5,
-              lng: -0.1,
-            ),
-          );
+        stack.push(_entry('s1'));
+        ghosts.pushLevel([
+          _cluster('s1'),
+          _cluster('a'),
+          _cluster('b'),
+        ], excludingSeedId: 's1');
+        stack.push(
+          const PostDetailEntry(
+            hasPhoto: false,
+            postId: 'p1',
+            siblingIds: ['p1'],
+            lat: 51.5,
+            lng: -0.1,
+          ),
+        );
 
-          ghosts.retarget('a');
-          stack.replaceDrillRoot(_entry('a'));
+        ghosts.retarget('a');
+        stack.replaceDrillRoot(_entry('a'));
 
-          expect(container.read(panelStackProvider), [_entry('a')]);
-          expect(container.read(drillGhostsProvider), hasLength(1));
-          expect(_ids(container.read(drillGhostTopLevelProvider)), ['s1', 'b']);
-        });
-      },
-    );
+        expect(container.read(panelStackProvider), [_entry('a')]);
+        expect(container.read(drillGhostsProvider), hasLength(1));
+        expect(_ids(container.read(drillGhostTopLevelProvider)), ['s1', 'b']);
+      });
+    });
   });
 }

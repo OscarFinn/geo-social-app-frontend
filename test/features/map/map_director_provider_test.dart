@@ -404,7 +404,7 @@ void main() {
       );
     });
 
-    group('tapPolicy: cluster drill on top (docs/ux-guidelines.md §4)', () {
+    group('tapPolicy: cluster drill on top', () {
       ClusterEntry clusterEntry(String seedId) => ClusterEntry(
         seedId: seedId,
         memberIds: const ['p1'],

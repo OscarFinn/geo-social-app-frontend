@@ -361,7 +361,7 @@ void main() {
       },
     );
 
-    group('scroll-edge handoff (defect 1)', () {
+    group('scroll-edge handoff', () {
       testWidgets(
         'a provided scrollController attaches to the card body at content too',
         (tester) async {
@@ -486,7 +486,7 @@ void main() {
       );
     });
 
-    group('mode toggle sits at a fixed position (defect: fix 5)', () {
+    group('mode toggle sits at a fixed position', () {
       testWidgets('sits at top: 56, right: 8, sheet-relative', (tester) async {
         await _pump(tester, _stats(), detent: PanelDetent.medium, height: 400);
 
@@ -595,7 +595,7 @@ void main() {
       );
     });
 
-    group('theme and attribution (defect 5)', () {
+    group('theme and attribution', () {
       testWidgets(
         'the window background is the theme surface colour, not black',
         (tester) async {
@@ -679,28 +679,21 @@ void main() {
       });
     });
 
-    group('static info block, no tap-reveal (defect: fix 2 + fix 3)', () {
-      testWidgets(
-        'the attribution row starts below the floating chrome, unlike the old '
-        'edge-to-edge render',
-        (tester) async {
-          await _pump(
-            tester,
-            _stats(),
-            detent: PanelDetent.medium,
-            height: 400,
-          );
+    group('static info block, no tap-reveal', () {
+      testWidgets('the attribution row starts below the floating chrome', (
+        tester,
+      ) async {
+        await _pump(tester, _stats(), detent: PanelDetent.medium, height: 400);
 
-          final attributionTop = tester
-              .getTopLeft(find.byKey(const Key('content-text-attribution')))
-              .dy;
-          final windowTop = tester.getTopLeft(find.byType(PostCard)).dy;
-          expect(
-            attributionTop - windowTop,
-            greaterThanOrEqualTo(kFloatingChromeClearance),
-          );
-        },
-      );
+        final attributionTop = tester
+            .getTopLeft(find.byKey(const Key('content-text-attribution')))
+            .dy;
+        final windowTop = tester.getTopLeft(find.byType(PostCard)).dy;
+        expect(
+          attributionTop - windowTop,
+          greaterThanOrEqualTo(kFloatingChromeClearance),
+        );
+      });
 
       testWidgets(
         'attribution, body, timestamp and the stats row are all visible without tapping',
@@ -806,7 +799,7 @@ void main() {
       );
     });
 
-    group('safe area and overlap (defect 6)', () {
+    group('safe area and overlap', () {
       testWidgets('the revealed action bar sits above the bottom safe area', (
         tester,
       ) async {
@@ -972,32 +965,29 @@ void main() {
       },
     );
 
-    group('action bar is interactive (defect 8) — photo posts only', () {
-      testWidgets(
-        'has no blocking IgnorePointer — the bar is interactive now',
-        (tester) async {
-          await _pump(
-            tester,
-            _stats(),
-            post: photoPost(),
-            imageResolver: fakeImage,
-            detent: PanelDetent.medium,
-          );
-          await tester.tap(find.byKey(const Key('content-card-tap-area')));
-          await tester.pump();
+    group('action bar is interactive — photo posts only', () {
+      testWidgets('has no blocking IgnorePointer over the bar', (tester) async {
+        await _pump(
+          tester,
+          _stats(),
+          post: photoPost(),
+          imageResolver: fakeImage,
+          detent: PanelDetent.medium,
+        );
+        await tester.tap(find.byKey(const Key('content-card-tap-area')));
+        await tester.pump();
 
-          final blockingIgnorePointer = find.byWidgetPredicate(
-            (w) => w is IgnorePointer && w.ignoring,
-          );
-          expect(
-            find.ancestor(
-              of: find.byKey(const Key('content-action-bar')),
-              matching: blockingIgnorePointer,
-            ),
-            findsNothing,
-          );
-        },
-      );
+        final blockingIgnorePointer = find.byWidgetPredicate(
+          (w) => w is IgnorePointer && w.ignoring,
+        );
+        expect(
+          find.ancestor(
+            of: find.byKey(const Key('content-action-bar')),
+            matching: blockingIgnorePointer,
+          ),
+          findsNothing,
+        );
+      });
 
       testWidgets(
         'tapping the username calls onAuthorTap with the post userId',
@@ -1281,92 +1271,88 @@ void main() {
       },
     );
 
-    group(
-      'comment input is comments-visibility-driven (defect: kill detent-based gating)',
-      () {
-        testWidgets(
-          'hidden while the comments section is scrolled out of view',
-          (tester) async {
-            await _pump(
-              tester,
-              _stats(),
-              comments: _manyComments(30),
-              // Shorter than the header/body/numbers block above the comments
-              // divider, so the divider starts below the fold.
-              height: 150,
-            );
-
-            expect(find.byType(TextField), findsNothing);
-          },
+    group('comment input is comments-visibility-driven, not detent-driven', () {
+      testWidgets('hidden while the comments section is scrolled out of view', (
+        tester,
+      ) async {
+        await _pump(
+          tester,
+          _stats(),
+          comments: _manyComments(30),
+          // Shorter than the header/body/numbers block above the comments
+          // divider, so the divider starts below the fold.
+          height: 150,
         );
 
-        testWidgets(
-          'appears once the comments section scrolls into the viewport',
-          (tester) async {
-            await _pump(
-              tester,
-              _stats(),
-              comments: _manyComments(30),
-              height: 150,
-            );
-            expect(find.byType(TextField), findsNothing);
+        expect(find.byType(TextField), findsNothing);
+      });
 
-            // A modest scroll that brings the comments divider just into view —
-            // not all the way to the list's end, which would scroll the divider
-            //'s RenderObject out of the ListView's keep-alive range entirely.
-            await tester.drag(find.byType(ListView), const Offset(0, -170));
-            await tester.pump();
-            await tester.pump();
+      testWidgets(
+        'appears once the comments section scrolls into the viewport',
+        (tester) async {
+          await _pump(
+            tester,
+            _stats(),
+            comments: _manyComments(30),
+            height: 150,
+          );
+          expect(find.byType(TextField), findsNothing);
 
-            expect(find.byType(TextField), findsOneWidget);
-          },
-        );
+          // A modest scroll that brings the comments divider just into view —
+          // not all the way to the list's end, which would scroll the divider
+          //'s RenderObject out of the ListView's keep-alive range entirely.
+          await tester.drag(find.byType(ListView), const Offset(0, -170));
+          await tester.pump();
+          await tester.pump();
 
-        testWidgets(
-          'a short comment list that already fits the viewport shows the input immediately',
-          (tester) async {
-            await _pump(
-              tester,
-              _stats(),
-              comments: const [],
-              height:
-                  2000, // tall enough that the (empty) comments section is on screen
-            );
+          expect(find.byType(TextField), findsOneWidget);
+        },
+      );
 
-            expect(find.byType(TextField), findsOneWidget);
-          },
-        );
+      testWidgets(
+        'a short comment list that already fits the viewport shows the input immediately',
+        (tester) async {
+          await _pump(
+            tester,
+            _stats(),
+            comments: const [],
+            height:
+                2000, // tall enough that the (empty) comments section is on screen
+          );
 
-        testWidgets(
-          'stays visible while the keyboard is up, even once a scroll would '
-          'otherwise have carried the comments anchor out of view',
-          (tester) async {
-            await _pump(
-              tester,
-              _stats(),
-              comments: _manyComments(30),
-              height: 400,
-            );
-            expect(find.byType(TextField), findsOneWidget);
+          expect(find.byType(TextField), findsOneWidget);
+        },
+      );
 
-            // Raw platform inset: a resizeToAvoidBottomInset Scaffold zeroes
-            // MediaQuery's copy.
-            tester.view.viewInsets = const FakeViewPadding(bottom: 300);
-            addTearDown(tester.view.resetViewInsets);
-            await tester.pump();
+      testWidgets(
+        'stays visible while the keyboard is up, even once a scroll would '
+        'otherwise have carried the comments anchor out of view',
+        (tester) async {
+          await _pump(
+            tester,
+            _stats(),
+            comments: _manyComments(30),
+            height: 400,
+          );
+          expect(find.byType(TextField), findsOneWidget);
 
-            // Without the keyboard gate this drag would hide the bar.
-            await tester.drag(find.byType(ListView), const Offset(0, -3000));
-            await tester.pump();
-            await tester.pump();
+          // Raw platform inset: a resizeToAvoidBottomInset Scaffold zeroes
+          // MediaQuery's copy.
+          tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+          addTearDown(tester.view.resetViewInsets);
+          await tester.pump();
 
-            expect(find.byType(TextField), findsOneWidget);
-          },
-        );
-      },
-    );
+          // Without the keyboard gate this drag would hide the bar.
+          await tester.drag(find.byType(ListView), const Offset(0, -3000));
+          await tester.pump();
+          await tester.pump();
 
-    group('the comment input reserves scroll clearance (defect: fix 1)', () {
+          expect(find.byType(TextField), findsOneWidget);
+        },
+      );
+    });
+
+    group('the comment input reserves scroll clearance', () {
       testWidgets(
         'a tight viewport still lets the empty state fully clear the input bar',
         (tester) async {

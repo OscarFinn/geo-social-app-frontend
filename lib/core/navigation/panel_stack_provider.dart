@@ -6,15 +6,15 @@ import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 // ── PanelEntry ──────────────────────────────────────────────────────────────
 //
 // One screen on the panel stack — the *navigational* history rendered over the
-// persistent map. Spatial view-state (zoom bin, pan, card swipe) is NOT modelled
-// here; it lives inside each entry's widget. Only discrete drills (open a post,
-// open a profile) are stack entries — see docs/ux-guidelines.md.
+// persistent map. Spatial view-state (zoom bin, pan, card swipe) is NOT
+// modelled here; it lives inside each entry's widget. Only discrete drills
+// (open a post, open a profile) are stack entries.
 
 sealed class PanelEntry {
   const PanelEntry();
 
-  /// What this entry is about, spatially (docs/ux-guidelines.md §2) — every
-  /// entry declares its own; there is no sensible cross-surface default.
+  /// What this entry is about, spatially — every entry declares its own; there
+  /// is no sensible cross-surface default.
   AnchorMode get anchorMode;
 
   /// The detents this entry snaps to, ordered small→large. The DSS uses these
@@ -328,9 +328,8 @@ class PanelStackNotifier extends Notifier<List<PanelEntry>> {
   @override
   List<PanelEntry> build() => const [];
 
-  /// Drill into a new screen. Re-pushing the current top is a no-op (re-tapping
-  /// the thing you're already on); pushing an entry equal to a *deeper* one is
-  /// allowed — that's genuine A → B → A history.
+  /// Drill into a new screen. Re-pushing the current top is a no-op; pushing
+  /// an entry equal to a *deeper* one is allowed, giving A → B → A history.
   void push(PanelEntry entry) {
     if (state.isNotEmpty && state.last == entry) return;
     state = [...state, entry];
@@ -350,12 +349,11 @@ class PanelStackNotifier extends Notifier<List<PanelEntry>> {
     state = [...state.sublist(0, state.length - 1), entry];
   }
 
-  /// Transfers an open drill to a new root — a ghost-sibling tap (docs/ux-
-  /// guidelines.md §4, §8 open question 3): finds the topmost [ClusterEntry],
-  /// replaces it with [entry], and drops anything stacked above it (a post
-  /// detail open over the old drill belongs to the old drill, not the new
-  /// one). No-op on a stack with no [ClusterEntry], or when the topmost one
-  /// already equals [entry].
+  /// Transfers an open drill to a new root — a ghost-sibling tap: finds the
+  /// topmost [ClusterEntry], replaces it with [entry], and drops anything
+  /// stacked above it (a post detail open over the old drill belongs to the
+  /// old drill, not the new one). No-op on a stack with no [ClusterEntry], or
+  /// when the topmost one already equals [entry].
   void replaceDrillRoot(ClusterEntry entry) {
     final index = state.lastIndexWhere((e) => e is ClusterEntry);
     if (index == -1 || state[index] == entry) return;

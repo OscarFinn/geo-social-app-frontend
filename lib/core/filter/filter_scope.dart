@@ -18,9 +18,8 @@ bool arcContains(int v, int from, int to) =>
 
 /// The ascending row indices of [near] matching [filter], or `null` when
 /// [filter] is inactive — the caller's signal to skip scoping and cluster
-/// every resident row exactly as before filtering existed. An empty
-/// (non-null) result is valid: it means the filter matched nothing, and the
-/// caller clusters nothing.
+/// every resident row. An empty (non-null) result is valid: it means the
+/// filter matched nothing, and the caller clusters nothing.
 ///
 /// [localTime] lets tests inject fixed [LocalTimeColumns] for the two
 /// circular lenses; production omits it and falls back to

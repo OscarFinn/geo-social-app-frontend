@@ -98,7 +98,7 @@ void main() {
         );
         addTearDown(container.dispose);
 
-        // Prime mePostsProvider so we can detect invalidation
+        // Prime mePostsProvider so invalidation is detectable
         await container.read(mePostsProvider.future);
         final beforeState = container.read(mePostsProvider);
 

@@ -121,21 +121,17 @@ void main() {
       );
     });
 
-    test(
-      'the production default keeps the map live at medium — every entry '
-      'supports medium now, so the clamp in mapTapYield stays quiet there',
-      () {
-        const policy = PanelUxPolicy();
-        expect(
-          policy.mapGesturesLive(AnchorMode.free, PanelDetent.medium),
-          isTrue,
-        );
-        expect(
-          policy.mapGesturesLive(AnchorMode.anchored, PanelDetent.medium),
-          isTrue,
-        );
-      },
-    );
+    test('the production default keeps the map live at medium', () {
+      const policy = PanelUxPolicy();
+      expect(
+        policy.mapGesturesLive(AnchorMode.free, PanelDetent.medium),
+        isTrue,
+      );
+      expect(
+        policy.mapGesturesLive(AnchorMode.anchored, PanelDetent.medium),
+        isTrue,
+      );
+    });
   });
 
   group('PanelUxPolicy.chromeScrimOpacity', () {
@@ -197,10 +193,8 @@ void main() {
     });
 
     test(
-      // Since every entry now supports medium, the target-not-supported case
-      // this used to guard against (post detail landing below its floor)
-      // can no longer happen — the clamp in map_screen.dart's yield path
-      // stays defined but never actually clamps down anymore.
+      // Every entry supports medium, so the target is always supported and the
+      // clamp in map_screen.dart's yield path never clamps down.
       'the yield target is medium regardless of the losing detent',
       () {
         const policy = PanelUxPolicy(

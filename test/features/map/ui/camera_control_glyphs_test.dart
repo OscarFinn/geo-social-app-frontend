@@ -171,12 +171,10 @@ void main() {
     );
 
     testWidgets(
-      // Pins that t is derived over our 0-60° range, not the reference
-      // design's 0-70°: if the divisor were still 70, tilt 60 and tilt 70
-      // would map to different t values (~0.857 vs 1.0) and the painter
-      // would report a repaint between them. Ours clamps both to the same
-      // pitchAngle (60), so no further repaint is needed past the top of
-      // our range.
+      // Pins that t is derived over the 0-60° range. A divisor of 70 would map
+      // tilt 60 and tilt 70 to different t values (~0.857 vs 1.0) and report a
+      // repaint between them; clamping both to pitchAngle 60 means nothing
+      // repaints past the top of the range.
       'given the pitch range tops out at 60°, when tilt moves from 60 to '
       'beyond 60, then the painter reports no further repaint',
       (tester) async {

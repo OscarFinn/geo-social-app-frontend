@@ -2,12 +2,10 @@
 /// sweep, aiming each fetch at a caller-supplied target round-trip time.
 ///
 /// [record] ingests one band's measurements into the estimators; [planNext]
-/// reads current estimator state to size the next band — the two are
-/// separate so a sweep can ask "what's next?" before a fetch has happened
-/// (the very first band of a sweep) as well as after one lands. Both take
-/// the current health-endpoint rtt as a parameter rather than owning it
-/// themselves — see `core/network/health.dart` — since it is a property of
-/// the network, not of this place's band walk.
+/// reads estimator state to size the next band. They stay separate so a sweep
+/// can size its first band before any fetch has landed. Both take the current
+/// health-endpoint rtt as a parameter (see `core/network/health.dart`), it
+/// being a property of the network rather than of this place's band walk.
 ///
 /// One instance is scoped to a single place: [throughput],
 /// [firstBandServerTime], and [laterBandServerTime] describe the

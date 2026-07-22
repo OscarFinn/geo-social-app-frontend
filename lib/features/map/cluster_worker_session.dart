@@ -99,11 +99,9 @@ sealed class ClusterWorkerReply {
 }
 
 /// Acknowledges that a [SetPointsRequest] was adopted as resident under
-/// [generation]. `handle` always returns this rather than `null` for a
-/// `SetPointsRequest`: a later isolate transport correlates replies with
-/// requests the same way for every message, and a silent `null` would leave
-/// it unable to tell "points adopted" from "message lost in transit"
-/// without inventing a side channel just for this one case.
+/// [generation]. `handle` always replies rather than returning `null`, so an
+/// isolate transport can correlate replies with requests uniformly and
+/// distinguish adoption from a lost message.
 class SetPointsAck extends ClusterWorkerReply {
   const SetPointsAck({required this.generation});
 
@@ -186,12 +184,11 @@ class ClusterTimings {
 /// or ids change. [handle] is the entire surface: feed it a
 /// [ClusterWorkerRequest], get back a [ClusterWorkerReply].
 ///
-/// The cache-survival rule is content equality, not object identity: a
+/// Cache survival keys on content equality, not object identity: a
 /// [SetPointsRequest] whose arrays are element-wise unchanged from the
 /// resident ones keeps both caches even under a new
-/// [SetPointsRequest.generation] — a repeated send with the same content
-/// (an isolate resend, or a coalesced UI-side update that turned out to
-/// carry the same near-points) shouldn't pay a rebuild it doesn't need.
+/// [SetPointsRequest.generation], so a resend or a coalesced update carrying
+/// the same near-points pays no rebuild.
 class ClusterWorkerSession {
   ClusterWorkerSession({this.maxRankOrders = 2})
     : assert(maxRankOrders >= 1, 'the rank cache must hold at least one entry');
@@ -316,10 +313,8 @@ class ClusterWorkerSession {
     }
     _rankOrders[request.sort] = rankOrder;
 
-    // Timed as two separate calls rather than through the greedyClusterRows
-    // convenience wrapper, so assignMs measures only the second sweep while
-    // greedyMs (their sum) stays the same total the old single-call timing
-    // reported.
+    // Called as two separate sweeps rather than through greedyClusterRows, so
+    // assignMs measures the second alone while greedyMs reports the sum.
     final selectStopwatch = Stopwatch()..start();
     final siteRows = selectSites(
       index: index,
