@@ -4,18 +4,12 @@ import 'dart:ui' show lerpDouble;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-// ── Presentation tunables ───────────────────────────────────────────────
-// Not doing UI polish right now — these exist so the shape can be retuned
-// without touching the painters.
-
-/// Top of the pitch range this glyph morphs over — our range (0-60°), not
-/// the reference design's 0-70°.
+/// Top of the pitch range the glyph morphs over.
 const double kPitchGlyphMaxTiltDegrees = 60.0;
 
 /// A classic two-ended compass needle, rotated live by [bearingDegrees] so
-/// it keeps pointing at true north. The north half is filled solid in a
-/// strong colour and the south half is outline-only — `Icons.explore`'s
-/// symmetric glyph gives no orientation cue at a glance, which this fixes.
+/// it keeps pointing at true north; the filled half is north, the outline
+/// half south, so orientation reads at a glance.
 class CompassGlyph extends StatelessWidget {
   const CompassGlyph({super.key, required this.bearingDegrees, this.size = 20});
 
@@ -81,16 +75,12 @@ class _CompassNeedlePainter extends CustomPainter {
       oldDelegate.southColor != southColor;
 }
 
-/// A morphing ground-plane polygon — ported from the owner's reference
-/// design (ratified look and geometry, kept verbatim below). Two dashed
-/// ghost outlines bracket the range: a flat square at tilt 0 and a fully
-/// pitched trapezium at [kPitchGlyphMaxTiltDegrees]; the solid active
-/// polygon (gradient fill + stroke, plus an internal crosshair mesh
-/// tracking the morph) lerps between them as [tiltDegrees] changes. Unlike
-/// the flat trapezium glyph this replaces, the active shape is allowed to
-/// fully square out at tilt 0 — the ghosts alone carry the trapezium
-/// identity now, so a top-down camera reads as a plain square, matching
-/// what a top-down ground plane actually looks like.
+/// A morphing ground-plane polygon. Two dashed ghost outlines bracket the
+/// range — a flat square at tilt 0 and a fully pitched trapezium at
+/// [kPitchGlyphMaxTiltDegrees] — while the solid active polygon (gradient
+/// fill + stroke + crosshair mesh) lerps between them as [tiltDegrees]
+/// changes. The active shape fully squares out at tilt 0: the ghosts carry
+/// the trapezium identity, so a top-down camera reads as a plain square.
 class PitchGlyph extends StatelessWidget {
   const PitchGlyph({
     super.key,
@@ -104,8 +94,7 @@ class PitchGlyph extends StatelessWidget {
 
   /// Overrides the active polygon's colour; defaults to the theme's
   /// [ColorScheme.primary] when null. The pitched-ghost and mesh colours
-  /// are derived from this same colour (see [_PitchGroundPlanePainter]),
-  /// matching the reference design's colour relationships.
+  /// are derived from this same colour.
   final Color? activeColor;
 
   @override
@@ -127,12 +116,9 @@ class PitchGlyph extends StatelessWidget {
   }
 }
 
-/// Ported from the owner's reference `_MapPitchIconPainter`, with `t`
-/// derived over [kPitchGlyphMaxTiltDegrees] (60°) rather than the
-/// reference's 70°, and the flat ghost's colour coming from the theme
-/// ([PitchGlyph.flatGhostColor], `onSurface` at low opacity) instead of a
-/// hardcoded white — everything else, including the hand-tuned fractional
-/// geometry and the dashed-path helper, is kept as-is.
+/// Paints [PitchGlyph]: the two dashed ghosts, the morphing active
+/// polygon, and its crosshair mesh. The fractional geometry is hand-tuned
+/// — adjust by eye, not by formula.
 class _PitchGroundPlanePainter extends CustomPainter {
   const _PitchGroundPlanePainter({
     required this.pitchAngle,
@@ -196,7 +182,7 @@ class _PitchGroundPlanePainter extends CustomPainter {
     final xBotRight = lerpDouble(w * 0.82, w * 0.90, t)!;
     final xBotLeft = lerpDouble(w * 0.18, w * 0.10, t)!;
     final yTop = lerpDouble(h * 0.16, h * 0.44, t)!;
-    final yBot = h * 0.84; // Fixed through the morph, as the reference does.
+    final yBot = h * 0.84;
 
     final activePath = Path()
       ..moveTo(xTopLeft, yTop)

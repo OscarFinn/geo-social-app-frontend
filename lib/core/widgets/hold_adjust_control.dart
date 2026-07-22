@@ -5,11 +5,9 @@ import 'package:flutter/services.dart';
 
 import 'hold_adjust_engine.dart';
 
-// ── Presentation defaults ───────────────────────────────────────────────
-// Feel/look tunables the owner will iterate on. Each is also a named
-// constructor parameter on [HoldAdjustControl] below, so a call site can
-// override without touching this file; these are only the production
-// defaults.
+// Production defaults for the feel/look tunables. Each is also a named
+// constructor parameter on [HoldAdjustControl], so a call site can override
+// without touching this file.
 
 /// Long-press duration before hold-adjust engages — Flutter's own
 /// [kLongPressTimeout], deliberately unchanged so the control's tap-vs-hold
@@ -26,9 +24,9 @@ const double kHoldAdjustDefaultButtonCornerRadius = 8;
 /// readout/zone-label pills above and below it.
 const double kHoldAdjustDefaultRailLength = 160;
 
-/// Width of the rail's own box — pinned to the button's own diameter so the
-/// column reads as one continuous strip (owner spec: "width of buttons
-/// max"). The readout/zone-label pills are allowed to be wider.
+/// Width of the rail's own box — pinned to the button width so the column
+/// reads as one continuous strip. The readout/zone-label pills are allowed
+/// to be wider.
 const double kHoldAdjustDefaultRailWidth = kHoldAdjustDefaultButtonSize;
 
 /// Gap between the button and the rail stack it anchors to.
@@ -60,11 +58,10 @@ const HoldAdjustHaptic kHoldAdjustDefaultMajorHaptic = HoldAdjustHaptic.light;
 const HoldAdjustHaptic kHoldAdjustDefaultHardStopHaptic =
     HoldAdjustHaptic.medium;
 
-/// The closed set of haptic strengths a rung of the tick-crossing ladder can
-/// fire — a typed vocabulary over `HapticFeedback`'s own static methods
-/// (rather than e.g. a raw `VoidCallback` per rung) so a call site can only
-/// ever pick a strength that platform haptics actually distinguish, and so
-/// [HoldAdjustControl]'s constructor stays declarative to read.
+/// The closed set of haptic strengths a rung of the tick-crossing ladder
+/// can fire — a typed vocabulary over `HapticFeedback`'s static methods, so
+/// a call site can only pick a strength platform haptics actually
+/// distinguish.
 enum HoldAdjustHaptic { none, selection, light, medium, heavy }
 
 void _fireHaptic(HoldAdjustHaptic haptic) {
@@ -98,9 +95,8 @@ enum HoldAdjustSide { leftEdge, rightEdge }
 ///
 /// Generic and Flutter-only beyond [HoldAdjustEngine] — the future basis for
 /// filter dial widgets, not map-specific. [icon] is a plain caller-built
-/// widget rather than an `IconData` — this control has no opinion on
-/// rotation, colour or any other reactivity the icon might need (e.g. the
-/// map's compass needle); the caller owns that entirely.
+/// widget; the caller owns its rotation, colour, and any other reactivity
+/// (e.g. the map's compass needle).
 class HoldAdjustControl extends StatefulWidget {
   const HoldAdjustControl({
     super.key,
