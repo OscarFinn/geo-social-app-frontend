@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:h3_flutter/h3_flutter.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
@@ -41,6 +43,18 @@ List<String> viewportCells(
 LatLng cellCenter(String cellId) {
   final geo = _h3.cellToGeo(BigInt.parse('0x$cellId'));
   return LatLng(geo.lat, geo.lon);
+}
+
+/// Flat `[lat0, lng0, lat1, lng1, ...]` pairs in H3 vertex order — see
+/// [FarCell.boundary] for the contract.
+Float64List cellBoundary(String cellId) {
+  final verts = _h3.cellToBoundary(BigInt.parse('0x$cellId'));
+  final flat = Float64List(verts.length * 2);
+  for (var i = 0; i < verts.length; i++) {
+    flat[i * 2] = verts[i].lat;
+    flat[i * 2 + 1] = verts[i].lon;
+  }
+  return flat;
 }
 
 String cellForPoint(double lat, double lng, int resolution) {

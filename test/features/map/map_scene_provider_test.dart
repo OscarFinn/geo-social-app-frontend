@@ -88,6 +88,22 @@ MarkerCluster _cluster(
   centroid: centroid,
 );
 
+// Explicit fixture — no H3 FFI needed.
+final _kFixtureBoundary = Float64List.fromList(const [
+  51.6,
+  -0.1,
+  51.55,
+  -0.02,
+  51.45,
+  -0.02,
+  51.4,
+  -0.1,
+  51.45,
+  -0.18,
+  51.55,
+  -0.18,
+]);
+
 FarCell _farCell(String id, {double lat = 51.5, double lng = -0.1}) => FarCell(
   cellId: id,
   pulse: 3,
@@ -95,6 +111,7 @@ FarCell _farCell(String id, {double lat = 51.5, double lng = -0.1}) => FarCell(
   friendIds: const [],
   lat: lat,
   lng: lng,
+  boundary: _kFixtureBoundary,
 );
 
 NearPointColumns _nearOne() => NearPointColumns(
@@ -411,45 +428,42 @@ void main() {
       },
     );
 
-    test(
-      "a slot still holding another seed's bitmap is dropped from "
-      'previewSlots but its bytes still register',
-      () {
-        final fakeClusters = _FakeClusters();
-        final fakeMap = _FakeMapNotifier();
-        final fakeSelection = _FakePreviewSelection();
-        final container = ProviderContainer(
-          overrides: [
-            clustersProvider.overrideWith(() => fakeClusters),
-            mapDataProvider.overrideWith(() => fakeMap),
-            previewSelectionProvider.overrideWith(() => fakeSelection),
-            clusterPreviewImagesProvider.overrideWith(
-              () => _FakePreviewImages({
-                0: (seedId: 'departed', bytes: Uint8List.fromList([9])),
-              }),
-            ),
-          ],
-        );
-        addTearDown(container.dispose);
-        container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
-        container.listen(mapDataProvider, (_, _) {}, fireImmediately: true);
-        container.listen(
-          previewSelectionProvider,
-          (_, _) {},
-          fireImmediately: true,
-        );
+    test("a slot still holding another seed's bitmap is dropped from "
+        'previewSlots but its bytes still register', () {
+      final fakeClusters = _FakeClusters();
+      final fakeMap = _FakeMapNotifier();
+      final fakeSelection = _FakePreviewSelection();
+      final container = ProviderContainer(
+        overrides: [
+          clustersProvider.overrideWith(() => fakeClusters),
+          mapDataProvider.overrideWith(() => fakeMap),
+          previewSelectionProvider.overrideWith(() => fakeSelection),
+          clusterPreviewImagesProvider.overrideWith(
+            () => _FakePreviewImages({
+              0: (seedId: 'departed', bytes: Uint8List.fromList([9])),
+            }),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
+      container.listen(mapDataProvider, (_, _) {}, fireImmediately: true);
+      container.listen(
+        previewSelectionProvider,
+        (_, _) {},
+        fireImmediately: true,
+      );
 
-        final a = _cluster('a');
-        fakeClusters.set([a]);
-        fakeSelection.set((selected: [a], slots: const {'a': 0}));
+      final a = _cluster('a');
+      fakeClusters.set([a]);
+      fakeSelection.set((selected: [a], slots: const {'a': 0}));
 
-        final scene = container.read(mapSceneProvider);
-        expect(scene.previewSlots, isEmpty);
-        expect(scene.previewImages, {
-          0: Uint8List.fromList([9]),
-        });
-      },
-    );
+      final scene = container.read(mapSceneProvider);
+      expect(scene.previewSlots, isEmpty);
+      expect(scene.previewImages, {
+        0: Uint8List.fromList([9]),
+      });
+    });
   });
 
   group('farBeyondDisc', () {

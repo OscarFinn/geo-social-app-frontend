@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -50,6 +51,19 @@ LatLng _fakeCellCenter(String cellId) {
   return LatLng((n % 180).toDouble(), (n % 90).toDouble());
 }
 
+/// Same rationale as [_fakeCellCenter]: a deterministic stand-in for
+/// `cellBoundary`, six vertices radiating from the fake centroid.
+Float64List _fakeCellBoundary(String cellId) {
+  final center = _fakeCellCenter(cellId);
+  final flat = Float64List(12);
+  for (var i = 0; i < 6; i++) {
+    final angle = i * (2 * math.pi / 6);
+    flat[i * 2] = center.latitude + 0.001 * math.cos(angle);
+    flat[i * 2 + 1] = center.longitude + 0.001 * math.sin(angle);
+  }
+  return flat;
+}
+
 void expectFarCellsMatchFixture(
   List<FarCell>? actual,
   List<FarCellRow>? expected,
@@ -71,6 +85,11 @@ void expectFarCellsMatchFixture(
     expect(a.friendIds, e.friendIds, reason: 'far[$i].friendIds');
     expect(a.lat, expectedCenter.latitude, reason: 'far[$i].lat');
     expect(a.lng, expectedCenter.longitude, reason: 'far[$i].lng');
+    expect(
+      a.boundary,
+      _fakeCellBoundary(expectedId),
+      reason: 'far[$i].boundary',
+    );
   }
 }
 
@@ -78,7 +97,10 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() => dotenv.load(fileName: '.env'));
 
-  final api = HttpMapApi(cellCenter: _fakeCellCenter);
+  final api = HttpMapApi(
+    cellCenter: _fakeCellCenter,
+    cellBoundary: _fakeCellBoundary,
+  );
 
   group('HttpMapApi.getMap decodes /map (v4) golden fixtures', () {
     for (final name in listCodecFixtureNames().where(

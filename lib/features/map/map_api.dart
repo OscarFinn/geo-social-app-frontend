@@ -1,7 +1,7 @@
 /// Adapter over the binary `/map`, `/map/delta`, and `/map/stats` endpoints.
 /// The decoders in `lib/core/codec/` stay H3-free; this is the one place
-/// that resolves a [FarCellRow]'s `cellId` to a centroid, turning it into a
-/// domain [FarCell] the UI can render directly.
+/// that resolves a [FarCellRow]'s `cellId` to a centroid and boundary,
+/// turning it into a domain [FarCell] the UI can render directly.
 library;
 
 import 'dart:typed_data';
@@ -110,14 +110,18 @@ abstract class MapApi {
   });
 }
 
-/// Live implementation over the shared [dio] client. `cellCenter` is
-/// injectable because it's the one H3-native call in this layer — the real
-/// H3 lookup needs the native lib loaded, which `flutter_test` can't do, so
-/// tests supply a fake.
+/// Live implementation over the shared [dio] client. `cellCenter` and
+/// `cellBoundary` are injectable because they're the H3-native calls in
+/// this layer — the real H3 lookup needs the native lib loaded, which
+/// `flutter_test` can't do, so tests supply fakes.
 class HttpMapApi implements MapApi {
-  const HttpMapApi({this.cellCenter = h3_utils.cellCenter});
+  const HttpMapApi({
+    this.cellCenter = h3_utils.cellCenter,
+    this.cellBoundary = h3_utils.cellBoundary,
+  });
 
   final LatLng Function(String cellId) cellCenter;
+  final Float64List Function(String cellId) cellBoundary;
 
   @override
   Future<MapResult> getMap({
@@ -229,6 +233,7 @@ class HttpMapApi implements MapApi {
       friendIds: row.friendIds,
       lat: center.latitude,
       lng: center.longitude,
+      boundary: cellBoundary(id),
     );
   }
 }

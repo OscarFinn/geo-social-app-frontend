@@ -209,6 +209,22 @@ NearPointColumns _near(List<_P> points) => NearPointColumns(
   flags: Uint8List.fromList([for (final _ in points) 0]),
 );
 
+// Explicit fixture — no H3 FFI needed.
+final _kFixtureBoundary = Float64List.fromList(const [
+  51.6,
+  -0.1,
+  51.55,
+  -0.02,
+  51.45,
+  -0.02,
+  51.4,
+  -0.1,
+  51.45,
+  -0.18,
+  51.55,
+  -0.18,
+]);
+
 FarCell _far(
   String cellId, {
   int pulse = 1,
@@ -223,6 +239,7 @@ FarCell _far(
   friendIds: friendIds,
   lat: lat,
   lng: lng,
+  boundary: _kFixtureBoundary,
 );
 
 MapWireHeader _header(int baseTime) => MapWireHeader(
