@@ -21,6 +21,27 @@ final assetManifestProvider = FutureProvider<AssetManifest>(
   name: 'assetManifest',
 );
 
+/// The active placeholder resolver, or `null` when placeholders aren't in
+/// play (flag off, manifest not yet loaded, or no bundled placeholder
+/// assets). The shared production/placeholder decision: [postImageResolverProvider]
+/// and any byte-level resolver key off this one provider rather than each
+/// re-deriving it.
+final activePlaceholderResolverProvider =
+    Provider<PlaceholderPostImageResolver?>((ref) {
+      if (!_placeholdersRequested()) return null;
+
+      final manifest = ref.watch(assetManifestProvider).value;
+      if (manifest == null) return null;
+
+      final placeholderKeys = manifest
+          .listAssets()
+          .where((key) => key.startsWith(_placeholderRoot))
+          .toList();
+      if (placeholderKeys.isEmpty) return null;
+
+      return PlaceholderPostImageResolver(placeholderKeys);
+    }, name: 'activePlaceholderResolver');
+
 /// The single seam every photo render site resolves images through, so an
 /// `.env` override can swap production network loads for local placeholder
 /// assets without touching call sites.
@@ -33,18 +54,8 @@ final postImageResolverProvider =
     Provider<ImageProvider Function(SignedMedia media, MediaVariant variant)>((
       ref,
     ) {
-      if (!_placeholdersRequested()) return _productionResolve;
-
-      final manifest = ref.watch(assetManifestProvider).value;
-      if (manifest == null) return _productionResolve;
-
-      final placeholderKeys = manifest
-          .listAssets()
-          .where((key) => key.startsWith(_placeholderRoot))
-          .toList();
-      if (placeholderKeys.isEmpty) return _productionResolve;
-
-      return PlaceholderPostImageResolver(placeholderKeys).resolve;
+      final placeholder = ref.watch(activePlaceholderResolverProvider);
+      return placeholder == null ? _productionResolve : placeholder.resolve;
     }, name: 'postImageResolver');
 
 /// Reads the placeholder-photos override from `.env`: requested only when
@@ -85,9 +96,18 @@ class PlaceholderPostImageResolver {
   /// directory has no usable assets, so the dev flag never breaks a build
   /// whose manifest doesn't cover that variant.
   ImageProvider resolve(SignedMedia media, MediaVariant variant) {
+    final key = resolveAssetKey(media, variant);
+    return key == null ? _productionResolve(media, variant) : AssetImage(key);
+  }
+
+  /// The placeholder asset key [resolve] would use for [media] at [variant],
+  /// or `null` when the variant directory has no usable assets — the shared
+  /// decision a byte-level resolver reuses instead of duplicating the
+  /// exact-match/hash-pick logic above.
+  String? resolveAssetKey(SignedMedia media, MediaVariant variant) {
     final relativePath = mediaVariantPath(media.key, variant);
     final exactKey = '$_placeholderRoot$relativePath';
-    if (manifestKeys.contains(exactKey)) return AssetImage(exactKey);
+    if (manifestKeys.contains(exactKey)) return exactKey;
 
     final prefix = '$_placeholderRoot${_dirname(relativePath)}/';
     final candidates = _variantDirCache.putIfAbsent(
@@ -95,9 +115,9 @@ class PlaceholderPostImageResolver {
       () =>
           manifestKeys.where((key) => key.startsWith(prefix)).toList()..sort(),
     );
-    if (candidates.isEmpty) return _productionResolve(media, variant);
+    if (candidates.isEmpty) return null;
 
-    return AssetImage(candidates[media.key.hashCode.abs() % candidates.length]);
+    return candidates[media.key.hashCode.abs() % candidates.length];
   }
 
   static String _dirname(String path) {
