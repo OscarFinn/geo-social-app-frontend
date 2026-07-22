@@ -2,6 +2,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:geo_social/core/codec/wire_types.dart';
+import 'package:geo_social/core/widgets/hold_adjust_control.dart';
 import 'package:geo_social/core/media/media_paths.dart';
 import 'package:geo_social/core/media/post_image_resolver.dart';
 import 'package:geo_social/core/models/comment.dart';
@@ -381,6 +383,140 @@ void main() {
 
         expect(find.byKey(const Key('fab-create')), findsNothing);
       });
+
+      testWidgets(
+        'when rendered, then the compass, pitch and recentre controls are '
+        'present',
+        (tester) async {
+          await tester.pumpWidget(
+            const ProviderScope(child: MaterialApp(home: MapScreen())),
+          );
+          await tester.pump();
+
+          expect(find.byKey(const Key('control-compass')), findsOneWidget);
+          expect(find.byKey(const Key('control-pitch')), findsOneWidget);
+          expect(find.byKey(const Key('fab-recentre')), findsOneWidget);
+        },
+      );
+
+      testWidgets(
+        'when a panel entry is pushed, then the compass, pitch and recentre '
+        'controls are hidden',
+        (tester) async {
+          final container = ProviderContainer();
+          addTearDown(container.dispose);
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const MaterialApp(home: MapScreen()),
+            ),
+          );
+          await tester.pump();
+          expect(find.byKey(const Key('control-compass')), findsOneWidget);
+
+          container
+              .read(panelStackProvider.notifier)
+              .push(const UserSearchEntry());
+          await tester.pump();
+
+          expect(find.byKey(const Key('control-compass')), findsNothing);
+          expect(find.byKey(const Key('control-pitch')), findsNothing);
+          expect(find.byKey(const Key('fab-recentre')), findsNothing);
+        },
+      );
+
+      testWidgets(
+        // The reset split (map_screen.dart _resetPitch/_resetCompass, was
+        // one combined _resetTilt) each independently animateCamera through
+        // a null-safe controller — this pins that the split still no-ops
+        // safely with no controller attached, same as the old combined
+        // method did.
+        'when the compass or pitch control is tapped, then the split reset '
+        'methods run without a controller attached',
+        (tester) async {
+          await tester.pumpWidget(
+            const ProviderScope(child: MaterialApp(home: MapScreen())),
+          );
+          await tester.pump();
+
+          await tester.tap(find.byKey(const Key('control-compass')));
+          await tester.pump();
+          await tester.tap(find.byKey(const Key('control-pitch')));
+          await tester.pump();
+        },
+      );
+
+      testWidgets(
+        'when the pitch control is long-pressed past the threshold and '
+        'dragged, then the rail appears at the configured size and drag '
+        'completes cleanly; release hides it',
+        (tester) async {
+          await tester.pumpWidget(
+            const ProviderScope(child: MaterialApp(home: MapScreen())),
+          );
+          await tester.pump();
+
+          final gesture = await tester.startGesture(
+            tester.getCenter(find.byKey(const Key('control-pitch'))),
+          );
+          await tester.pump(
+            kLongPressTimeout + const Duration(milliseconds: 20),
+          );
+
+          expect(find.byKey(const Key('hold-adjust-rail')), findsOneWidget);
+          // Pins the real tree too, not just the isolated widget suite — a
+          // fullscreen rail would have shipped invisibly past that suite if
+          // this screen's own wiring diverged from it.
+          expect(
+            tester.getSize(find.byKey(const Key('hold-adjust-rail'))),
+            const Size(
+              kHoldAdjustDefaultRailWidth,
+              kHoldAdjustDefaultRailLength,
+            ),
+          );
+
+          // Production shows no readout/zone-label pills (debug-only, see
+          // HoldAdjustControl.showReadout/showZoneLabel) — the actual value
+          // stream is covered exhaustively at the widget-suite level; this
+          // just confirms dragging through the real tree doesn't crash.
+          await gesture.moveBy(const Offset(0, -40));
+          await tester.pump();
+
+          await gesture.up();
+          await tester.pump();
+
+          expect(find.byKey(const Key('hold-adjust-rail')), findsNothing);
+        },
+      );
+
+      testWidgets(
+        // Point deliberately away from the ~22px icon glyph centred in the
+        // 40px button box (near the box's corner instead) — before the
+        // hit-area fix, only the icon's own render object claimed hits, so
+        // a press here landed on nothing and the long press never engaged.
+        'when long-pressed near the edge of the compass button, not the '
+        'icon glyph, then hold still engages',
+        (tester) async {
+          await tester.pumpWidget(
+            const ProviderScope(child: MaterialApp(home: MapScreen())),
+          );
+          await tester.pump();
+
+          final edgePoint =
+              tester.getTopLeft(find.byKey(const Key('control-compass'))) +
+              const Offset(3, 3);
+
+          final gesture = await tester.startGesture(edgePoint);
+          await tester.pump(
+            kLongPressTimeout + const Duration(milliseconds: 20),
+          );
+
+          expect(find.byKey(const Key('hold-adjust-rail')), findsOneWidget);
+
+          await gesture.up();
+          await tester.pump();
+        },
+      );
 
       testWidgets(
         'when a fresh CreatePostEntry is pushed, then the sheet settles at large',

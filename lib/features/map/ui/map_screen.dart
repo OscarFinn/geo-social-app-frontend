@@ -28,6 +28,8 @@ import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 import 'package:geo_social/core/navigation/panel_region.dart';
 import 'package:geo_social/core/media/media_paths.dart';
 import 'package:geo_social/core/media/post_image_resolver.dart';
+import 'package:geo_social/core/widgets/hold_adjust_control.dart';
+import 'package:geo_social/core/widgets/hold_adjust_engine.dart';
 import '../../camera/photo_capture.dart';
 import '../../posts/create_post_provider.dart';
 import '../../posts/paged_posts_provider.dart';
@@ -44,6 +46,7 @@ import '../map_director_provider.dart';
 import '../map_focus_provider.dart';
 import '../map_sort_provider.dart';
 import '../top_cluster.dart';
+import './camera_control_glyphs.dart';
 import './cluster_panel.dart';
 import './filter_sheet.dart';
 import '../../profile/ui/drafts_screen.dart';
@@ -111,6 +114,63 @@ const kMinPanSpeedMetresPerSec = 0.5;
 // absorbs the live-box approximation's error (it ignores bearing/tilt).
 // Judged on device, not pinned by any test. Tunable.
 const kCullTriggerMarginFraction = 0.1;
+
+// ── Pitch / compass hold-adjust ─────────────────────────────────────────────
+// Feel tunables for the two camera hold-adjust controls (see
+// core/widgets/hold_adjust_control.dart) — Oscar will device-tune these on
+// top of the starting values below.
+
+// Shared precision-zone table: 0-120px pull = 1x, 120-220px = 0.5x, beyond =
+// fine 0.25x. Distances are from the press point. 0-120 (not the earlier
+// 0-80) so the 1x zone comfortably covers a thumb resting just past the
+// rail (button-width rail + gap sits ~52px out) rather than tipping into
+// 0.5x almost immediately. Tunable.
+const _kHoldAdjustZones = [
+  HoldAdjustZone(thresholdPx: 0, multiplier: 1.0, label: '1x'),
+  HoldAdjustZone(thresholdPx: 120, multiplier: 0.5, label: '0.5x'),
+  HoldAdjustZone(thresholdPx: 220, multiplier: 0.25, label: 'fine'),
+];
+
+// Pitch's full 0-60° range over ~200 logical px of drag at the 1x zone.
+// Tunable.
+const _kPitchHoldSensitivity = 60.0 / 200.0;
+
+// One full turn over ~400 logical px of drag at the 1x zone. Tunable.
+const _kBearingHoldSensitivity = 360.0 / 400.0;
+
+// Minor ribbon tick / selectionClick bump every 5° of pitch; major tick /
+// lightImpact every 20° — landing on 0/20/40/60, the same points as the
+// hard stops (by construction: 60 is a multiple of 20). Tunable.
+const _kPitchMinorTickValue = 5.0;
+const _kPitchMajorTickValue = 20.0;
+
+// Minor ribbon tick / selectionClick bump every 15° of bearing; major tick /
+// lightImpact every 45° — the compass points, matching the cardinal
+// readout. Tunable.
+const _kBearingMinorTickValue = 15.0;
+const _kBearingMajorTickValue = 45.0;
+
+final _pitchHoldConfig = HoldAdjustConfig(
+  baseSensitivity: _kPitchHoldSensitivity,
+  zones: _kHoldAdjustZones,
+  range: const ClampedRange(0, 60),
+  minorTickValue: _kPitchMinorTickValue,
+  majorTickValue: _kPitchMajorTickValue,
+);
+
+final _compassHoldConfig = HoldAdjustConfig(
+  baseSensitivity: _kBearingHoldSensitivity,
+  zones: _kHoldAdjustZones,
+  range: const UnboundedRange(),
+  minorTickValue: _kBearingMinorTickValue,
+  majorTickValue: _kBearingMajorTickValue,
+);
+
+// 8-point compass labels for the bearing readout (e.g. "NW 315°").
+const _kCardinalPoints = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+
+String _cardinalLabel(double bearingDeg) =>
+    _kCardinalPoints[(bearingDeg / 45).round() % 8];
 
 /// Radius in metres from [c]'s centroid to its farthest member — what a drill
 /// fits the camera to, now that the marker sits at the centroid. The farthest
@@ -194,10 +254,15 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   // an earlier move is still in flight (onCameraMove fires every frame).
   bool _recullInFlight = false;
 
+  // Camera tilt in degrees — the debug HUD text and PitchGlyph's live shape
+  // both read this directly (raw, no transform needed).
   final _pitchNotifier = ValueNotifier<double>(0.0);
   // Debug HUD only — the physical camera distance (cameraDistanceMetres),
   // not the cluster bin model's effectiveDistanceMetres.
   final _distNotifier = ValueNotifier<double>(0.0);
+  // Camera bearing in degrees — CompassGlyph negates it itself (rotating the
+  // needle by -bearing keeps it pointing at true north), so this stays raw.
+  final _bearingNotifier = ValueNotifier<double>(0.0);
   bool _hasCentredOnUser = false;
 
   // True while the FAB is awaiting a one-shot location fix.
@@ -244,6 +309,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _sheetController.dispose();
     _pitchNotifier.dispose();
     _distNotifier.dispose();
+    _bearingNotifier.dispose();
     _pinOffset.dispose();
     _invalidDrop.dispose();
     _invalidDropTimer?.cancel();
@@ -945,6 +1011,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final zoom = pos?.zoom ?? kInitialZoom;
     final latDeg = pos?.target.latitude ?? kClusterBinReferenceLatDeg;
     _pitchNotifier.value = pos?.tilt ?? 0.0;
+    _bearingNotifier.value = pos?.bearing ?? 0.0;
     _distNotifier.value = cameraDistanceMetres(
       zoom: zoom,
       latDeg: latDeg,
@@ -977,6 +1044,13 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   /// otherwise never round-trips to the platform.
   void _onCameraMove(CameraPosition position) {
     if (_controller == null || !_styleLoaded) return;
+    // The compass needle and pitch glyph are always on screen (unlike the
+    // debug HUD text, which only needs to be right once settled), so both
+    // track live mid-gesture — including during a hold-drag's own
+    // moveCamera writes, which fire this same callback — rather than
+    // waiting for camera idle.
+    _bearingNotifier.value = position.bearing;
+    _pitchNotifier.value = position.tilt;
     // Pauses the ladder drain for the gesture's duration (see
     // ClustersNotifier.markCameraBusy) — placed above the early returns
     // below so a crossing swaps the display even before the first real
@@ -1082,15 +1156,24 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     );
   }
 
-  void _resetTilt() {
-    final cam = _controller?.cameraPosition;
-    if (cam == null) return;
-    _controller?.animateCamera(
-      CameraUpdate.newCameraPosition(
-        CameraPosition(target: cam.target, zoom: cam.zoom, tilt: 0, bearing: 0),
-      ),
-    );
-  }
+  /// Tap-reset for the pitch control — tilt only, bearing untouched. Split
+  /// from the old combined `_resetTilt` now that compass/pitch are separate
+  /// controls (see the hold-adjust column below).
+  void _resetPitch() => _controller?.animateCamera(CameraUpdate.tiltTo(0));
+
+  /// Tap-reset for the compass control — bearing only, tilt untouched.
+  void _resetCompass() => _controller?.animateCamera(CameraUpdate.bearingTo(0));
+
+  /// Live camera write during a pitch hold-drag — `moveCamera` for 1:1 feel,
+  /// unlike the animated tap-reset above.
+  void _onPitchDrag(double tilt) =>
+      _controller?.moveCamera(CameraUpdate.tiltTo(tilt));
+
+  /// Live camera write during a compass hold-drag. [bearing] is the engine's
+  /// unbounded accumulated value (can exceed 0-360 in either direction);
+  /// normalised before it reaches the native camera.
+  void _onCompassDrag(double bearing) =>
+      _controller?.moveCamera(CameraUpdate.bearingTo(wrapDegrees(bearing)));
 
   // ── Pin placement ────────────────────────────────────────────────────────────
 
@@ -1698,6 +1781,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             myLocationEnabled: widget.showUserLocation,
             myLocationTrackingMode: MyLocationTrackingMode.none,
             trackCameraPosition: true,
+            // Replaced by the compass hold-adjust control — the native
+            // widget also overlaps the status bar on Android.
+            compassEnabled: false,
             scrollGesturesEnabled: !director.locked,
             zoomGesturesEnabled: !director.locked,
             rotateGesturesEnabled: !director.locked,
@@ -1748,23 +1834,59 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             ),
           ),
           if (!director.locked) ...[
+            // Right-handed production default: the column sits on the left
+            // screen edge so the precision pull (toward centre) falls under
+            // the thumb's natural resting side. Checked against the rest of
+            // this Stack for left-edge collisions: the debug HUD (top,
+            // full-width) and the filter/create/profile row (bottom:24,
+            // centred, ~55px clear of this column's x=16-56 span at its
+            // narrowest) don't overlap it; the pin-placement overlays only
+            // ever show while this whole column is hidden (director.locked
+            // during that surface).
             Positioned(
-              right: 16,
-              bottom: 152 + MediaQuery.of(context).padding.bottom,
-              child: FloatingActionButton.small(
-                heroTag: 'reset-tilt',
-                tooltip: 'Reset tilt',
-                onPressed: _resetTilt,
-                child: const Icon(Icons.threed_rotation),
-              ),
-            ),
-            Positioned(
-              right: 16,
+              left: 16,
               bottom: 100 + MediaQuery.of(context).padding.bottom,
-              child: FloatingActionButton.small(
-                heroTag: 'recentre',
-                onPressed: _recentre,
-                child: const Icon(Icons.my_location),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  HoldAdjustControl(
+                    key: const Key('control-compass'),
+                    icon: CompassGlyph(bearingDegrees: _bearingNotifier),
+                    side: HoldAdjustSide.leftEdge,
+                    onTap: _resetCompass,
+                    onValueChanged: _onCompassDrag,
+                    valueFormatter: (v) {
+                      final deg = wrapDegrees(v);
+                      return '${_cardinalLabel(deg)} ${deg.round()}°';
+                    },
+                    // showReadout/showZoneLabel default off in production —
+                    // the map itself and the compass/pitch glyphs are the
+                    // feedback now (readoutSizingTemplate is unused unless
+                    // showReadout is turned on for debugging).
+                    config: _compassHoldConfig,
+                    getStartValue: () =>
+                        _controller?.cameraPosition?.bearing ?? 0.0,
+                  ),
+                  const SizedBox(height: 12),
+                  HoldAdjustControl(
+                    key: const Key('control-pitch'),
+                    icon: PitchGlyph(tiltDegrees: _pitchNotifier),
+                    side: HoldAdjustSide.leftEdge,
+                    onTap: _resetPitch,
+                    onValueChanged: _onPitchDrag,
+                    valueFormatter: (v) => '${v.round()}°',
+                    config: _pitchHoldConfig,
+                    getStartValue: () =>
+                        _controller?.cameraPosition?.tilt ?? 0.0,
+                  ),
+                  const SizedBox(height: 12),
+                  FloatingActionButton.small(
+                    key: const Key('fab-recentre'),
+                    heroTag: 'recentre',
+                    onPressed: _recentre,
+                    child: const Icon(Icons.my_location),
+                  ),
+                ],
               ),
             ),
             Positioned(
