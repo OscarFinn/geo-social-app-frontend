@@ -22,7 +22,7 @@ double absorptionRadiusMetres(double pixels, double zoom, double latDeg) =>
 /// Lowest camera zoom: the full ~5 km discovery extent fits one phone screen,
 /// and the whole disc reads as one cluster. Below it, seeds pack closer than
 /// [kClusterPx] and markers overlap.
-const double kMinZoom = 13.5;
+const double kMinZoom = 14.5;
 
 /// Highest camera zoom. Above it the absorption radius falls below ~8 m, finer
 /// than has product value at 500 m scale.
