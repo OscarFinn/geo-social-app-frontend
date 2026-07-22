@@ -1601,7 +1601,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   Widget build(BuildContext context) {
     final apiKey = dotenv.env['MAPTILER_API_KEY']!;
     final styleUrl =
-        'https://api.maptiler.com/maps/019f8a86-9a7d-76c0-a07a-acf328922c3d/style.json?key=$apiKey';
+        'https://api.maptiler.com/maps/019f8b5a-62ec-70a8-b6f4-894ab9108247/style.json?key=$apiKey';
     final panelStack = ref.watch(panelStackProvider);
     // Debug HUD readout — physical dist, cluster bin (the clustering key),
     // pitch, cluster count.
