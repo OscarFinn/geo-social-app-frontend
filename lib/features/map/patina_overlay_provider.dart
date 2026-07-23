@@ -1,8 +1,9 @@
-/// The settle-driven patina pipeline: on a camera settle or a far-cell
-/// change, fetches this viewport's basemap tiles, composes a
-/// [PatinaScene] off the UI isolate (`Isolate.run`), paints and PNG-encodes
-/// it on the UI isolate, and publishes a [PatinaOverlayFrame] for
-/// `map_screen` to register as a MapLibre image source.
+/// The settle-driven patina pipeline: on a camera settle, a far-cell change,
+/// or the live style palette ([patinaStylePaletteProvider]) arriving,
+/// fetches this viewport's basemap tiles, composes a [PatinaScene] off the
+/// UI isolate (`Isolate.run`), paints and PNG-encodes it on the UI isolate,
+/// and publishes a [PatinaOverlayFrame] for `map_screen` to register as a
+/// MapLibre image source.
 ///
 /// A settle only actually triggers a compose when it isn't already covered
 /// by the last composed quad (see [PatinaOverlayNotifier.onCameraIdle]); at
@@ -30,6 +31,7 @@ import 'package:geo_social/core/engines/patina_render/tile_features.dart';
 import 'package:geo_social/core/models/far_cell.dart';
 import 'package:geo_social/core/observability/fault_log.dart';
 import './map_fetch_provider.dart';
+import './patina_style_palette.dart';
 import './patina_tiles.dart';
 
 /// Toggles the whole pipeline. `false` clears any published frame — see
@@ -129,13 +131,9 @@ class PatinaOverlayNotifier extends Notifier<PatinaOverlayFrame?> {
     this.bitmapSizePx = kDefaultPatinaBitmapSizePx,
     this.tileZoom = kDefaultPatinaTileZoom,
     this.transform = const PatinaTransform(),
-    this.originals = kDefaultBaseColors,
-    double? referenceHueDeg,
     this.roadWidths = const RoadWidthTable(),
     String Function()? apiKeyGetter,
-  }) : referenceHueDeg =
-           referenceHueDeg ?? srgbToOklch(kDefaultBaseColors['background']!).h,
-       apiKeyGetter = apiKeyGetter ?? _defaultApiKeyGetter;
+  }) : apiKeyGetter = apiKeyGetter ?? _defaultApiKeyGetter;
 
   final double quadMarginFactor;
   final double quadEdgeGuardFraction;
@@ -146,15 +144,22 @@ class PatinaOverlayNotifier extends Notifier<PatinaOverlayFrame?> {
   final int tileZoom;
   final PatinaTransform transform;
 
-  /// Every classified feature class's own original sRGB colour —
-  /// [kDefaultBaseColors] until the runtime style loader (a later lot)
-  /// replaces this with colours read from the live `style.json`.
-  final Map<String, ui.Color> originals;
+  /// Every classified feature class's own original sRGB colour — the live
+  /// style's own loaded palette ([patinaStylePaletteProvider]) once it
+  /// resolves, [kDefaultBaseColors] while it's loading or if it errors (see
+  /// [build]).
+  Map<String, ui.Color> originals = kDefaultBaseColors;
 
   /// The reference hue [transform] blends every class's target hue
-  /// against — defaults to [originals]' own `background` hue, computed
-  /// once here rather than per compose.
-  final double referenceHueDeg;
+  /// against — [originals]' own `background` hue, recomputed alongside it
+  /// in [build].
+  double referenceHueDeg = srgbToOklch(kDefaultBaseColors['background']!).h;
+
+  /// The last [originals] applied, so [build] can tell "the palette
+  /// provider actually resolved to something new" apart from "this build
+  /// ran for an unrelated reason" (mirrors [_lastFar]'s own role for the
+  /// far-cell check).
+  Map<String, ui.Color>? _lastAppliedOriginals;
 
   final RoadWidthTable roadWidths;
   final String Function() apiKeyGetter;
@@ -208,12 +213,34 @@ class PatinaOverlayNotifier extends Notifier<PatinaOverlayFrame?> {
       return null;
     }
 
-    if (!identical(far, _lastFar)) {
-      _lastFar = far;
+    // Only watched once enabled: this is the fetch trigger for
+    // patinaStylePaletteProvider's one-shot session fetch, and the pipeline
+    // has no use for it (and no business making a real network call) while
+    // the feature is off.
+    final paletteAsync = ref.watch(patinaStylePaletteProvider);
+
+    final farChanged = !identical(far, _lastFar);
+    _lastFar = far;
+
+    // kDefaultBaseColors while the fetch is loading or failed — fetch
+    // failure already resolves to that same map inside patinaStylePalette-
+    // Provider itself, so `orElse` only ever fires for the loading case.
+    final resolvedOriginals = paletteAsync.maybeWhen(
+      data: (palette) => palette,
+      orElse: () => kDefaultBaseColors,
+    );
+    final paletteChanged = !identical(resolvedOriginals, _lastAppliedOriginals);
+    if (paletteChanged) {
+      _lastAppliedOriginals = resolvedOriginals;
+      originals = resolvedOriginals;
+      referenceHueDeg = srgbToOklch(resolvedOriginals['background']!).h;
+    }
+
+    if (farChanged || paletteChanged) {
       final settle = _lastSettle;
-      // A far-cell change always recomposes, bypassing the settle-skip
-      // check entirely — the viewport hasn't moved, but what's claimed
-      // under it has.
+      // A far-cell change or a palette arrival always recomposes, bypassing
+      // the settle-skip check entirely — the viewport hasn't moved, but
+      // either what's claimed under it or the colours it repaints with has.
       if (settle != null) {
         _rememberComposedQuad(
           settle.pose,

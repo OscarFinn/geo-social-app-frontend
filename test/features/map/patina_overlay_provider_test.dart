@@ -1,15 +1,19 @@
 import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 import 'package:geo_social/core/engines/patina_render/mercator_grid.dart';
+import 'package:geo_social/core/engines/patina_render/oklch.dart';
+import 'package:geo_social/core/engines/patina_render/patina_transform.dart';
 import 'package:geo_social/core/models/far_cell.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
 import 'package:geo_social/features/map/patina_overlay_provider.dart';
+import 'package:geo_social/features/map/patina_style_palette.dart';
 import 'package:geo_social/features/map/patina_tiles.dart';
 
 import '../../support/mvt_fixtures.dart';
@@ -97,6 +101,7 @@ ProviderContainer _setup({
   required FakeMapNotifier points,
   required PatinaTileFetcher fetcher,
   PatinaOverlayNotifier Function()? notifierFactory,
+  FutureOr<Map<String, ui.Color>> Function(Ref ref)? paletteOverride,
 }) {
   final container = ProviderContainer(
     overrides: [
@@ -104,6 +109,8 @@ ProviderContainer _setup({
       patinaTileFetcherProvider.overrideWithValue(fetcher),
       if (notifierFactory != null)
         patinaOverlayProvider.overrideWith(notifierFactory),
+      if (paletteOverride != null)
+        patinaStylePaletteProvider.overrideWith(paletteOverride),
     ],
   );
   addTearDown(container.dispose);
@@ -689,5 +696,82 @@ void main() {
         expect(idleResolved, isTrue);
       },
     );
+  });
+
+  group('style palette', () {
+    test('composes on the fallback while the palette is loading, then '
+        'recomposes with the loaded colours once it lands', () async {
+      final fetcher = _ImmediateFetcher();
+      final paletteCompleter = Completer<Map<String, ui.Color>>();
+      final container = _setup(
+        points: FakeMapNotifier(),
+        fetcher: fetcher,
+        notifierFactory: _testNotifier,
+        paletteOverride: (ref) => paletteCompleter.future,
+      );
+      container.read(patinaOverlayEnabledProvider.notifier).set(true);
+      final notifier = container.read(patinaOverlayProvider.notifier);
+
+      var publishCount = 0;
+      container.listen(patinaOverlayProvider, (prev, next) {
+        if (next != null) publishCount++;
+      });
+
+      notifier.onCameraIdle(
+        _pose1,
+        viewportWidthPx: _vw,
+        viewportHeightPx: _vh,
+      );
+      await notifier.whenIdle();
+      expect(publishCount, 1);
+      expect(notifier.originals, kDefaultBaseColors);
+      expect(
+        notifier.referenceHueDeg,
+        srgbToOklch(kDefaultBaseColors['background']!).h,
+      );
+
+      final loadedBackground = const ui.Color(0xFF224488);
+      final loadedPalette = {
+        for (final cls in kBaseColorClasses) cls: const ui.Color(0xFF112233),
+        'background': loadedBackground,
+      };
+      paletteCompleter.complete(loadedPalette);
+      // Lets the now-resolved future's completion callback run before the
+      // explicit read below forces Riverpod to propagate it — a bare
+      // ProviderContainer has no frame scheduler to do this on its own
+      // (same rationale as the far-cell change test above).
+      await Future<void>.delayed(Duration.zero);
+      container.read(patinaOverlayProvider);
+      await notifier.whenIdle();
+
+      expect(publishCount, 2);
+      expect(notifier.originals, loadedPalette);
+      expect(notifier.referenceHueDeg, srgbToOklch(loadedBackground).h);
+    });
+
+    test('a fetch failure never blocks composing — the fallback is used '
+        'immediately and no recompose is forced by the error', () async {
+      final fetcher = _ImmediateFetcher();
+      final container = _setup(
+        points: FakeMapNotifier(),
+        fetcher: fetcher,
+        notifierFactory: _testNotifier,
+        paletteOverride: (ref) => Future<Map<String, ui.Color>>.error(
+          Exception('style fetch failed'),
+        ),
+      );
+      container.read(patinaOverlayEnabledProvider.notifier).set(true);
+      final notifier = container.read(patinaOverlayProvider.notifier);
+
+      notifier.onCameraIdle(
+        _pose1,
+        viewportWidthPx: _vw,
+        viewportHeightPx: _vh,
+      );
+      await notifier.whenIdle();
+
+      expect(container.read(patinaOverlayProvider), isNotNull);
+      expect(notifier.originals, kDefaultBaseColors);
+    });
   });
 }

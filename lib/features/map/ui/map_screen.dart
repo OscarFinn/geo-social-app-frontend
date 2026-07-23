@@ -47,6 +47,7 @@ import '../map_director_provider.dart';
 import '../map_focus_provider.dart';
 import '../map_sort_provider.dart';
 import '../patina_overlay_provider.dart';
+import '../patina_style_palette.dart';
 import '../top_cluster.dart';
 import './camera_control_glyphs.dart';
 import './cluster_panel.dart';
@@ -1674,8 +1675,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   @override
   Widget build(BuildContext context) {
     final apiKey = dotenv.env['MAPTILER_API_KEY']!;
-    final styleUrl =
-        'https://api.maptiler.com/maps/019f8b5a-62ec-70a8-b6f4-894ab9108247/style.json?key=$apiKey';
+    final styleUrl = patinaStyleUrl(apiKey: apiKey);
     final panelStack = ref.watch(panelStackProvider);
     // Debug HUD readout — physical dist, cluster bin (the clustering key),
     // pitch, cluster count.
