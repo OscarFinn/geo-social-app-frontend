@@ -1036,10 +1036,17 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     if (_controller == null || !_styleLoaded) return;
     _patinaSpike?.onCameraIdle();
     final pos = _controller!.cameraPosition;
+    final viewportSize = MediaQuery.of(context).size;
     // Forwarded even while the overlay is disabled — the provider only
-    // remembers the pose then, so enabling composes without a fresh settle.
+    // remembers the settle then, so enabling composes without a fresh one.
     if (pos != null) {
-      ref.read(patinaOverlayProvider.notifier).onCameraIdle(pos);
+      ref
+          .read(patinaOverlayProvider.notifier)
+          .onCameraIdle(
+            pos,
+            viewportWidthPx: viewportSize.width,
+            viewportHeightPx: viewportSize.height,
+          );
     }
     final zoom = pos?.zoom ?? kInitialZoom;
     final latDeg = pos?.target.latitude ?? kClusterBinReferenceLatDeg;
@@ -1048,7 +1055,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _distNotifier.value = cameraDistanceMetres(
       zoom: zoom,
       latDeg: latDeg,
-      viewportHeightPx: MediaQuery.of(context).size.height,
+      viewportHeightPx: viewportSize.height,
     );
     _evaluateClusterBin(zoom: zoom, latDeg: latDeg);
     // Resumes the ladder drain the gesture paused (see
