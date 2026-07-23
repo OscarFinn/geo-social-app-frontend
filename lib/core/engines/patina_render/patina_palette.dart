@@ -65,17 +65,26 @@ class OriginalPaint extends StrataPaint {
 }
 
 /// One cell's resolved paint, one entry per stratum in the ground → roads →
-/// buildings claim order. Ground and water have no gate — always ramped —
-/// while roads and buildings resolve to [OriginalPaint] below their gate.
+/// buildings claim order, plus [groundClassColors] for the grass/wood/
+/// cemetery ground-class polygons painted on top of the flat [ground] fill.
+/// Ground and water have no gate — always ramped — while roads and
+/// buildings resolve to [OriginalPaint] below their gate.
 class CellPaint {
   const CellPaint({
     required this.ground,
+    required this.groundClassColors,
     required this.water,
     required this.road,
     required this.building,
   });
 
   final ui.Color ground;
+
+  /// Per-class variant of [ground] for `groundPolygonsByClass` features
+  /// (see `tile_features.dart`) — one entry per key in
+  /// [PatinaPalette.groundClassOffsets], resolved by
+  /// [PatinaPalette.resolveCellPaint].
+  final Map<String, ui.Color> groundClassColors;
   final ui.Color water;
   final StrataPaint road;
   final StrataPaint building;
@@ -193,11 +202,22 @@ const PatinaRamp kDefaultBuildingsRamp = PatinaRamp([
   PatinaRampStop(255, OklchColor(l: 0.58, c: 0.21, h: 182)),
 ]);
 
+/// Production default ground-class offsets: grass/wood/cemetery each read
+/// as a slightly deeper, greener variant of the cell's own ground colour
+/// rather than losing their footprint into the flat ground fill. Seeds —
+/// Oscar retunes these on device.
+const Map<String, OklchOffset> kDefaultGroundClassOffsets = {
+  'grass': OklchOffset(deltaL: -0.04, deltaC: 0.015),
+  'wood': OklchOffset(deltaL: -0.07, deltaC: 0.02),
+  'cemetery': OklchOffset(deltaL: -0.03),
+};
+
 /// The compositor's paint tunables: one OKLCH [PatinaRamp] per stratum,
-/// the two gates roads/buildings resolve against, and the basemap's
-/// original-colour table below-gate strata repaint in. Every field is
-/// constructor-settable with a production default — retuning any of them
-/// (ramps, gates, base colours) breaks zero tests.
+/// the two gates roads/buildings resolve against, the per-ground-class
+/// [groundClassOffsets], and the basemap's original-colour table below-gate
+/// strata repaint in. Every field is constructor-settable with a
+/// production default — retuning any of them (ramps, gates, offsets, base
+/// colours) breaks zero tests.
 class PatinaPalette {
   const PatinaPalette({
     this.ground = kDefaultGroundRamp,
@@ -206,6 +226,7 @@ class PatinaPalette {
     this.buildings = kDefaultBuildingsRamp,
     this.roadGate = kPatinaRoadGate,
     this.buildingGate = kPatinaBuildingGate,
+    this.groundClassOffsets = kDefaultGroundClassOffsets,
     this.baseColors = kDefaultBaseColors,
   });
 
@@ -216,6 +237,14 @@ class PatinaPalette {
   final int roadGate;
   final int buildingGate;
 
+  /// Per-ground-class OKLCH offset from the cell's own resolved ground
+  /// colour — keyed by the same bucket names as `groundPolygonsByClass`
+  /// (see `tile_features.dart`). Applied in [resolveCellPaint] before sRGB
+  /// conversion, so a class without an entry here simply has no
+  /// [CellPaint.groundClassColors] entry and stays inside the flat ground
+  /// fill.
+  final Map<String, OklchOffset> groundClassOffsets;
+
   /// Original basemap sRGB colour per classified feature class — see
   /// [kBaseColorClasses] for the full key set. Consulted by the scene
   /// walker for any stratum [resolveCellPaint] resolved to [OriginalPaint].
@@ -224,15 +253,24 @@ class PatinaPalette {
   /// Resolves [patina] to this cell's per-stratum paint. Ground and water
   /// always ramp; roads and buildings ramp only at or above their gate,
   /// otherwise resolve to [OriginalPaint] (see that type's doc for how the
-  /// actual original colour gets applied).
-  CellPaint resolveCellPaint(int patina) => CellPaint(
-    ground: oklchToSrgb(ground.colorAt(patina)),
-    water: oklchToSrgb(water.colorAt(patina)),
-    road: patina >= roadGate
-        ? RampedPaint(oklchToSrgb(roads.colorAt(patina)))
-        : const OriginalPaint(),
-    building: patina >= buildingGate
-        ? RampedPaint(oklchToSrgb(buildings.colorAt(patina)))
-        : const OriginalPaint(),
-  );
+  /// actual original colour gets applied). Each [groundClassOffsets] entry
+  /// shifts the same resolved ground OKLCH before it, too, goes through
+  /// sRGB conversion.
+  CellPaint resolveCellPaint(int patina) {
+    final groundOklch = ground.colorAt(patina);
+    return CellPaint(
+      ground: oklchToSrgb(groundOklch),
+      groundClassColors: {
+        for (final entry in groundClassOffsets.entries)
+          entry.key: oklchToSrgb(applyOklchOffset(groundOklch, entry.value)),
+      },
+      water: oklchToSrgb(water.colorAt(patina)),
+      road: patina >= roadGate
+          ? RampedPaint(oklchToSrgb(roads.colorAt(patina)))
+          : const OriginalPaint(),
+      building: patina >= buildingGate
+          ? RampedPaint(oklchToSrgb(buildings.colorAt(patina)))
+          : const OriginalPaint(),
+    );
+  }
 }

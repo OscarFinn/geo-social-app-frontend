@@ -303,4 +303,128 @@ void main() {
       expect(scene.features, same(features));
     });
   });
+
+  group('per-cell feature bucketing', () {
+    // Two cells on opposite sides of the box with a gap between them, so a
+    // feature's own bbox can land in exactly one, both (straddling), or
+    // neither, unambiguously.
+    final box = _box();
+    final cellA = _cell(
+      id: 'cell-a',
+      patina: 10,
+      lat: 0,
+      lng: -0.2,
+      boundary: Float64List.fromList([
+        0.05,
+        -0.25,
+        0.05,
+        -0.15,
+        -0.05,
+        -0.15,
+        -0.05,
+        -0.25,
+      ]),
+    );
+    final cellB = _cell(
+      id: 'cell-b',
+      patina: 10,
+      lat: 0,
+      lng: 0.2,
+      boundary: Float64List.fromList([
+        0.05,
+        0.15,
+        0.05,
+        0.25,
+        -0.05,
+        0.25,
+        -0.05,
+        0.15,
+      ]),
+    );
+
+    Float64List squareAt(double minLng, double maxLng) => Float64List.fromList([
+      box.latLngPxX(minLng),
+      box.latLngPxY(0.02),
+      box.latLngPxX(maxLng),
+      box.latLngPxY(0.02),
+      box.latLngPxX(maxLng),
+      box.latLngPxY(-0.02),
+      box.latLngPxX(minLng),
+      box.latLngPxY(-0.02),
+    ]);
+
+    test(
+      'a feature inside only one cell lands in only that cell\'s bucket',
+      () {
+        final inA = squareAt(-0.22, -0.18); // fully inside cell A's lng span
+        final scene = buildPatinaScene(
+          cells: [cellA, cellB],
+          features: ClassifiedTileFeatures(buildingRings: [inA]),
+          box: box,
+          palette: const PatinaPalette(),
+          settledZoom: 16,
+        );
+        final a = scene.cells.firstWhere((c) => c.cellId == 'cell-a');
+        final b = scene.cells.firstWhere((c) => c.cellId == 'cell-b');
+        expect(a.features.buildingRings, hasLength(1));
+        expect(a.features.buildingRings.single, same(inA));
+        expect(b.features.buildingRings, isEmpty);
+      },
+    );
+
+    test('a feature spanning both cells lands in both buckets', () {
+      final spanning = squareAt(-0.2, 0.2); // bbox crosses both cells
+      final scene = buildPatinaScene(
+        cells: [cellA, cellB],
+        features: ClassifiedTileFeatures(buildingRings: [spanning]),
+        box: box,
+        palette: const PatinaPalette(),
+        settledZoom: 16,
+      );
+      final a = scene.cells.firstWhere((c) => c.cellId == 'cell-a');
+      final b = scene.cells.firstWhere((c) => c.cellId == 'cell-b');
+      expect(a.features.buildingRings.single, same(spanning));
+      expect(b.features.buildingRings.single, same(spanning));
+    });
+
+    test('a feature overlapping neither cell lands in no bucket, but stays '
+        'on the scene\'s whole features', () {
+      final between = squareAt(-0.02, 0.02); // sits in the A-B gap
+      final scene = buildPatinaScene(
+        cells: [cellA, cellB],
+        features: ClassifiedTileFeatures(buildingRings: [between]),
+        box: box,
+        palette: const PatinaPalette(),
+        settledZoom: 16,
+      );
+      final a = scene.cells.firstWhere((c) => c.cellId == 'cell-a');
+      final b = scene.cells.firstWhere((c) => c.cellId == 'cell-b');
+      expect(a.features.buildingRings, isEmpty);
+      expect(b.features.buildingRings, isEmpty);
+      expect(scene.features.buildingRings.single, same(between));
+    });
+
+    test(
+      'map-keyed buckets (e.g. road classes) bucket independently per class',
+      () {
+        final insideLine = squareAt(-0.22, -0.18);
+        final outsideLine = squareAt(-0.02, 0.02);
+        final scene = buildPatinaScene(
+          cells: [cellA],
+          features: ClassifiedTileFeatures(
+            roadLinesByClass: {
+              'inside': [insideLine],
+              'outside': [outsideLine],
+            },
+          ),
+          box: box,
+          palette: const PatinaPalette(),
+          settledZoom: 16,
+        );
+        final a = scene.cells.single;
+        expect(a.features.roadLinesByClass['inside']!.single, same(insideLine));
+        expect(a.features.roadLinesByClass.containsKey('outside'), isFalse);
+      },
+    );
+  });
 }

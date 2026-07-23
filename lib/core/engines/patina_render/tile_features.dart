@@ -33,12 +33,10 @@ const Set<String> kRoadAndRailClasses = {
 /// convention), the shape a worker isolate can hand back without per-point
 /// boxing.
 ///
-/// [roadSurfacePolygonsByClass] (bridge/pier deck fills) is a field beyond
-/// the plan's literal five, added because those `transportation`-layer
-/// POLYGON features are neither building rings, road lines, water, nor
-/// ground — they're part of the *roads* stratum (same gate/ramp as the
-/// road/rail lines) but are fills, not strokes, so they can't share
-/// [roadLinesByClass] either.
+/// [roadSurfacePolygonsByClass] holds the `transportation`-layer POLYGON
+/// features (bridge/pier decks): they belong to the *roads* stratum — same
+/// gate and ramp as the road/rail lines — but paint as fills, not strokes,
+/// so they can share neither [roadLinesByClass] nor [groundPolygonsByClass].
 class ClassifiedTileFeatures {
   const ClassifiedTileFeatures({
     this.buildingRings = const [],
@@ -367,7 +365,9 @@ class RoadWidthTable {
   }) {
     final logicalPx = roadWidthLogicalPx(roadClass, zoom);
     final metresPerLogicalPx =
-        kMetresPerPixelEquatorZoom0 * cos(latDeg * pi / 180) / pow(2, zoom);
+        kMetresPerPixelEquatorZoom0Tile512 *
+        cos(latDeg * pi / 180) /
+        pow(2, zoom);
     return logicalPx * metresPerLogicalPx * (bitmapSizePx / quadWidthMetres);
   }
 }

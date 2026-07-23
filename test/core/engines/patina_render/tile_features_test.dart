@@ -411,7 +411,28 @@ void main() {
         quadWidthMetres: 1000,
         bitmapSizePx: 1000,
       );
-      expect(baked, closeTo(305.748113125, 1e-6));
+      // 2.0px * (kMetresPerPixelEquatorZoom0Tile512 * cos(0) / 2^10) * (1000/1000)
+      // = 2.0 * (78271.51696 / 1024) = 152.8740565625 — half the 256-tile
+      // figure, pinning that the bake uses the 512px-tile constant.
+      expect(baked, closeTo(152.8740565625, 1e-6));
+    });
+
+    test('bakes correctly off-equator, where latitude narrows the ground '
+        'width per pixel', () {
+      const table = RoadWidthTable(
+        stopsByClass: {
+          'test': [RoadWidthStop(12, 5.0)],
+        },
+      );
+      final baked = table.bakedWidthBitmapPx(
+        roadClass: 'test',
+        zoom: 12,
+        latDeg: 52,
+        quadWidthMetres: 2000,
+        bitmapSizePx: 1024,
+      );
+      // 5.0px * (78271.51696 * cos(52deg) / 2^12) * (1024/2000).
+      expect(baked, closeTo(30.1179735047318, 1e-6));
     });
   });
 

@@ -81,6 +81,28 @@ double _lerpHueShortest(double a, double b, double t) {
   return (a + delta * t) % 360;
 }
 
+/// A fixed per-channel shift applied to an already-resolved [OklchColor] —
+/// e.g. the per-ground-class variants [applyOklchOffset] derives from a
+/// cell's own resolved ground colour, one delta per channel, `0` (no
+/// shift) by default on each.
+class OklchOffset {
+  const OklchOffset({this.deltaL = 0, this.deltaC = 0, this.deltaH = 0});
+
+  final double deltaL;
+  final double deltaC;
+  final double deltaH;
+}
+
+/// Shifts [base] by [offset], clamping the resulting chroma to `>= 0`.
+/// Runs before [oklchToSrgb], which separately clamps chroma into the sRGB
+/// gamut — this clamp only rules out a negative chroma, which gamut
+/// clamping was never designed to receive.
+OklchColor applyOklchOffset(OklchColor base, OklchOffset offset) => OklchColor(
+  l: base.l + offset.deltaL,
+  c: math.max(0.0, base.c + offset.deltaC),
+  h: (base.h + offset.deltaH) % 360,
+);
+
 OklchColor _oklabToOklch(_Oklab lab) {
   final c = math.sqrt(lab.a * lab.a + lab.b * lab.b);
   final h = math.atan2(lab.b, lab.a) * 180 / math.pi;

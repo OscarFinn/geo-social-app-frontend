@@ -117,6 +117,35 @@ void main() {
       expect(high.color.r, closeTo(expectedHigh.r, 1e-9));
     });
 
+    test('groundClassColors offsets the resolved ground colour per class', () {
+      const offsets = {
+        'grass': OklchOffset(deltaL: -0.04, deltaC: 0.015),
+        'wood': OklchOffset(deltaL: -0.07, deltaC: 0.02),
+      };
+      final offsetPalette = PatinaPalette(
+        ground: groundRamp,
+        water: waterRamp,
+        roads: roadsRamp,
+        buildings: buildingsRamp,
+        roadGate: 100,
+        buildingGate: 200,
+        groundClassOffsets: offsets,
+      );
+
+      final paint = offsetPalette.resolveCellPaint(50);
+      final groundOklch = groundRamp.colorAt(50);
+
+      expect(paint.groundClassColors.keys, unorderedEquals(['grass', 'wood']));
+      expect(
+        paint.groundClassColors['grass'],
+        oklchToSrgb(applyOklchOffset(groundOklch, offsets['grass']!)),
+      );
+      expect(
+        paint.groundClassColors['wood'],
+        oklchToSrgb(applyOklchOffset(groundOklch, offsets['wood']!)),
+      );
+    });
+
     test('ground and water are always ramped, at every patina', () {
       for (final patina in [0, 1, 99, 100, 199, 200, 255]) {
         final paint = palette.resolveCellPaint(patina);
@@ -150,6 +179,22 @@ void main() {
           reason: 'missing base colour for $cls',
         );
       }
+    });
+
+    test('every grass/wood/cemetery ground class has a default offset', () {
+      const palette = PatinaPalette();
+      expect(
+        palette.groundClassOffsets.keys,
+        unorderedEquals(['grass', 'wood', 'cemetery']),
+      );
+      expect(kDefaultGroundClassOffsets['grass']!.deltaL, closeTo(-0.04, 1e-9));
+      expect(kDefaultGroundClassOffsets['grass']!.deltaC, closeTo(0.015, 1e-9));
+      expect(kDefaultGroundClassOffsets['wood']!.deltaL, closeTo(-0.07, 1e-9));
+      expect(kDefaultGroundClassOffsets['wood']!.deltaC, closeTo(0.02, 1e-9));
+      expect(
+        kDefaultGroundClassOffsets['cemetery']!.deltaL,
+        closeTo(-0.03, 1e-9),
+      );
     });
 
     test('base colours match the style hsl conversions', () {

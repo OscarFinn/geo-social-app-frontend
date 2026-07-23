@@ -133,4 +133,41 @@ void main() {
       expect(end.h, closeTo(b.h, 1e-9));
     });
   });
+
+  group('applyOklchOffset', () {
+    const base = OklchColor(l: 0.8, c: 0.05, h: 100);
+
+    test('a zero offset leaves the colour unchanged', () {
+      final result = applyOklchOffset(base, const OklchOffset());
+      expect(result.l, closeTo(base.l, 1e-9));
+      expect(result.c, closeTo(base.c, 1e-9));
+      expect(result.h, closeTo(base.h, 1e-9));
+    });
+
+    test('deltaL/deltaC/deltaH each shift their own channel', () {
+      final result = applyOklchOffset(
+        base,
+        const OklchOffset(deltaL: -0.04, deltaC: 0.02, deltaH: 10),
+      );
+      expect(result.l, closeTo(0.76, 1e-9));
+      expect(result.c, closeTo(0.07, 1e-9));
+      expect(result.h, closeTo(110, 1e-9));
+    });
+
+    test('a hue offset wraps past 360 back into range', () {
+      final result = applyOklchOffset(
+        const OklchColor(l: 0.8, c: 0.05, h: 10),
+        const OklchOffset(deltaH: -350),
+      );
+      expect(result.h, closeTo(20, 1e-9));
+    });
+
+    test('chroma is clamped to zero rather than going negative', () {
+      final result = applyOklchOffset(
+        const OklchColor(l: 0.8, c: 0.01, h: 100),
+        const OklchOffset(deltaC: -0.05),
+      );
+      expect(result.c, 0);
+    });
+  });
 }

@@ -8,8 +8,19 @@ library;
 import 'dart:math';
 
 /// Web Mercator ground resolution constant: metres per pixel at the
-/// equator, zoom 0, on a 256px tile.
+/// equator, zoom 0, on a 256px tile. Kept as a 256px-tile figure
+/// deliberately in quad sizing and tile enumeration, where it doubles as a
+/// built-in coverage margin rather than a metres conversion — see
+/// [kMetresPerPixelEquatorZoom0Tile512] for the true per-pixel figure.
 const double kMetresPerPixelEquatorZoom0 = 156543.03392;
+
+/// Web Mercator ground resolution constant on a 512px tile — half of
+/// [kMetresPerPixelEquatorZoom0], since MapLibre's own zoom levels are
+/// defined against a 512px tile. This is the correct metres-per-logical-px
+/// conversion for baking a *style* pixel measurement (e.g. a `line-width`)
+/// into ground metres; use [kMetresPerPixelEquatorZoom0] instead only where
+/// the 256px-tile figure's built-in 2x margin is wanted on purpose.
+const double kMetresPerPixelEquatorZoom0Tile512 = 78271.51696;
 
 const double kEarthRadiusMetres = 6378137.0;
 
