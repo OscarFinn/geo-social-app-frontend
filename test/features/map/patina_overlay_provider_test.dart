@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -89,8 +88,21 @@ class _RecordingGatedFetcher extends PatinaTileFetcher {
 }
 
 const _pose1 = CameraPosition(target: LatLng(0, 0), zoom: 10);
-const _vw = 800.0;
-const _vh = 1200.0;
+
+/// A small bounds box around [_pose1]'s target — any box works for
+/// lifecycle tests, which pin the single-world-tile notifier (see
+/// [_testNotifier]) so tile geometry never varies.
+final _bounds1 = LatLngBounds(
+  southwest: const LatLng(-0.01, -0.01),
+  northeast: const LatLng(0.01, 0.01),
+);
+
+/// A tiny bounds box around [pose]'s target, small enough to resolve to
+/// the single compose tile the pose was built for.
+LatLngBounds _tinyBoundsAt(CameraPosition pose) => LatLngBounds(
+  southwest: LatLng(pose.target.latitude - 1e-4, pose.target.longitude - 1e-4),
+  northeast: LatLng(pose.target.latitude + 1e-4, pose.target.longitude + 1e-4),
+);
 
 /// A pose centred on tile `(zc, x, y)`'s own centre, at a zoom high enough
 /// that a tiny on-screen viewport (see call sites) resolves to that single
@@ -112,38 +124,6 @@ FarCell _farCell(String id) => FarCell(
   lng: 0,
   boundary: Float64List.fromList([0.01, -0.01, 0.01, 0.01, -0.01, 0]),
 );
-
-/// Independently recomputes the on-screen viewport bounds
-/// [patinaNeededSetForPose] derives internally, so a needed-set test can
-/// assert against the exact tile set the production formula ought to
-/// produce rather than a hand-picked one.
-({double minLat, double maxLat, double minLng, double maxLng})
-_expectedViewportBounds(
-  CameraPosition pose,
-  double viewportWidthPx,
-  double viewportHeightPx, {
-  double pitchSpanFactorCap = kDefaultPatinaPitchSpanFactorCap,
-}) {
-  final lat = pose.target.latitude;
-  final lng = pose.target.longitude;
-  final viewportDimensionPx = max(viewportWidthPx, viewportHeightPx);
-  final metresPerLogicalPx =
-      kMetresPerPixelEquatorZoom0Tile512 *
-      cos(lat * pi / 180) /
-      pow(2, pose.zoom);
-  final pitchFactor = min(1 / cos(pose.tilt * pi / 180), pitchSpanFactorCap);
-  final halfSpanMetres =
-      viewportDimensionPx / 2 * pitchFactor * metresPerLogicalPx;
-  final dLatDeg = halfSpanMetres / kEarthRadiusMetres * 180 / pi;
-  final dLngDeg =
-      halfSpanMetres / (kEarthRadiusMetres * cos(lat * pi / 180)) * 180 / pi;
-  return (
-    minLat: lat - dLatDeg,
-    maxLat: lat + dLatDeg,
-    minLng: lng - dLngDeg,
-    maxLng: lng + dLngDeg,
-  );
-}
 
 /// Polls [condition] until it's true, rather than a fixed delay — composes
 /// under test cross a real `Isolate.run`, so the exact number of event-loop
@@ -206,24 +186,22 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('needed set (pure)', () {
-    test('an explicit pose/viewport resolves the exact visible tile set at '
-        'the derived compose zoom', () {
+    test('explicit bounds resolve the exact visible tile set at the derived '
+        'compose zoom', () {
       const pose = CameraPosition(target: LatLng(51.5, -0.12), zoom: 15.4);
-      final needed = patinaNeededSetForPose(
-        pose,
-        viewportWidthPx: 800,
-        viewportHeightPx: 1200,
-        ringDepth: 0,
+      final bounds = LatLngBounds(
+        southwest: const LatLng(51.494, -0.132),
+        northeast: const LatLng(51.506, -0.108),
       );
+      final needed = patinaNeededSetForPose(pose, bounds: bounds, ringDepth: 0);
 
       expect(needed.composeZoom, 14); // floor(15.4) - 1
 
-      final bounds = _expectedViewportBounds(pose, 800, 1200);
       final expectedVisible = tilesForBox(
-        minLat: bounds.minLat,
-        maxLat: bounds.maxLat,
-        minLng: bounds.minLng,
-        maxLng: bounds.maxLng,
+        minLat: bounds.southwest.latitude,
+        maxLat: bounds.northeast.latitude,
+        minLng: bounds.southwest.longitude,
+        maxLng: bounds.northeast.longitude,
         tileZoom: 14,
       ).map((t) => (zc: 14, x: t.x, y: t.y)).toSet();
 
@@ -235,49 +213,13 @@ void main() {
       const below = CameraPosition(target: LatLng(0, 0), zoom: 14.999);
       const above = CameraPosition(target: LatLng(0, 0), zoom: 15.0);
       expect(
-        patinaNeededSetForPose(
-          below,
-          viewportWidthPx: 10,
-          viewportHeightPx: 10,
-        ).composeZoom,
+        patinaNeededSetForPose(below, bounds: _tinyBoundsAt(below)).composeZoom,
         13,
       );
       expect(
-        patinaNeededSetForPose(
-          above,
-          viewportWidthPx: 10,
-          viewportHeightPx: 10,
-        ).composeZoom,
+        patinaNeededSetForPose(above, bounds: _tinyBoundsAt(above)).composeZoom,
         14,
       );
-    });
-
-    test('a pitched pose strictly widens the visible set', () {
-      const flat = CameraPosition(target: LatLng(51.5, -0.12), zoom: 15.4);
-      const pitched = CameraPosition(
-        target: LatLng(51.5, -0.12),
-        zoom: 15.4,
-        tilt: 45,
-      );
-      final flatNeeded = patinaNeededSetForPose(
-        flat,
-        viewportWidthPx: 800,
-        viewportHeightPx: 1200,
-        ringDepth: 0,
-      );
-      final pitchedNeeded = patinaNeededSetForPose(
-        pitched,
-        viewportWidthPx: 800,
-        viewportHeightPx: 1200,
-        ringDepth: 0,
-      );
-
-      expect(pitchedNeeded.composeZoom, flatNeeded.composeZoom);
-      expect(
-        pitchedNeeded.visible.length,
-        greaterThan(flatNeeded.visible.length),
-      );
-      expect(pitchedNeeded.visible.containsAll(flatNeeded.visible), isTrue);
     });
 
     test(
@@ -286,8 +228,7 @@ void main() {
         final pose = _poseForTile(1, 0, 0);
         final needed = patinaNeededSetForPose(
           pose,
-          viewportWidthPx: 1,
-          viewportHeightPx: 1,
+          bounds: _tinyBoundsAt(pose),
           minComposeZoom: 1,
           maxComposeZoom: 1,
           ringDepth: 1,
@@ -319,7 +260,7 @@ void main() {
 
       container
           .read(patinaOverlayProvider.notifier)
-          .onCameraIdle(_pose1, viewportWidthPx: _vw, viewportHeightPx: _vh);
+          .onCameraIdle(_pose1, _bounds1);
 
       expect(fetcher.callCount, 0);
       expect(container.read(patinaOverlayProvider), isEmpty);
@@ -340,7 +281,7 @@ void main() {
     container.read(patinaOverlayEnabledProvider.notifier).set(false);
 
     final notifier = container.read(patinaOverlayProvider.notifier);
-    notifier.onCameraIdle(_pose1, viewportWidthPx: _vw, viewportHeightPx: _vh);
+    notifier.onCameraIdle(_pose1, _bounds1);
     // A far-cell change while still disabled forces a disabled rebuild;
     // the remembered pose must survive it for enable to compose without
     // waiting on a fresh settle.
@@ -369,11 +310,7 @@ void main() {
         container.read(patinaOverlayEnabledProvider.notifier).set(true);
 
         final notifier = container.read(patinaOverlayProvider.notifier);
-        notifier.onCameraIdle(
-          _pose1,
-          viewportWidthPx: _vw,
-          viewportHeightPx: _vh,
-        );
+        notifier.onCameraIdle(_pose1, _bounds1);
         await notifier.whenIdle();
 
         expect(fetcher.callCount, 0);
@@ -393,11 +330,7 @@ void main() {
       container.read(patinaOverlayEnabledProvider.notifier).set(true);
 
       final notifier = container.read(patinaOverlayProvider.notifier);
-      notifier.onCameraIdle(
-        _pose1,
-        viewportWidthPx: _vw,
-        viewportHeightPx: _vh,
-      );
+      notifier.onCameraIdle(_pose1, _bounds1);
       await notifier.whenIdle();
       expect(fetcher.callCount, 0);
       expect(container.read(patinaOverlayProvider), isEmpty);
@@ -421,11 +354,7 @@ void main() {
       container.read(patinaOverlayEnabledProvider.notifier).set(true);
 
       final notifier = container.read(patinaOverlayProvider.notifier);
-      notifier.onCameraIdle(
-        _pose1,
-        viewportWidthPx: _vw,
-        viewportHeightPx: _vh,
-      );
+      notifier.onCameraIdle(_pose1, _bounds1);
       await notifier.whenIdle();
       expect(container.read(patinaOverlayProvider), isNotEmpty);
 
@@ -447,7 +376,7 @@ void main() {
     container.read(patinaOverlayEnabledProvider.notifier).set(true);
 
     final notifier = container.read(patinaOverlayProvider.notifier);
-    notifier.onCameraIdle(_pose1, viewportWidthPx: _vw, viewportHeightPx: _vh);
+    notifier.onCameraIdle(_pose1, _bounds1);
     await notifier.whenIdle();
 
     final published = container.read(patinaOverlayProvider);
@@ -466,7 +395,7 @@ void main() {
     container.read(patinaOverlayEnabledProvider.notifier).set(true);
 
     final notifier = container.read(patinaOverlayProvider.notifier);
-    notifier.onCameraIdle(_pose1, viewportWidthPx: _vw, viewportHeightPx: _vh);
+    notifier.onCameraIdle(_pose1, _bounds1);
     await notifier.whenIdle();
     expect(container.read(patinaOverlayProvider), isNotEmpty);
 
@@ -506,17 +435,17 @@ void main() {
         container.read(patinaOverlayEnabledProvider.notifier).set(true);
         final n = container.read(patinaOverlayProvider.notifier);
 
-        n.onCameraIdle(poseA, viewportWidthPx: 1, viewportHeightPx: 1);
+        n.onCameraIdle(poseA, _tinyBoundsAt(poseA));
         await n.whenIdle();
         expect(fetcher.callCount, 1);
 
-        n.onCameraIdle(poseB, viewportWidthPx: 1, viewportHeightPx: 1);
+        n.onCameraIdle(poseB, _tinyBoundsAt(poseB));
         await n.whenIdle();
         expect(fetcher.callCount, 2);
 
         // Back to poseA's tile — both tiles fit under maxDecodedTiles: 2,
         // so this is a decode cache hit, not a third fetch.
-        n.onCameraIdle(poseA, viewportWidthPx: 1, viewportHeightPx: 1);
+        n.onCameraIdle(poseA, _tinyBoundsAt(poseA));
         await n.whenIdle();
         expect(fetcher.callCount, 2);
       },
@@ -534,18 +463,18 @@ void main() {
         container.read(patinaOverlayEnabledProvider.notifier).set(true);
         final n = container.read(patinaOverlayProvider.notifier);
 
-        n.onCameraIdle(poseA, viewportWidthPx: 1, viewportHeightPx: 1);
+        n.onCameraIdle(poseA, _tinyBoundsAt(poseA));
         await n.whenIdle();
         expect(fetcher.callCount, 1);
 
         // A decode-cache bound of 1 evicts poseA's tile the moment poseB's
         // is decoded.
-        n.onCameraIdle(poseB, viewportWidthPx: 1, viewportHeightPx: 1);
+        n.onCameraIdle(poseB, _tinyBoundsAt(poseB));
         await n.whenIdle();
         expect(fetcher.callCount, 2);
 
         // poseA's decoded tile was evicted, so this settle must refetch it.
-        n.onCameraIdle(poseA, viewportWidthPx: 1, viewportHeightPx: 1);
+        n.onCameraIdle(poseA, _tinyBoundsAt(poseA));
         await n.whenIdle();
         expect(fetcher.callCount, 3);
       },
@@ -580,15 +509,15 @@ void main() {
       container.read(patinaOverlayEnabledProvider.notifier).set(true);
       final n = container.read(patinaOverlayProvider.notifier);
 
-      n.onCameraIdle(poseA, viewportWidthPx: 1, viewportHeightPx: 1);
+      n.onCameraIdle(poseA, _tinyBoundsAt(poseA));
       await n.whenIdle();
       expect(fetcher.callCount, 1);
 
-      n.onCameraIdle(poseB, viewportWidthPx: 1, viewportHeightPx: 1);
+      n.onCameraIdle(poseB, _tinyBoundsAt(poseB));
       await n.whenIdle();
       expect(fetcher.callCount, 2);
 
-      n.onCameraIdle(poseA, viewportWidthPx: 1, viewportHeightPx: 1);
+      n.onCameraIdle(poseA, _tinyBoundsAt(poseA));
       await n.whenIdle();
       expect(fetcher.callCount, 2); // both fit under the bound of 2
     });
@@ -608,15 +537,15 @@ void main() {
       container.read(patinaOverlayEnabledProvider.notifier).set(true);
       final n = container.read(patinaOverlayProvider.notifier);
 
-      n.onCameraIdle(poseA, viewportWidthPx: 1, viewportHeightPx: 1);
+      n.onCameraIdle(poseA, _tinyBoundsAt(poseA));
       await n.whenIdle();
       expect(fetcher.callCount, 1);
 
-      n.onCameraIdle(poseB, viewportWidthPx: 1, viewportHeightPx: 1);
+      n.onCameraIdle(poseB, _tinyBoundsAt(poseB));
       await n.whenIdle();
       expect(fetcher.callCount, 2); // poseA's tile evicted
 
-      n.onCameraIdle(poseA, viewportWidthPx: 1, viewportHeightPx: 1);
+      n.onCameraIdle(poseA, _tinyBoundsAt(poseA));
       await n.whenIdle();
       expect(fetcher.callCount, 3);
     });
@@ -642,8 +571,7 @@ void main() {
 
       n.onCameraIdle(
         _poseForTile(1, 0, 0),
-        viewportWidthPx: 1,
-        viewportHeightPx: 1,
+        _tinyBoundsAt(_poseForTile(1, 0, 0)),
       );
 
       await _waitUntil(() => fetcher.gates.isNotEmpty);
@@ -692,16 +620,14 @@ void main() {
         // tiles are needed once poseB settles.
         n.onCameraIdle(
           _poseForTile(3, 3, 3),
-          viewportWidthPx: 1,
-          viewportHeightPx: 1,
+          _tinyBoundsAt(_poseForTile(3, 3, 3)),
         );
         await _waitUntil(() => fetcher.gates.isNotEmpty);
         expect(fetcher.calls, [(z: 3, x: 3, y: 3)]);
 
         n.onCameraIdle(
           _poseForTile(3, 7, 7),
-          viewportWidthPx: 1,
-          viewportHeightPx: 1,
+          _tinyBoundsAt(_poseForTile(3, 7, 7)),
         );
 
         // poseA's in-flight tile (3,3) still finishes...
@@ -750,8 +676,7 @@ void main() {
 
         n.onCameraIdle(
           _poseForTile(1, 0, 0),
-          viewportWidthPx: 1,
-          viewportHeightPx: 1,
+          _tinyBoundsAt(_poseForTile(1, 0, 0)),
         );
 
         var idleResolved = false;
@@ -790,7 +715,7 @@ void main() {
         if (next.isNotEmpty) publishCount++;
       });
 
-      n.onCameraIdle(_pose1, viewportWidthPx: _vw, viewportHeightPx: _vh);
+      n.onCameraIdle(_pose1, _bounds1);
       await n.whenIdle();
       expect(publishCount, 1);
       expect(fetcher.callCount, 1);
@@ -829,14 +754,12 @@ void main() {
 
       n.onCameraIdle(
         _poseForTile(3, 1, 1),
-        viewportWidthPx: 1,
-        viewportHeightPx: 1,
+        _tinyBoundsAt(_poseForTile(3, 1, 1)),
       );
       await n.whenIdle();
       n.onCameraIdle(
         _poseForTile(3, 6, 6),
-        viewportWidthPx: 1,
-        viewportHeightPx: 1,
+        _tinyBoundsAt(_poseForTile(3, 6, 6)),
       );
       await n.whenIdle();
       expect(fetcher.callCount, 2); // one fetch per distinct tile
@@ -878,11 +801,7 @@ void main() {
         if (next.isNotEmpty) publishCount++;
       });
 
-      notifier.onCameraIdle(
-        _pose1,
-        viewportWidthPx: _vw,
-        viewportHeightPx: _vh,
-      );
+      notifier.onCameraIdle(_pose1, _bounds1);
       await notifier.whenIdle();
       expect(publishCount, 1);
       expect(notifier.originals, kDefaultBaseColors);
@@ -924,11 +843,7 @@ void main() {
       container.read(patinaOverlayEnabledProvider.notifier).set(true);
       final notifier = container.read(patinaOverlayProvider.notifier);
 
-      notifier.onCameraIdle(
-        _pose1,
-        viewportWidthPx: _vw,
-        viewportHeightPx: _vh,
-      );
+      notifier.onCameraIdle(_pose1, _bounds1);
       await notifier.whenIdle();
 
       expect(container.read(patinaOverlayProvider), isNotEmpty);
@@ -959,11 +874,8 @@ void main() {
       final lng = (childBounds.minLng + childBounds.maxLng) / 2;
 
       // zoom 15.5 -> composeZoom 14 -> tile (14, 100, 100).
-      n.onCameraIdle(
-        CameraPosition(target: LatLng(lat, lng), zoom: 15.5),
-        viewportWidthPx: 1,
-        viewportHeightPx: 1,
-      );
+      final settled15 = CameraPosition(target: LatLng(lat, lng), zoom: 15.5);
+      n.onCameraIdle(settled15, _tinyBoundsAt(settled15));
       await _waitUntil(() => fetcher.gates.isNotEmpty);
       fetcher.gates[0].complete();
       await n.whenIdle();
@@ -978,11 +890,8 @@ void main() {
       // It needs 4 data tiles at the fixed z14 fetch zoom; one — (100,
       // 100) — is already decode-cached from the settle above, so exactly
       // 3 fresh fetches are outstanding while it composes.
-      n.onCameraIdle(
-        CameraPosition(target: LatLng(lat, lng), zoom: 14.5),
-        viewportWidthPx: 1,
-        viewportHeightPx: 1,
-      );
+      final settled14 = CameraPosition(target: LatLng(lat, lng), zoom: 14.5);
+      n.onCameraIdle(settled14, _tinyBoundsAt(settled14));
       await _waitUntil(() => fetcher.gates.length == 4);
 
       final newSourceId = patinaTileSourceId((zc: 13, x: 50, y: 50));
@@ -1028,8 +937,7 @@ void main() {
         final oldSourceId = patinaTileSourceId((zc: 5, x: 4, y: 4));
         n.onCameraIdle(
           _poseForTile(5, 4, 4),
-          viewportWidthPx: 1,
-          viewportHeightPx: 1,
+          _tinyBoundsAt(_poseForTile(5, 4, 4)),
         );
         await n.whenIdle();
         expect(
@@ -1039,8 +947,7 @@ void main() {
 
         n.onCameraIdle(
           _poseForTile(5, 20, 20),
-          viewportWidthPx: 1,
-          viewportHeightPx: 1,
+          _tinyBoundsAt(_poseForTile(5, 20, 20)),
         );
         await n.whenIdle();
 
@@ -1071,11 +978,11 @@ void main() {
       final n = container.read(patinaOverlayProvider.notifier);
       final pose = _poseForTile(6, 20, 20);
 
-      n.onCameraIdle(pose, viewportWidthPx: 1, viewportHeightPx: 1);
+      n.onCameraIdle(pose, _tinyBoundsAt(pose));
       await n.whenIdle();
       expect(container.read(patinaOverlayProvider), isEmpty);
 
-      n.onCameraIdle(pose, viewportWidthPx: 1, viewportHeightPx: 1);
+      n.onCameraIdle(pose, _tinyBoundsAt(pose));
       await n.whenIdle();
 
       expect(fetcher.callCount, 2);

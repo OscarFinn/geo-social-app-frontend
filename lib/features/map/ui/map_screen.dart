@@ -1022,17 +1022,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     if (_controller == null || !_styleLoaded) return;
     final pos = _controller!.cameraPosition;
     final viewportSize = MediaQuery.of(context).size;
-    // Forwarded even while the overlay is disabled — the provider only
-    // remembers the settle then, so enabling composes without a fresh one.
-    if (pos != null) {
-      ref
-          .read(patinaOverlayProvider.notifier)
-          .onCameraIdle(
-            pos,
-            viewportWidthPx: viewportSize.width,
-            viewportHeightPx: viewportSize.height,
-          );
-    }
+
     final zoom = pos?.zoom ?? kInitialZoom;
     final latDeg = pos?.target.latitude ?? kClusterBinReferenceLatDeg;
     _pitchNotifier.value = pos?.tilt ?? 0.0;
@@ -1049,6 +1039,13 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
     final region = await _controller!.getVisibleRegion();
     if (!mounted) return;
+
+    // Forwarded even while the overlay is disabled — the provider only
+    // remembers the settle then, so enabling composes without a fresh one.
+    if (pos != null) {
+      ref.read(patinaOverlayProvider.notifier).onCameraIdle(pos, region);
+    }
+
     final bounds = (
       minLat: region.southwest.latitude,
       maxLat: region.northeast.latitude,

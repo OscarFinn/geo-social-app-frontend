@@ -89,11 +89,6 @@ class PatinaTileFrame {
   String get sourceId => patinaTileSourceId(key);
 }
 
-/// Pitch span-factor cap default: bounds the `1/cos(tilt)` widening a
-/// pitched camera adds to the on-screen region — near-horizon tilts would
-/// otherwise demand kilometres of ground for a few compressed screen rows.
-const double kDefaultPatinaPitchSpanFactorCap = 2.0;
-
 /// Grid-zoom offset default: the compose grid zoom trails the floored
 /// camera zoom by this much (see [patinaComposeZoomForCameraZoom]) — one
 /// level coarser keeps a compose tile's on-screen texel density sharp
@@ -155,45 +150,14 @@ typedef PatinaNeededSet = ({
   Set<PatinaTileKey> prefetch,
 });
 
-/// The on-screen lat/lng box for [pose] at its real viewport size (no
-/// margin — the prefetch ring is the margin now), widened for pitch by
-/// `1/cos(tilt)` up to [pitchSpanFactorCap].
-({double minLat, double maxLat, double minLng, double maxLng})
-_onScreenViewportBounds(
-  CameraPosition pose, {
-  required double viewportWidthPx,
-  required double viewportHeightPx,
-  required double pitchSpanFactorCap,
-}) {
-  final lat = pose.target.latitude;
-  final lng = pose.target.longitude;
-
-  final viewportDimensionPx = max(viewportWidthPx, viewportHeightPx);
-  final metresPerLogicalPx =
-      kMetresPerPixelEquatorZoom0Tile512 *
-      cos(lat * pi / 180) /
-      pow(2, pose.zoom);
-  final pitchFactor = min(1 / cos(pose.tilt * pi / 180), pitchSpanFactorCap);
-  final halfSpanMetres =
-      viewportDimensionPx / 2 * pitchFactor * metresPerLogicalPx;
-
-  final dLatDeg = halfSpanMetres / kEarthRadiusMetres * 180 / pi;
-  final dLngDeg =
-      halfSpanMetres / (kEarthRadiusMetres * cos(lat * pi / 180)) * 180 / pi;
-
-  return (
-    minLat: lat - dLatDeg,
-    maxLat: lat + dLatDeg,
-    minLng: lng - dLngDeg,
-    maxLng: lng + dLngDeg,
-  );
-}
-
+/// Resolves a settle into its needed set: the compose grid zoom derived
+/// from [pose]'s camera zoom, the tiles intersecting [bounds] — the
+/// controller's own visible region, so aspect, bearing, and pitch are
+/// already accounted for — and the prefetch ring around them (the ring is
+/// the coverage margin; the bounds carry none of their own).
 PatinaNeededSet patinaNeededSetForPose(
   CameraPosition pose, {
-  required double viewportWidthPx,
-  required double viewportHeightPx,
-  double pitchSpanFactorCap = kDefaultPatinaPitchSpanFactorCap,
+  required LatLngBounds bounds,
   int composeZoomOffset = kDefaultPatinaComposeZoomOffset,
   int minComposeZoom = kDefaultPatinaMinComposeZoom,
   int maxComposeZoom = kDefaultPatinaMaxComposeZoom,
@@ -205,17 +169,11 @@ PatinaNeededSet patinaNeededSetForPose(
     minComposeZoom: minComposeZoom,
     maxComposeZoom: maxComposeZoom,
   );
-  final bounds = _onScreenViewportBounds(
-    pose,
-    viewportWidthPx: viewportWidthPx,
-    viewportHeightPx: viewportHeightPx,
-    pitchSpanFactorCap: pitchSpanFactorCap,
-  );
   final visibleTiles = tilesForBox(
-    minLat: bounds.minLat,
-    maxLat: bounds.maxLat,
-    minLng: bounds.minLng,
-    maxLng: bounds.maxLng,
+    minLat: bounds.southwest.latitude,
+    maxLat: bounds.northeast.latitude,
+    minLng: bounds.southwest.longitude,
+    maxLng: bounds.northeast.longitude,
     tileZoom: zc,
   );
   final visible = {for (final t in visibleTiles) (zc: zc, x: t.x, y: t.y)};
@@ -241,20 +199,15 @@ PatinaNeededSet patinaNeededSetForPose(
   return (composeZoom: zc, visible: visible, prefetch: prefetch);
 }
 
-/// One remembered camera settle: the pose plus the on-screen viewport size
-/// it was reported with, needed together to re-derive a needed set.
-typedef _Settle = ({
-  CameraPosition pose,
-  double viewportWidthPx,
-  double viewportHeightPx,
-});
+/// One remembered camera settle: the pose plus the visible-region bounds
+/// it settled with, needed together to re-derive a needed set.
+typedef _Settle = ({CameraPosition pose, LatLngBounds bounds});
 
 /// Drives per-tile [PatinaTileFrame] production. Every tunable is
 /// constructor-settable with a production default so retuning breaks zero
 /// tests.
 class PatinaOverlayNotifier extends Notifier<Map<String, PatinaTileFrame>> {
   PatinaOverlayNotifier({
-    this.pitchSpanFactorCap = kDefaultPatinaPitchSpanFactorCap,
     this.composeZoomOffset = kDefaultPatinaComposeZoomOffset,
     this.minComposeZoom = kDefaultPatinaMinComposeZoom,
     this.maxComposeZoom = kDefaultPatinaMaxComposeZoom,
@@ -268,7 +221,6 @@ class PatinaOverlayNotifier extends Notifier<Map<String, PatinaTileFrame>> {
     String Function()? apiKeyGetter,
   }) : apiKeyGetter = apiKeyGetter ?? _defaultApiKeyGetter;
 
-  final double pitchSpanFactorCap;
   final int composeZoomOffset;
   final int minComposeZoom;
   final int maxComposeZoom;
@@ -408,18 +360,10 @@ class PatinaOverlayNotifier extends Notifier<Map<String, PatinaTileFrame>> {
   }
 
   /// The settle entry `map_screen` calls once the camera comes to rest,
-  /// with the real on-screen viewport size the needed set sizes against.
-  /// No-ops while disabled.
-  void onCameraIdle(
-    CameraPosition pose, {
-    required double viewportWidthPx,
-    required double viewportHeightPx,
-  }) {
-    _lastSettle = (
-      pose: pose,
-      viewportWidthPx: viewportWidthPx,
-      viewportHeightPx: viewportHeightPx,
-    );
+  /// with the controller's visible-region [bounds] the needed set derives
+  /// from. Remembered even while disabled so enabling composes immediately.
+  void onCameraIdle(CameraPosition pose, LatLngBounds bounds) {
+    _lastSettle = (pose: pose, bounds: bounds);
     if (!ref.read(patinaOverlayEnabledProvider)) return;
     _reconcile(_neededSetFor(_lastSettle!));
   }
@@ -461,9 +405,7 @@ class PatinaOverlayNotifier extends Notifier<Map<String, PatinaTileFrame>> {
 
   PatinaNeededSet _neededSetFor(_Settle settle) => patinaNeededSetForPose(
     settle.pose,
-    viewportWidthPx: settle.viewportWidthPx,
-    viewportHeightPx: settle.viewportHeightPx,
-    pitchSpanFactorCap: pitchSpanFactorCap,
+    bounds: settle.bounds,
     composeZoomOffset: composeZoomOffset,
     minComposeZoom: minComposeZoom,
     maxComposeZoom: maxComposeZoom,
