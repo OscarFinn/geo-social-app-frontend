@@ -62,8 +62,9 @@ import '../../social/ui/user_profile_screen.dart';
 import 'package:geo_social/core/auth/guest_gate_helper.dart';
 import 'package:geo_social/core/auth/ui/guest_gate.dart';
 
-const _kPatinaOverlaySourceId = 'patina-overlay-source';
-const _kPatinaOverlayLayerId = 'patina-overlay-layer';
+/// The raster layer id for compose tile source [sourceId] — one layer per
+/// tile source, mirroring `patinaTileSourceId`'s own per-tile key.
+String _patinaTileLayerId(String sourceId) => '$sourceId-layer';
 
 /// Margin between the pin-placement ring and the shorter screen edge, so the
 /// 50 m circle fills most of the view with a little breathing room.
@@ -1079,56 +1080,94 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     ref.read(cameraViewportProvider.notifier).update(padded);
   }
 
-  Future<void> _addPatinaOverlayLayer(
+  /// Diffs consecutive [patinaOverlayProvider] snapshots and applies exactly
+  /// the change: a new key adds a source+layer, a same key at a newer
+  /// [PatinaTileFrame.version] updates the source in place, a removed key
+  /// tears both down. One aggregate upload-span print per diff, mirroring
+  /// the spike's per-frame timing.
+  Future<void> _applyPatinaDiff(
     MapLibreMapController controller,
-    PatinaOverlayFrame frame,
+    Map<String, PatinaTileFrame> previous,
+    Map<String, PatinaTileFrame> next,
+  ) async {
+    final adds = <PatinaTileFrame>[];
+    final updates = <PatinaTileFrame>[];
+    final removes = <String>[];
+
+    for (final entry in next.entries) {
+      final prevFrame = previous[entry.key];
+      if (prevFrame == null) {
+        adds.add(entry.value);
+      } else if (prevFrame.version != entry.value.version) {
+        updates.add(entry.value);
+      }
+    }
+    for (final sourceId in previous.keys) {
+      if (!next.containsKey(sourceId)) removes.add(sourceId);
+    }
+    if (adds.isEmpty && updates.isEmpty && removes.isEmpty) return;
+
+    final uploadWatch = Stopwatch()..start();
+    for (final frame in adds) {
+      await _addPatinaTileLayer(controller, frame);
+    }
+    for (final frame in updates) {
+      await _updatePatinaTileLayer(controller, frame);
+    }
+    for (final sourceId in removes) {
+      await _removePatinaTileLayer(controller, sourceId);
+    }
+    uploadWatch.stop();
+    debugPrint(
+      '[PATINA] upload=${uploadWatch.elapsedMilliseconds}ms '
+      '(${adds.length} adds, ${updates.length} updates, '
+      '${removes.length} removes)',
+    );
+  }
+
+  Future<void> _addPatinaTileLayer(
+    MapLibreMapController controller,
+    PatinaTileFrame frame,
   ) async {
     try {
-      final uploadWatch = Stopwatch()..start();
       await controller.addImageSource(
-        _kPatinaOverlaySourceId,
+        frame.sourceId,
         frame.pngBytes,
         frame.quad,
       );
       await controller.addRasterLayer(
-        _kPatinaOverlaySourceId,
-        _kPatinaOverlayLayerId,
+        frame.sourceId,
+        _patinaTileLayerId(frame.sourceId),
         const RasterLayerProperties(),
         belowLayerId: kFarLayer,
       );
-      uploadWatch.stop();
-      debugPrint('[PATINA] upload=${uploadWatch.elapsedMilliseconds}ms (add)');
     } catch (e, st) {
       debugPrint('[PATINA] add layer failed: $e\n$st');
     }
   }
 
-  Future<void> _updatePatinaOverlayLayer(
+  Future<void> _updatePatinaTileLayer(
     MapLibreMapController controller,
-    PatinaOverlayFrame frame,
+    PatinaTileFrame frame,
   ) async {
     try {
-      final uploadWatch = Stopwatch()..start();
       await controller.updateImageSource(
-        _kPatinaOverlaySourceId,
+        frame.sourceId,
         frame.pngBytes,
         frame.quad,
-      );
-      uploadWatch.stop();
-      debugPrint(
-        '[PATINA] upload=${uploadWatch.elapsedMilliseconds}ms (update)',
       );
     } catch (e, st) {
       debugPrint('[PATINA] update layer failed: $e\n$st');
     }
   }
 
-  Future<void> _removePatinaOverlayLayer(
+  Future<void> _removePatinaTileLayer(
     MapLibreMapController controller,
+    String sourceId,
   ) async {
     try {
-      await controller.removeLayer(_kPatinaOverlayLayerId);
-      await controller.removeSource(_kPatinaOverlaySourceId);
+      await controller.removeLayer(_patinaTileLayerId(sourceId));
+      await controller.removeSource(sourceId);
     } catch (e, st) {
       debugPrint('[PATINA] remove layer failed: $e\n$st');
     }
@@ -1892,19 +1931,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       );
     });
 
-    ref.listen(patinaOverlayProvider, (prev, frame) {
+    ref.listen(patinaOverlayProvider, (previous, next) {
       if (!_styleLoaded) return;
       final controller = _controller;
       if (controller == null) return;
-      if (frame == null) {
-        if (prev != null) _removePatinaOverlayLayer(controller);
-        return;
-      }
-      if (prev == null) {
-        _addPatinaOverlayLayer(controller, frame);
-      } else {
-        _updatePatinaOverlayLayer(controller, frame);
-      }
+      unawaited(_applyPatinaDiff(controller, previous ?? const {}, next));
     });
 
     return Scaffold(

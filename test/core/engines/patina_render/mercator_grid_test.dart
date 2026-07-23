@@ -120,6 +120,45 @@ void main() {
     });
   });
 
+  group('tileLatLngBounds', () {
+    test('the whole world at zoom 0', () {
+      final b = tileLatLngBounds(zoom: 0, x: 0, y: 0);
+      expect(b.minLng, closeTo(-180, 1e-9));
+      expect(b.maxLng, closeTo(180, 1e-9));
+      expect(b.maxLat, closeTo(85.0511287798, 1e-6));
+      expect(b.minLat, closeTo(-85.0511287798, 1e-6));
+    });
+
+    test('a known tile at zoom 14 for a London-ish point', () {
+      // Same tile tilesForBox's own test above resolves this point to.
+      final b = tileLatLngBounds(zoom: 14, x: 8186, y: 5448);
+      expect(tileXAt((b.minLng + b.maxLng) / 2, 14), 8186);
+      expect(tileYAt((b.minLat + b.maxLat) / 2, 14), 5448);
+    });
+
+    test('adjacent tiles share an edge exactly', () {
+      final a = tileLatLngBounds(zoom: 5, x: 3, y: 3);
+      final b = tileLatLngBounds(zoom: 5, x: 4, y: 3);
+      expect(a.maxLng, closeTo(b.minLng, 1e-9));
+
+      final north = tileLatLngBounds(zoom: 5, x: 3, y: 2);
+      expect(a.maxLat, closeTo(north.minLat, 1e-9));
+    });
+
+    test('a coarser tile exactly contains its children\'s bounds', () {
+      final parent = tileLatLngBounds(zoom: 4, x: 5, y: 5);
+      for (var dx = 0; dx < 2; dx++) {
+        for (var dy = 0; dy < 2; dy++) {
+          final child = tileLatLngBounds(zoom: 5, x: 10 + dx, y: 10 + dy);
+          expect(child.minLng, greaterThanOrEqualTo(parent.minLng - 1e-9));
+          expect(child.maxLng, lessThanOrEqualTo(parent.maxLng + 1e-9));
+          expect(child.minLat, greaterThanOrEqualTo(parent.minLat - 1e-9));
+          expect(child.maxLat, lessThanOrEqualTo(parent.maxLat + 1e-9));
+        }
+      }
+    });
+  });
+
   group('MercatorBox.groundWidthMetres', () {
     test(
       'matches the equirectangular ground-distance formula at the box centre',

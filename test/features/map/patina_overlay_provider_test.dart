@@ -61,9 +61,11 @@ class _FlakyFetcher extends PatinaTileFetcher {
   }
 }
 
-/// Blocks every fetch on its own [Completer] until the test releases it,
-/// reproducing an overlapping-settle race deterministically.
-class _GatedFetcher extends PatinaTileFetcher {
+/// Records every call (in arrival order) and blocks each on its own
+/// [Completer] until the test releases it — lets a test observe both
+/// ordering and serial single-flight deterministically.
+class _RecordingGatedFetcher extends PatinaTileFetcher {
+  final List<({int z, int x, int y})> calls = [];
   final List<Completer<void>> gates = [];
 
   @override
@@ -73,6 +75,7 @@ class _GatedFetcher extends PatinaTileFetcher {
     int y, {
     required String apiKey,
   }) async {
+    calls.add((z: z, x: x, y: y));
     final gate = Completer<void>();
     gates.add(gate);
     await gate.future;
@@ -83,6 +86,59 @@ class _GatedFetcher extends PatinaTileFetcher {
 const _pose1 = CameraPosition(target: LatLng(0, 0), zoom: 10);
 const _vw = 800.0;
 const _vh = 1200.0;
+
+/// A pose centred on tile `(zc, x, y)`'s own centre, at a zoom high enough
+/// that a tiny on-screen viewport (see call sites) resolves to that single
+/// tile regardless of which compose grid zoom a test clamps to.
+CameraPosition _poseForTile(int zc, int x, int y, {double zoom = 20}) {
+  final b = tileLatLngBounds(zoom: zc, x: x, y: y);
+  return CameraPosition(
+    target: LatLng((b.minLat + b.maxLat) / 2, (b.minLng + b.maxLng) / 2),
+    zoom: zoom,
+  );
+}
+
+FarCell _farCell(String id) => FarCell(
+  cellId: id,
+  pulse: 0,
+  patina: 10,
+  friendIds: const [],
+  lat: 0,
+  lng: 0,
+  boundary: Float64List.fromList([0.01, -0.01, 0.01, 0.01, -0.01, 0]),
+);
+
+/// Independently recomputes the on-screen viewport bounds
+/// [patinaNeededSetForPose] derives internally, so a needed-set test can
+/// assert against the exact tile set the production formula ought to
+/// produce rather than a hand-picked one.
+({double minLat, double maxLat, double minLng, double maxLng})
+_expectedViewportBounds(
+  CameraPosition pose,
+  double viewportWidthPx,
+  double viewportHeightPx, {
+  double pitchSpanFactorCap = kDefaultPatinaPitchSpanFactorCap,
+}) {
+  final lat = pose.target.latitude;
+  final lng = pose.target.longitude;
+  final viewportDimensionPx = max(viewportWidthPx, viewportHeightPx);
+  final metresPerLogicalPx =
+      kMetresPerPixelEquatorZoom0Tile512 *
+      cos(lat * pi / 180) /
+      pow(2, pose.zoom);
+  final pitchFactor = min(1 / cos(pose.tilt * pi / 180), pitchSpanFactorCap);
+  final halfSpanMetres =
+      viewportDimensionPx / 2 * pitchFactor * metresPerLogicalPx;
+  final dLatDeg = halfSpanMetres / kEarthRadiusMetres * 180 / pi;
+  final dLngDeg =
+      halfSpanMetres / (kEarthRadiusMetres * cos(lat * pi / 180)) * 180 / pi;
+  return (
+    minLat: lat - dLatDeg,
+    maxLat: lat + dLatDeg,
+    minLng: lng - dLngDeg,
+    maxLng: lng + dLngDeg,
+  );
+}
 
 /// Polls [condition] until it's true, rather than a fixed delay — composes
 /// under test cross a real `Isolate.run`, so the exact number of event-loop
@@ -109,8 +165,13 @@ ProviderContainer _setup({
       patinaTileFetcherProvider.overrideWithValue(fetcher),
       if (notifierFactory != null)
         patinaOverlayProvider.overrideWith(notifierFactory),
-      if (paletteOverride != null)
-        patinaStylePaletteProvider.overrideWith(paletteOverride),
+      // Always stubbed, even when a test doesn't care about the palette:
+      // the real provider makes a network call gated on dotenv, which isn't
+      // loaded in a unit test — left un-overridden it settles to an error
+      // asynchronously and can race a *later* test's own settle.
+      patinaStylePaletteProvider.overrideWith(
+        paletteOverride ?? (ref) => kDefaultBaseColors,
+      ),
     ],
   );
   addTearDown(container.dispose);
@@ -124,11 +185,119 @@ ProviderContainer _setup({
   return container;
 }
 
-PatinaOverlayNotifier _testNotifier() =>
-    PatinaOverlayNotifier(apiKeyGetter: () => 'test-key', tileZoom: 0);
+/// A single global tile at every level (compose grid and data fetch alike):
+/// any pose/viewport resolves to exactly compose tile `(0, 0, 0)` and data
+/// tile `(0, 0)`, so tests that only care about the settle lifecycle (not
+/// tile geometry) don't have to reason about it.
+PatinaOverlayNotifier _testNotifier() => PatinaOverlayNotifier(
+  apiKeyGetter: () => 'test-key',
+  tileZoom: 0,
+  minComposeZoom: 0,
+  maxComposeZoom: 0,
+  ringDepth: 0,
+);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('needed set (pure)', () {
+    test('an explicit pose/viewport resolves the exact visible tile set at '
+        'the derived compose zoom', () {
+      const pose = CameraPosition(target: LatLng(51.5, -0.12), zoom: 15.4);
+      final needed = patinaNeededSetForPose(
+        pose,
+        viewportWidthPx: 800,
+        viewportHeightPx: 1200,
+        ringDepth: 0,
+      );
+
+      expect(needed.composeZoom, 14); // floor(15.4) - 1
+
+      final bounds = _expectedViewportBounds(pose, 800, 1200);
+      final expectedVisible = tilesForBox(
+        minLat: bounds.minLat,
+        maxLat: bounds.maxLat,
+        minLng: bounds.minLng,
+        maxLng: bounds.maxLng,
+        tileZoom: 14,
+      ).map((t) => (zc: 14, x: t.x, y: t.y)).toSet();
+
+      expect(needed.visible, expectedVisible);
+      expect(needed.prefetch, isEmpty);
+    });
+
+    test('crossing a floor(zoom) boundary changes the compose zoom', () {
+      const below = CameraPosition(target: LatLng(0, 0), zoom: 14.999);
+      const above = CameraPosition(target: LatLng(0, 0), zoom: 15.0);
+      expect(
+        patinaNeededSetForPose(
+          below,
+          viewportWidthPx: 10,
+          viewportHeightPx: 10,
+        ).composeZoom,
+        13,
+      );
+      expect(
+        patinaNeededSetForPose(
+          above,
+          viewportWidthPx: 10,
+          viewportHeightPx: 10,
+        ).composeZoom,
+        14,
+      );
+    });
+
+    test('a pitched pose strictly widens the visible set', () {
+      const flat = CameraPosition(target: LatLng(51.5, -0.12), zoom: 15.4);
+      const pitched = CameraPosition(
+        target: LatLng(51.5, -0.12),
+        zoom: 15.4,
+        tilt: 45,
+      );
+      final flatNeeded = patinaNeededSetForPose(
+        flat,
+        viewportWidthPx: 800,
+        viewportHeightPx: 1200,
+        ringDepth: 0,
+      );
+      final pitchedNeeded = patinaNeededSetForPose(
+        pitched,
+        viewportWidthPx: 800,
+        viewportHeightPx: 1200,
+        ringDepth: 0,
+      );
+
+      expect(pitchedNeeded.composeZoom, flatNeeded.composeZoom);
+      expect(
+        pitchedNeeded.visible.length,
+        greaterThan(flatNeeded.visible.length),
+      );
+      expect(pitchedNeeded.visible.containsAll(flatNeeded.visible), isTrue);
+    });
+
+    test(
+      'a corner tile at a 2x2 world gets exactly its 3 valid neighbours',
+      () {
+        final pose = _poseForTile(1, 0, 0);
+        final needed = patinaNeededSetForPose(
+          pose,
+          viewportWidthPx: 1,
+          viewportHeightPx: 1,
+          minComposeZoom: 1,
+          maxComposeZoom: 1,
+          ringDepth: 1,
+        );
+
+        expect(needed.composeZoom, 1);
+        expect(needed.visible, {(zc: 1, x: 0, y: 0)});
+        expect(needed.prefetch, {
+          (zc: 1, x: 1, y: 0),
+          (zc: 1, x: 0, y: 1),
+          (zc: 1, x: 1, y: 1),
+        });
+      },
+    );
+  });
 
   test(
     'while disabled, onCameraIdle fetches nothing and publishes no frame',
@@ -145,7 +314,7 @@ void main() {
           .onCameraIdle(_pose1, viewportWidthPx: _vw, viewportHeightPx: _vh);
 
       expect(fetcher.callCount, 0);
-      expect(container.read(patinaOverlayProvider), isNull);
+      expect(container.read(patinaOverlayProvider), isEmpty);
     },
   );
 
@@ -164,17 +333,7 @@ void main() {
     // A far-cell change while still disabled forces a disabled rebuild;
     // the remembered pose must survive it for enable to compose without
     // waiting on a fresh settle.
-    points.setFar([
-      FarCell(
-        cellId: 'a',
-        pulse: 0,
-        patina: 10,
-        friendIds: const [],
-        lat: 0,
-        lng: 0,
-        boundary: Float64List.fromList([0.01, -0.01, 0.01, 0.01, -0.01, 0]),
-      ),
-    ]);
+    points.setFar([_farCell('a')]);
     container.read(patinaOverlayProvider);
     expect(fetcher.callCount, 0);
 
@@ -182,11 +341,11 @@ void main() {
     container.read(patinaOverlayProvider);
     await notifier.whenIdle();
 
-    expect(container.read(patinaOverlayProvider), isNotNull);
+    expect(container.read(patinaOverlayProvider), isNotEmpty);
     expect(fetcher.callCount, greaterThan(0));
   });
 
-  test('while enabled, a settle produces a frame', () async {
+  test('while enabled, a settle produces exactly one published tile', () async {
     final fetcher = _ImmediateFetcher();
     final container = _setup(
       points: FakeMapNotifier(),
@@ -199,132 +358,10 @@ void main() {
     notifier.onCameraIdle(_pose1, viewportWidthPx: _vw, viewportHeightPx: _vh);
     await notifier.whenIdle();
 
-    final frame = container.read(patinaOverlayProvider);
-    expect(frame, isNotNull);
-    expect(frame!.pngBytes, isNotEmpty);
+    final published = container.read(patinaOverlayProvider);
+    expect(published, hasLength(1));
+    expect(published.values.single.pngBytes, isNotEmpty);
     expect(fetcher.callCount, 1);
-  });
-
-  test(
-    'a far-cell change with a known pose recomposes without a new settle, '
-    'regardless of settle-skip coverage, reusing the already-decoded tile',
-    () async {
-      final fetcher = _ImmediateFetcher();
-      final points = FakeMapNotifier();
-      final container = _setup(
-        points: points,
-        fetcher: fetcher,
-        notifierFactory: _testNotifier,
-      );
-      container.read(patinaOverlayEnabledProvider.notifier).set(true);
-      final notifier = container.read(patinaOverlayProvider.notifier);
-
-      var publishCount = 0;
-      container.listen(patinaOverlayProvider, (prev, next) {
-        if (next != null) publishCount++;
-      });
-
-      notifier.onCameraIdle(
-        _pose1,
-        viewportWidthPx: _vw,
-        viewportHeightPx: _vh,
-      );
-      await notifier.whenIdle();
-      expect(publishCount, 1);
-      expect(fetcher.callCount, 1);
-
-      points.setFar([
-        FarCell(
-          cellId: 'a',
-          pulse: 0,
-          patina: 10,
-          friendIds: const [],
-          lat: 0,
-          lng: 0,
-          boundary: Float64List.fromList([0.01, -0.01, 0.01, 0.01, -0.01, 0]),
-        ),
-      ]);
-      // A bare ProviderContainer has no widget tree/frame scheduler flushing
-      // pending rebuilds — production's `ref.listen` inside map_screen gets
-      // that flush from Flutter's own frame callbacks, but a test has to force
-      // it with an explicit read.
-      container.read(patinaOverlayProvider);
-      await notifier.whenIdle();
-
-      expect(publishCount, 2);
-      // Same pose, same quad, same tile as the first compose — the decode
-      // cache means this recompose never refetches it.
-      expect(fetcher.callCount, 1);
-    },
-  );
-
-  group('decode cache', () {
-    const poseA = CameraPosition(target: LatLng(10, 10), zoom: 10);
-    const poseB = CameraPosition(target: LatLng(50, 100), zoom: 10);
-
-    test(
-      'a settle over a previously-decoded tile reuses it instead of refetching',
-      () async {
-        final fetcher = _ImmediateFetcher();
-        final container = _setup(
-          points: FakeMapNotifier(),
-          fetcher: fetcher,
-          notifierFactory: () => PatinaOverlayNotifier(
-            apiKeyGetter: () => 'test-key',
-            tileZoom: 2,
-            maxDecodedTiles: 2,
-          ),
-        );
-        container.read(patinaOverlayEnabledProvider.notifier).set(true);
-        final n = container.read(patinaOverlayProvider.notifier);
-
-        n.onCameraIdle(poseA, viewportWidthPx: _vw, viewportHeightPx: _vh);
-        await n.whenIdle();
-        expect(fetcher.callCount, 1);
-
-        n.onCameraIdle(poseB, viewportWidthPx: _vw, viewportHeightPx: _vh);
-        await n.whenIdle();
-        expect(fetcher.callCount, 2);
-
-        // Back to poseA's tile — both tiles fit under maxDecodedTiles: 2,
-        // so this is a cache hit, not a third fetch.
-        n.onCameraIdle(poseA, viewportWidthPx: _vw, viewportHeightPx: _vh);
-        await n.whenIdle();
-        expect(fetcher.callCount, 2);
-      },
-    );
-
-    test(
-      'maxDecodedTiles bounds the cache, evicting the least recently used tile',
-      () async {
-        final fetcher = _ImmediateFetcher();
-        final container = _setup(
-          points: FakeMapNotifier(),
-          fetcher: fetcher,
-          notifierFactory: () => PatinaOverlayNotifier(
-            apiKeyGetter: () => 'test-key',
-            tileZoom: 2,
-            maxDecodedTiles: 1,
-          ),
-        );
-        container.read(patinaOverlayEnabledProvider.notifier).set(true);
-        final n = container.read(patinaOverlayProvider.notifier);
-
-        n.onCameraIdle(poseA, viewportWidthPx: _vw, viewportHeightPx: _vh);
-        await n.whenIdle();
-        expect(fetcher.callCount, 1);
-
-        // A cache bound of 1 evicts poseA's tile the moment poseB's is cached.
-        n.onCameraIdle(poseB, viewportWidthPx: _vw, viewportHeightPx: _vh);
-        await n.whenIdle();
-        expect(fetcher.callCount, 2);
-
-        // poseA's tile was evicted, so this settle must refetch it.
-        n.onCameraIdle(poseA, viewportWidthPx: _vw, viewportHeightPx: _vh);
-        await n.whenIdle();
-        expect(fetcher.callCount, 3);
-      },
-    );
   });
 
   test('disabling after a frame was published clears it', () async {
@@ -339,368 +376,400 @@ void main() {
     final notifier = container.read(patinaOverlayProvider.notifier);
     notifier.onCameraIdle(_pose1, viewportWidthPx: _vw, viewportHeightPx: _vh);
     await notifier.whenIdle();
-    expect(container.read(patinaOverlayProvider), isNotNull);
+    expect(container.read(patinaOverlayProvider), isNotEmpty);
 
     container.read(patinaOverlayEnabledProvider.notifier).set(false);
 
-    expect(container.read(patinaOverlayProvider), isNull);
+    expect(container.read(patinaOverlayProvider), isEmpty);
   });
 
-  group('quad sizing', () {
-    // Equator + a literal margin factor distinct from the production
-    // default, so this pins the sizing formula itself, not whatever the
-    // default happens to be — the default can change without touching this.
-    const marginFactor = 1.3;
+  group('decode cache', () {
+    // maxComposeTileCache: 1 forces every settle below to miss the
+    // compose-tile cache and actually recompose, so these tests genuinely
+    // exercise the *decode* cache underneath rather than being masked by
+    // the higher-level compose-tile cache.
+    PatinaOverlayNotifier notifier({required int maxDecodedTiles}) =>
+        PatinaOverlayNotifier(
+          apiKeyGetter: () => 'test-key',
+          tileZoom: 2,
+          minComposeZoom: 2,
+          maxComposeZoom: 2,
+          ringDepth: 0,
+          maxDecodedTiles: maxDecodedTiles,
+          maxComposeTileCache: 1,
+        );
 
-    PatinaOverlayNotifier notifier() => PatinaOverlayNotifier(
-      apiKeyGetter: () => 'test-key',
-      tileZoom: 0,
-      quadMarginFactor: marginFactor,
-      pitchSpanFactorCap: 2.0,
-    );
-
-    Future<LatLngQuad> quadFor(
-      CameraPosition pose,
-      double viewportWidthPx,
-      double viewportHeightPx,
-    ) async {
-      final container = _setup(
-        points: FakeMapNotifier(),
-        fetcher: _ImmediateFetcher(),
-        notifierFactory: notifier,
-      );
-      container.read(patinaOverlayEnabledProvider.notifier).set(true);
-      final n = container.read(patinaOverlayProvider.notifier);
-      n.onCameraIdle(
-        pose,
-        viewportWidthPx: viewportWidthPx,
-        viewportHeightPx: viewportHeightPx,
-      );
-      await n.whenIdle();
-      return container.read(patinaOverlayProvider)!.quad;
-    }
-
-    test('half-span encodes the 512-tile constant and the margin factor, '
-        'sized off the larger viewport dimension', () async {
-      // height (1200) > width (800): the quad must size off 1200, not 800.
-      final quad = await quadFor(_pose1, 800, 1200);
-
-      final metresPerLogicalPx =
-          kMetresPerPixelEquatorZoom0Tile512 / pow(2, 10);
-      final halfSpanMetres = 1200 / 2 * marginFactor * metresPerLogicalPx;
-      final dDeg =
-          halfSpanMetres / kEarthRadiusMetres * 180 / pi; // cos(0) == 1
-
-      expect(quad.topLeft.latitude, closeTo(dDeg, 1e-6));
-      expect(quad.bottomLeft.latitude, closeTo(-dDeg, 1e-6));
-      expect(quad.topLeft.longitude, closeTo(-dDeg, 1e-6));
-      expect(quad.topRight.longitude, closeTo(dDeg, 1e-6));
-    });
+    final poseA = _poseForTile(2, 1, 1);
+    final poseB = _poseForTile(2, 2, 2);
 
     test(
-      'swapping which dimension is larger swaps which one sizes the quad',
-      () async {
-        // width (1600) > height (800) this time.
-        final quad = await quadFor(_pose1, 1600, 800);
-
-        final metresPerLogicalPx =
-            kMetresPerPixelEquatorZoom0Tile512 / pow(2, 10);
-        final halfSpanMetres = 1600 / 2 * marginFactor * metresPerLogicalPx;
-        final dDeg = halfSpanMetres / kEarthRadiusMetres * 180 / pi;
-
-        expect(quad.topLeft.latitude, closeTo(dDeg, 1e-6));
-        expect(quad.topRight.longitude, closeTo(dDeg, 1e-6));
-      },
-    );
-
-    test('a pitched pose widens the half-span by 1/cos(tilt)', () async {
-      const pitched = CameraPosition(target: LatLng(0, 0), zoom: 10, tilt: 45);
-      final quad = await quadFor(pitched, 800, 1200);
-
-      final metresPerLogicalPx =
-          kMetresPerPixelEquatorZoom0Tile512 / pow(2, 10);
-      final halfSpanMetres =
-          1200 /
-          2 *
-          marginFactor *
-          metresPerLogicalPx *
-          (1 / cos(45 * pi / 180));
-      final dDeg = halfSpanMetres / kEarthRadiusMetres * 180 / pi;
-
-      expect(quad.topLeft.latitude, closeTo(dDeg, 1e-6));
-      expect(quad.topRight.longitude, closeTo(dDeg, 1e-6));
-    });
-
-    test('the pitch factor clamps at the cap for extreme tilts', () async {
-      const steep = CameraPosition(target: LatLng(0, 0), zoom: 10, tilt: 75);
-      final quad = await quadFor(steep, 800, 1200);
-
-      // 1/cos(75°) ≈ 3.86 — must clamp to the pinned cap of 2.0.
-      final metresPerLogicalPx =
-          kMetresPerPixelEquatorZoom0Tile512 / pow(2, 10);
-      final halfSpanMetres = 1200 / 2 * marginFactor * metresPerLogicalPx * 2.0;
-      final dDeg = halfSpanMetres / kEarthRadiusMetres * 180 / pi;
-
-      expect(quad.topLeft.latitude, closeTo(dDeg, 1e-6));
-    });
-  });
-
-  group('settle skip', () {
-    // Literal tunables distinct from (though numerically matching) the
-    // production defaults — pinned explicitly so retuning the defaults
-    // can't silently change what this group asserts.
-    PatinaOverlayNotifier notifier() => PatinaOverlayNotifier(
-      apiKeyGetter: () => 'test-key',
-      tileZoom: 0,
-      quadMarginFactor: 1.3,
-      quadEdgeGuardFraction: 0.15,
-      zoomRecomposeDelta: 0.35,
-    );
-
-    test(
-      'a pan that stays well inside the composed quad does not recompose',
+      'a settle over a previously-decoded tile reuses it instead of refetching',
       () async {
         final fetcher = _ImmediateFetcher();
         final container = _setup(
           points: FakeMapNotifier(),
           fetcher: fetcher,
-          notifierFactory: notifier,
+          notifierFactory: () => notifier(maxDecodedTiles: 2),
         );
         container.read(patinaOverlayEnabledProvider.notifier).set(true);
         final n = container.read(patinaOverlayProvider.notifier);
 
-        n.onCameraIdle(_pose1, viewportWidthPx: _vw, viewportHeightPx: _vh);
+        n.onCameraIdle(poseA, viewportWidthPx: 1, viewportHeightPx: 1);
         await n.whenIdle();
         expect(fetcher.callCount, 1);
 
-        // ~0.01° east — well inside the ~0.043° slack this group's pinned
-        // margin/guard leave at this viewport/zoom (quad half-span minus
-        // guard band minus half the raw viewport).
-        const panned = CameraPosition(target: LatLng(0, 0.01), zoom: 10);
-        n.onCameraIdle(panned, viewportWidthPx: _vw, viewportHeightPx: _vh);
+        n.onCameraIdle(poseB, viewportWidthPx: 1, viewportHeightPx: 1);
+        await n.whenIdle();
+        expect(fetcher.callCount, 2);
 
-        expect(fetcher.callCount, 1);
+        // Back to poseA's tile — both tiles fit under maxDecodedTiles: 2,
+        // so this is a decode cache hit, not a third fetch.
+        n.onCameraIdle(poseA, viewportWidthPx: 1, viewportHeightPx: 1);
+        await n.whenIdle();
+        expect(fetcher.callCount, 2);
       },
     );
 
-    test('a pan past the quad edge guard recomposes', () async {
+    test(
+      'maxDecodedTiles bounds the cache, evicting the least recently used tile',
+      () async {
+        final fetcher = _ImmediateFetcher();
+        final container = _setup(
+          points: FakeMapNotifier(),
+          fetcher: fetcher,
+          notifierFactory: () => notifier(maxDecodedTiles: 1),
+        );
+        container.read(patinaOverlayEnabledProvider.notifier).set(true);
+        final n = container.read(patinaOverlayProvider.notifier);
+
+        n.onCameraIdle(poseA, viewportWidthPx: 1, viewportHeightPx: 1);
+        await n.whenIdle();
+        expect(fetcher.callCount, 1);
+
+        // A decode-cache bound of 1 evicts poseA's tile the moment poseB's
+        // is decoded.
+        n.onCameraIdle(poseB, viewportWidthPx: 1, viewportHeightPx: 1);
+        await n.whenIdle();
+        expect(fetcher.callCount, 2);
+
+        // poseA's decoded tile was evicted, so this settle must refetch it.
+        n.onCameraIdle(poseA, viewportWidthPx: 1, viewportHeightPx: 1);
+        await n.whenIdle();
+        expect(fetcher.callCount, 3);
+      },
+    );
+  });
+
+  group('compose-tile cache', () {
+    PatinaOverlayNotifier notifier({
+      required int maxComposeTileCache,
+      int maxDecodedTiles = kDefaultPatinaMaxDecodedTiles,
+    }) => PatinaOverlayNotifier(
+      apiKeyGetter: () => 'test-key',
+      tileZoom: 4,
+      minComposeZoom: 4,
+      maxComposeZoom: 4,
+      ringDepth: 0,
+      maxComposeTileCache: maxComposeTileCache,
+      maxDecodedTiles: maxDecodedTiles,
+    );
+
+    final poseA = _poseForTile(4, 1, 1);
+    final poseB = _poseForTile(4, 10, 10);
+
+    test('revisiting a tile within the LRU bound reuses the cached frame '
+        'instead of recomposing', () async {
       final fetcher = _ImmediateFetcher();
       final container = _setup(
         points: FakeMapNotifier(),
         fetcher: fetcher,
-        notifierFactory: notifier,
+        notifierFactory: () => notifier(maxComposeTileCache: 2),
       );
       container.read(patinaOverlayEnabledProvider.notifier).set(true);
       final n = container.read(patinaOverlayProvider.notifier);
 
-      var publishCount = 0;
-      container.listen(patinaOverlayProvider, (prev, next) {
-        if (next != null) publishCount++;
-      });
-
-      n.onCameraIdle(_pose1, viewportWidthPx: _vw, viewportHeightPx: _vh);
-      await n.whenIdle();
-      expect(publishCount, 1);
-
-      // ~0.1° east — comfortably past the ~0.043° slack.
-      const panned = CameraPosition(target: LatLng(0, 0.1), zoom: 10);
-      n.onCameraIdle(panned, viewportWidthPx: _vw, viewportHeightPx: _vh);
-      await n.whenIdle();
-
-      // Recompose is proven by a second published frame, not by a second
-      // fetch: this pan still lands in the same z0 tile, so the decode
-      // cache spares the refetch — see the "decode cache" group.
-      expect(publishCount, 2);
-    });
-
-    test('a zoom change under the threshold does not recompose', () async {
-      final fetcher = _ImmediateFetcher();
-      final container = _setup(
-        points: FakeMapNotifier(),
-        fetcher: fetcher,
-        notifierFactory: notifier,
-      );
-      container.read(patinaOverlayEnabledProvider.notifier).set(true);
-      final n = container.read(patinaOverlayProvider.notifier);
-
-      n.onCameraIdle(_pose1, viewportWidthPx: _vw, viewportHeightPx: _vh);
+      n.onCameraIdle(poseA, viewportWidthPx: 1, viewportHeightPx: 1);
       await n.whenIdle();
       expect(fetcher.callCount, 1);
 
-      const zoomed = CameraPosition(target: LatLng(0, 0), zoom: 10.1);
-      n.onCameraIdle(zoomed, viewportWidthPx: _vw, viewportHeightPx: _vh);
-
-      expect(fetcher.callCount, 1);
-    });
-
-    test('a zoom change at or past the threshold recomposes', () async {
-      final fetcher = _ImmediateFetcher();
-      final container = _setup(
-        points: FakeMapNotifier(),
-        fetcher: fetcher,
-        notifierFactory: notifier,
-      );
-      container.read(patinaOverlayEnabledProvider.notifier).set(true);
-      final n = container.read(patinaOverlayProvider.notifier);
-
-      var publishCount = 0;
-      container.listen(patinaOverlayProvider, (prev, next) {
-        if (next != null) publishCount++;
-      });
-
-      n.onCameraIdle(_pose1, viewportWidthPx: _vw, viewportHeightPx: _vh);
+      n.onCameraIdle(poseB, viewportWidthPx: 1, viewportHeightPx: 1);
       await n.whenIdle();
-      expect(publishCount, 1);
-
-      const zoomed = CameraPosition(target: LatLng(0, 0), zoom: 10.5);
-      n.onCameraIdle(zoomed, viewportWidthPx: _vw, viewportHeightPx: _vh);
-      await n.whenIdle();
-
-      // Same tile as before, so (like the pan case above) the decode cache
-      // spares a refetch — the second publish is what proves recompose.
-      expect(publishCount, 2);
-    });
-
-    test('a failed compose does not claim coverage — the same settle '
-        'recomposes instead of skipping', () async {
-      final fetcher = _FlakyFetcher();
-      final container = _setup(
-        points: FakeMapNotifier(),
-        fetcher: fetcher,
-        notifierFactory: notifier,
-      );
-      container.read(patinaOverlayEnabledProvider.notifier).set(true);
-      final n = container.read(patinaOverlayProvider.notifier);
-
-      n.onCameraIdle(_pose1, viewportWidthPx: _vw, viewportHeightPx: _vh);
-      await n.whenIdle();
-      expect(container.read(patinaOverlayProvider), isNull);
-
-      n.onCameraIdle(_pose1, viewportWidthPx: _vw, viewportHeightPx: _vh);
-      await n.whenIdle();
-
       expect(fetcher.callCount, 2);
-      expect(container.read(patinaOverlayProvider), isNotNull);
+
+      n.onCameraIdle(poseA, viewportWidthPx: 1, viewportHeightPx: 1);
+      await n.whenIdle();
+      expect(fetcher.callCount, 2); // both fit under the bound of 2
+    });
+
+    test('maxComposeTileCache bounds the cache, evicting the least recently '
+        'used tile', () async {
+      final fetcher = _ImmediateFetcher();
+      final container = _setup(
+        points: FakeMapNotifier(),
+        fetcher: fetcher,
+        // maxDecodedTiles: 1 too — otherwise a compose-tile-cache miss
+        // would still hit the decode cache underneath and never refetch,
+        // masking the very eviction this test is pinning.
+        notifierFactory: () =>
+            notifier(maxComposeTileCache: 1, maxDecodedTiles: 1),
+      );
+      container.read(patinaOverlayEnabledProvider.notifier).set(true);
+      final n = container.read(patinaOverlayProvider.notifier);
+
+      n.onCameraIdle(poseA, viewportWidthPx: 1, viewportHeightPx: 1);
+      await n.whenIdle();
+      expect(fetcher.callCount, 1);
+
+      n.onCameraIdle(poseB, viewportWidthPx: 1, viewportHeightPx: 1);
+      await n.whenIdle();
+      expect(fetcher.callCount, 2); // poseA's tile evicted
+
+      n.onCameraIdle(poseA, viewportWidthPx: 1, viewportHeightPx: 1);
+      await n.whenIdle();
+      expect(fetcher.callCount, 3);
     });
   });
 
-  group('coalescing', () {
-    // tileZoom 2 (unlike the other groups' 0) so these poses land on
-    // distinct single tiles: these tests tell triggers apart by whether
-    // they fetch, which the decode cache would otherwise mask at zoom 0's
-    // single global tile. Offset well clear of any tile boundary — _pose1
-    // (0, 0) sits exactly on one at z2, straddling 4 tiles at once.
-    const poseA = CameraPosition(target: LatLng(10, 10), zoom: 10);
-    const poseB = CameraPosition(target: LatLng(50, 100), zoom: 10);
-    const poseC = CameraPosition(target: LatLng(-50, -100), zoom: 10);
+  group('scheduler', () {
+    test('visible tiles compose before prefetch tiles, one at a time '
+        '(serial single-flight)', () async {
+      final fetcher = _RecordingGatedFetcher();
+      final container = _setup(
+        points: FakeMapNotifier(),
+        fetcher: fetcher,
+        notifierFactory: () => PatinaOverlayNotifier(
+          apiKeyGetter: () => 'test-key',
+          tileZoom: 1,
+          minComposeZoom: 1,
+          maxComposeZoom: 1,
+          ringDepth: 1,
+        ),
+      );
+      container.read(patinaOverlayEnabledProvider.notifier).set(true);
+      final n = container.read(patinaOverlayProvider.notifier);
 
-    PatinaOverlayNotifier coalescingTestNotifier() =>
-        PatinaOverlayNotifier(apiKeyGetter: () => 'test-key', tileZoom: 2);
+      n.onCameraIdle(
+        _poseForTile(1, 0, 0),
+        viewportWidthPx: 1,
+        viewportHeightPx: 1,
+      );
+
+      await _waitUntil(() => fetcher.gates.isNotEmpty);
+      expect(fetcher.calls, [(z: 1, x: 0, y: 0)]); // the visible tile only
+
+      // Release one gate at a time — at every step, exactly one call
+      // should be outstanding (serial), and the 3 that follow the visible
+      // tile must all be its prefetch ring.
+      for (var i = 0; i < 4; i++) {
+        await _waitUntil(() => fetcher.gates.length > i);
+        expect(fetcher.calls, hasLength(i + 1));
+        fetcher.gates[i].complete();
+      }
+      await n.whenIdle();
+
+      expect(fetcher.calls, hasLength(4));
+      expect(fetcher.calls.first, (z: 1, x: 0, y: 0));
+      expect(fetcher.calls.skip(1).toSet(), {
+        (z: 1, x: 1, y: 0),
+        (z: 1, x: 0, y: 1),
+        (z: 1, x: 1, y: 1),
+      });
+    });
 
     test(
-      'three rapid settles compose exactly twice — the first immediately '
-      'and the third once the first finishes — the middle never fetches',
+      'a needed-set change drops queued-but-stale jobs — an in-flight job '
+      'still finishes, but jobs that never started are dropped, not fetched',
       () async {
-        final fetcher = _GatedFetcher();
+        final fetcher = _RecordingGatedFetcher();
         final container = _setup(
           points: FakeMapNotifier(),
           fetcher: fetcher,
-          notifierFactory: coalescingTestNotifier,
+          notifierFactory: () => PatinaOverlayNotifier(
+            apiKeyGetter: () => 'test-key',
+            tileZoom: 3,
+            minComposeZoom: 3,
+            maxComposeZoom: 3,
+            ringDepth: 1,
+          ),
         );
         container.read(patinaOverlayEnabledProvider.notifier).set(true);
-        final notifier = container.read(patinaOverlayProvider.notifier);
+        final n = container.read(patinaOverlayProvider.notifier);
 
-        final published = <PatinaOverlayFrame>[];
-        container.listen(patinaOverlayProvider, (prev, next) {
-          if (next != null) published.add(next);
-        });
+        // poseA's visible tile (3,3) plus its ring; poseB is far enough
+        // away (7,7, clipped at the world edge) that none of poseA's ring
+        // tiles are needed once poseB settles.
+        n.onCameraIdle(
+          _poseForTile(3, 3, 3),
+          viewportWidthPx: 1,
+          viewportHeightPx: 1,
+        );
+        await _waitUntil(() => fetcher.gates.isNotEmpty);
+        expect(fetcher.calls, [(z: 3, x: 3, y: 3)]);
 
-        notifier.onCameraIdle(
-          poseA,
-          viewportWidthPx: _vw,
-          viewportHeightPx: _vh,
-        );
-        notifier.onCameraIdle(
-          poseB,
-          viewportWidthPx: _vw,
-          viewportHeightPx: _vh,
-        );
-        notifier.onCameraIdle(
-          poseC,
-          viewportWidthPx: _vw,
-          viewportHeightPx: _vh,
+        n.onCameraIdle(
+          _poseForTile(3, 7, 7),
+          viewportWidthPx: 1,
+          viewportHeightPx: 1,
         );
 
-        // poseA starts fetching immediately (synchronously, up to its own
-        // gate); poseB is coalesced into "pending" without ever fetching —
-        // poseC replaces it as the pending trigger before poseB gets a
-        // chance to run.
-        expect(fetcher.gates, hasLength(1));
-
+        // poseA's in-flight tile (3,3) still finishes...
         fetcher.gates[0].complete();
+        // ...and the next tile composed must be poseB's own visible tile,
+        // never one of poseA's now-stale ring tiles.
         await _waitUntil(() => fetcher.gates.length > 1);
-        expect(fetcher.gates, hasLength(2)); // poseC started; poseB never did
+        expect(fetcher.calls[1], (z: 3, x: 7, y: 7));
 
-        fetcher.gates[1].complete();
-        await notifier.whenIdle();
+        // poseB's own visible tile plus its 3 (edge-clipped) ring
+        // neighbours — release each as it starts, draining the queue.
+        for (var completed = 1; completed < 5; completed++) {
+          await _waitUntil(() => fetcher.gates.length > completed);
+          fetcher.gates[completed].complete();
+        }
+        await n.whenIdle();
 
-        expect(fetcher.gates, hasLength(2)); // exactly two composes total
-        expect(published, hasLength(2));
-        final firstCenterLat =
-            (published[0].quad.topLeft.latitude +
-                published[0].quad.bottomLeft.latitude) /
-            2;
-        final secondCenterLat =
-            (published[1].quad.topLeft.latitude +
-                published[1].quad.bottomLeft.latitude) /
-            2;
-        expect(firstCenterLat, closeTo(poseA.target.latitude, 5));
-        expect(secondCenterLat, closeTo(poseC.target.latitude, 5));
+        // poseA's ring neighbours (2..4 x 2..4, minus (3,3) itself) never
+        // appear anywhere in the call log.
+        final poseARing = {
+          for (var x = 2; x <= 4; x++)
+            for (var y = 2; y <= 4; y++)
+              if (!(x == 3 && y == 3)) (z: 3, x: x, y: y),
+        };
+        expect(fetcher.calls.toSet().intersection(poseARing), isEmpty);
       },
     );
 
     test(
-      'whenIdle waits for a queued compose, not just the in-flight one',
+      'whenIdle waits for the whole queue, not just the in-flight job',
       () async {
-        final fetcher = _GatedFetcher();
+        final fetcher = _RecordingGatedFetcher();
         final container = _setup(
           points: FakeMapNotifier(),
           fetcher: fetcher,
-          notifierFactory: coalescingTestNotifier,
+          notifierFactory: () => PatinaOverlayNotifier(
+            apiKeyGetter: () => 'test-key',
+            tileZoom: 1,
+            minComposeZoom: 1,
+            maxComposeZoom: 1,
+            ringDepth: 1,
+          ),
         );
         container.read(patinaOverlayEnabledProvider.notifier).set(true);
-        final notifier = container.read(patinaOverlayProvider.notifier);
+        final n = container.read(patinaOverlayProvider.notifier);
 
-        notifier.onCameraIdle(
-          poseA,
-          viewportWidthPx: _vw,
-          viewportHeightPx: _vh,
+        n.onCameraIdle(
+          _poseForTile(1, 0, 0),
+          viewportWidthPx: 1,
+          viewportHeightPx: 1,
         );
-        notifier.onCameraIdle(
-          poseB,
-          viewportWidthPx: _vw,
-          viewportHeightPx: _vh,
-        ); // coalesced into pending
 
         var idleResolved = false;
-        final idleFuture = notifier.whenIdle().then((_) => idleResolved = true);
+        final idleFuture = n.whenIdle().then((_) => idleResolved = true);
 
-        fetcher.gates[0].complete();
+        await _waitUntil(() => fetcher.gates.isNotEmpty);
+        fetcher.gates[0].complete(); // the visible tile finishes
         await _waitUntil(() => fetcher.gates.length > 1);
-        // The pending run is now in flight but not yet resolved — whenIdle
-        // must still be waiting on it, not just on the first compose.
-        expect(idleResolved, isFalse);
+        expect(idleResolved, isFalse); // 3 prefetch tiles still queued
 
-        fetcher.gates[1].complete();
+        for (var i = 1; i < 4; i++) {
+          await _waitUntil(() => fetcher.gates.length > i);
+          fetcher.gates[i].complete();
+        }
         await idleFuture;
         expect(idleResolved, isTrue);
       },
     );
   });
 
-  group('style palette', () {
-    test('composes on the fallback while the palette is loading, then '
-        'recomposes with the loaded colours once it lands', () async {
+  group('content version', () {
+    test('a far-cell change recomposes the current tile without '
+        'refetching its already-decoded data', () async {
+      final fetcher = _ImmediateFetcher();
+      final points = FakeMapNotifier();
+      final container = _setup(
+        points: points,
+        fetcher: fetcher,
+        notifierFactory: _testNotifier,
+      );
+      container.read(patinaOverlayEnabledProvider.notifier).set(true);
+      final n = container.read(patinaOverlayProvider.notifier);
+
+      var publishCount = 0;
+      container.listen(patinaOverlayProvider, (prev, next) {
+        if (next.isNotEmpty) publishCount++;
+      });
+
+      n.onCameraIdle(_pose1, viewportWidthPx: _vw, viewportHeightPx: _vh);
+      await n.whenIdle();
+      expect(publishCount, 1);
+      expect(fetcher.callCount, 1);
+
+      points.setFar([_farCell('a')]);
+      // A bare ProviderContainer has no widget tree/frame scheduler flushing
+      // pending rebuilds — production's `ref.listen` inside map_screen gets
+      // that flush from Flutter's own frame callbacks, but a test has to
+      // force it with an explicit read.
+      container.read(patinaOverlayProvider);
+      await n.whenIdle();
+
+      expect(publishCount, 2);
+      // Same tile as the first compose — the decode cache means this
+      // recompose never refetches it.
+      expect(fetcher.callCount, 1);
+    });
+
+    test('a far-cell change recomposes only the currently-needed tile, '
+        'leaving an out-of-range cached tile untouched', () async {
+      final fetcher = _ImmediateFetcher();
+      final points = FakeMapNotifier();
+      final container = _setup(
+        points: points,
+        fetcher: fetcher,
+        notifierFactory: () => PatinaOverlayNotifier(
+          apiKeyGetter: () => 'test-key',
+          tileZoom: 3,
+          minComposeZoom: 3,
+          maxComposeZoom: 3,
+          ringDepth: 0,
+        ),
+      );
+      container.read(patinaOverlayEnabledProvider.notifier).set(true);
+      final n = container.read(patinaOverlayProvider.notifier);
+
+      n.onCameraIdle(
+        _poseForTile(3, 1, 1),
+        viewportWidthPx: 1,
+        viewportHeightPx: 1,
+      );
+      await n.whenIdle();
+      n.onCameraIdle(
+        _poseForTile(3, 6, 6),
+        viewportWidthPx: 1,
+        viewportHeightPx: 1,
+      );
+      await n.whenIdle();
+      expect(fetcher.callCount, 2); // one fetch per distinct tile
+
+      final curSourceId = patinaTileSourceId((zc: 3, x: 6, y: 6));
+      final versionBefore = container
+          .read(patinaOverlayProvider)[curSourceId]!
+          .version;
+
+      points.setFar([_farCell('a')]);
+      container.read(patinaOverlayProvider);
+      await n.whenIdle();
+
+      // The out-of-range tile needs no fresh network data at all — a
+      // version bump alone never needs new basemap bytes, whether or not a
+      // tile recomposes — so this alone can't prove which tile recomposed.
+      expect(fetcher.callCount, 2);
+      // What proves it: the still-visible tile's own version has moved on.
+      final versionAfter = container
+          .read(patinaOverlayProvider)[curSourceId]!
+          .version;
+      expect(versionAfter, greaterThan(versionBefore));
+    });
+
+    test('style palette', () async {
       final fetcher = _ImmediateFetcher();
       final paletteCompleter = Completer<Map<String, ui.Color>>();
       final container = _setup(
@@ -714,7 +783,7 @@ void main() {
 
       var publishCount = 0;
       container.listen(patinaOverlayProvider, (prev, next) {
-        if (next != null) publishCount++;
+        if (next.isNotEmpty) publishCount++;
       });
 
       notifier.onCameraIdle(
@@ -749,8 +818,8 @@ void main() {
       expect(notifier.referenceHueDeg, srgbToOklch(loadedBackground).h);
     });
 
-    test('a fetch failure never blocks composing — the fallback is used '
-        'immediately and no recompose is forced by the error', () async {
+    test('a palette fetch failure never blocks composing — the fallback is '
+        'used immediately and no recompose is forced by the error', () async {
       final fetcher = _ImmediateFetcher();
       final container = _setup(
         points: FakeMapNotifier(),
@@ -770,8 +839,155 @@ void main() {
       );
       await notifier.whenIdle();
 
-      expect(container.read(patinaOverlayProvider), isNotNull);
+      expect(container.read(patinaOverlayProvider), isNotEmpty);
       expect(notifier.originals, kDefaultBaseColors);
+    });
+  });
+
+  group('band change', () {
+    test('an old on-screen tile stays published until every new tile covering '
+        'it is ready, then is removed', () async {
+      final fetcher = _RecordingGatedFetcher();
+      final container = _setup(
+        points: FakeMapNotifier(),
+        fetcher: fetcher,
+        notifierFactory: () => PatinaOverlayNotifier(
+          apiKeyGetter: () => 'test-key',
+          tileZoom: 14,
+          minComposeZoom: 13,
+          maxComposeZoom: 14,
+          ringDepth: 0,
+        ),
+      );
+      container.read(patinaOverlayEnabledProvider.notifier).set(true);
+      final n = container.read(patinaOverlayProvider.notifier);
+
+      final childBounds = tileLatLngBounds(zoom: 14, x: 100, y: 100);
+      final lat = (childBounds.minLat + childBounds.maxLat) / 2;
+      final lng = (childBounds.minLng + childBounds.maxLng) / 2;
+
+      // zoom 15.5 -> composeZoom 14 -> tile (14, 100, 100).
+      n.onCameraIdle(
+        CameraPosition(target: LatLng(lat, lng), zoom: 15.5),
+        viewportWidthPx: 1,
+        viewportHeightPx: 1,
+      );
+      await _waitUntil(() => fetcher.gates.isNotEmpty);
+      fetcher.gates[0].complete();
+      await n.whenIdle();
+
+      final oldSourceId = patinaTileSourceId((zc: 14, x: 100, y: 100));
+      expect(
+        container.read(patinaOverlayProvider).containsKey(oldSourceId),
+        isTrue,
+      );
+
+      // zoom 14.5 -> composeZoom 13 -> the exact parent tile (13, 50, 50).
+      // It needs 4 data tiles at the fixed z14 fetch zoom; one — (100,
+      // 100) — is already decode-cached from the settle above, so exactly
+      // 3 fresh fetches are outstanding while it composes.
+      n.onCameraIdle(
+        CameraPosition(target: LatLng(lat, lng), zoom: 14.5),
+        viewportWidthPx: 1,
+        viewportHeightPx: 1,
+      );
+      await _waitUntil(() => fetcher.gates.length == 4);
+
+      final newSourceId = patinaTileSourceId((zc: 13, x: 50, y: 50));
+      // Still composing the new tile — the old one must not have
+      // flashed away.
+      expect(
+        container.read(patinaOverlayProvider).containsKey(oldSourceId),
+        isTrue,
+      );
+      expect(
+        container.read(patinaOverlayProvider).containsKey(newSourceId),
+        isFalse,
+      );
+
+      for (var i = 1; i < 4; i++) {
+        fetcher.gates[i].complete();
+      }
+      await n.whenIdle();
+
+      final finalSnapshot = container.read(patinaOverlayProvider);
+      expect(finalSnapshot.containsKey(newSourceId), isTrue);
+      expect(finalSnapshot.containsKey(oldSourceId), isFalse);
+    });
+
+    test(
+      'a same-zoom pan removes a tile once it is no longer on screen',
+      () async {
+        final fetcher = _ImmediateFetcher();
+        final container = _setup(
+          points: FakeMapNotifier(),
+          fetcher: fetcher,
+          notifierFactory: () => PatinaOverlayNotifier(
+            apiKeyGetter: () => 'test-key',
+            tileZoom: 5,
+            minComposeZoom: 5,
+            maxComposeZoom: 5,
+            ringDepth: 0,
+          ),
+        );
+        container.read(patinaOverlayEnabledProvider.notifier).set(true);
+        final n = container.read(patinaOverlayProvider.notifier);
+
+        final oldSourceId = patinaTileSourceId((zc: 5, x: 4, y: 4));
+        n.onCameraIdle(
+          _poseForTile(5, 4, 4),
+          viewportWidthPx: 1,
+          viewportHeightPx: 1,
+        );
+        await n.whenIdle();
+        expect(
+          container.read(patinaOverlayProvider).containsKey(oldSourceId),
+          isTrue,
+        );
+
+        n.onCameraIdle(
+          _poseForTile(5, 20, 20),
+          viewportWidthPx: 1,
+          viewportHeightPx: 1,
+        );
+        await n.whenIdle();
+
+        expect(
+          container.read(patinaOverlayProvider).containsKey(oldSourceId),
+          isFalse,
+        );
+      },
+    );
+  });
+
+  group('failure', () {
+    test('a flaky fetcher leaves no cache entry — the same settle '
+        'recomposes instead of skipping', () async {
+      final fetcher = _FlakyFetcher();
+      final container = _setup(
+        points: FakeMapNotifier(),
+        fetcher: fetcher,
+        notifierFactory: () => PatinaOverlayNotifier(
+          apiKeyGetter: () => 'test-key',
+          tileZoom: 6,
+          minComposeZoom: 6,
+          maxComposeZoom: 6,
+          ringDepth: 0,
+        ),
+      );
+      container.read(patinaOverlayEnabledProvider.notifier).set(true);
+      final n = container.read(patinaOverlayProvider.notifier);
+      final pose = _poseForTile(6, 20, 20);
+
+      n.onCameraIdle(pose, viewportWidthPx: 1, viewportHeightPx: 1);
+      await n.whenIdle();
+      expect(container.read(patinaOverlayProvider), isEmpty);
+
+      n.onCameraIdle(pose, viewportWidthPx: 1, viewportHeightPx: 1);
+      await n.whenIdle();
+
+      expect(fetcher.callCount, 2);
+      expect(container.read(patinaOverlayProvider), isNotEmpty);
     });
   });
 }

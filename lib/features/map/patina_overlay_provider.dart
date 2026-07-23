@@ -1,15 +1,18 @@
-/// The settle-driven patina pipeline: on a camera settle, a far-cell change,
-/// or the live style palette ([patinaStylePaletteProvider]) arriving,
-/// fetches this viewport's basemap tiles, composes a [PatinaScene] off the
-/// UI isolate (`Isolate.run`), paints and PNG-encodes it on the UI isolate,
-/// and publishes a [PatinaOverlayFrame] for `map_screen` to register as a
-/// MapLibre image source.
-///
-/// A settle only actually triggers a compose when it isn't already covered
-/// by the last composed quad (see [PatinaOverlayNotifier.onCameraIdle]); at
-/// most one compose runs at a time, and a trigger arriving while one is in
-/// flight replaces any already-queued trigger rather than queuing a second
-/// one (see [PatinaOverlayNotifier._trigger]).
+/// The settle-driven patina pipeline: world-aligned compose tiles at a
+/// camera-zoom-derived grid zoom ([patinaComposeZoomForCameraZoom]), each
+/// composed independently and cached by tile key. On a camera settle, a
+/// far-cell change, or the live style palette ([patinaStylePaletteProvider])
+/// arriving, [PatinaOverlayNotifier] recomputes the needed tile set
+/// ([patinaNeededSetForPose]: on-screen VISIBLE tiles plus a prefetch ring)
+/// and schedules per-tile composes — visible before prefetch, serial (one
+/// compose in flight at a time), a needed-set change reprioritising the
+/// queue and dropping jobs that fell out of it (an already in-flight job
+/// always finishes). Each tile's compose fetches its own basemap data
+/// tile(s) via [PatinaTileFetcher], runs [composePatinaScene] under
+/// `Isolate.run`, then paints/PNG-encodes on the UI isolate. The published
+/// state is an immutable `Map<String, PatinaTileFrame>` keyed by
+/// [patinaTileSourceId] — `map_screen` diffs consecutive snapshots to drive
+/// `addImageSource`/`updateImageSource`/`removeLayer`+`removeSource`.
 library;
 
 import 'dart:async';
@@ -56,78 +59,207 @@ final patinaTileFetcherProvider = Provider<PatinaTileFetcher>(
   name: 'patinaTileFetcher',
 );
 
-/// One composed bitmap, ready for `addImageSource`/`updateImageSource`.
-class PatinaOverlayFrame {
-  const PatinaOverlayFrame({required this.pngBytes, required this.quad});
+/// A compose tile's grid coordinate — the standard XYZ/quadtree scheme, so a
+/// tile at [zc] bit-shifts exactly onto its parent/children at any other
+/// zoom (see [PatinaOverlayNotifier._tilesCoveringOldTileAtNewZoom]).
+typedef PatinaTileKey = ({int zc, int x, int y});
 
+/// The MapLibre image-source id one compose tile publishes under.
+String patinaTileSourceId(PatinaTileKey key) =>
+    'patina-tile-${key.zc}-${key.x}-${key.y}';
+
+/// One compose tile's result, ready for `addImageSource`/`updateImageSource`.
+/// [version] is the [PatinaOverlayNotifier._contentVersion] this frame was
+/// composed at, so a cache hit can tell "still current" apart from "stale,
+/// needs recomposing" without re-running the compose.
+class PatinaTileFrame {
+  const PatinaTileFrame({
+    required this.key,
+    required this.pngBytes,
+    required this.quad,
+    required this.version,
+  });
+
+  final PatinaTileKey key;
   final Uint8List pngBytes;
   final LatLngQuad quad;
+  final int version;
+
+  String get sourceId => patinaTileSourceId(key);
 }
 
-/// Quad margin factor default: how much larger than the raw on-screen
-/// viewport the composed quad is sized, per axis — the slack a pan or
-/// zoom can move through before a settle actually needs a recompose (see
-/// [PatinaOverlayNotifier._isCoveredByLastComposedQuad]).
-const double kDefaultPatinaQuadMarginFactor = 1.3;
-
-/// Settle-skip edge-guard default: the fraction of the composed quad's
-/// margin given up as a safety band before its edge. A new settle's raw
-/// viewport reaching into that band recomposes rather than risk showing
-/// stale content right at the edge.
-const double kDefaultPatinaQuadEdgeGuardFraction = 0.15;
-
-/// Settle-skip zoom-delta default: a settle whose zoom has moved at least
-/// this far from the last composed quad's zoom always recomposes, since the
-/// quad's real-world ground span no longer matches what's on screen even if
-/// the viewport is still spatially covered.
-const double kDefaultPatinaZoomRecomposeDelta = 0.35;
-
 /// Pitch span-factor cap default: bounds the `1/cos(tilt)` widening a
-/// pitched camera adds to the quad — near-horizon tilts would otherwise
-/// demand kilometres of compositing for a few compressed screen rows.
+/// pitched camera adds to the on-screen region — near-horizon tilts would
+/// otherwise demand kilometres of ground for a few compressed screen rows.
 const double kDefaultPatinaPitchSpanFactorCap = 2.0;
 
-/// Decode-cache bound default: how many tiles' decoded (mercator-fraction)
-/// features [PatinaOverlayNotifier] keeps in its main-isolate LRU for the
-/// next compose to reuse instead of re-decoding.
+/// Grid-zoom offset default: the compose grid zoom trails the floored
+/// camera zoom by this much (see [patinaComposeZoomForCameraZoom]) — one
+/// level coarser keeps a compose tile's on-screen texel density sharp
+/// across the whole band it's clamped to before the next floor crossing.
+const int kDefaultPatinaComposeZoomOffset = 1;
+
+/// Compose grid zoom clamps — see [patinaComposeZoomForCameraZoom].
+const int kDefaultPatinaMinComposeZoom = 13;
+const int kDefaultPatinaMaxComposeZoom = 18;
+
+/// Prefetch ring depth default: how many tiles deep around the on-screen
+/// VISIBLE set get pre-composed (see [patinaNeededSetForPose]) so a small
+/// pan or zoom finds its next tile already cached.
+const int kDefaultPatinaRingDepth = 1;
+
+/// Decode-cache bound default: how many *data* tiles (the fixed MVT fetch
+/// zoom, not the compose grid zoom) [PatinaOverlayNotifier] keeps decoded in
+/// its main-isolate LRU for the next compose needing that tile to reuse.
 const int kDefaultPatinaMaxDecodedTiles = 64;
 
-/// Compositor bitmap side length in px, matching the repaint spike's proven
-/// size.
+/// Compose-tile cache bound default: how many composed [PatinaTileFrame]s
+/// stay resident (LRU) — comfortably covers one settled viewport's visible
+/// tiles plus their prefetch ring across a few settles.
+const int kDefaultPatinaMaxComposeTileCache = 32;
+
+/// Compositor bitmap side length in px, per compose tile.
 const double kDefaultPatinaBitmapSizePx = 2048.0;
 
-/// Fixed MVT fetch zoom — MapTiler's planet tileset, not the camera's zoom.
+/// Fixed MVT fetch zoom — MapTiler's planet tileset, not the compose grid
+/// zoom. A compose tile at this zoom or finer sits inside exactly one data
+/// tile; a coarser one spans several (see
+/// [PatinaOverlayNotifier._dataTilesForComposeTile]).
 const int kDefaultPatinaTileZoom = 14;
 
 String _defaultApiKeyGetter() => dotenv.env['MAPTILER_API_KEY']!;
 
+/// The compose grid zoom for a settled camera [cameraZoom]: one level
+/// coarser than the floored zoom, clamped to [minComposeZoom]/
+/// [maxComposeZoom]. Constant within a "band" (the span between consecutive
+/// integer-zoom floors); crossing a floor changes it by one level.
+int patinaComposeZoomForCameraZoom(
+  double cameraZoom, {
+  int composeZoomOffset = kDefaultPatinaComposeZoomOffset,
+  int minComposeZoom = kDefaultPatinaMinComposeZoom,
+  int maxComposeZoom = kDefaultPatinaMaxComposeZoom,
+}) => (cameraZoom.floor() - composeZoomOffset).clamp(
+  minComposeZoom,
+  maxComposeZoom,
+);
+
+/// One settle's tile need at its derived compose grid zoom: every tile
+/// intersecting the on-screen viewport ([visible]) plus the ring of tiles
+/// [ringDepth] deep around it ([prefetch]) that primes neighbours ahead of
+/// camera motion. [prefetch] excludes anything already in [visible] and any
+/// tile outside the grid's own bounds at [composeZoom].
+typedef PatinaNeededSet = ({
+  int composeZoom,
+  Set<PatinaTileKey> visible,
+  Set<PatinaTileKey> prefetch,
+});
+
+/// The on-screen lat/lng box for [pose] at its real viewport size (no
+/// margin — the prefetch ring is the margin now), widened for pitch by
+/// `1/cos(tilt)` up to [pitchSpanFactorCap].
+({double minLat, double maxLat, double minLng, double maxLng})
+_onScreenViewportBounds(
+  CameraPosition pose, {
+  required double viewportWidthPx,
+  required double viewportHeightPx,
+  required double pitchSpanFactorCap,
+}) {
+  final lat = pose.target.latitude;
+  final lng = pose.target.longitude;
+
+  final viewportDimensionPx = max(viewportWidthPx, viewportHeightPx);
+  final metresPerLogicalPx =
+      kMetresPerPixelEquatorZoom0Tile512 *
+      cos(lat * pi / 180) /
+      pow(2, pose.zoom);
+  final pitchFactor = min(1 / cos(pose.tilt * pi / 180), pitchSpanFactorCap);
+  final halfSpanMetres =
+      viewportDimensionPx / 2 * pitchFactor * metresPerLogicalPx;
+
+  final dLatDeg = halfSpanMetres / kEarthRadiusMetres * 180 / pi;
+  final dLngDeg =
+      halfSpanMetres / (kEarthRadiusMetres * cos(lat * pi / 180)) * 180 / pi;
+
+  return (
+    minLat: lat - dLatDeg,
+    maxLat: lat + dLatDeg,
+    minLng: lng - dLngDeg,
+    maxLng: lng + dLngDeg,
+  );
+}
+
+PatinaNeededSet patinaNeededSetForPose(
+  CameraPosition pose, {
+  required double viewportWidthPx,
+  required double viewportHeightPx,
+  double pitchSpanFactorCap = kDefaultPatinaPitchSpanFactorCap,
+  int composeZoomOffset = kDefaultPatinaComposeZoomOffset,
+  int minComposeZoom = kDefaultPatinaMinComposeZoom,
+  int maxComposeZoom = kDefaultPatinaMaxComposeZoom,
+  int ringDepth = kDefaultPatinaRingDepth,
+}) {
+  final zc = patinaComposeZoomForCameraZoom(
+    pose.zoom,
+    composeZoomOffset: composeZoomOffset,
+    minComposeZoom: minComposeZoom,
+    maxComposeZoom: maxComposeZoom,
+  );
+  final bounds = _onScreenViewportBounds(
+    pose,
+    viewportWidthPx: viewportWidthPx,
+    viewportHeightPx: viewportHeightPx,
+    pitchSpanFactorCap: pitchSpanFactorCap,
+  );
+  final visibleTiles = tilesForBox(
+    minLat: bounds.minLat,
+    maxLat: bounds.maxLat,
+    minLng: bounds.minLng,
+    maxLng: bounds.maxLng,
+    tileZoom: zc,
+  );
+  final visible = {for (final t in visibleTiles) (zc: zc, x: t.x, y: t.y)};
+
+  final tilesPerSide = 1 << zc;
+  final xs = visibleTiles.map((t) => t.x);
+  final ys = visibleTiles.map((t) => t.y);
+  final minX = xs.reduce(min) - ringDepth;
+  final maxX = xs.reduce(max) + ringDepth;
+  final minY = ys.reduce(min) - ringDepth;
+  final maxY = ys.reduce(max) + ringDepth;
+
+  final prefetch = <PatinaTileKey>{};
+  for (var x = minX; x <= maxX; x++) {
+    if (x < 0 || x >= tilesPerSide) continue;
+    for (var y = minY; y <= maxY; y++) {
+      if (y < 0 || y >= tilesPerSide) continue;
+      final key = (zc: zc, x: x, y: y);
+      if (!visible.contains(key)) prefetch.add(key);
+    }
+  }
+
+  return (composeZoom: zc, visible: visible, prefetch: prefetch);
+}
+
 /// One remembered camera settle: the pose plus the on-screen viewport size
-/// it was reported with, needed together to re-derive a quad.
+/// it was reported with, needed together to re-derive a needed set.
 typedef _Settle = ({
   CameraPosition pose,
   double viewportWidthPx,
   double viewportHeightPx,
 });
 
-/// A trigger accepted while a compose is already in flight — replaces any
-/// previously queued trigger (latest wins) and runs once the in-flight one
-/// finishes.
-typedef _PendingTrigger = ({
-  CameraPosition pose,
-  List<FarCell> cells,
-  double viewportWidthPx,
-  double viewportHeightPx,
-});
-
-/// Drives [PatinaOverlayFrame] production. Every tunable is constructor-
-/// settable with a production default so retuning breaks zero tests.
-class PatinaOverlayNotifier extends Notifier<PatinaOverlayFrame?> {
+/// Drives per-tile [PatinaTileFrame] production. Every tunable is
+/// constructor-settable with a production default so retuning breaks zero
+/// tests.
+class PatinaOverlayNotifier extends Notifier<Map<String, PatinaTileFrame>> {
   PatinaOverlayNotifier({
-    this.quadMarginFactor = kDefaultPatinaQuadMarginFactor,
-    this.quadEdgeGuardFraction = kDefaultPatinaQuadEdgeGuardFraction,
-    this.zoomRecomposeDelta = kDefaultPatinaZoomRecomposeDelta,
     this.pitchSpanFactorCap = kDefaultPatinaPitchSpanFactorCap,
+    this.composeZoomOffset = kDefaultPatinaComposeZoomOffset,
+    this.minComposeZoom = kDefaultPatinaMinComposeZoom,
+    this.maxComposeZoom = kDefaultPatinaMaxComposeZoom,
+    this.ringDepth = kDefaultPatinaRingDepth,
     this.maxDecodedTiles = kDefaultPatinaMaxDecodedTiles,
+    this.maxComposeTileCache = kDefaultPatinaMaxComposeTileCache,
     this.bitmapSizePx = kDefaultPatinaBitmapSizePx,
     this.tileZoom = kDefaultPatinaTileZoom,
     this.transform = const PatinaTransform(),
@@ -135,11 +267,13 @@ class PatinaOverlayNotifier extends Notifier<PatinaOverlayFrame?> {
     String Function()? apiKeyGetter,
   }) : apiKeyGetter = apiKeyGetter ?? _defaultApiKeyGetter;
 
-  final double quadMarginFactor;
-  final double quadEdgeGuardFraction;
-  final double zoomRecomposeDelta;
   final double pitchSpanFactorCap;
+  final int composeZoomOffset;
+  final int minComposeZoom;
+  final int maxComposeZoom;
+  final int ringDepth;
   final int maxDecodedTiles;
+  final int maxComposeTileCache;
   final double bitmapSizePx;
   final int tileZoom;
   final PatinaTransform transform;
@@ -166,34 +300,50 @@ class PatinaOverlayNotifier extends Notifier<PatinaOverlayFrame?> {
 
   _Settle? _lastSettle;
   List<FarCell>? _lastFar;
-  PatinaOverlayFrame? _lastFrame;
+
+  /// Bumps on a far-cell change or a palette arrival — a cached
+  /// [PatinaTileFrame] carries the version it was composed at, so a needed
+  /// tile whose cache predates the current version is stale and recomposes
+  /// (visible tiles first, since they're enqueued first).
+  int _contentVersion = 0;
 
   /// Cancellation is a generation counter, not a token: disabling mid-flight
-  /// bumps this, and the in-flight run notices at its next checkpoint and
-  /// drops its result silently rather than publishing over a fresher one.
-  /// Supersession by a newer settle no longer goes through this — see
-  /// [_trigger] — because superseded work never starts in the first place.
+  /// bumps this, and any in-flight/deferred work notices at its next
+  /// checkpoint and drops its result silently. A needed-set change never
+  /// goes through this — an in-flight tile compose always finishes and
+  /// caches its result even if the tile has since fallen out of the needed
+  /// set (see [_composeTile]).
   int _generation = 0;
 
-  bool _busy = false;
-  _PendingTrigger? _pendingTrigger;
-  Completer<void>? _idle;
   bool _disposed = false;
 
-  /// The lat/lng box + zoom of the quad currently (or about to be) covered,
-  /// so the next settle can decide whether it's still inside it. Cleared on
-  /// disable — see [build].
-  _PoseQuad? _lastComposedQuad;
-  double? _lastComposedZoom;
+  int _currentZc = -1;
+  Set<PatinaTileKey> _currentVisibleKeys = {};
+  Map<String, PatinaTileFrame> _published = {};
+
+  /// Composed-tile LRU: insertion order doubles as recency order, mirroring
+  /// [PatinaTileFetcher]'s own cache.
+  final Map<PatinaTileKey, PatinaTileFrame> _tileCache = {};
 
   /// Main-isolate decode cache: mercator-fraction features already decoded
-  /// for a given tile, reused by the next compose that needs that tile
-  /// instead of re-running MVT decode. Insertion order doubles as recency
-  /// order — mirrors `PatinaTileFetcher._cache`'s own LRU.
+  /// for a given *data* tile, reused by the next compose that needs it
+  /// instead of re-running MVT decode.
   final Map<TileKey, ClassifiedTileFeatures> _decodedTileCache = {};
 
+  final List<PatinaTileKey> _visibleQueue = [];
+  final List<PatinaTileKey> _prefetchQueue = [];
+  final Set<PatinaTileKey> _queuedKeys = {};
+  PatinaTileKey? _inFlightKey;
+  bool _draining = false;
+
+  /// True between `build` deciding a far/palette change needs a recompose
+  /// and the deferred [_runDeferredReconcile] microtask actually running —
+  /// [whenIdle] must see busy immediately, before that microtask fires.
+  bool _deferredPending = false;
+  Completer<void>? _idle;
+
   @override
-  PatinaOverlayFrame? build() {
+  Map<String, PatinaTileFrame> build() {
     _disposed = false;
     ref.onDispose(() => _disposed = true);
 
@@ -206,11 +356,14 @@ class PatinaOverlayNotifier extends Notifier<PatinaOverlayFrame?> {
       // while disabled, so enabling composes immediately from the remembered
       // settle instead of waiting for the user to move the camera again.
       _lastFar = null;
-      _lastFrame = null;
-      _lastComposedQuad = null;
-      _lastComposedZoom = null;
-      _pendingTrigger = null;
-      return null;
+      _published = {};
+      _currentVisibleKeys = {};
+      _visibleQueue.clear();
+      _prefetchQueue.clear();
+      _queuedKeys.clear();
+      _inFlightKey = null;
+      _deferredPending = false;
+      return {};
     }
 
     // Only watched once enabled: this is the fetch trigger for
@@ -237,33 +390,25 @@ class PatinaOverlayNotifier extends Notifier<PatinaOverlayFrame?> {
     }
 
     if (farChanged || paletteChanged) {
+      _contentVersion++;
       final settle = _lastSettle;
-      // A far-cell change or a palette arrival always recomposes, bypassing
-      // the settle-skip check entirely — the viewport hasn't moved, but
-      // either what's claimed under it or the colours it repaints with has.
+      // A far-cell change or a palette arrival always recomposes every
+      // currently-needed tile whose cache predates the new version — the
+      // viewport hasn't moved, but either what's claimed under it or the
+      // colours it repaints with has.
       if (settle != null) {
-        _rememberComposedQuad(
-          settle.pose,
-          settle.viewportWidthPx,
-          settle.viewportHeightPx,
-        );
-        _trigger(
-          settle.pose,
-          far,
-          settle.viewportWidthPx,
-          settle.viewportHeightPx,
-        );
+        _deferredPending = true;
+        final gen = _generation;
+        unawaited(_runDeferredReconcile(settle, gen));
       }
     }
 
-    return _lastFrame;
+    return _published;
   }
 
   /// The settle entry `map_screen` calls once the camera comes to rest,
-  /// with the real on-screen viewport size the quad sizes against. No-ops
-  /// while disabled; skips the recompose entirely when [pose]'s viewport
-  /// still sits comfortably inside the last composed quad (see
-  /// [_isCoveredByLastComposedQuad]).
+  /// with the real on-screen viewport size the needed set sizes against.
+  /// No-ops while disabled.
   void onCameraIdle(
     CameraPosition pose, {
     required double viewportWidthPx,
@@ -275,185 +420,190 @@ class PatinaOverlayNotifier extends Notifier<PatinaOverlayFrame?> {
       viewportHeightPx: viewportHeightPx,
     );
     if (!ref.read(patinaOverlayEnabledProvider)) return;
-    if (_isCoveredByLastComposedQuad(pose, viewportWidthPx, viewportHeightPx)) {
-      return;
-    }
-    _rememberComposedQuad(pose, viewportWidthPx, viewportHeightPx);
-    _trigger(
-      pose,
-      ref.read(mapDataProvider).far,
-      viewportWidthPx,
-      viewportHeightPx,
-    );
+    _reconcile(_neededSetFor(_lastSettle!));
   }
 
-  /// Completes once no compose pass is in flight or queued — lets a test
-  /// await a definitive settle instead of a fixed delay.
+  /// Completes once no compose pass is in flight, queued, or deferred —
+  /// lets a test await a definitive settle instead of a fixed delay.
   Future<void> whenIdle() {
-    if (!_busy) return Future.value();
+    if (!_isBusy) return Future.value();
     return (_idle ??= Completer<void>()).future;
   }
 
-  void _rememberComposedQuad(
-    CameraPosition pose,
-    double viewportWidthPx,
-    double viewportHeightPx,
-  ) {
-    _lastComposedQuad = _quadForPose(
-      pose,
-      viewportWidthPx: viewportWidthPx,
-      viewportHeightPx: viewportHeightPx,
-      quadMarginFactor: quadMarginFactor,
-      pitchSpanFactorCap: pitchSpanFactorCap,
-    );
-    _lastComposedZoom = pose.zoom;
-  }
+  bool get _isBusy => _draining || _deferredPending;
 
-  /// True when [pose]'s own raw viewport (no margin — this is what's
-  /// actually on screen) fits inside the last composed quad shrunk by
-  /// [quadEdgeGuardFraction], and the zoom hasn't moved past
-  /// [zoomRecomposeDelta]. Both conditions use the same mercator-fraction
-  /// math [_quadForPose] uses to size a compose quad in the first place.
-  bool _isCoveredByLastComposedQuad(
-    CameraPosition pose,
-    double viewportWidthPx,
-    double viewportHeightPx,
-  ) {
-    final lastQuad = _lastComposedQuad;
-    final lastZoom = _lastComposedZoom;
-    if (lastQuad == null || lastZoom == null) return false;
-    if ((pose.zoom - lastZoom).abs() >= zoomRecomposeDelta) return false;
-
-    final viewportRect = _mercatorRectFor(
-      _quadForPose(
-        pose,
-        viewportWidthPx: viewportWidthPx,
-        viewportHeightPx: viewportHeightPx,
-        quadMarginFactor: 1.0, // no margin: the actual on-screen extent
-        pitchSpanFactorCap: pitchSpanFactorCap,
-      ),
-    );
-    final guard = _shrinkMercatorRect(
-      _mercatorRectFor(lastQuad),
-      quadEdgeGuardFraction,
-    );
-    return _mercatorRectContains(guard, viewportRect);
-  }
-
-  /// Accepts a trigger to compose [pose]/[cells]/viewport. At most one
-  /// compose runs at a time: a trigger arriving while one is in flight
-  /// replaces any already-queued trigger (latest wins) rather than queuing
-  /// a second one, and runs once the in-flight one finishes.
-  void _trigger(
-    CameraPosition pose,
-    List<FarCell> cells,
-    double viewportWidthPx,
-    double viewportHeightPx,
-  ) {
-    if (_busy) {
-      _pendingTrigger = (
-        pose: pose,
-        cells: cells,
-        viewportWidthPx: viewportWidthPx,
-        viewportHeightPx: viewportHeightPx,
-      );
-      return;
-    }
-    _busy = true;
-    unawaited(_runComposeQueue(pose, cells, viewportWidthPx, viewportHeightPx));
-  }
-
-  Future<void> _runComposeQueue(
-    CameraPosition pose,
-    List<FarCell> cells,
-    double viewportWidthPx,
-    double viewportHeightPx,
-  ) async {
-    var next = (
-      pose: pose,
-      cells: cells,
-      viewportWidthPx: viewportWidthPx,
-      viewportHeightPx: viewportHeightPx,
-    );
-    while (true) {
-      await _runCompose(
-        next.pose,
-        next.cells,
-        next.viewportWidthPx,
-        next.viewportHeightPx,
-      );
-      final pending = _pendingTrigger;
-      if (pending == null) break;
-      _pendingTrigger = null;
-      next = pending;
-    }
-    _busy = false;
+  void _maybeCompleteIdle() {
+    if (_isBusy) return;
     final idle = _idle;
     _idle = null;
     idle?.complete();
   }
 
-  Future<void> _runCompose(
-    CameraPosition pose,
-    List<FarCell> cells,
-    double viewportWidthPx,
-    double viewportHeightPx,
-  ) async {
-    final myGeneration = ++_generation;
+  /// A `build`-triggered reconcile can publish a cache hit with zero
+  /// `await`s — Riverpod forbids a synchronous state write from inside
+  /// `build` itself, so this always yields once first, deferring the actual
+  /// work past `build`'s own synchronous return. [onCameraIdle] calls
+  /// [_reconcile] directly instead, since it never runs inside `build`.
+  Future<void> _runDeferredReconcile(_Settle settle, int gen) async {
+    await Future<void>.value();
+    _deferredPending = false;
+    // Generation-only, not `_disposed`: a bare rebuild (e.g. the style
+    // palette settling) fires `ref.onDispose` too, not just a real
+    // disable/teardown — see the same rationale in `_composeTile`.
+    if (gen != _generation) {
+      _maybeCompleteIdle();
+      return;
+    }
+    _reconcile(_neededSetFor(settle));
+    _maybeCompleteIdle();
+  }
+
+  PatinaNeededSet _neededSetFor(_Settle settle) => patinaNeededSetForPose(
+    settle.pose,
+    viewportWidthPx: settle.viewportWidthPx,
+    viewportHeightPx: settle.viewportHeightPx,
+    pitchSpanFactorCap: pitchSpanFactorCap,
+    composeZoomOffset: composeZoomOffset,
+    minComposeZoom: minComposeZoom,
+    maxComposeZoom: maxComposeZoom,
+    ringDepth: ringDepth,
+  );
+
+  /// Applies a freshly computed needed set: drops queued jobs that fell out
+  /// of it, reprioritises jobs whose class (visible/prefetch) changed,
+  /// publishes any visible tile that's already cache-fresh with no compose
+  /// needed, enqueues everything else, then prunes stale-band published
+  /// tiles and kicks the drain loop.
+  void _reconcile(PatinaNeededSet needed) {
+    _currentZc = needed.composeZoom;
+    _currentVisibleKeys = needed.visible;
+    final allNeeded = {...needed.visible, ...needed.prefetch};
+
+    _visibleQueue.removeWhere((k) => !allNeeded.contains(k));
+    _prefetchQueue.removeWhere((k) => !allNeeded.contains(k));
+    _queuedKeys.removeWhere((k) => !allNeeded.contains(k));
+
+    _visibleQueue.removeWhere((k) {
+      if (needed.visible.contains(k)) return false;
+      _prefetchQueue.add(k); // demoted: still needed, only as prefetch now
+      return true;
+    });
+    _prefetchQueue.removeWhere((k) {
+      if (!needed.visible.contains(k)) return false;
+      _visibleQueue.add(k); // promoted: a prefetched neighbour is on screen
+      return true;
+    });
+
+    for (final key in needed.visible) {
+      final published = _published[patinaTileSourceId(key)];
+      if (published != null && published.version == _contentVersion) continue;
+      final cached = _tileCache[key];
+      if (cached != null && cached.version == _contentVersion) {
+        _publish(cached);
+        continue;
+      }
+      _enqueue(key, _visibleQueue);
+    }
+    for (final key in needed.prefetch) {
+      final cached = _tileCache[key];
+      if (cached != null && cached.version == _contentVersion) continue;
+      _enqueue(key, _prefetchQueue);
+    }
+
+    _pruneUnneededPublishedTiles();
+    _kickDrain();
+  }
+
+  void _enqueue(PatinaTileKey key, List<PatinaTileKey> queue) {
+    if (key == _inFlightKey) return; // already running; result handled there
+    if (!_queuedKeys.add(key)) return; // already queued in either class
+    queue.add(key);
+  }
+
+  void _kickDrain() {
+    if (_draining) return;
+    _draining = true;
+    unawaited(_drainLoop());
+  }
+
+  Future<void> _drainLoop() async {
+    while (true) {
+      final job = _popNextJob();
+      if (job == null) break;
+      _inFlightKey = job;
+      await _composeTile(job);
+      _inFlightKey = null;
+    }
+    _draining = false;
+    _maybeCompleteIdle();
+  }
+
+  /// Visible before prefetch; FIFO within a class.
+  PatinaTileKey? _popNextJob() {
+    if (_visibleQueue.isNotEmpty) {
+      final key = _visibleQueue.removeAt(0);
+      _queuedKeys.remove(key);
+      return key;
+    }
+    if (_prefetchQueue.isNotEmpty) {
+      final key = _prefetchQueue.removeAt(0);
+      _queuedKeys.remove(key);
+      return key;
+    }
+    return null;
+  }
+
+  Future<void> _composeTile(PatinaTileKey key) async {
+    final myGeneration = _generation;
+    final version = _contentVersion;
     try {
-      final quad = _quadForPose(
-        pose,
-        viewportWidthPx: viewportWidthPx,
-        viewportHeightPx: viewportHeightPx,
-        quadMarginFactor: quadMarginFactor,
-        pitchSpanFactorCap: pitchSpanFactorCap,
-      );
+      final bounds = tileLatLngBounds(zoom: key.zc, x: key.x, y: key.y);
       final box = MercatorBox.forLatLngBox(
-        minLat: quad.minLat,
-        maxLat: quad.maxLat,
-        minLng: quad.minLng,
-        maxLng: quad.maxLng,
+        minLat: bounds.minLat,
+        maxLat: bounds.maxLat,
+        minLng: bounds.minLng,
+        maxLng: bounds.maxLng,
         bitmapSizePx: bitmapSizePx,
       );
-      final tiles = tilesForBox(
-        minLat: quad.minLat,
-        maxLat: quad.maxLat,
-        minLng: quad.minLng,
-        maxLng: quad.maxLng,
-        tileZoom: tileZoom,
-      );
-
-      final apiKey = apiKeyGetter();
-      final fetcher = ref.read(patinaTileFetcherProvider);
+      final dataTiles = _dataTilesForComposeTile(key.zc, key.x, key.y);
 
       final composeTiles = <PatinaComposeTile>[];
-      final tilesToFetch = <({int x, int y})>[];
-      for (final t in tiles) {
-        final key = (tileX: t.x, tileY: t.y);
-        final cached = _decodedTileCache.remove(key);
-        if (cached != null) {
-          _decodedTileCache[key] = cached; // reinsert bumps recency on hit
+      final toFetch = <({int x, int y})>[];
+      for (final t in dataTiles) {
+        final dataKey = (tileX: t.x, tileY: t.y);
+        final cachedDecode = _decodedTileCache.remove(dataKey);
+        if (cachedDecode != null) {
+          _decodedTileCache[dataKey] = cachedDecode; // bumps LRU recency
           composeTiles.add(
-            PatinaComposeTile.decoded(tileX: t.x, tileY: t.y, decoded: cached),
+            PatinaComposeTile.decoded(
+              tileX: t.x,
+              tileY: t.y,
+              decoded: cachedDecode,
+            ),
           );
         } else {
-          tilesToFetch.add(t);
+          toFetch.add(t);
         }
       }
 
+      final apiKey = apiKeyGetter();
+      final fetcher = ref.read(patinaTileFetcherProvider);
       final fetchWatch = Stopwatch()..start();
       final fetchedBytes = await Future.wait([
-        for (final t in tilesToFetch)
+        for (final t in toFetch)
           fetcher.tileBytes(tileZoom, t.x, t.y, apiKey: apiKey),
       ]);
       fetchWatch.stop();
+      // Generation-only: a bare rebuild (e.g. the style palette settling)
+      // fires `ref.onDispose` too, not just a real disable/teardown, so
+      // `_disposed` only gets checked at the final commit point below.
       if (_generation != myGeneration) return;
 
-      for (var i = 0; i < tilesToFetch.length; i++) {
+      for (var i = 0; i < toFetch.length; i++) {
         composeTiles.add(
           PatinaComposeTile.raw(
-            tileX: tilesToFetch[i].x,
-            tileY: tilesToFetch[i].y,
+            tileX: toFetch[i].x,
+            tileY: toFetch[i].y,
             bytes: fetchedBytes[i],
           ),
         );
@@ -462,12 +612,12 @@ class PatinaOverlayNotifier extends Notifier<PatinaOverlayFrame?> {
       final input = PatinaComposeInput(
         tiles: composeTiles,
         tileZoom: tileZoom,
-        cells: cells,
+        cells: _lastFar ?? const [],
         box: box,
         transform: transform,
         originals: originals,
         referenceHueDeg: referenceHueDeg,
-        settledZoom: pose.zoom,
+        settledZoom: _lastSettle!.pose.zoom,
         roadWidths: roadWidths,
       );
 
@@ -477,10 +627,12 @@ class PatinaOverlayNotifier extends Notifier<PatinaOverlayFrame?> {
       if (_generation != myGeneration) return;
 
       _rememberDecodedTiles(output.decodedTiles);
-      final scene = output.scene;
 
       final paintWatch = Stopwatch()..start();
-      final picture = paintPatinaScene(scene, bitmapSizePx: bitmapSizePx);
+      final picture = paintPatinaScene(
+        output.scene,
+        bitmapSizePx: bitmapSizePx,
+      );
       paintWatch.stop();
 
       final encodeWatch = Stopwatch()..start();
@@ -504,8 +656,8 @@ class PatinaOverlayNotifier extends Notifier<PatinaOverlayFrame?> {
       encodeWatch.stop();
 
       debugPrint(
-        '[PATINA] tiles=${tiles.length} '
-        'decodedTiles=${output.decodedTiles.length}/${tiles.length} '
+        '[PATINA] tile=${key.zc}/${key.x}/${key.y} '
+        'decodedTiles=${output.decodedTiles.length}/${dataTiles.length} '
         'fetch=${fetchWatch.elapsedMilliseconds}ms '
         'scene=${sceneWatch.elapsedMilliseconds}ms '
         'paint=${paintWatch.elapsedMilliseconds}ms '
@@ -513,20 +665,95 @@ class PatinaOverlayNotifier extends Notifier<PatinaOverlayFrame?> {
       );
 
       if (_disposed || _generation != myGeneration) return;
-      final frame = PatinaOverlayFrame(
+      final frame = PatinaTileFrame(
+        key: key,
         pngBytes: pngBytes,
-        quad: _toLatLngQuad(quad),
+        quad: _toLatLngQuad(bounds),
+        version: version,
       );
-      _lastFrame = frame;
-      state = frame;
+      _cacheTile(frame);
+      if (_currentVisibleKeys.contains(key)) {
+        _publish(frame);
+        _pruneUnneededPublishedTiles();
+      }
     } catch (e, st) {
-      // Coverage was claimed at trigger-acceptance; a failed compose must
-      // surrender it or every later settle inside this quad skips against a
-      // frame that never rendered.
-      _lastComposedQuad = null;
-      _lastComposedZoom = null;
+      // No cache entry on failure — the scheduler retries naturally next
+      // time this tile is still in the needed set.
       faultLog.report(e, st, context: 'patinaOverlay');
-      debugPrint('[PATINA] frame failed: $e');
+      debugPrint('[PATINA] tile=${key.zc}/${key.x}/${key.y} failed: $e');
+    }
+  }
+
+  /// The data tile(s) (at the fixed [tileZoom]) covering compose tile
+  /// `(zc, x, y)` — a compose tile at or finer than [tileZoom] sits inside
+  /// exactly one data tile (its ancestor); one coarser spans every data
+  /// tile nested under it (see [_quadtreeTilesAtZoom]).
+  List<({int x, int y})> _dataTilesForComposeTile(int zc, int x, int y) =>
+      _quadtreeTilesAtZoom(zc, x, y, tileZoom);
+
+  /// Every tile at [newZc] whose bounds cover [oldKey] — one tile when
+  /// coarsening (the exact parent, `newZc == oldKey.zc` included), several
+  /// when refining (the exact children). Drives the band-transition rule:
+  /// an old-band published tile is only dropped once every tile covering it
+  /// at the new zoom is itself published (see
+  /// [_pruneUnneededPublishedTiles]).
+  Set<PatinaTileKey> _tilesCoveringOldTileAtNewZoom(
+    PatinaTileKey oldKey,
+    int newZc,
+  ) => _quadtreeTilesAtZoom(
+    oldKey.zc,
+    oldKey.x,
+    oldKey.y,
+    newZc,
+  ).map((t) => (zc: newZc, x: t.x, y: t.y)).toSet();
+
+  /// Drops a published tile that's no longer needed. A same-band tile
+  /// (a plain pan) is dropped the moment it falls out of the current
+  /// visible set — nothing else can flash, it's the same resolution.
+  /// A superseded-band tile is dropped immediately if it no longer
+  /// overlaps anything on screen, otherwise only once every current-band
+  /// tile covering it has itself published — so the old crust never
+  /// flashes to nothing while its replacement is still composing.
+  void _pruneUnneededPublishedTiles() {
+    final toRemove = <String>[];
+    for (final frame in _published.values) {
+      final key = frame.key;
+      if (key.zc == _currentZc) {
+        if (!_currentVisibleKeys.contains(key)) toRemove.add(frame.sourceId);
+        continue;
+      }
+      final covering = _tilesCoveringOldTileAtNewZoom(key, _currentZc);
+      final coveringVisible = covering.intersection(_currentVisibleKeys);
+      if (coveringVisible.isEmpty) {
+        toRemove.add(frame.sourceId); // no longer on screen at all
+        continue;
+      }
+      final allReady = coveringVisible.every(
+        (k) => _published.containsKey(patinaTileSourceId(k)),
+      );
+      if (allReady) toRemove.add(frame.sourceId);
+    }
+    if (toRemove.isEmpty) return;
+    final next = Map.of(_published);
+    for (final id in toRemove) {
+      next.remove(id);
+    }
+    _published = next;
+    state = next;
+  }
+
+  void _publish(PatinaTileFrame frame) {
+    if (identical(_published[frame.sourceId], frame)) return;
+    final next = Map.of(_published)..[frame.sourceId] = frame;
+    _published = next;
+    state = next;
+  }
+
+  void _cacheTile(PatinaTileFrame frame) {
+    _tileCache.remove(frame.key);
+    _tileCache[frame.key] = frame;
+    if (_tileCache.length > maxComposeTileCache) {
+      _tileCache.remove(_tileCache.keys.first);
     }
   }
 
@@ -544,105 +771,42 @@ class PatinaOverlayNotifier extends Notifier<PatinaOverlayFrame?> {
 }
 
 final patinaOverlayProvider =
-    NotifierProvider<PatinaOverlayNotifier, PatinaOverlayFrame?>(
+    NotifierProvider<PatinaOverlayNotifier, Map<String, PatinaTileFrame>>(
       PatinaOverlayNotifier.new,
       name: 'patinaOverlay',
     );
 
-typedef _PoseQuad = ({
-  double minLat,
-  double maxLat,
-  double minLng,
-  double maxLng,
-});
-
-/// An axis-aligned lat/lng box around [pose]'s target, sized off the real
-/// on-screen viewport: half-span per axis is (the larger viewport
-/// dimension / 2) * [quadMarginFactor] * metres-per-logical-px at [pose]'s
-/// zoom/latitude, using the 512px-tile mercator constant (the correct
-/// style-pixel conversion — see `mercator_grid.dart`).
-///
-/// The quad stays square even for a non-square viewport: the compositor
-/// bitmap itself is a fixed square, so sizing off the larger dimension
-/// guarantees neither axis is cropped once that square bitmap is stretched
-/// back over the real viewport.
-_PoseQuad _quadForPose(
-  CameraPosition pose, {
-  required double viewportWidthPx,
-  required double viewportHeightPx,
-  required double quadMarginFactor,
-  required double pitchSpanFactorCap,
-}) {
-  final lat = pose.target.latitude;
-  final lng = pose.target.longitude;
-
-  final viewportDimensionPx = max(viewportWidthPx, viewportHeightPx);
-  final metresPerLogicalPx =
-      kMetresPerPixelEquatorZoom0Tile512 *
-      cos(lat * pi / 180) /
-      pow(2, pose.zoom);
-  // A pitched camera sees more ground rows than a flat one; 1/cos(tilt) is
-  // the first-order correction, capped because near-horizon tilts see
-  // kilometres of ground that compress into a few screen rows — not worth
-  // compositing.
-  final pitchFactor = min(1 / cos(pose.tilt * pi / 180), pitchSpanFactorCap);
-  final halfSpanMetres =
-      viewportDimensionPx /
-      2 *
-      quadMarginFactor *
-      pitchFactor *
-      metresPerLogicalPx;
-
-  final dLatDeg = halfSpanMetres / kEarthRadiusMetres * 180 / pi;
-  final dLngDeg =
-      halfSpanMetres / (kEarthRadiusMetres * cos(lat * pi / 180)) * 180 / pi;
-
-  return (
-    minLat: lat - dLatDeg,
-    maxLat: lat + dLatDeg,
-    minLng: lng - dLngDeg,
-    maxLng: lng + dLngDeg,
-  );
+/// Every tile at [toZoom] covering grid tile `(fromZoom, x, y)` in the
+/// standard XYZ/quadtree scheme: one ancestor when [toZoom] is coarser than
+/// or equal to [fromZoom] (found by right-shifting the coordinates), every
+/// descendant when finer (left-shifting, then enumerating the resulting
+/// `2^shift` square of children) — exact integer tile-grid math, no lat/lng
+/// involved.
+List<({int x, int y})> _quadtreeTilesAtZoom(
+  int fromZoom,
+  int x,
+  int y,
+  int toZoom,
+) {
+  if (toZoom <= fromZoom) {
+    final shift = fromZoom - toZoom;
+    return [(x: x >> shift, y: y >> shift)];
+  }
+  final shift = toZoom - fromZoom;
+  final span = 1 << shift;
+  final xBase = x << shift;
+  final yBase = y << shift;
+  return [
+    for (var dx = 0; dx < span; dx++)
+      for (var dy = 0; dy < span; dy++) (x: xBase + dx, y: yBase + dy),
+  ];
 }
-
-typedef _MercatorRect = ({
-  double mxMin,
-  double mxMax,
-  double myMin,
-  double myMax,
-});
-
-_MercatorRect _mercatorRectFor(_PoseQuad quad) => (
-  mxMin: mercatorXFraction(quad.minLng),
-  mxMax: mercatorXFraction(quad.maxLng),
-  myMin: mercatorYFraction(quad.maxLat), // north = smaller mercator y
-  myMax: mercatorYFraction(quad.minLat),
-);
-
-_MercatorRect _shrinkMercatorRect(_MercatorRect r, double guardFraction) {
-  final halfX = (r.mxMax - r.mxMin) / 2 * (1 - guardFraction);
-  final halfY = (r.myMax - r.myMin) / 2 * (1 - guardFraction);
-  final cx = (r.mxMax + r.mxMin) / 2;
-  final cy = (r.myMax + r.myMin) / 2;
-  return (
-    mxMin: cx - halfX,
-    mxMax: cx + halfX,
-    myMin: cy - halfY,
-    myMax: cy + halfY,
-  );
-}
-
-bool _mercatorRectContains(_MercatorRect outer, _MercatorRect inner) =>
-    inner.mxMin >= outer.mxMin &&
-    inner.mxMax <= outer.mxMax &&
-    inner.myMin >= outer.myMin &&
-    inner.myMax <= outer.myMax;
 
 /// Corner order fixed by the plugin's [LatLngQuad]: topLeft, topRight,
 /// bottomRight, bottomLeft (clockwise from the north-west corner).
-LatLngQuad _toLatLngQuad(_PoseQuad quad) => LatLngQuad(
-  topLeft: LatLng(quad.maxLat, quad.minLng),
-  topRight: LatLng(quad.maxLat, quad.maxLng),
-  bottomRight: LatLng(quad.minLat, quad.maxLng),
-  bottomLeft: LatLng(quad.minLat, quad.minLng),
+LatLngQuad _toLatLngQuad(TileLatLngBounds b) => LatLngQuad(
+  topLeft: LatLng(b.maxLat, b.minLng),
+  topRight: LatLng(b.maxLat, b.maxLng),
+  bottomRight: LatLng(b.minLat, b.maxLng),
+  bottomLeft: LatLng(b.minLat, b.minLng),
 );

@@ -129,6 +129,34 @@ class MercatorBox {
   }
 }
 
+/// Lat/lng bounds of one grid tile `(zoom, x, y)` — a tile's four corners
+/// are always an axis-aligned lat/lng rect, so no quad/rotation type is
+/// needed. Longitude is linear ([mercatorXFraction]'s own inverse);
+/// latitude goes through [latDegFromMercatorYFraction]. Used both to size a
+/// compose tile's [MercatorBox] and, via [tilesForBox], to find which data
+/// tiles cover it.
+typedef TileLatLngBounds = ({
+  double minLat,
+  double maxLat,
+  double minLng,
+  double maxLng,
+});
+
+TileLatLngBounds tileLatLngBounds({
+  required int zoom,
+  required int x,
+  required int y,
+}) {
+  final tilesPerSide = (1 << zoom).toDouble();
+  final minLng = x / tilesPerSide * 360 - 180;
+  final maxLng = (x + 1) / tilesPerSide * 360 - 180;
+  // Mercator y increases southward, so the tile's smaller y (north edge)
+  // is the larger latitude.
+  final maxLat = latDegFromMercatorYFraction(y / tilesPerSide);
+  final minLat = latDegFromMercatorYFraction((y + 1) / tilesPerSide);
+  return (minLat: minLat, maxLat: maxLat, minLng: minLng, maxLng: maxLng);
+}
+
 /// A projector from one MVT tile's local coordinates (0..extent) to global
 /// Web Mercator fraction, closing over the tile's grid placement
 /// ([tileX]/[tileY]/[tileZoom]) and its [extent] — so decoding a tile's
