@@ -22,9 +22,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 import 'package:geo_social/core/engines/patina_render/mercator_grid.dart';
+import 'package:geo_social/core/engines/patina_render/oklch.dart';
 import 'package:geo_social/core/engines/patina_render/patina_compose.dart';
 import 'package:geo_social/core/engines/patina_render/patina_paint.dart';
-import 'package:geo_social/core/engines/patina_render/patina_palette.dart';
+import 'package:geo_social/core/engines/patina_render/patina_transform.dart';
 import 'package:geo_social/core/engines/patina_render/tile_features.dart';
 import 'package:geo_social/core/models/far_cell.dart';
 import 'package:geo_social/core/observability/fault_log.dart';
@@ -127,10 +128,14 @@ class PatinaOverlayNotifier extends Notifier<PatinaOverlayFrame?> {
     this.maxDecodedTiles = kDefaultPatinaMaxDecodedTiles,
     this.bitmapSizePx = kDefaultPatinaBitmapSizePx,
     this.tileZoom = kDefaultPatinaTileZoom,
-    this.palette = const PatinaPalette(),
+    this.transform = const PatinaTransform(),
+    this.originals = kDefaultBaseColors,
+    double? referenceHueDeg,
     this.roadWidths = const RoadWidthTable(),
     String Function()? apiKeyGetter,
-  }) : apiKeyGetter = apiKeyGetter ?? _defaultApiKeyGetter;
+  }) : referenceHueDeg =
+           referenceHueDeg ?? srgbToOklch(kDefaultBaseColors['background']!).h,
+       apiKeyGetter = apiKeyGetter ?? _defaultApiKeyGetter;
 
   final double quadMarginFactor;
   final double quadEdgeGuardFraction;
@@ -139,7 +144,18 @@ class PatinaOverlayNotifier extends Notifier<PatinaOverlayFrame?> {
   final int maxDecodedTiles;
   final double bitmapSizePx;
   final int tileZoom;
-  final PatinaPalette palette;
+  final PatinaTransform transform;
+
+  /// Every classified feature class's own original sRGB colour —
+  /// [kDefaultBaseColors] until the runtime style loader (a later lot)
+  /// replaces this with colours read from the live `style.json`.
+  final Map<String, ui.Color> originals;
+
+  /// The reference hue [transform] blends every class's target hue
+  /// against — defaults to [originals]' own `background` hue, computed
+  /// once here rather than per compose.
+  final double referenceHueDeg;
+
   final RoadWidthTable roadWidths;
   final String Function() apiKeyGetter;
 
@@ -421,7 +437,9 @@ class PatinaOverlayNotifier extends Notifier<PatinaOverlayFrame?> {
         tileZoom: tileZoom,
         cells: cells,
         box: box,
-        palette: palette,
+        transform: transform,
+        originals: originals,
+        referenceHueDeg: referenceHueDeg,
         settledZoom: pose.zoom,
         roadWidths: roadWidths,
       );

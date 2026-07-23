@@ -10,7 +10,6 @@ library;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:geo_social/core/engines/patina_render/patina_palette.dart';
 import 'package:geo_social/core/engines/patina_render/patina_scene.dart';
 
 /// Stroke width for waterway (river) lines — not part of [RoadWidthTable]
@@ -19,11 +18,15 @@ import 'package:geo_social/core/engines/patina_render/patina_scene.dart';
 const double kDefaultRiverStrokeWidthPx = 3.0;
 
 /// Paints [scene] into a picture sized for a [bitmapSizePx] square bitmap.
-/// Grass/wood/cemetery ground polygons ([ClassifiedTileFeatures.groundPolygonsByClass])
-/// paint over the ground fill in [CellPaint.groundClassColors] — one of
-/// [PatinaPalette.groundClassOffsets]'s per-class variants of that cell's
-/// own ground colour, so a park keeps its footprint instead of flattening
-/// into the surrounding fill.
+/// Every bucket paints in its own resolved [PatinaCellPaint.classColors]
+/// entry, keyed by that bucket's own classified feature class — a class
+/// missing from the map (no original colour supplied for it) simply isn't
+/// painted, same as an empty bucket. Grass/wood/cemetery ground polygons
+/// ([ClassifiedTileFeatures.groundPolygonsByClass]) paint over the
+/// [PatinaCellPaint.groundColor] fill in their own class colour, so a park
+/// keeps its footprint instead of flattening into the surrounding fill;
+/// water polygons and waterway (river) lines likewise resolve independently
+/// (`water` vs `river`), so a river need not share a lake's colour.
 ui.Picture paintPatinaScene(
   PatinaScene scene, {
   required double bitmapSizePx,
@@ -39,47 +42,43 @@ ui.Picture paintPatinaScene(
     canvas.save();
     canvas.clipPath(_pathFromFlat(cell.cellPathPx, close: true));
 
-    canvas.drawColor(cell.paint.ground, ui.BlendMode.srcOver);
+    canvas.drawColor(cell.groundColor, ui.BlendMode.srcOver);
 
     for (final entry in cell.features.groundPolygonsByClass.entries) {
-      final color = cell.paint.groundClassColors[entry.key];
+      final color = cell.classColors[entry.key];
       if (color == null || entry.value.isEmpty) continue;
       _fillPolygons(canvas, entry.value, color);
     }
 
-    _fillPolygons(canvas, cell.features.waterPolygons, cell.paint.water);
-    _strokeLines(
-      canvas,
-      cell.features.waterwayLines,
-      cell.paint.water,
-      riverStrokeWidthPx,
-    );
+    final waterColor = cell.classColors['water'];
+    if (waterColor != null) {
+      _fillPolygons(canvas, cell.features.waterPolygons, waterColor);
+    }
+    final riverColor = cell.classColors['river'];
+    if (riverColor != null) {
+      _strokeLines(
+        canvas,
+        cell.features.waterwayLines,
+        riverColor,
+        riverStrokeWidthPx,
+      );
+    }
 
     for (final entry in cell.features.roadSurfacePolygonsByClass.entries) {
-      if (entry.value.isEmpty) continue;
-      _fillPolygons(
-        canvas,
-        entry.value,
-        _resolveStrataColor(cell.paint.road, scene.baseColors, entry.key),
-      );
+      final color = cell.classColors[entry.key];
+      if (color == null || entry.value.isEmpty) continue;
+      _fillPolygons(canvas, entry.value, color);
     }
     for (final entry in cell.features.roadLinesByClass.entries) {
       final widthPx = cell.roadWidthsBitmapPx[entry.key];
-      if (widthPx == null || widthPx <= 0) continue;
-      _strokeLines(
-        canvas,
-        entry.value,
-        _resolveStrataColor(cell.paint.road, scene.baseColors, entry.key),
-        widthPx,
-      );
+      final color = cell.classColors[entry.key];
+      if (widthPx == null || widthPx <= 0 || color == null) continue;
+      _strokeLines(canvas, entry.value, color, widthPx);
     }
 
-    if (cell.features.buildingRings.isNotEmpty) {
-      _fillPolygons(
-        canvas,
-        cell.features.buildingRings,
-        _resolveStrataColor(cell.paint.building, scene.baseColors, 'building'),
-      );
+    final buildingColor = cell.classColors['building'];
+    if (cell.features.buildingRings.isNotEmpty && buildingColor != null) {
+      _fillPolygons(canvas, cell.features.buildingRings, buildingColor);
     }
 
     canvas.restore();
@@ -87,18 +86,6 @@ ui.Picture paintPatinaScene(
 
   return recorder.endRecording();
 }
-
-/// A stratum's paintable colour: [StrataPaint]'s own ramped colour when
-/// resolved, otherwise [baseColors]'s original colour for [featureClass] —
-/// the lookup [OriginalPaint]'s own doc describes.
-ui.Color _resolveStrataColor(
-  StrataPaint paint,
-  Map<String, ui.Color> baseColors,
-  String featureClass,
-) => switch (paint) {
-  RampedPaint(:final color) => color,
-  OriginalPaint() => baseColors[featureClass]!,
-};
 
 void _fillPolygons(ui.Canvas canvas, List<Float64List> rings, ui.Color color) {
   if (rings.isEmpty) return;

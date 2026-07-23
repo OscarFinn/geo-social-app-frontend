@@ -7,10 +7,11 @@
 library;
 
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:geo_social/core/engines/patina_render/mercator_grid.dart';
-import 'package:geo_social/core/engines/patina_render/patina_palette.dart';
 import 'package:geo_social/core/engines/patina_render/patina_scene.dart';
+import 'package:geo_social/core/engines/patina_render/patina_transform.dart';
 import 'package:geo_social/core/engines/patina_render/tile_features.dart';
 import 'package:geo_social/core/models/far_cell.dart';
 
@@ -58,7 +59,9 @@ class PatinaComposeInput {
     required this.tileZoom,
     required this.cells,
     required this.box,
-    required this.palette,
+    required this.transform,
+    required this.originals,
+    required this.referenceHueDeg,
     required this.settledZoom,
     this.roadWidths = const RoadWidthTable(),
   });
@@ -69,7 +72,17 @@ class PatinaComposeInput {
   final int tileZoom;
   final List<FarCell> cells;
   final MercatorBox box;
-  final PatinaPalette palette;
+  final PatinaTransform transform;
+
+  /// Every classified feature class's own original sRGB colour —
+  /// [PatinaTransform.resolveCellPaint]'s own `originals` argument, threaded
+  /// through unchanged for every cell this pass builds.
+  final Map<String, ui.Color> originals;
+
+  /// The reference hue [transform] blends every class's target hue against
+  /// (see [PatinaTransform.transform]) — in production, the loaded style's
+  /// own background hue.
+  final double referenceHueDeg;
 
   /// The settled camera zoom road widths bake from.
   final double settledZoom;
@@ -92,7 +105,8 @@ class PatinaComposeOutput {
 /// — an already-[PatinaComposeTile.decoded] tile skips straight past this),
 /// merges every tile's mercator-fraction features into one whole-box
 /// [ClassifiedTileFeatures], projects that onto [PatinaComposeInput.box],
-/// then builds the [PatinaScene] for [PatinaComposeInput.cells]/palette/zoom.
+/// then builds the [PatinaScene] for [PatinaComposeInput.cells], transforming
+/// colour through [PatinaComposeInput.transform]/`originals`/`referenceHueDeg`.
 /// Pure and synchronous so a caller can run it inline (tests) or hand it
 /// straight to `Isolate.run`.
 PatinaComposeOutput composePatinaScene(PatinaComposeInput input) {
@@ -126,7 +140,9 @@ PatinaComposeOutput composePatinaScene(PatinaComposeInput input) {
     cells: input.cells,
     features: projected,
     box: input.box,
-    palette: input.palette,
+    transform: input.transform,
+    originals: input.originals,
+    referenceHueDeg: input.referenceHueDeg,
     settledZoom: input.settledZoom,
     roadWidths: input.roadWidths,
   );

@@ -1,10 +1,10 @@
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/patina_render/mercator_grid.dart';
-import 'package:geo_social/core/engines/patina_render/oklch.dart';
-import 'package:geo_social/core/engines/patina_render/patina_palette.dart';
 import 'package:geo_social/core/engines/patina_render/patina_scene.dart';
+import 'package:geo_social/core/engines/patina_render/patina_transform.dart';
 import 'package:geo_social/core/engines/patina_render/tile_features.dart';
 import 'package:geo_social/core/models/far_cell.dart';
 
@@ -34,6 +34,14 @@ FarCell _cell({
   boundary: boundary,
 );
 
+// Paint resolution itself is `patina_transform_test.dart`'s job — every
+// `buildPatinaScene` call not specifically exercising paint resolution uses
+// this minimal stand-in so the transform/originals/referenceHueDeg wiring
+// doesn't have to be re-justified at every call site.
+const _stubTransform = PatinaTransform();
+const _stubOriginals = {'background': ui.Color(0xFFFFFFFF)};
+const _stubReferenceHueDeg = 0.0;
+
 void main() {
   group('cell path projection', () {
     test('a boundary is projected into the box\'s bitmap px', () {
@@ -55,7 +63,9 @@ void main() {
         cells: [cell],
         features: const ClassifiedTileFeatures(),
         box: _box(),
-        palette: const PatinaPalette(),
+        transform: _stubTransform,
+        originals: _stubOriginals,
+        referenceHueDeg: _stubReferenceHueDeg,
         settledZoom: 16,
       );
       expect(scene.cells, hasLength(1));
@@ -91,7 +101,9 @@ void main() {
         cells: [cell],
         features: const ClassifiedTileFeatures(),
         box: _box(),
-        palette: const PatinaPalette(),
+        transform: _stubTransform,
+        originals: _stubOriginals,
+        referenceHueDeg: _stubReferenceHueDeg,
         settledZoom: 16,
       );
       expect(scene.cells, isEmpty);
@@ -114,7 +126,9 @@ void main() {
         cells: [cell],
         features: const ClassifiedTileFeatures(),
         box: _box(),
-        palette: const PatinaPalette(),
+        transform: _stubTransform,
+        originals: _stubOriginals,
+        referenceHueDeg: _stubReferenceHueDeg,
         settledZoom: 16,
       );
       expect(scene.cells, hasLength(1));
@@ -157,7 +171,9 @@ void main() {
         cells: [kept, dropped],
         features: const ClassifiedTileFeatures(),
         box: _box(),
-        palette: const PatinaPalette(),
+        transform: _stubTransform,
+        originals: _stubOriginals,
+        referenceHueDeg: _stubReferenceHueDeg,
         settledZoom: 16,
       );
       expect(scene.cells.map((c) => c.cellId), ['kept']);
@@ -165,13 +181,21 @@ void main() {
   });
 
   group('per-cell paint resolution', () {
-    const roadsRamp = PatinaRamp([
-      PatinaRampStop(100, OklchColor(l: 0.7, c: 0.13, h: 150)),
-      PatinaRampStop(255, OklchColor(l: 0.6, c: 0.19, h: 178)),
-    ]);
-    final palette = PatinaPalette(roadGate: 100, roads: roadsRamp);
+    const hueCurve = LightnessCurve([(l: 0.0, value: 180.0)]);
+    const chromaCurve = LightnessCurve([(l: 0.0, value: 0.15)]);
+    const transform = PatinaTransform(
+      hueByLightness: hueCurve,
+      chromaByLightness: chromaCurve,
+      hueContrastGain: 1.0,
+      roadOnset: 100,
+    );
+    const originals = {
+      'background': ui.Color(0xFFE4C2AF),
+      'motorway': ui.Color(0xFFD69595),
+    };
+    const referenceHueDeg = 205.0;
 
-    test('CellPaint matches the palette\'s own resolveCellPaint', () {
+    test('PatinaCellPaint matches the transform\'s own resolveCellPaint', () {
       final cell = _cell(
         id: 'paint-check',
         patina: 120,
@@ -192,18 +216,19 @@ void main() {
         cells: [cell],
         features: const ClassifiedTileFeatures(),
         box: _box(),
-        palette: palette,
+        transform: transform,
+        originals: originals,
+        referenceHueDeg: referenceHueDeg,
         settledZoom: 16,
       );
-      final resolved = scene.cells.first.paint;
-      final expected = palette.resolveCellPaint(120);
-      expect(resolved.ground, expected.ground);
-      expect(resolved.water, expected.water);
-      expect(
-        (resolved.road as RampedPaint).color,
-        (expected.road as RampedPaint).color,
+      final resolvedCell = scene.cells.first;
+      final expected = transform.resolveCellPaint(
+        120,
+        originals: originals,
+        referenceHueDeg: referenceHueDeg,
       );
-      expect(resolved.building, isA<OriginalPaint>());
+      expect(resolvedCell.classColors, expected);
+      expect(resolvedCell.groundColor, expected['background']);
     });
   });
 
@@ -242,7 +267,9 @@ void main() {
         cells: [cell],
         features: features,
         box: box,
-        palette: const PatinaPalette(),
+        transform: _stubTransform,
+        originals: _stubOriginals,
+        referenceHueDeg: _stubReferenceHueDeg,
         settledZoom: 16,
         roadWidths: table,
       );
@@ -279,7 +306,9 @@ void main() {
         cells: [cell],
         features: const ClassifiedTileFeatures(),
         box: _box(),
-        palette: const PatinaPalette(),
+        transform: _stubTransform,
+        originals: _stubOriginals,
+        referenceHueDeg: _stubReferenceHueDeg,
         settledZoom: 16,
       );
       expect(scene.cells.first.roadWidthsBitmapPx, isEmpty);
@@ -297,7 +326,9 @@ void main() {
         cells: const [],
         features: features,
         box: _box(),
-        palette: const PatinaPalette(),
+        transform: _stubTransform,
+        originals: _stubOriginals,
+        referenceHueDeg: _stubReferenceHueDeg,
         settledZoom: 16,
       );
       expect(scene.features, same(features));
@@ -361,7 +392,9 @@ void main() {
           cells: [cellA, cellB],
           features: ClassifiedTileFeatures(buildingRings: [inA]),
           box: box,
-          palette: const PatinaPalette(),
+          transform: _stubTransform,
+          originals: _stubOriginals,
+          referenceHueDeg: _stubReferenceHueDeg,
           settledZoom: 16,
         );
         final a = scene.cells.firstWhere((c) => c.cellId == 'cell-a');
@@ -378,7 +411,9 @@ void main() {
         cells: [cellA, cellB],
         features: ClassifiedTileFeatures(buildingRings: [spanning]),
         box: box,
-        palette: const PatinaPalette(),
+        transform: _stubTransform,
+        originals: _stubOriginals,
+        referenceHueDeg: _stubReferenceHueDeg,
         settledZoom: 16,
       );
       final a = scene.cells.firstWhere((c) => c.cellId == 'cell-a');
@@ -394,7 +429,9 @@ void main() {
         cells: [cellA, cellB],
         features: ClassifiedTileFeatures(buildingRings: [between]),
         box: box,
-        palette: const PatinaPalette(),
+        transform: _stubTransform,
+        originals: _stubOriginals,
+        referenceHueDeg: _stubReferenceHueDeg,
         settledZoom: 16,
       );
       final a = scene.cells.firstWhere((c) => c.cellId == 'cell-a');
@@ -418,7 +455,9 @@ void main() {
             },
           ),
           box: box,
-          palette: const PatinaPalette(),
+          transform: _stubTransform,
+          originals: _stubOriginals,
+          referenceHueDeg: _stubReferenceHueDeg,
           settledZoom: 16,
         );
         final a = scene.cells.single;

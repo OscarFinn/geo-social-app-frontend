@@ -7,28 +7,39 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:geo_social/core/engines/patina_render/mercator_grid.dart';
-import 'package:geo_social/core/engines/patina_render/patina_palette.dart';
+import 'package:geo_social/core/engines/patina_render/patina_transform.dart';
 import 'package:geo_social/core/engines/patina_render/tile_features.dart';
 import 'package:geo_social/core/models/far_cell.dart';
 
 /// One claimed cell's resolved paint: its boundary projected into the
 /// scene's bitmap px ([cellPathPx], flat `[x0, y0, x1, y1, ...]` pairs,
 /// H3 vertex order, not closed — same convention as [FarCell.boundary]),
-/// its per-stratum [paint], its per-class road stroke widths in bitmap px
+/// every classified feature class's own transformed [classColors] (see
+/// [PatinaTransform.resolveCellPaint]) plus the transformed `background`
+/// class as [groundColor], its per-class road stroke widths in bitmap px
 /// (only for classes actually present in the scene's features), and
 /// [features] — this cell's own bucketed subset of [PatinaScene.features].
 class PatinaCellPaint {
   const PatinaCellPaint({
     required this.cellId,
     required this.cellPathPx,
-    required this.paint,
+    required this.groundColor,
+    required this.classColors,
     required this.roadWidthsBitmapPx,
     required this.features,
   });
 
   final String cellId;
   final Float64List cellPathPx;
-  final CellPaint paint;
+
+  /// The transformed `background` class colour — the flat fill this cell's
+  /// clip paints first, before any class polygon layers on top of it.
+  final ui.Color groundColor;
+
+  /// Every classified feature class's own colour, resolved through
+  /// [PatinaTransform.resolveCellPaint] at this cell's own patina level.
+  final Map<String, ui.Color> classColors;
+
   final Map<String, double> roadWidthsBitmapPx;
 
   /// Every feature (across every bucket) whose own bounding box intersects
@@ -43,21 +54,15 @@ class PatinaCellPaint {
 
 /// One compositor bitmap's full composition: every claimed cell that
 /// overlaps the box, plus the classified geometry shared across all of
-/// them (there's one basemap, not one per cell). [baseColors] is carried
-/// alongside rather than a [PatinaPalette] itself so a walker can resolve
-/// any cell's [OriginalPaint] strata without taking a palette parameter of
-/// its own — it's the same map for every cell, so it lives here once rather
-/// than duplicated onto each [PatinaCellPaint].
+/// them (there's one basemap, not one per cell). Every cell already carries
+/// its own fully-resolved [PatinaCellPaint.classColors], so — unlike the
+/// v1 gate/ramp model — no palette needs to travel alongside the scene for
+/// a walker to resolve colour from.
 class PatinaScene {
-  const PatinaScene({
-    required this.cells,
-    required this.features,
-    required this.baseColors,
-  });
+  const PatinaScene({required this.cells, required this.features});
 
   final List<PatinaCellPaint> cells;
   final ClassifiedTileFeatures features;
-  final Map<String, ui.Color> baseColors;
 }
 
 /// Builds the scene for one compositor bitmap. [cells] outside [box]
@@ -65,12 +70,16 @@ class PatinaScene {
 /// [PatinaCellPaint.cellPathPx] still carries the full boundary for
 /// whoever clips against it). Road widths bake from [settledZoom] (the
 /// settled camera zoom, not the MVT fetch zoom) at each cell's own
-/// latitude.
+/// latitude. [originals]/[referenceHueDeg] feed [transform]'s own
+/// [PatinaTransform.resolveCellPaint] once per cell, at that cell's own
+/// patina level.
 PatinaScene buildPatinaScene({
   required List<FarCell> cells,
   required ClassifiedTileFeatures features,
   required MercatorBox box,
-  required PatinaPalette palette,
+  required PatinaTransform transform,
+  required Map<String, ui.Color> originals,
+  required double referenceHueDeg,
   required double settledZoom,
   RoadWidthTable roadWidths = const RoadWidthTable(),
 }) {
@@ -81,7 +90,9 @@ PatinaScene buildPatinaScene({
     final built = _buildCellPaint(
       cell: cell,
       box: box,
-      palette: palette,
+      transform: transform,
+      originals: originals,
+      referenceHueDeg: referenceHueDeg,
       settledZoom: settledZoom,
       roadWidths: roadWidths,
       roadClasses: roadClasses,
@@ -89,17 +100,15 @@ PatinaScene buildPatinaScene({
     );
     if (built != null) builtCells.add(built);
   }
-  return PatinaScene(
-    cells: builtCells,
-    features: features,
-    baseColors: palette.baseColors,
-  );
+  return PatinaScene(cells: builtCells, features: features);
 }
 
 PatinaCellPaint? _buildCellPaint({
   required FarCell cell,
   required MercatorBox box,
-  required PatinaPalette palette,
+  required PatinaTransform transform,
+  required Map<String, ui.Color> originals,
+  required double referenceHueDeg,
   required double settledZoom,
   required RoadWidthTable roadWidths,
   required List<String> roadClasses,
@@ -150,10 +159,17 @@ PatinaCellPaint? _buildCellPaint({
       ),
   };
 
+  final classColors = transform.resolveCellPaint(
+    cell.patina,
+    originals: originals,
+    referenceHueDeg: referenceHueDeg,
+  );
+
   return PatinaCellPaint(
     cellId: cell.cellId,
     cellPathPx: pathPx,
-    paint: palette.resolveCellPaint(cell.patina),
+    groundColor: classColors['background']!,
+    classColors: classColors,
     roadWidthsBitmapPx: widths,
     features: featureIndex.bucketFor(_bboxOfFlat(pathPx)),
   );

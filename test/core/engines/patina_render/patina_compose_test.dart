@@ -1,10 +1,11 @@
 import 'dart:isolate';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/patina_render/mercator_grid.dart';
 import 'package:geo_social/core/engines/patina_render/patina_compose.dart';
-import 'package:geo_social/core/engines/patina_render/patina_palette.dart';
+import 'package:geo_social/core/engines/patina_render/patina_transform.dart';
 import 'package:geo_social/core/engines/patina_render/tile_features.dart';
 import 'package:geo_social/core/models/far_cell.dart';
 import 'package:vector_tile/vector_tile.dart';
@@ -21,6 +22,12 @@ MercatorBox _wholeWorldBox({double bitmapSizePx = 1000}) => MercatorBox(
   myMax: 1,
   bitmapSizePx: bitmapSizePx,
 );
+
+// Paint resolution is `patina_transform_test.dart`'s job — every input here
+// not specifically exercising paint wiring uses this minimal stand-in.
+const _stubTransform = PatinaTransform();
+const _stubOriginals = {'background': ui.Color(0xFFFFFFFF)};
+const _stubReferenceHueDeg = 0.0;
 
 FarCell _cellNearOrigin({int patina = 120}) => FarCell(
   cellId: 'cell-1',
@@ -78,7 +85,9 @@ void main() {
         tileZoom: 0,
         cells: [_cellNearOrigin()],
         box: box,
-        palette: const PatinaPalette(),
+        transform: _stubTransform,
+        originals: _stubOriginals,
+        referenceHueDeg: _stubReferenceHueDeg,
         settledZoom: 16,
       );
 
@@ -111,8 +120,12 @@ void main() {
       final cell = scene.cells.single;
       expect(cell.cellId, 'cell-1');
       expect(
-        cell.paint.ground,
-        const PatinaPalette().resolveCellPaint(120).ground,
+        cell.groundColor,
+        _stubTransform.resolveCellPaint(
+          120,
+          originals: _stubOriginals,
+          referenceHueDeg: _stubReferenceHueDeg,
+        )['background'],
       );
 
       // The one raw tile must show up as freshly decoded this pass.
@@ -163,7 +176,9 @@ void main() {
         tileZoom: 1,
         cells: const [],
         box: _wholeWorldBox(),
-        palette: const PatinaPalette(),
+        transform: _stubTransform,
+        originals: _stubOriginals,
+        referenceHueDeg: _stubReferenceHueDeg,
         settledZoom: 16,
       );
 
@@ -179,7 +194,9 @@ void main() {
         tileZoom: 0,
         cells: const [],
         box: _wholeWorldBox(),
-        palette: const PatinaPalette(),
+        transform: _stubTransform,
+        originals: _stubOriginals,
+        referenceHueDeg: _stubReferenceHueDeg,
         settledZoom: 16,
       );
 
@@ -211,7 +228,9 @@ void main() {
         tileZoom: 3,
         cells: const [],
         box: box,
-        palette: const PatinaPalette(),
+        transform: _stubTransform,
+        originals: _stubOriginals,
+        referenceHueDeg: _stubReferenceHueDeg,
         settledZoom: 16,
       );
 
@@ -265,7 +284,9 @@ void main() {
         tileZoom: 1,
         cells: const [],
         box: box,
-        palette: const PatinaPalette(),
+        transform: _stubTransform,
+        originals: _stubOriginals,
+        referenceHueDeg: _stubReferenceHueDeg,
         settledZoom: 16,
       );
 
@@ -284,7 +305,9 @@ void main() {
         tileZoom: 0,
         cells: [_cellNearOrigin()],
         box: _wholeWorldBox(),
-        palette: const PatinaPalette(),
+        transform: _stubTransform,
+        originals: _stubOriginals,
+        referenceHueDeg: _stubReferenceHueDeg,
         settledZoom: 16,
       );
 

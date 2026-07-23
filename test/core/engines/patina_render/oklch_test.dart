@@ -134,40 +134,25 @@ void main() {
     });
   });
 
-  group('applyOklchOffset', () {
-    const base = OklchColor(l: 0.8, c: 0.05, h: 100);
-
-    test('a zero offset leaves the colour unchanged', () {
-      final result = applyOklchOffset(base, const OklchOffset());
-      expect(result.l, closeTo(base.l, 1e-9));
-      expect(result.c, closeTo(base.c, 1e-9));
-      expect(result.h, closeTo(base.h, 1e-9));
+  group('shortestArcDelta', () {
+    test('a plain (non-seam) deviation is the direct difference', () {
+      expect(shortestArcDelta(60, 30), closeTo(30, 1e-9));
+      expect(shortestArcDelta(30, 60), closeTo(-30, 1e-9));
     });
 
-    test('deltaL/deltaC/deltaH each shift their own channel', () {
-      final result = applyOklchOffset(
-        base,
-        const OklchOffset(deltaL: -0.04, deltaC: 0.02, deltaH: 10),
-      );
-      expect(result.l, closeTo(0.76, 1e-9));
-      expect(result.c, closeTo(0.07, 1e-9));
-      expect(result.h, closeTo(110, 1e-9));
+    test('takes the short way across the 350°/10° seam', () {
+      // 350 sits 20° short of 10 the short way round (through 0°), not
+      // 340° the long way.
+      expect(shortestArcDelta(350, 10), closeTo(-20, 1e-9));
+      expect(shortestArcDelta(10, 350), closeTo(20, 1e-9));
     });
 
-    test('a hue offset wraps past 360 back into range', () {
-      final result = applyOklchOffset(
-        const OklchColor(l: 0.8, c: 0.05, h: 10),
-        const OklchOffset(deltaH: -350),
-      );
-      expect(result.h, closeTo(20, 1e-9));
+    test('zero deviation from itself', () {
+      expect(shortestArcDelta(123, 123), closeTo(0, 1e-9));
     });
 
-    test('chroma is clamped to zero rather than going negative', () {
-      final result = applyOklchOffset(
-        const OklchColor(l: 0.8, c: 0.01, h: 100),
-        const OklchOffset(deltaC: -0.05),
-      );
-      expect(result.c, 0);
+    test('a half-turn deviation resolves to +180, never -180', () {
+      expect(shortestArcDelta(180, 0), closeTo(180, 1e-9));
     });
   });
 }

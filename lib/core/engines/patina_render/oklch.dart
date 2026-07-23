@@ -1,10 +1,10 @@
 /// OKLab/OKLCH colour math (Björn Ottosson's reference model — see
-/// https://bottosson.github.io/posts/oklab/), the space the patina ramps
-/// are authored and interpolated in: a hue rotation in OKLCH keeps a
-/// yellow→green→teal walk visually clean at every midpoint, where RGB
+/// https://bottosson.github.io/posts/oklab/), the space `patina_transform.dart`
+/// blends an original colour toward its patina target in: a hue rotation in
+/// OKLCH keeps that blend visually clean at every step, where RGB
 /// interpolation would grey out through the middle instead. Conversion to
 /// sRGB happens once at the paint boundary ([oklchToSrgb]), with chroma
-/// clamped into gamut so display clipping can't bend the authored hue.
+/// clamped into gamut so display clipping can't bend the target hue.
 library;
 
 import 'dart:math' as math;
@@ -75,33 +75,20 @@ OklchColor lerpOklch(OklchColor a, OklchColor b, double t) => OklchColor(
   h: _lerpHueShortest(a.h, b.h, t),
 );
 
-double _lerpHueShortest(double a, double b, double t) {
-  var delta = (b - a) % 360;
+double _lerpHueShortest(double a, double b, double t) =>
+    (a + shortestArcDelta(b, a) * t) % 360;
+
+/// The signed shortest-arc angular deviation of [from] relative to [to], in
+/// degrees, wrapped to `(-180, 180]` — never the long way round the 360°
+/// wheel. The same direct-route delta [lerpOklch] takes internally,
+/// exposed standalone for hue-contrast maths (e.g. [PatinaTransform.transform]
+/// in `patina_transform.dart`) that need the deviation itself rather than
+/// an interpolated midpoint.
+double shortestArcDelta(double from, double to) {
+  var delta = (from - to) % 360;
   if (delta > 180) delta -= 360;
-  return (a + delta * t) % 360;
+  return delta;
 }
-
-/// A fixed per-channel shift applied to an already-resolved [OklchColor] —
-/// e.g. the per-ground-class variants [applyOklchOffset] derives from a
-/// cell's own resolved ground colour, one delta per channel, `0` (no
-/// shift) by default on each.
-class OklchOffset {
-  const OklchOffset({this.deltaL = 0, this.deltaC = 0, this.deltaH = 0});
-
-  final double deltaL;
-  final double deltaC;
-  final double deltaH;
-}
-
-/// Shifts [base] by [offset], clamping the resulting chroma to `>= 0`.
-/// Runs before [oklchToSrgb], which separately clamps chroma into the sRGB
-/// gamut — this clamp only rules out a negative chroma, which gamut
-/// clamping was never designed to receive.
-OklchColor applyOklchOffset(OklchColor base, OklchOffset offset) => OklchColor(
-  l: base.l + offset.deltaL,
-  c: math.max(0.0, base.c + offset.deltaC),
-  h: (base.h + offset.deltaH) % 360,
-);
 
 OklchColor _oklabToOklch(_Oklab lab) {
   final c = math.sqrt(lab.a * lab.a + lab.b * lab.b);

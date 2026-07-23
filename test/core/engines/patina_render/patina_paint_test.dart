@@ -3,7 +3,6 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/patina_render/patina_paint.dart';
-import 'package:geo_social/core/engines/patina_render/patina_palette.dart';
 import 'package:geo_social/core/engines/patina_render/patina_scene.dart';
 import 'package:geo_social/core/engines/patina_render/tile_features.dart';
 
@@ -23,13 +22,15 @@ final _squareCellPathPx = Float64List.fromList([
 ]);
 
 PatinaCellPaint _cell({
-  required CellPaint paint,
+  required ui.Color groundColor,
+  Map<String, ui.Color> classColors = const {},
   Map<String, double> roadWidthsBitmapPx = const {},
   ClassifiedTileFeatures features = const ClassifiedTileFeatures(),
 }) => PatinaCellPaint(
   cellId: 'cell',
   cellPathPx: _squareCellPathPx,
-  paint: paint,
+  groundColor: groundColor,
+  classColors: classColors,
   roadWidthsBitmapPx: roadWidthsBitmapPx,
   features: features,
 );
@@ -74,19 +75,8 @@ void main() {
     () async {
       const ground = ui.Color(0xFF112233);
       final scene = PatinaScene(
-        cells: [
-          _cell(
-            paint: const CellPaint(
-              ground: ground,
-              groundClassColors: {},
-              water: ui.Color(0xFF000000),
-              road: OriginalPaint(),
-              building: OriginalPaint(),
-            ),
-          ),
-        ],
+        cells: [_cell(groundColor: ground)],
         features: const ClassifiedTileFeatures(),
-        baseColors: const {},
       );
 
       final raw = await _rasterize(
@@ -98,44 +88,12 @@ void main() {
     },
   );
 
-  test('a road at or above the gate paints the ramped colour', () async {
-    const rampedRoad = ui.Color(0xFFAA00AA);
-    final features = ClassifiedTileFeatures(
-      roadLinesByClass: {
-        'motorway': [
-          Float64List.fromList([10, 50, 90, 50]),
-        ],
-      },
-    );
-    final scene = PatinaScene(
-      cells: [
-        _cell(
-          paint: const CellPaint(
-            ground: ui.Color(0xFFEEEEEE),
-            groundClassColors: {},
-            water: ui.Color(0xFF000000),
-            road: RampedPaint(rampedRoad),
-            building: OriginalPaint(),
-          ),
-          roadWidthsBitmapPx: const {'motorway': 12.0},
-          features: features,
-        ),
-      ],
-      features: features,
-      baseColors: const {},
-    );
-
-    final raw = await _rasterize(
-      paintPatinaScene(scene, bitmapSizePx: _bitmapSizePx),
-    );
-
-    expect(_pixelAt(raw, 50, 50), _rgba(rampedRoad));
-  });
-
   test(
-    'a road below the gate paints its basemap-original class colour',
+    'a road paints its own resolved class colour, at any patina — below-'
+    'onset is exactly the original class colour under the v2 transform, '
+    'and above-onset is whatever colour resolveCellPaint already blended in',
     () async {
-      const originalMotorway = ui.Color(0xFF00AA00);
+      const roadColor = ui.Color(0xFF00AA00);
       final features = ClassifiedTileFeatures(
         roadLinesByClass: {
           'motorway': [
@@ -146,28 +104,50 @@ void main() {
       final scene = PatinaScene(
         cells: [
           _cell(
-            paint: const CellPaint(
-              ground: ui.Color(0xFFEEEEEE),
-              groundClassColors: {},
-              water: ui.Color(0xFF000000),
-              road: OriginalPaint(),
-              building: OriginalPaint(),
-            ),
+            groundColor: const ui.Color(0xFFEEEEEE),
+            classColors: const {'motorway': roadColor},
             roadWidthsBitmapPx: const {'motorway': 12.0},
             features: features,
           ),
         ],
         features: features,
-        baseColors: const {'motorway': originalMotorway},
       );
 
       final raw = await _rasterize(
         paintPatinaScene(scene, bitmapSizePx: _bitmapSizePx),
       );
 
-      expect(_pixelAt(raw, 50, 50), _rgba(originalMotorway));
+      expect(_pixelAt(raw, 50, 50), _rgba(roadColor));
     },
   );
+
+  test('a road class missing from classColors (e.g. no original for it) is '
+      'skipped rather than painted', () async {
+    const ground = ui.Color(0xFFEEEEEE);
+    final features = ClassifiedTileFeatures(
+      roadLinesByClass: {
+        'motorway': [
+          Float64List.fromList([10, 50, 90, 50]),
+        ],
+      },
+    );
+    final scene = PatinaScene(
+      cells: [
+        _cell(
+          groundColor: ground,
+          roadWidthsBitmapPx: const {'motorway': 12.0},
+          features: features,
+        ),
+      ],
+      features: features,
+    );
+
+    final raw = await _rasterize(
+      paintPatinaScene(scene, bitmapSizePx: _bitmapSizePx),
+    );
+
+    expect(_pixelAt(raw, 50, 50), _rgba(ground));
+  });
 
   test('buildings paint last, over a road occupying the same point', () async {
     const road = ui.Color(0xFFAA00AA);
@@ -185,19 +165,13 @@ void main() {
     final scene = PatinaScene(
       cells: [
         _cell(
-          paint: const CellPaint(
-            ground: ui.Color(0xFFEEEEEE),
-            groundClassColors: {},
-            water: ui.Color(0xFF000000),
-            road: RampedPaint(road),
-            building: RampedPaint(building),
-          ),
+          groundColor: const ui.Color(0xFFEEEEEE),
+          classColors: const {'motorway': road, 'building': building},
           roadWidthsBitmapPx: const {'motorway': 12.0},
           features: features,
         ),
       ],
       features: features,
-      baseColors: const {},
     );
 
     final raw = await _rasterize(
@@ -208,43 +182,36 @@ void main() {
   });
 
   group('ground-class polygons', () {
-    test(
-      'a grass polygon paints its per-class colour over the ground fill',
-      () async {
-        const ground = ui.Color(0xFFEEEEEE);
-        const grassColor = ui.Color(0xFF2E8B57);
-        final features = ClassifiedTileFeatures(
-          groundPolygonsByClass: {
-            'grass': [
-              Float64List.fromList([30, 30, 70, 30, 70, 70, 30, 70]),
-            ],
-          },
-        );
-        final scene = PatinaScene(
-          cells: [
-            _cell(
-              paint: const CellPaint(
-                ground: ground,
-                groundClassColors: {'grass': grassColor},
-                water: ui.Color(0xFF000000),
-                road: OriginalPaint(),
-                building: OriginalPaint(),
-              ),
-              features: features,
-            ),
+    test('a park (grass) polygon paints its own transformed colour, distinct '
+        'from the transformed ground/background fill', () async {
+      const ground = ui.Color(0xFFEEEEEE);
+      const grassColor = ui.Color(0xFF2E8B57);
+      final features = ClassifiedTileFeatures(
+        groundPolygonsByClass: {
+          'grass': [
+            Float64List.fromList([30, 30, 70, 30, 70, 70, 30, 70]),
           ],
-          features: features,
-          baseColors: const {},
-        );
+        },
+      );
+      final scene = PatinaScene(
+        cells: [
+          _cell(
+            groundColor: ground,
+            classColors: const {'grass': grassColor},
+            features: features,
+          ),
+        ],
+        features: features,
+      );
 
-        final raw = await _rasterize(
-          paintPatinaScene(scene, bitmapSizePx: _bitmapSizePx),
-        );
+      final raw = await _rasterize(
+        paintPatinaScene(scene, bitmapSizePx: _bitmapSizePx),
+      );
 
-        expect(_pixelAt(raw, 50, 50), _rgba(grassColor));
-        expect(_pixelAt(raw, 15, 15), _rgba(ground));
-      },
-    );
+      expect(_pixelAt(raw, 50, 50), _rgba(grassColor));
+      expect(_pixelAt(raw, 50, 50), isNot(_rgba(ground)));
+      expect(_pixelAt(raw, 15, 15), _rgba(ground));
+    });
 
     test(
       'a ground-class bucket with no resolved colour stays the plain ground fill',
@@ -258,20 +225,8 @@ void main() {
           },
         );
         final scene = PatinaScene(
-          cells: [
-            _cell(
-              paint: const CellPaint(
-                ground: ground,
-                groundClassColors: {},
-                water: ui.Color(0xFF000000),
-                road: OriginalPaint(),
-                building: OriginalPaint(),
-              ),
-              features: features,
-            ),
-          ],
+          cells: [_cell(groundColor: ground, features: features)],
           features: features,
-          baseColors: const {},
         );
 
         final raw = await _rasterize(
@@ -299,18 +254,12 @@ void main() {
       final scene = PatinaScene(
         cells: [
           _cell(
-            paint: const CellPaint(
-              ground: ground,
-              groundClassColors: {'grass': grassColor},
-              water: waterColor,
-              road: OriginalPaint(),
-              building: OriginalPaint(),
-            ),
+            groundColor: ground,
+            classColors: const {'grass': grassColor, 'water': waterColor},
             features: features,
           ),
         ],
         features: features,
-        baseColors: const {},
       );
 
       final raw = await _rasterize(
@@ -322,5 +271,41 @@ void main() {
       // Inside the grass ring but outside water: grass wins over ground.
       expect(_pixelAt(raw, 35, 35), _rgba(grassColor));
     });
+  });
+
+  group('water vs waterway (river) class separation', () {
+    test(
+      'a water polygon and a waterway line resolve independent colours',
+      () async {
+        const ground = ui.Color(0xFFEEEEEE);
+        const waterColor = ui.Color(0xFF0000AA);
+        const riverColor = ui.Color(0xFF3366CC);
+        final features = ClassifiedTileFeatures(
+          waterPolygons: [
+            Float64List.fromList([20, 20, 40, 20, 40, 40, 20, 40]),
+          ],
+          waterwayLines: [
+            Float64List.fromList([60, 10, 60, 90]),
+          ],
+        );
+        final scene = PatinaScene(
+          cells: [
+            _cell(
+              groundColor: ground,
+              classColors: const {'water': waterColor, 'river': riverColor},
+              features: features,
+            ),
+          ],
+          features: features,
+        );
+
+        final raw = await _rasterize(
+          paintPatinaScene(scene, bitmapSizePx: _bitmapSizePx),
+        );
+
+        expect(_pixelAt(raw, 30, 30), _rgba(waterColor));
+        expect(_pixelAt(raw, 60, 50), _rgba(riverColor));
+      },
+    );
   });
 }
