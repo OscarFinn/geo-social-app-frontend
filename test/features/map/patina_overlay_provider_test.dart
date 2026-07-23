@@ -19,10 +19,15 @@ import 'package:geo_social/features/map/patina_tiles.dart';
 import '../../support/mvt_fixtures.dart';
 
 /// Skips all GPS/network wiring — state is driven by [setFar] instead
-/// (mirrors `clusters_provider_test.dart`'s own `FakeMapNotifier`).
+/// (mirrors `clusters_provider_test.dart`'s own `FakeMapNotifier`). Most
+/// scheduler/cache tests below don't care about far-cell content at all, so
+/// [initialFar] lets them start past the empty-world guard without a
+/// separate post-construction `setFar` dance.
 class FakeMapNotifier extends MapNotifier {
+  FakeMapNotifier({this.initialFar = const []});
+  final List<FarCell> initialFar;
   @override
-  MapState build() => MapState.initial();
+  MapState build() => MapState.initial().copyWith(far: initialFar);
   void setFar(List<FarCell> far) => state = state.copyWith(far: far);
 }
 
@@ -308,6 +313,9 @@ void main() {
         fetcher: fetcher,
         notifierFactory: _testNotifier,
       );
+      // Enabled defaults true now — this test constructs the disabled state
+      // explicitly rather than relying on it.
+      container.read(patinaOverlayEnabledProvider.notifier).set(false);
 
       container
           .read(patinaOverlayProvider.notifier)
@@ -327,6 +335,9 @@ void main() {
       fetcher: fetcher,
       notifierFactory: _testNotifier,
     );
+    // Enabled defaults true now — this test constructs the disabled state
+    // explicitly rather than relying on it.
+    container.read(patinaOverlayEnabledProvider.notifier).set(false);
 
     final notifier = container.read(patinaOverlayProvider.notifier);
     notifier.onCameraIdle(_pose1, viewportWidthPx: _vw, viewportHeightPx: _vh);
@@ -345,10 +356,91 @@ void main() {
     expect(fetcher.callCount, greaterThan(0));
   });
 
+  group('empty world guard', () {
+    test(
+      'enabled with zero far cells never fetches and publishes nothing',
+      () async {
+        final fetcher = _ImmediateFetcher();
+        final container = _setup(
+          points: FakeMapNotifier(),
+          fetcher: fetcher,
+          notifierFactory: _testNotifier,
+        );
+        container.read(patinaOverlayEnabledProvider.notifier).set(true);
+
+        final notifier = container.read(patinaOverlayProvider.notifier);
+        notifier.onCameraIdle(
+          _pose1,
+          viewportWidthPx: _vw,
+          viewportHeightPx: _vh,
+        );
+        await notifier.whenIdle();
+
+        expect(fetcher.callCount, 0);
+        expect(container.read(patinaOverlayProvider), isEmpty);
+      },
+    );
+
+    test('far cells arriving later compose normally — the guard only '
+        'blocks a genuinely empty world', () async {
+      final fetcher = _ImmediateFetcher();
+      final points = FakeMapNotifier();
+      final container = _setup(
+        points: points,
+        fetcher: fetcher,
+        notifierFactory: _testNotifier,
+      );
+      container.read(patinaOverlayEnabledProvider.notifier).set(true);
+
+      final notifier = container.read(patinaOverlayProvider.notifier);
+      notifier.onCameraIdle(
+        _pose1,
+        viewportWidthPx: _vw,
+        viewportHeightPx: _vh,
+      );
+      await notifier.whenIdle();
+      expect(fetcher.callCount, 0);
+      expect(container.read(patinaOverlayProvider), isEmpty);
+
+      points.setFar([_farCell('a')]);
+      container.read(patinaOverlayProvider);
+      await notifier.whenIdle();
+
+      expect(fetcher.callCount, 1);
+      expect(container.read(patinaOverlayProvider), isNotEmpty);
+    });
+
+    test('far cells disappearing again clears any published tiles', () async {
+      final fetcher = _ImmediateFetcher();
+      final points = FakeMapNotifier(initialFar: [_farCell('a')]);
+      final container = _setup(
+        points: points,
+        fetcher: fetcher,
+        notifierFactory: _testNotifier,
+      );
+      container.read(patinaOverlayEnabledProvider.notifier).set(true);
+
+      final notifier = container.read(patinaOverlayProvider.notifier);
+      notifier.onCameraIdle(
+        _pose1,
+        viewportWidthPx: _vw,
+        viewportHeightPx: _vh,
+      );
+      await notifier.whenIdle();
+      expect(container.read(patinaOverlayProvider), isNotEmpty);
+
+      points.setFar(const []);
+      container.read(patinaOverlayProvider);
+      await notifier.whenIdle();
+
+      expect(container.read(patinaOverlayProvider), isEmpty);
+    });
+  });
+
   test('while enabled, a settle produces exactly one published tile', () async {
     final fetcher = _ImmediateFetcher();
     final container = _setup(
-      points: FakeMapNotifier(),
+      points: FakeMapNotifier(initialFar: [_farCell('seed')]),
       fetcher: fetcher,
       notifierFactory: _testNotifier,
     );
@@ -367,7 +459,7 @@ void main() {
   test('disabling after a frame was published clears it', () async {
     final fetcher = _ImmediateFetcher();
     final container = _setup(
-      points: FakeMapNotifier(),
+      points: FakeMapNotifier(initialFar: [_farCell('seed')]),
       fetcher: fetcher,
       notifierFactory: _testNotifier,
     );
@@ -407,7 +499,7 @@ void main() {
       () async {
         final fetcher = _ImmediateFetcher();
         final container = _setup(
-          points: FakeMapNotifier(),
+          points: FakeMapNotifier(initialFar: [_farCell('seed')]),
           fetcher: fetcher,
           notifierFactory: () => notifier(maxDecodedTiles: 2),
         );
@@ -435,7 +527,7 @@ void main() {
       () async {
         final fetcher = _ImmediateFetcher();
         final container = _setup(
-          points: FakeMapNotifier(),
+          points: FakeMapNotifier(initialFar: [_farCell('seed')]),
           fetcher: fetcher,
           notifierFactory: () => notifier(maxDecodedTiles: 1),
         );
@@ -481,7 +573,7 @@ void main() {
         'instead of recomposing', () async {
       final fetcher = _ImmediateFetcher();
       final container = _setup(
-        points: FakeMapNotifier(),
+        points: FakeMapNotifier(initialFar: [_farCell('seed')]),
         fetcher: fetcher,
         notifierFactory: () => notifier(maxComposeTileCache: 2),
       );
@@ -505,7 +597,7 @@ void main() {
         'used tile', () async {
       final fetcher = _ImmediateFetcher();
       final container = _setup(
-        points: FakeMapNotifier(),
+        points: FakeMapNotifier(initialFar: [_farCell('seed')]),
         fetcher: fetcher,
         // maxDecodedTiles: 1 too — otherwise a compose-tile-cache miss
         // would still hit the decode cache underneath and never refetch,
@@ -535,7 +627,7 @@ void main() {
         '(serial single-flight)', () async {
       final fetcher = _RecordingGatedFetcher();
       final container = _setup(
-        points: FakeMapNotifier(),
+        points: FakeMapNotifier(initialFar: [_farCell('seed')]),
         fetcher: fetcher,
         notifierFactory: () => PatinaOverlayNotifier(
           apiKeyGetter: () => 'test-key',
@@ -582,7 +674,7 @@ void main() {
       () async {
         final fetcher = _RecordingGatedFetcher();
         final container = _setup(
-          points: FakeMapNotifier(),
+          points: FakeMapNotifier(initialFar: [_farCell('seed')]),
           fetcher: fetcher,
           notifierFactory: () => PatinaOverlayNotifier(
             apiKeyGetter: () => 'test-key',
@@ -643,7 +735,7 @@ void main() {
       () async {
         final fetcher = _RecordingGatedFetcher();
         final container = _setup(
-          points: FakeMapNotifier(),
+          points: FakeMapNotifier(initialFar: [_farCell('seed')]),
           fetcher: fetcher,
           notifierFactory: () => PatinaOverlayNotifier(
             apiKeyGetter: () => 'test-key',
@@ -684,7 +776,7 @@ void main() {
     test('a far-cell change recomposes the current tile without '
         'refetching its already-decoded data', () async {
       final fetcher = _ImmediateFetcher();
-      final points = FakeMapNotifier();
+      final points = FakeMapNotifier(initialFar: [_farCell('seed')]);
       final container = _setup(
         points: points,
         fetcher: fetcher,
@@ -720,7 +812,7 @@ void main() {
     test('a far-cell change recomposes only the currently-needed tile, '
         'leaving an out-of-range cached tile untouched', () async {
       final fetcher = _ImmediateFetcher();
-      final points = FakeMapNotifier();
+      final points = FakeMapNotifier(initialFar: [_farCell('seed')]);
       final container = _setup(
         points: points,
         fetcher: fetcher,
@@ -773,7 +865,7 @@ void main() {
       final fetcher = _ImmediateFetcher();
       final paletteCompleter = Completer<Map<String, ui.Color>>();
       final container = _setup(
-        points: FakeMapNotifier(),
+        points: FakeMapNotifier(initialFar: [_farCell('seed')]),
         fetcher: fetcher,
         notifierFactory: _testNotifier,
         paletteOverride: (ref) => paletteCompleter.future,
@@ -822,7 +914,7 @@ void main() {
         'used immediately and no recompose is forced by the error', () async {
       final fetcher = _ImmediateFetcher();
       final container = _setup(
-        points: FakeMapNotifier(),
+        points: FakeMapNotifier(initialFar: [_farCell('seed')]),
         fetcher: fetcher,
         notifierFactory: _testNotifier,
         paletteOverride: (ref) => Future<Map<String, ui.Color>>.error(
@@ -849,7 +941,7 @@ void main() {
         'it is ready, then is removed', () async {
       final fetcher = _RecordingGatedFetcher();
       final container = _setup(
-        points: FakeMapNotifier(),
+        points: FakeMapNotifier(initialFar: [_farCell('seed')]),
         fetcher: fetcher,
         notifierFactory: () => PatinaOverlayNotifier(
           apiKeyGetter: () => 'test-key',
@@ -920,7 +1012,7 @@ void main() {
       () async {
         final fetcher = _ImmediateFetcher();
         final container = _setup(
-          points: FakeMapNotifier(),
+          points: FakeMapNotifier(initialFar: [_farCell('seed')]),
           fetcher: fetcher,
           notifierFactory: () => PatinaOverlayNotifier(
             apiKeyGetter: () => 'test-key',
@@ -965,7 +1057,7 @@ void main() {
         'recomposes instead of skipping', () async {
       final fetcher = _FlakyFetcher();
       final container = _setup(
-        points: FakeMapNotifier(),
+        points: FakeMapNotifier(initialFar: [_farCell('seed')]),
         fetcher: fetcher,
         notifierFactory: () => PatinaOverlayNotifier(
           apiKeyGetter: () => 'test-key',

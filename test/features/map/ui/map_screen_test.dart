@@ -30,6 +30,7 @@ import 'package:geo_social/features/posts/ui/post_detail_panel.dart';
 import 'package:geo_social/features/map/map_api.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
 import 'package:geo_social/features/map/map_focus_provider.dart';
+import 'package:geo_social/features/map/patina_overlay_provider.dart';
 import 'package:geo_social/features/map/ui/map_screen.dart';
 import 'package:geo_social/features/social/friend_graph_provider.dart';
 import 'package:geo_social/features/social/friend_request_view.dart';
@@ -188,6 +189,14 @@ class _NullFriendsApi implements FriendsApi {
   Future<void> removeFriend(String userId) async {}
 }
 
+/// No test in this file exercises the patina overlay, and it now defaults
+/// on — off here so mounting [MapScreen] never reaches the real MapTiler
+/// style-palette fetch and leaves a network timer pending past teardown.
+class _PatinaOffNotifier extends PatinaOverlayEnabledNotifier {
+  @override
+  bool build() => false;
+}
+
 // Returns a container with a fixed GPS position via the FAB seam and the
 // stream. [pagedPostsApi]/[commentsApi], when given, replace the built-in
 // null fakes — a test that needs a real, renderable post (e.g. to drag its
@@ -206,6 +215,7 @@ ProviderContainer _containerWithLocation(
       getCurrentPositionProvider.overrideWithValue(() async => _pos(lat, lng)),
       locationProvider.overrideWith((ref) => Stream.value(_pos(lat, lng))),
       mapApiProvider.overrideWithValue(_NullMapApi()),
+      patinaOverlayEnabledProvider.overrideWith(_PatinaOffNotifier.new),
       pagedPostsApiProvider.overrideWithValue(
         pagedPostsApi ?? _NullPagedPostsApi(),
       ),
@@ -336,7 +346,12 @@ void main() {
         tester,
       ) async {
         await tester.pumpWidget(
-          const ProviderScope(child: MaterialApp(home: MapScreen())),
+          ProviderScope(
+            overrides: [
+              patinaOverlayEnabledProvider.overrideWith(_PatinaOffNotifier.new),
+            ],
+            child: const MaterialApp(home: MapScreen()),
+          ),
         );
         await tester.pump();
         expect(find.byType(MapLibreMap), findsOneWidget);
@@ -346,7 +361,12 @@ void main() {
         tester,
       ) async {
         await tester.pumpWidget(
-          const ProviderScope(child: MaterialApp(home: MapScreen())),
+          ProviderScope(
+            overrides: [
+              patinaOverlayEnabledProvider.overrideWith(_PatinaOffNotifier.new),
+            ],
+            child: const MaterialApp(home: MapScreen()),
+          ),
         );
         await tester.pump();
         expect(find.byKey(const Key('fab-create')), findsOneWidget);
@@ -356,7 +376,12 @@ void main() {
         tester,
       ) async {
         await tester.pumpWidget(
-          const ProviderScope(child: MaterialApp(home: MapScreen())),
+          ProviderScope(
+            overrides: [
+              patinaOverlayEnabledProvider.overrideWith(_PatinaOffNotifier.new),
+            ],
+            child: const MaterialApp(home: MapScreen()),
+          ),
         );
         await tester.pump();
         expect(find.byKey(const Key('fab-profile')), findsOneWidget);
@@ -365,7 +390,11 @@ void main() {
       testWidgets('when a panel entry is pushed, then the FABs are hidden', (
         tester,
       ) async {
-        final container = ProviderContainer();
+        final container = ProviderContainer(
+          overrides: [
+            patinaOverlayEnabledProvider.overrideWith(_PatinaOffNotifier.new),
+          ],
+        );
         addTearDown(container.dispose);
         await tester.pumpWidget(
           UncontrolledProviderScope(
@@ -389,7 +418,14 @@ void main() {
         'present',
         (tester) async {
           await tester.pumpWidget(
-            const ProviderScope(child: MaterialApp(home: MapScreen())),
+            ProviderScope(
+              overrides: [
+                patinaOverlayEnabledProvider.overrideWith(
+                  _PatinaOffNotifier.new,
+                ),
+              ],
+              child: const MaterialApp(home: MapScreen()),
+            ),
           );
           await tester.pump();
 
@@ -403,7 +439,11 @@ void main() {
         'when a panel entry is pushed, then the compass, pitch and recentre '
         'controls are hidden',
         (tester) async {
-          final container = ProviderContainer();
+          final container = ProviderContainer(
+            overrides: [
+              patinaOverlayEnabledProvider.overrideWith(_PatinaOffNotifier.new),
+            ],
+          );
           addTearDown(container.dispose);
           await tester.pumpWidget(
             UncontrolledProviderScope(
@@ -433,7 +473,14 @@ void main() {
         'methods run without a controller attached',
         (tester) async {
           await tester.pumpWidget(
-            const ProviderScope(child: MaterialApp(home: MapScreen())),
+            ProviderScope(
+              overrides: [
+                patinaOverlayEnabledProvider.overrideWith(
+                  _PatinaOffNotifier.new,
+                ),
+              ],
+              child: const MaterialApp(home: MapScreen()),
+            ),
           );
           await tester.pump();
 
@@ -450,7 +497,14 @@ void main() {
         'completes cleanly; release hides it',
         (tester) async {
           await tester.pumpWidget(
-            const ProviderScope(child: MaterialApp(home: MapScreen())),
+            ProviderScope(
+              overrides: [
+                patinaOverlayEnabledProvider.overrideWith(
+                  _PatinaOffNotifier.new,
+                ),
+              ],
+              child: const MaterialApp(home: MapScreen()),
+            ),
           );
           await tester.pump();
 
@@ -496,7 +550,14 @@ void main() {
         'icon glyph, then hold still engages',
         (tester) async {
           await tester.pumpWidget(
-            const ProviderScope(child: MaterialApp(home: MapScreen())),
+            ProviderScope(
+              overrides: [
+                patinaOverlayEnabledProvider.overrideWith(
+                  _PatinaOffNotifier.new,
+                ),
+              ],
+              child: const MaterialApp(home: MapScreen()),
+            ),
           );
           await tester.pump();
 
@@ -519,7 +580,11 @@ void main() {
       testWidgets(
         'when a fresh CreatePostEntry is pushed, then the sheet settles at large',
         (tester) async {
-          final container = ProviderContainer();
+          final container = ProviderContainer(
+            overrides: [
+              patinaOverlayEnabledProvider.overrideWith(_PatinaOffNotifier.new),
+            ],
+          );
           addTearDown(container.dispose);
           await tester.pumpWidget(
             UncontrolledProviderScope(
@@ -542,7 +607,11 @@ void main() {
       testWidgets(
         'when a draft-edit CreatePostEntry is pushed, then the sheet settles at large',
         (tester) async {
-          final container = ProviderContainer();
+          final container = ProviderContainer(
+            overrides: [
+              patinaOverlayEnabledProvider.overrideWith(_PatinaOffNotifier.new),
+            ],
+          );
           addTearDown(container.dispose);
           await tester.pumpWidget(
             UncontrolledProviderScope(
@@ -603,6 +672,7 @@ void main() {
               ),
               // Ambient stream empty → no last-known fallback.
               locationProvider.overrideWith((ref) => const Stream.empty()),
+              patinaOverlayEnabledProvider.overrideWith(_PatinaOffNotifier.new),
             ],
           );
           addTearDown(container.dispose);
@@ -625,7 +695,11 @@ void main() {
       testWidgets('FABs are hidden while the create-post surface is active', (
         tester,
       ) async {
-        final container = ProviderContainer();
+        final container = ProviderContainer(
+          overrides: [
+            patinaOverlayEnabledProvider.overrideWith(_PatinaOffNotifier.new),
+          ],
+        );
         addTearDown(container.dispose);
         await tester.pumpWidget(
           UncontrolledProviderScope(
@@ -645,7 +719,11 @@ void main() {
       testWidgets('pin overlay is shown while active (before placed)', (
         tester,
       ) async {
-        final container = ProviderContainer();
+        final container = ProviderContainer(
+          overrides: [
+            patinaOverlayEnabledProvider.overrideWith(_PatinaOffNotifier.new),
+          ],
+        );
         addTearDown(container.dispose);
         await tester.pumpWidget(
           UncontrolledProviderScope(
@@ -713,7 +791,11 @@ void main() {
       testWidgets('pin overlay is gone once the compose panel is open', (
         tester,
       ) async {
-        final container = ProviderContainer();
+        final container = ProviderContainer(
+          overrides: [
+            patinaOverlayEnabledProvider.overrideWith(_PatinaOffNotifier.new),
+          ],
+        );
         addTearDown(container.dispose);
         await tester.pumpWidget(
           UncontrolledProviderScope(

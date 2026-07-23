@@ -37,11 +37,12 @@ import './map_fetch_provider.dart';
 import './patina_style_palette.dart';
 import './patina_tiles.dart';
 
-/// Toggles the whole pipeline. `false` clears any published frame — see
+/// Toggles the whole pipeline. Defaults on — production ships the patina
+/// overlay by default; `false` clears any published frame — see
 /// [PatinaOverlayNotifier.build].
 class PatinaOverlayEnabledNotifier extends Notifier<bool> {
   @override
-  bool build() => false;
+  bool build() => true;
 
   void set(bool value) => state = value;
 }
@@ -474,7 +475,15 @@ class PatinaOverlayNotifier extends Notifier<Map<String, PatinaTileFrame>> {
   /// publishes any visible tile that's already cache-fresh with no compose
   /// needed, enqueues everything else, then prunes stale-band published
   /// tiles and kicks the drain loop.
+  ///
+  /// Short-circuits to [_clearForEmptyWorld] when there are no far cells at
+  /// all — every compose tile would otherwise encode and upload a fully
+  /// transparent bitmap for a world with nothing to paint.
   void _reconcile(PatinaNeededSet needed) {
+    if ((_lastFar ?? const <FarCell>[]).isEmpty) {
+      _clearForEmptyWorld();
+      return;
+    }
     _currentZc = needed.composeZoom;
     _currentVisibleKeys = needed.visible;
     final allNeeded = {...needed.visible, ...needed.prefetch};
@@ -512,6 +521,20 @@ class PatinaOverlayNotifier extends Notifier<Map<String, PatinaTileFrame>> {
 
     _pruneUnneededPublishedTiles();
     _kickDrain();
+  }
+
+  /// Drops every not-yet-started job and any published tile for a far-cell
+  /// list that's gone empty. A job already in flight still finishes and
+  /// caches its result (the class invariant above), but [_currentVisibleKeys]
+  /// being empty means [_composeTile] won't publish it.
+  void _clearForEmptyWorld() {
+    _visibleQueue.clear();
+    _prefetchQueue.clear();
+    _queuedKeys.clear();
+    _currentVisibleKeys = {};
+    if (_published.isEmpty) return;
+    _published = {};
+    state = {};
   }
 
   void _enqueue(PatinaTileKey key, List<PatinaTileKey> queue) {

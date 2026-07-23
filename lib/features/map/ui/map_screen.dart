@@ -52,7 +52,6 @@ import '../top_cluster.dart';
 import './camera_control_glyphs.dart';
 import './cluster_panel.dart';
 import './filter_sheet.dart';
-import './patina_spike.dart';
 import '../../profile/ui/drafts_screen.dart';
 import '../../profile/ui/edit_profile_screen.dart';
 import '../../social/ui/friends_screen.dart';
@@ -242,7 +241,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   MapLibreMapController? _controller;
   bool _styleLoaded = false;
   MapSceneRenderer? _renderer;
-  PatinaSpike? _patinaSpike;
 
   // ── Predict-and-pad culling ────────────────────────────────────────────────
   // Ring buffer of recent camera samples, trimmed to kVelocityWindowMs on
@@ -754,32 +752,18 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       };
 
       await c.addGeoJsonSource(kFarSource, empty);
+      // Invisible by design, not dead: this is (a) the far-cell tap target
+      // (interaction stays on, radius kept at a real tap-target size) and
+      // (b) the belowLayerId anchor the patina tile layers slot under —
+      // the patina bitmap is the far-cell visual now.
       await c.addCircleLayer(
         kFarSource,
         kFarLayer,
-        const CircleLayerProperties(circleRadius: 16, circleColor: '#888888'),
-      );
-      // Interim readout of the raw metrics until the far-cell presentation
-      // pass (patina ramp + pulse glow) replaces it.
-      await c.addSymbolLayer(
-        kFarSource,
-        'far-label-layer',
-        const SymbolLayerProperties(
-          textField: [
-            Expressions.concat,
-            'pulse ',
-            [Expressions.get, 'pulse'],
-            '\npatina ',
-            [Expressions.get, 'patina'],
-          ],
-          textSize: 10,
-          textColor: '#ffffff',
-          textHaloColor: '#555555',
-          textHaloWidth: 1,
-          textIgnorePlacement: true,
-          textAllowOverlap: true,
+        const CircleLayerProperties(
+          circleRadius: 16,
+          circleOpacity: 0,
+          circleStrokeWidth: 0,
         ),
-        enableInteraction: false,
       );
 
       // Ground tie for cluster previews: the dot at every seed's real GPS
@@ -1036,7 +1020,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   Future<void> _onCameraIdle() async {
     if (_controller == null || !_styleLoaded) return;
-    _patinaSpike?.onCameraIdle();
     final pos = _controller!.cameraPosition;
     final viewportSize = MediaQuery.of(context).size;
     // Forwarded even while the overlay is disabled — the provider only
@@ -1723,7 +1706,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final createPost = ref.watch(createPostProvider);
     final active = createPost.active;
     final director = ref.watch(mapDirectorProvider);
-    final patinaOverlayEnabled = ref.watch(patinaOverlayEnabledProvider);
 
     ref.listen(sessionExpiredProvider, (_, expired) {
       if (expired && mounted) {
@@ -2007,84 +1989,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               ),
             ),
           ),
-          if (kDebugMode)
-            Positioned(
-              top: 4,
-              right: 8,
-              child: SafeArea(
-                child: (_patinaSpike?.enabled ?? false)
-                    ? FilledButton(
-                        style: FilledButton.styleFrom(
-                          minimumSize: Size.zero,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        onPressed: () async {
-                          await _patinaSpike?.disable();
-                          if (mounted) setState(() {});
-                        },
-                        child: const Text('cal'),
-                      )
-                    : OutlinedButton(
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: Size.zero,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        onPressed: () async {
-                          final controller = _controller;
-                          if (controller == null) return;
-                          await (_patinaSpike ??= PatinaSpike(
-                            controller,
-                          )).enable();
-                          if (mounted) setState(() {});
-                        },
-                        child: const Text('cal'),
-                      ),
-              ),
-            ),
-          if (kDebugMode)
-            Positioned(
-              top: 44,
-              right: 8,
-              child: SafeArea(
-                child: patinaOverlayEnabled
-                    ? FilledButton(
-                        style: FilledButton.styleFrom(
-                          minimumSize: Size.zero,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        onPressed: () => ref
-                            .read(patinaOverlayEnabledProvider.notifier)
-                            .set(false),
-                        child: const Text('rep'),
-                      )
-                    : OutlinedButton(
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: Size.zero,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        onPressed: () => ref
-                            .read(patinaOverlayEnabledProvider.notifier)
-                            .set(true),
-                        child: const Text('rep'),
-                      ),
-              ),
-            ),
           if (!director.locked) ...[
             // Right-handed production default: the column sits on the left
             // screen edge so the precision pull (toward centre) falls under

@@ -7,14 +7,13 @@ import 'package:integration_test/integration_test.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 import 'package:geo_social/core/location/location_provider.dart';
-import 'package:geo_social/features/map/patina_overlay_provider.dart';
 import 'package:geo_social/features/map/ui/map_screen.dart';
 
-/// Spike-throwaway harness for the production patina pipeline: mounts the
-/// real [MapScreen] with the overlay pre-enabled, lets real far cells and
-/// camera settles drive [patinaOverlayProvider], and captures poses for the
-/// by-eye check that crust, gated strata, and seed palette render over the
-/// live London dataset. Remove with the spike harnesses.
+/// Production screenshot harness for the patina pipeline: mounts the real
+/// [MapScreen] (the overlay is on by default), lets real far cells and
+/// camera settles drive it, and captures poses for the by-eye check that
+/// crust, gated strata, and seed palette render over the live London
+/// dataset.
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -48,9 +47,7 @@ void main() {
     (zoom: 16, tilt: 0),
   ];
 
-  testWidgets('patina overlay pipeline renders real far cells', (
-    tester,
-  ) async {
+  testWidgets('patina overlay pipeline renders real far cells', (tester) async {
     await dotenv.load(fileName: '.env');
 
     MapLibreMapController? controller;
@@ -59,7 +56,6 @@ void main() {
       ProviderScope(
         overrides: [
           locationProvider.overrideWith((ref) => Stream.value(_londonPos)),
-          patinaOverlayEnabledProvider.overrideWith(_AlwaysOnNotifier.new),
         ],
         child: MaterialApp(
           home: MapScreen(
@@ -129,14 +125,6 @@ void main() {
       debugPrint('POSE $name: capture requested OK');
     }
   });
-}
-
-/// Pre-enables the overlay so the pipeline runs without tapping the debug
-/// toggle (real feature taps don't route reliably through the platform
-/// view).
-class _AlwaysOnNotifier extends PatinaOverlayEnabledNotifier {
-  @override
-  bool build() => true;
 }
 
 final _londonPos = Position(
