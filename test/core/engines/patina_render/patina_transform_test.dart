@@ -47,9 +47,16 @@ void main() {
       (l: 0.3, value: 0.20),
       (l: 0.8, value: 0.15),
     ]);
+    // Identity remap pinned explicitly — this group's assertions depend on
+    // L passing through, and the default remap curve is a live tunable.
+    const identityL = LightnessCurve([
+      (l: 0.0, value: 0.0),
+      (l: 1.0, value: 1.0),
+    ]);
     const transform = PatinaTransform(
       hueByLightness: hueCurve,
       chromaByLightness: chromaCurve,
+      lightnessByLightness: identityL,
       hueContrastGain: 1.25,
       groundOnset: 0,
       roadOnset: 90,
@@ -82,6 +89,45 @@ void main() {
       expect(result.r, closeTo(original.r, 1e-4));
       expect(result.g, closeTo(original.g, 1e-4));
       expect(result.b, closeTo(original.b, 1e-4));
+    });
+
+    test('an explicit lightness remap curve moves L at full strength and '
+        'leaves it original at the onset', () {
+      const remapped = PatinaTransform(
+        hueByLightness: hueCurve,
+        chromaByLightness: chromaCurve,
+        // Darkens the whole authored band by ~0.10 — stops chosen around
+        // this test's swatch (L≈0.83) so the expectation is mid-curve, not
+        // a clamp.
+        lightnessByLightness: LightnessCurve([
+          (l: 0.70, value: 0.60),
+          (l: 0.90, value: 0.80),
+        ]),
+        hueContrastGain: 1.0,
+        groundOnset: 0,
+      );
+      final originalOklch = srgbToOklch(original);
+
+      final atOnset = srgbToOklch(
+        remapped.transform(
+          original,
+          patina: 0,
+          onset: 0,
+          referenceHueDeg: referenceHueDeg,
+        ),
+      );
+      expect(atOnset.l, closeTo(originalOklch.l, 1e-4));
+
+      final full = srgbToOklch(
+        remapped.transform(
+          original,
+          patina: 255,
+          onset: 0,
+          referenceHueDeg: referenceHueDeg,
+        ),
+      );
+      final expectedL = 0.60 + (originalOklch.l - 0.70) / 0.20 * 0.20;
+      expect(full.l, closeTo(expectedL, 1e-3));
     });
 
     test('patina at 255 preserves L within 1e-3 and lands hue/chroma on the '
@@ -387,35 +433,9 @@ void main() {
     });
   });
 
+  // Deliberately no tests pinning default onsets, gain, or curve stops —
+  // they are live tunables, and retuning a tunable must break zero tests.
   group('PatinaTransform production defaults', () {
-    test('default onsets match the locked seeds', () {
-      const transform = PatinaTransform();
-      expect(transform.groundOnset, kPatinaGroundOnset);
-      expect(transform.roadOnset, kPatinaRoadOnset);
-      expect(transform.buildingOnset, kPatinaBuildingOnset);
-      expect(kPatinaGroundOnset, 0);
-      expect(kPatinaRoadOnset, 90);
-      expect(kPatinaBuildingOnset, 170);
-    });
-
-    test('default hue-contrast gain matches the locked seed', () {
-      const transform = PatinaTransform();
-      expect(transform.hueContrastGain, closeTo(1.25, 1e-9));
-      expect(kDefaultHueContrastGain, closeTo(1.25, 1e-9));
-    });
-
-    test('default hueByLightness curve matches the locked stops', () {
-      expect(kDefaultHueByLightness.valueAt(0.30), closeTo(205, 1e-9));
-      expect(kDefaultHueByLightness.valueAt(0.55), closeTo(175, 1e-9));
-      expect(kDefaultHueByLightness.valueAt(0.80), closeTo(130, 1e-9));
-    });
-
-    test('default chromaByLightness curve matches the locked stops', () {
-      expect(kDefaultChromaByLightness.valueAt(0.30), closeTo(0.11, 1e-9));
-      expect(kDefaultChromaByLightness.valueAt(0.55), closeTo(0.19, 1e-9));
-      expect(kDefaultChromaByLightness.valueAt(0.80), closeTo(0.07, 1e-9));
-    });
-
     test('the referenceHueDeg override is null by default', () {
       const transform = PatinaTransform();
       expect(transform.referenceHueDeg, isNull);

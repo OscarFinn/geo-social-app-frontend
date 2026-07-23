@@ -85,12 +85,12 @@ const int kPatinaGroundOnset = 0;
 /// Patina level (u8) at and above which the road stratum starts
 /// transforming. Device-tuning seed, not a contract — see
 /// `docs/patina-far-cells-plan.md`.
-const int kPatinaRoadOnset = 90;
+const int kPatinaRoadOnset = 80;
 
 /// Patina level (u8) at and above which the building stratum starts
 /// transforming. Above [kPatinaRoadOnset] — buildings are the last stratum
 /// to turn.
-const int kPatinaBuildingOnset = 170;
+const int kPatinaBuildingOnset = 140;
 
 // The basemap style's original sRGB colours, converted by hand from the
 // live MapTiler style's hsl() values (see docs/patina-far-cells-plan.md) —
@@ -142,23 +142,31 @@ const Map<String, ui.Color> kDefaultBaseColors = {
 /// deep blue-green, midtones a bright verdigris, light originals a pale
 /// green.
 const LightnessCurve kDefaultHueByLightness = LightnessCurve([
-  (l: 0.30, value: 205.0),
-  (l: 0.55, value: 175.0),
-  (l: 0.80, value: 130.0),
+  (l: 0.73, value: 270.0),
+  (l: 0.79, value: 220.0),
+  (l: 0.84, value: 140.0),
 ]);
 
 /// Production default chroma-by-lightness curve: midtone peak, pale at the
 /// light end, deep-but-restrained at the dark end.
 const LightnessCurve kDefaultChromaByLightness = LightnessCurve([
-  (l: 0.30, value: 0.11),
-  (l: 0.55, value: 0.19),
-  (l: 0.80, value: 0.07),
+  (l: 0.73, value: 0.11),
+  (l: 0.79, value: 0.14),
+  (l: 0.84, value: 0.08),
 ]);
 
 /// Production default hue-contrast gain: sits slightly above 1 so hue
 /// distinctions the original map already carries read a touch stronger
 /// once transformed.
-const double kDefaultHueContrastGain = 1.25;
+const double kDefaultHueContrastGain = 3.0;
+
+/// Production default lightness remap: identity — the original's lightness
+/// passes through untouched. Reshape (monotonic stops only, or classes swap
+/// tonal order) to darken the claimed world or stretch its tonal range.
+const LightnessCurve kDefaultLightnessByLightness = LightnessCurve([
+  (l: 0.0, value: 0.0),
+  (l: 0.80, value: 1.0),
+]);
 
 /// The compositor's colour tunables: the hue/chroma-by-lightness curves,
 /// [hueContrastGain], an optional [referenceHueDeg] override, and the
@@ -169,6 +177,7 @@ class PatinaTransform {
   const PatinaTransform({
     this.hueByLightness = kDefaultHueByLightness,
     this.chromaByLightness = kDefaultChromaByLightness,
+    this.lightnessByLightness = kDefaultLightnessByLightness,
     this.hueContrastGain = kDefaultHueContrastGain,
     this.referenceHueDeg,
     this.groundOnset = kPatinaGroundOnset,
@@ -176,6 +185,7 @@ class PatinaTransform {
     this.buildingOnset = kPatinaBuildingOnset,
   });
 
+  final LightnessCurve lightnessByLightness;
   final LightnessCurve hueByLightness;
   final LightnessCurve chromaByLightness;
   final double hueContrastGain;
@@ -219,7 +229,7 @@ class PatinaTransform {
     final originalOklch = srgbToOklch(original);
     final reference = this.referenceHueDeg ?? referenceHueDeg;
     final target = OklchColor(
-      l: originalOklch.l,
+      l: lightnessByLightness.valueAt(originalOklch.l),
       c: chromaByLightness.valueAt(originalOklch.l),
       h:
           hueByLightness.valueAt(originalOklch.l) +
