@@ -1,8 +1,13 @@
-/// MVT decode → classified, bitmap-px geometry. Classification mirrors the
-/// app's basemap style exactly (see the layer→filter table in
-/// `docs/patina-far-cells-plan.md`) — only what the style actually draws
-/// gets repainted. Lifted from the repaint spike's building/road decode
-/// (`patina_repaint_spike.dart`) and extended to landcover/landuse/water.
+/// MVT decode → classified geometry, split into two steps so a tile's
+/// decode can be cached across composes: [decodeTileFeatures] (and its
+/// bytes-decoding wrapper [decodeTileFeaturesBytes]) output global Web
+/// Mercator fraction coordinates, box-independent; [projectTileFeatures]
+/// then applies one compositor bitmap's linear mercator→bitmap-px
+/// transform. Classification mirrors the app's basemap style exactly (see
+/// the layer→filter table in `docs/patina-far-cells-plan.md`) — only what
+/// the style actually draws gets repainted. Lifted from the repaint spike's
+/// building/road decode (`patina_repaint_spike.dart`) and extended to
+/// landcover/landuse/water.
 library;
 
 import 'dart:math';
@@ -26,12 +31,15 @@ const Set<String> kRoadAndRailClasses = {
   'rail',
 };
 
-/// One MVT tile's (or a merged whole-box's) decoded geometry in bitmap px,
-/// bucketed exactly the way the basemap style draws it — see the class-level
-/// doc for the source layer→filter table. Point lists are flat `[x0, y0, x1,
-/// y1, ...]` pairs (not closed for a ring, matching `FarCell.boundary`'s own
+/// One MVT tile's (or a merged whole-box's) decoded geometry, bucketed
+/// exactly the way the basemap style draws it — see the class-level doc for
+/// the source layer→filter table. Point lists are flat `[x0, y0, x1, y1,
+/// ...]` pairs (not closed for a ring, matching `FarCell.boundary`'s own
 /// convention), the shape a worker isolate can hand back without per-point
-/// boxing.
+/// boxing. The same shape serves two pipeline stages: mercator-fraction
+/// coordinates immediately after [decodeTileFeatures]/[decodeTileFeaturesBytes]
+/// (cacheable, box-independent), bitmap px after [projectTileFeatures] has
+/// run against one compositor bitmap's [MercatorBox].
 ///
 /// [roadSurfacePolygonsByClass] holds the `transportation`-layer POLYGON
 /// features (bridge/pier decks): they belong to the *roads* stratum — same
@@ -113,15 +121,20 @@ void _mergeInto(
   });
 }
 
-/// Decodes [bytes] as one MVT and classifies it into [frame]'s bitmap-px
-/// space.
-ClassifiedTileFeatures classifyTileBytes(Uint8List bytes, TileFrame frame) =>
-    classifyTile(VectorTile.fromBytes(bytes: bytes), frame);
+/// Decodes [bytes] as one MVT and classifies it into [frame]'s global
+/// mercator-fraction space.
+ClassifiedTileFeatures decodeTileFeaturesBytes(
+  Uint8List bytes,
+  TileFrame frame,
+) => decodeTileFeatures(VectorTile.fromBytes(bytes: bytes), frame);
 
-/// Classifies an already-decoded tile into [frame]'s bitmap-px space —
-/// separated from [classifyTileBytes] so a test (or a caller juggling many
-/// tiles) can decode once and classify without repeating the protobuf parse.
-ClassifiedTileFeatures classifyTile(VectorTile tile, TileFrame frame) {
+/// Classifies an already-decoded tile into [frame]'s global mercator-
+/// fraction space — separated from [decodeTileFeaturesBytes] so a test (or
+/// a caller juggling many tiles) can decode once and classify without
+/// repeating the protobuf parse. The result is box-independent (cacheable
+/// across composes); pass it through [projectTileFeatures] to place it on
+/// one compositor bitmap.
+ClassifiedTileFeatures decodeTileFeatures(VectorTile tile, TileFrame frame) {
   final buildingRings = <Float64List>[];
   final roadLinesByClass = <String, List<Float64List>>{};
   final waterPolygons = <Float64List>[];
@@ -255,8 +268,50 @@ List<List<List<double>>> _linesOf(VectorTileFeature feature) {
 Float64List _project(List<List<double>> points, TileFrame frame) {
   final out = Float64List(points.length * 2);
   for (var i = 0; i < points.length; i++) {
-    out[i * 2] = frame.pxX(points[i][0]);
-    out[i * 2 + 1] = frame.pxY(points[i][1]);
+    out[i * 2] = frame.mxFraction(points[i][0]);
+    out[i * 2 + 1] = frame.myFraction(points[i][1]);
+  }
+  return out;
+}
+
+/// Applies [box]'s linear mercator-fraction → bitmap-px transform to every
+/// point across every bucket of [features] — the second half of the
+/// decode/project split, so a decode-cache hit's mercator-fraction geometry
+/// still needs this cheap per-compose step to land on this compose's own
+/// bitmap.
+ClassifiedTileFeatures projectTileFeatures(
+  ClassifiedTileFeatures features,
+  MercatorBox box,
+) {
+  List<Float64List> projectAll(List<Float64List> parts) => [
+    for (final part in parts) _applyBoxProjection(part, box),
+  ];
+  Map<String, List<Float64List>> projectByClass(
+    Map<String, List<Float64List>> byClass,
+  ) => {
+    for (final entry in byClass.entries) entry.key: projectAll(entry.value),
+  };
+
+  return ClassifiedTileFeatures(
+    buildingRings: projectAll(features.buildingRings),
+    roadLinesByClass: projectByClass(features.roadLinesByClass),
+    waterPolygons: projectAll(features.waterPolygons),
+    waterwayLines: projectAll(features.waterwayLines),
+    groundPolygonsByClass: projectByClass(features.groundPolygonsByClass),
+    roadSurfacePolygonsByClass: projectByClass(
+      features.roadSurfacePolygonsByClass,
+    ),
+  );
+}
+
+Float64List _applyBoxProjection(
+  Float64List mercatorFractionPoints,
+  MercatorBox box,
+) {
+  final out = Float64List(mercatorFractionPoints.length);
+  for (var i = 0; i < mercatorFractionPoints.length; i += 2) {
+    out[i] = box.pxX(mercatorFractionPoints[i]);
+    out[i + 1] = box.pxY(mercatorFractionPoints[i + 1]);
   }
   return out;
 }

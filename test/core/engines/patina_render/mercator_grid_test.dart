@@ -99,49 +99,24 @@ void main() {
   });
 
   group('TileFrame', () {
-    test('projects a tile-local point into the frame box\'s bitmap px', () {
-      // Box == the exact bounds of tile (0,0) at zoom 1, so tile-local
-      // (localX, localY) maps to (localX/extent, localY/extent) * bitmapSize
-      // with no offset from the tile's own placement.
-      final box = MercatorBox(
-        mxMin: 0,
-        mxMax: 0.5,
-        myMin: 0,
-        myMax: 0.5,
-        bitmapSizePx: 100,
-      );
-      final frame = TileFrame(
-        tileX: 0,
-        tileY: 0,
-        tileZoom: 1,
-        extent: 10,
-        box: box,
-      );
-      expect(frame.pxX(5), closeTo(50, 1e-9));
-      expect(frame.pxY(5), closeTo(50, 1e-9));
-      expect(frame.pxX(0), closeTo(0, 1e-9));
-      expect(frame.pxX(10), closeTo(100, 1e-9));
+    test('projects a tile-local point into global mercator fraction', () {
+      // Tile (0,0) at zoom 1 spans mx/my [0, 0.5], so tile-local
+      // (localX, localY) maps to (localX/extent, localY/extent) * 0.5 with
+      // no offset from the tile's own placement — box-independent, unlike
+      // the old bitmap-px TileFrame.
+      final frame = TileFrame(tileX: 0, tileY: 0, tileZoom: 1, extent: 10);
+      expect(frame.mxFraction(5), closeTo(0.25, 1e-9));
+      expect(frame.myFraction(5), closeTo(0.25, 1e-9));
+      expect(frame.mxFraction(0), closeTo(0, 1e-9));
+      expect(frame.mxFraction(10), closeTo(0.5, 1e-9));
     });
 
-    test('a tile placed off the box origin offsets correctly', () {
-      // Tile (1,0) at zoom 1 spans mx [0.5, 1.0] — half the box away from
-      // tile (0,0), so its local origin lands at bitmap x=50, not 0.
-      final box = MercatorBox(
-        mxMin: 0,
-        mxMax: 1.0,
-        myMin: 0,
-        myMax: 0.5,
-        bitmapSizePx: 100,
-      );
-      final frame = TileFrame(
-        tileX: 1,
-        tileY: 0,
-        tileZoom: 1,
-        extent: 10,
-        box: box,
-      );
-      expect(frame.pxX(0), closeTo(50, 1e-9));
-      expect(frame.pxX(10), closeTo(100, 1e-9));
+    test('a tile placed off the grid origin offsets correctly', () {
+      // Tile (1,0) at zoom 1 spans mx [0.5, 1.0] — half the global plane
+      // away from tile (0,0), so its local origin lands at mx=0.5, not 0.
+      final frame = TileFrame(tileX: 1, tileY: 0, tileZoom: 1, extent: 10);
+      expect(frame.mxFraction(0), closeTo(0.5, 1e-9));
+      expect(frame.mxFraction(10), closeTo(1.0, 1e-9));
     });
   });
 

@@ -129,28 +129,28 @@ class MercatorBox {
   }
 }
 
-/// A projector from one MVT tile's local coordinates (0..extent) to bitmap
-/// px, closing over the tile's grid placement ([tileX]/[tileY]/[tileZoom]),
-/// its [extent], and the target [box] — so decoding a tile's geometry can
-/// project every vertex without re-deriving the tile's placement each call.
+/// A projector from one MVT tile's local coordinates (0..extent) to global
+/// Web Mercator fraction, closing over the tile's grid placement
+/// ([tileX]/[tileY]/[tileZoom]) and its [extent] — so decoding a tile's
+/// geometry can project every vertex without re-deriving the tile's
+/// placement each call. Deliberately box-independent: a decoded tile's
+/// mercator-fraction geometry doesn't depend on which compositor bitmap it
+/// ends up drawn into, which is what makes it cacheable across composes —
+/// see [MercatorBox.pxX]/[MercatorBox.pxY] for the later box-specific step.
 class TileFrame {
   TileFrame({
     required this.tileX,
     required this.tileY,
     required this.tileZoom,
     required this.extent,
-    required this.box,
   }) : _tilesPerSide = (1 << tileZoom).toDouble();
 
   final int tileX;
   final int tileY;
   final int tileZoom;
   final int extent;
-  final MercatorBox box;
   final double _tilesPerSide;
 
-  double pxX(double localX) =>
-      box.pxX((tileX + localX / extent) / _tilesPerSide);
-  double pxY(double localY) =>
-      box.pxY((tileY + localY / extent) / _tilesPerSide);
+  double mxFraction(double localX) => (tileX + localX / extent) / _tilesPerSide;
+  double myFraction(double localY) => (tileY + localY / extent) / _tilesPerSide;
 }

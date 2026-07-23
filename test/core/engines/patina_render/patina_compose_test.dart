@@ -69,12 +69,12 @@ Uint8List _buildingAndRoadTileBytes() => buildMvtBytes([
 
 void main() {
   group('composePatinaScene direct invocation', () {
-    test('decodes and classifies one tile into the scene', () {
+    test('decodes and projects a raw tile into the scene', () {
       final bytes = _buildingAndRoadTileBytes();
       final box = _wholeWorldBox();
 
       final input = PatinaComposeInput(
-        tiles: [PatinaComposeTile(bytes: bytes, tileX: 0, tileY: 0)],
+        tiles: [PatinaComposeTile.raw(tileX: 0, tileY: 0, bytes: bytes)],
         tileZoom: 0,
         cells: [_cellNearOrigin()],
         box: box,
@@ -82,30 +82,29 @@ void main() {
         settledZoom: 16,
       );
 
-      final scene = composePatinaScene(input);
+      final output = composePatinaScene(input);
+      final scene = output.scene;
 
-      // Independently classify the same bytes through the same frame the
-      // compose entry must build internally — pins "compose wires tile
-      // decode into the scene" without re-deriving the projection math
+      // Independently decode (mercator fraction) then project (bitmap px)
+      // the same bytes through the same two-step path compose must run
+      // internally — pins "compose wires tile decode+project into the
+      // scene" without re-deriving the projection math
       // tile_features_test.dart already owns.
-      final expectedFrame = TileFrame(
-        tileX: 0,
-        tileY: 0,
-        tileZoom: 0,
-        extent: kPatinaMvtExtent,
-        box: box,
-      );
-      final expected = classifyTile(
+      final expectedMercator = decodeTileFeatures(
         VectorTile.fromBytes(bytes: bytes),
-        expectedFrame,
+        TileFrame(tileX: 0, tileY: 0, tileZoom: 0, extent: kPatinaMvtExtent),
       );
+      final expectedProjected = projectTileFeatures(expectedMercator, box);
 
       expect(scene.features.buildingRings, hasLength(1));
-      expect(scene.features.buildingRings.first, expected.buildingRings.first);
+      expect(
+        scene.features.buildingRings.first,
+        expectedProjected.buildingRings.first,
+      );
       expect(scene.features.roadLinesByClass['motorway'], hasLength(1));
       expect(
         scene.features.roadLinesByClass['motorway']!.first,
-        expected.roadLinesByClass['motorway']!.first,
+        expectedProjected.roadLinesByClass['motorway']!.first,
       );
 
       expect(scene.cells, hasLength(1));
@@ -115,9 +114,16 @@ void main() {
         cell.paint.ground,
         const PatinaPalette().resolveCellPaint(120).ground,
       );
+
+      // The one raw tile must show up as freshly decoded this pass.
+      expect(output.decodedTiles.keys, [(tileX: 0, tileY: 0)]);
+      expect(
+        output.decodedTiles[(tileX: 0, tileY: 0)]!.buildingRings,
+        hasLength(1),
+      );
     });
 
-    test('merges classified features across multiple tiles', () {
+    test('merges classified features across multiple raw tiles', () {
       final tileA = buildMvtBytes([
         const MvtLayerSpec(
           name: 'building',
@@ -151,8 +157,8 @@ void main() {
 
       final input = PatinaComposeInput(
         tiles: [
-          PatinaComposeTile(bytes: tileA, tileX: 0, tileY: 0),
-          PatinaComposeTile(bytes: tileB, tileX: 1, tileY: 0),
+          PatinaComposeTile.raw(tileX: 0, tileY: 0, bytes: tileA),
+          PatinaComposeTile.raw(tileX: 1, tileY: 0, bytes: tileB),
         ],
         tileZoom: 1,
         cells: const [],
@@ -161,9 +167,10 @@ void main() {
         settledZoom: 16,
       );
 
-      final scene = composePatinaScene(input);
+      final output = composePatinaScene(input);
 
-      expect(scene.features.buildingRings, hasLength(2));
+      expect(output.scene.features.buildingRings, hasLength(2));
+      expect(output.decodedTiles.keys, hasLength(2));
     });
 
     test('no far cells overlapping the box yields an empty cell list', () {
@@ -176,10 +183,96 @@ void main() {
         settledZoom: 16,
       );
 
-      final scene = composePatinaScene(input);
+      final output = composePatinaScene(input);
 
-      expect(scene.cells, isEmpty);
-      expect(scene.features.buildingRings, isEmpty);
+      expect(output.scene.cells, isEmpty);
+      expect(output.scene.features.buildingRings, isEmpty);
+      expect(output.decodedTiles, isEmpty);
+    });
+  });
+
+  group('decode cache', () {
+    test('a pre-decoded tile is projected without being re-decoded', () {
+      final box = _wholeWorldBox();
+      final cachedFeatures = ClassifiedTileFeatures(
+        buildingRings: [
+          Float64List.fromList([0.1, 0.1, 0.2, 0.2]),
+        ],
+      );
+
+      final input = PatinaComposeInput(
+        tiles: [
+          PatinaComposeTile.decoded(
+            tileX: 5,
+            tileY: 7,
+            decoded: cachedFeatures,
+          ),
+        ],
+        tileZoom: 3,
+        cells: const [],
+        box: box,
+        palette: const PatinaPalette(),
+        settledZoom: 16,
+      );
+
+      final output = composePatinaScene(input);
+
+      expect(output.decodedTiles, isEmpty);
+      expect(output.scene.features.buildingRings, hasLength(1));
+      expect(
+        output.scene.features.buildingRings.single,
+        Float64List.fromList([
+          box.pxX(0.1),
+          box.pxY(0.1),
+          box.pxX(0.2),
+          box.pxY(0.2),
+        ]),
+      );
+    });
+
+    test('a mix of cached and raw tiles decodes only the raw one', () {
+      final box = _wholeWorldBox();
+      final cachedFeatures = ClassifiedTileFeatures(
+        buildingRings: [
+          Float64List.fromList([0.0, 0.0, 0.05, 0.05]),
+        ],
+      );
+      final rawBytes = buildMvtBytes([
+        const MvtLayerSpec(
+          name: 'building',
+          features: [
+            MvtFeatureSpec(
+              type: VectorTileGeomType.POLYGON,
+              points: [
+                [0, 0],
+                [10, 0],
+                [10, 10],
+              ],
+            ),
+          ],
+        ),
+      ]);
+
+      final input = PatinaComposeInput(
+        tiles: [
+          PatinaComposeTile.decoded(
+            tileX: 0,
+            tileY: 0,
+            decoded: cachedFeatures,
+          ),
+          PatinaComposeTile.raw(tileX: 1, tileY: 0, bytes: rawBytes),
+        ],
+        tileZoom: 1,
+        cells: const [],
+        box: box,
+        palette: const PatinaPalette(),
+        settledZoom: 16,
+      );
+
+      final output = composePatinaScene(input);
+
+      expect(output.decodedTiles.keys, [(tileX: 1, tileY: 0)]);
+      expect(output.scene.features.buildingRings, hasLength(2));
     });
   });
 
@@ -187,7 +280,7 @@ void main() {
     test('the whole input/output round-trips the isolate boundary', () async {
       final bytes = _buildingAndRoadTileBytes();
       final input = PatinaComposeInput(
-        tiles: [PatinaComposeTile(bytes: bytes, tileX: 0, tileY: 0)],
+        tiles: [PatinaComposeTile.raw(tileX: 0, tileY: 0, bytes: bytes)],
         tileZoom: 0,
         cells: [_cellNearOrigin()],
         box: _wholeWorldBox(),
@@ -195,11 +288,12 @@ void main() {
         settledZoom: 16,
       );
 
-      final scene = await Isolate.run(() => composePatinaScene(input));
+      final output = await Isolate.run(() => composePatinaScene(input));
 
-      expect(scene.cells, hasLength(1));
-      expect(scene.features.buildingRings, hasLength(1));
-      expect(scene.features.roadLinesByClass['motorway'], hasLength(1));
+      expect(output.scene.cells, hasLength(1));
+      expect(output.scene.features.buildingRings, hasLength(1));
+      expect(output.scene.features.roadLinesByClass['motorway'], hasLength(1));
+      expect(output.decodedTiles.keys, [(tileX: 0, tileY: 0)]);
     });
   });
 }

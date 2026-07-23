@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/patina_render/mercator_grid.dart';
 import 'package:geo_social/core/engines/patina_render/tile_features.dart';
@@ -5,25 +7,14 @@ import 'package:vector_tile/vector_tile.dart';
 
 import '../../../support/mvt_fixtures.dart';
 
-// Box == exactly tile (0,0) at zoom 1, so bitmap px = tile-local / extent *
-// bitmapSizePx exactly, on both axes — trivial to hand-verify.
-TileFrame _testFrame({int extent = 10, double bitmapSizePx = 100}) => TileFrame(
-  tileX: 0,
-  tileY: 0,
-  tileZoom: 1,
-  extent: extent,
-  box: MercatorBox(
-    mxMin: 0,
-    mxMax: 0.5,
-    myMin: 0,
-    myMax: 0.5,
-    bitmapSizePx: bitmapSizePx,
-  ),
-);
+// Tile (0,0) at zoom 1, so global mercator fraction = tile-local / extent *
+// 0.5 exactly, on both axes — trivial to hand-verify.
+TileFrame _testFrame({int extent = 10}) =>
+    TileFrame(tileX: 0, tileY: 0, tileZoom: 1, extent: extent);
 
 ClassifiedTileFeatures _classify(List<MvtLayerSpec> layers) {
   final bytes = buildMvtBytes(layers);
-  return classifyTileBytes(bytes, _testFrame());
+  return decodeTileFeaturesBytes(bytes, _testFrame());
 }
 
 void main() {
@@ -48,8 +39,10 @@ void main() {
       expect(features.buildingRings, hasLength(1));
       final ring = features.buildingRings.first;
       // The vector_tile package's decodePolygon reverses each ring after
-      // closing it — same vertices, reverse winding.
-      expect(ring, [20.0, 80.0, 80.0, 80.0, 80.0, 20.0, 20.0, 20.0]);
+      // closing it — same vertices, reverse winding. Values are global
+      // mercator fraction now (tile-local / extent * 0.5, see _testFrame),
+      // not bitmap px — decode no longer knows about a bitmap at all.
+      expect(ring, [0.1, 0.4, 0.4, 0.4, 0.4, 0.1, 0.1, 0.1]);
     });
 
     test('a non-polygon building feature is ignored', () {
@@ -324,7 +317,7 @@ void main() {
 
   group('ClassifiedTileFeatures.merge', () {
     test('merges buckets from multiple tiles', () {
-      final a = classifyTileBytes(
+      final a = decodeTileFeaturesBytes(
         buildMvtBytes([
           MvtLayerSpec(
             name: 'building',
@@ -342,7 +335,7 @@ void main() {
         ]),
         _testFrame(),
       );
-      final b = classifyTileBytes(
+      final b = decodeTileFeaturesBytes(
         buildMvtBytes([
           MvtLayerSpec(
             name: 'building',
@@ -372,6 +365,135 @@ void main() {
       expect(merged.waterwayLines, isEmpty);
       expect(merged.groundPolygonsByClass, isEmpty);
       expect(merged.roadSurfacePolygonsByClass, isEmpty);
+    });
+  });
+
+  group('projectTileFeatures', () {
+    // A box distinct from a bare fraction pass-through, so a bug that
+    // forgot to apply it (or applied it only to some buckets) shows up.
+    final box = MercatorBox(
+      mxMin: 0,
+      mxMax: 0.5,
+      myMin: 0,
+      myMax: 0.25,
+      bitmapSizePx: 1000,
+    );
+
+    test('applies the box transform to every bucket', () {
+      final mercatorFeatures = ClassifiedTileFeatures(
+        buildingRings: [
+          Float64List.fromList([0.1, 0.1, 0.2, 0.2]),
+        ],
+        roadLinesByClass: {
+          'motorway': [
+            Float64List.fromList([0.05, 0.05, 0.15, 0.1]),
+          ],
+        },
+        waterPolygons: [
+          Float64List.fromList([0.3, 0.2, 0.4, 0.25]),
+        ],
+        waterwayLines: [
+          Float64List.fromList([0.0, 0.0, 0.5, 0.25]),
+        ],
+        groundPolygonsByClass: {
+          'grass': [
+            Float64List.fromList([0.2, 0.05, 0.25, 0.1]),
+          ],
+        },
+        roadSurfacePolygonsByClass: {
+          'bridge': [
+            Float64List.fromList([0.4, 0.15, 0.45, 0.2]),
+          ],
+        },
+      );
+
+      final projected = projectTileFeatures(mercatorFeatures, box);
+
+      Float64List expectedFor(Float64List mercatorPoints) {
+        final out = Float64List(mercatorPoints.length);
+        for (var i = 0; i < mercatorPoints.length; i += 2) {
+          out[i] = box.pxX(mercatorPoints[i]);
+          out[i + 1] = box.pxY(mercatorPoints[i + 1]);
+        }
+        return out;
+      }
+
+      expect(
+        projected.buildingRings.single,
+        expectedFor(mercatorFeatures.buildingRings.single),
+      );
+      expect(
+        projected.roadLinesByClass['motorway']!.single,
+        expectedFor(mercatorFeatures.roadLinesByClass['motorway']!.single),
+      );
+      expect(
+        projected.waterPolygons.single,
+        expectedFor(mercatorFeatures.waterPolygons.single),
+      );
+      expect(
+        projected.waterwayLines.single,
+        expectedFor(mercatorFeatures.waterwayLines.single),
+      );
+      expect(
+        projected.groundPolygonsByClass['grass']!.single,
+        expectedFor(mercatorFeatures.groundPolygonsByClass['grass']!.single),
+      );
+      expect(
+        projected.roadSurfacePolygonsByClass['bridge']!.single,
+        expectedFor(
+          mercatorFeatures.roadSurfacePolygonsByClass['bridge']!.single,
+        ),
+      );
+    });
+
+    test('an all-empty features set projects to an all-empty features set', () {
+      final projected = projectTileFeatures(
+        const ClassifiedTileFeatures(),
+        box,
+      );
+      expect(projected.buildingRings, isEmpty);
+      expect(projected.roadLinesByClass, isEmpty);
+      expect(projected.waterPolygons, isEmpty);
+      expect(projected.waterwayLines, isEmpty);
+      expect(projected.groundPolygonsByClass, isEmpty);
+      expect(projected.roadSurfacePolygonsByClass, isEmpty);
+    });
+
+    test('a decoded tile\'s mercator fraction geometry projects onto a real '
+        'box exactly like the box\'s own pxX/pxY', () {
+      final mercator = _classify([
+        MvtLayerSpec(
+          name: 'building',
+          features: [
+            const MvtFeatureSpec(
+              type: VectorTileGeomType.POLYGON,
+              points: [
+                [2, 2],
+                [8, 2],
+                [8, 8],
+                [2, 8],
+              ],
+            ),
+          ],
+        ),
+      ]);
+      final realBox = MercatorBox.forLatLngBox(
+        minLat: 51.49,
+        maxLat: 51.51,
+        minLng: -0.13,
+        maxLng: -0.11,
+        bitmapSizePx: 2048,
+      );
+
+      final projected = projectTileFeatures(mercator, realBox);
+
+      final ring = mercator.buildingRings.single;
+      final expected = Float64List(ring.length);
+      for (var i = 0; i < ring.length; i += 2) {
+        expected[i] = realBox.pxX(ring[i]);
+        expected[i + 1] = realBox.pxY(ring[i + 1]);
+      }
+      expect(projected.buildingRings.single, expected);
     });
   });
 
