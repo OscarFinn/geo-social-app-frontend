@@ -46,11 +46,11 @@ import '../map_scene_provider.dart';
 import '../map_director_provider.dart';
 import '../map_focus_provider.dart';
 import '../map_sort_provider.dart';
+import '../patina_overlay_provider.dart';
 import '../top_cluster.dart';
 import './camera_control_glyphs.dart';
 import './cluster_panel.dart';
 import './filter_sheet.dart';
-import './patina_repaint_spike.dart';
 import './patina_spike.dart';
 import '../../profile/ui/drafts_screen.dart';
 import '../../profile/ui/edit_profile_screen.dart';
@@ -60,6 +60,9 @@ import '../../social/ui/user_search_screen.dart';
 import '../../social/ui/user_profile_screen.dart';
 import 'package:geo_social/core/auth/guest_gate_helper.dart';
 import 'package:geo_social/core/auth/ui/guest_gate.dart';
+
+const _kPatinaOverlaySourceId = 'patina-overlay-source';
+const _kPatinaOverlayLayerId = 'patina-overlay-layer';
 
 /// Margin between the pin-placement ring and the shorter screen edge, so the
 /// 50 m circle fills most of the view with a little breathing room.
@@ -238,7 +241,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   bool _styleLoaded = false;
   MapSceneRenderer? _renderer;
   PatinaSpike? _patinaSpike;
-  PatinaRepaintSpike? _patinaRepaintSpike;
 
   // ── Predict-and-pad culling ────────────────────────────────────────────────
   // Ring buffer of recent camera samples, trimmed to kVelocityWindowMs on
@@ -1033,8 +1035,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   Future<void> _onCameraIdle() async {
     if (_controller == null || !_styleLoaded) return;
     _patinaSpike?.onCameraIdle();
-    _patinaRepaintSpike?.onCameraIdle();
     final pos = _controller!.cameraPosition;
+    // Forwarded even while the overlay is disabled — the provider only
+    // remembers the pose then, so enabling composes without a fresh settle.
+    if (pos != null) {
+      ref.read(patinaOverlayProvider.notifier).onCameraIdle(pos);
+    }
     final zoom = pos?.zoom ?? kInitialZoom;
     final latDeg = pos?.target.latitude ?? kClusterBinReferenceLatDeg;
     _pitchNotifier.value = pos?.tilt ?? 0.0;
@@ -1063,6 +1069,61 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _lastWrittenPad = padded;
     ref.read(cameraStrictViewportProvider.notifier).update(bounds);
     ref.read(cameraViewportProvider.notifier).update(padded);
+  }
+
+  Future<void> _addPatinaOverlayLayer(
+    MapLibreMapController controller,
+    PatinaOverlayFrame frame,
+  ) async {
+    try {
+      final uploadWatch = Stopwatch()..start();
+      await controller.addImageSource(
+        _kPatinaOverlaySourceId,
+        frame.pngBytes,
+        frame.quad,
+      );
+      await controller.addRasterLayer(
+        _kPatinaOverlaySourceId,
+        _kPatinaOverlayLayerId,
+        const RasterLayerProperties(),
+        belowLayerId: kFarLayer,
+      );
+      uploadWatch.stop();
+      debugPrint('[PATINA] upload=${uploadWatch.elapsedMilliseconds}ms (add)');
+    } catch (e, st) {
+      debugPrint('[PATINA] add layer failed: $e\n$st');
+    }
+  }
+
+  Future<void> _updatePatinaOverlayLayer(
+    MapLibreMapController controller,
+    PatinaOverlayFrame frame,
+  ) async {
+    try {
+      final uploadWatch = Stopwatch()..start();
+      await controller.updateImageSource(
+        _kPatinaOverlaySourceId,
+        frame.pngBytes,
+        frame.quad,
+      );
+      uploadWatch.stop();
+      debugPrint(
+        '[PATINA] upload=${uploadWatch.elapsedMilliseconds}ms (update)',
+      );
+    } catch (e, st) {
+      debugPrint('[PATINA] update layer failed: $e\n$st');
+    }
+  }
+
+  Future<void> _removePatinaOverlayLayer(
+    MapLibreMapController controller,
+  ) async {
+    try {
+      await controller.removeLayer(_kPatinaOverlayLayerId);
+      await controller.removeSource(_kPatinaOverlaySourceId);
+    } catch (e, st) {
+      debugPrint('[PATINA] remove layer failed: $e\n$st');
+    }
   }
 
   /// Fires on every frame of a camera gesture, pushed from native with no
@@ -1616,6 +1677,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final createPost = ref.watch(createPostProvider);
     final active = createPost.active;
     final director = ref.watch(mapDirectorProvider);
+    final patinaOverlayEnabled = ref.watch(patinaOverlayEnabledProvider);
 
     ref.listen(sessionExpiredProvider, (_, expired) {
       if (expired && mounted) {
@@ -1823,6 +1885,21 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       );
     });
 
+    ref.listen(patinaOverlayProvider, (prev, frame) {
+      if (!_styleLoaded) return;
+      final controller = _controller;
+      if (controller == null) return;
+      if (frame == null) {
+        if (prev != null) _removePatinaOverlayLayer(controller);
+        return;
+      }
+      if (prev == null) {
+        _addPatinaOverlayLayer(controller, frame);
+      } else {
+        _updatePatinaOverlayLayer(controller, frame);
+      }
+    });
+
     return Scaffold(
       key: const Key('map-screen'),
       body: Stack(
@@ -1939,7 +2016,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               top: 44,
               right: 8,
               child: SafeArea(
-                child: (_patinaRepaintSpike?.enabled ?? false)
+                child: patinaOverlayEnabled
                     ? FilledButton(
                         style: FilledButton.styleFrom(
                           minimumSize: Size.zero,
@@ -1949,10 +2026,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                           ),
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
-                        onPressed: () async {
-                          await _patinaRepaintSpike?.disable();
-                          if (mounted) setState(() {});
-                        },
+                        onPressed: () => ref
+                            .read(patinaOverlayEnabledProvider.notifier)
+                            .set(false),
                         child: const Text('rep'),
                       )
                     : OutlinedButton(
@@ -1964,14 +2040,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                           ),
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
-                        onPressed: () async {
-                          final controller = _controller;
-                          if (controller == null) return;
-                          await (_patinaRepaintSpike ??= PatinaRepaintSpike(
-                            controller,
-                          )).enable();
-                          if (mounted) setState(() {});
-                        },
+                        onPressed: () => ref
+                            .read(patinaOverlayEnabledProvider.notifier)
+                            .set(true),
                         child: const Text('rep'),
                       ),
               ),
