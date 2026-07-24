@@ -28,6 +28,25 @@ final Map<String, int> kClassGeometryIds = {
   for (var i = 0; i < kBaseColorClasses.length; i++) kBaseColorClasses[i]: i,
 };
 
+/// [boundary]'s own mercator-fraction bounding box — the quantisation grid
+/// frame every container in one cell's [CellGeometry] shares, so the same
+/// shared vertex quantises identically across every stratum inside one
+/// cell (though not necessarily against a neighbouring cell's own bbox —
+/// see `docs/patina-vector-plan.md`'s Flagged decisions).
+CellBbox _boundaryBbox(List<GroundPoint> boundary) {
+  var minX = double.infinity;
+  var maxX = -double.infinity;
+  var minY = double.infinity;
+  var maxY = -double.infinity;
+  for (final p in boundary) {
+    if (p.mx < minX) minX = p.mx;
+    if (p.mx > maxX) maxX = p.mx;
+    if (p.my < minY) minY = p.my;
+    if (p.my > maxY) maxY = p.my;
+  }
+  return (minX: minX, minY: minY, maxX: maxX, maxY: maxY);
+}
+
 int _classId(String className) {
   final id = kClassGeometryIds[className];
   if (id == null) {
@@ -82,14 +101,17 @@ class CellGeometry {
 
 /// Clips every tile in [tiles] to its own exact [tileZoom] bounds (dropping
 /// MVT buffer duplicates), then to [cellBoundary]'s hex, packing survivors
-/// per stratum and concatenating across [tiles] in order. Pure and
-/// synchronous over plain inputs so a caller can hand it straight to
-/// `Isolate.run`.
+/// per stratum and concatenating across [tiles] in order. Every container
+/// quantises against [cellBoundary]'s own bounding box, computed once and
+/// shared by all four (see [_boundaryBbox]). Pure and synchronous over
+/// plain inputs so a caller can hand it straight to `Isolate.run`.
 CellGeometry buildCellGeometry({
   required List<GroundPoint> cellBoundary,
   required int tileZoom,
   required List<CellDataTile> tiles,
 }) {
+  final cellBbox = _boundaryBbox(cellBoundary);
+
   final groundPolygons = <PackedPolygonFeatureInput>[];
   final buildingPolygons = <PackedPolygonFeatureInput>[];
   final roadLines = <PackedLineInput>[];
@@ -149,10 +171,10 @@ CellGeometry buildCellGeometry({
   }
 
   return CellGeometry(
-    ground: PackedPolygons.fromFeatures(groundPolygons),
-    buildings: PackedPolygons.fromFeatures(buildingPolygons),
-    roads: PackedLines.fromLines(roadLines),
-    waterways: PackedLines.fromLines(waterwayLines),
+    ground: PackedPolygons.fromFeatures(groundPolygons, bbox: cellBbox),
+    buildings: PackedPolygons.fromFeatures(buildingPolygons, bbox: cellBbox),
+    roads: PackedLines.fromLines(roadLines, bbox: cellBbox),
+    waterways: PackedLines.fromLines(waterwayLines, bbox: cellBbox),
   );
 }
 

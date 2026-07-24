@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:geo_social/core/engines/patina_render/cell_bounds.dart';
 import 'package:geo_social/core/engines/patina_render/cell_geometry_builder.dart';
+import 'package:geo_social/core/engines/patina_render/packed_cell_geometry.dart';
 import 'package:geo_social/core/engines/patina_render/patina_transform.dart'
     show kBaseColorClasses;
 import 'package:geo_social/core/engines/patina_render/tile_features.dart';
@@ -33,6 +34,26 @@ const _cellBoundary = [
 Float64List _ring(List<(double, double)> points) => Float64List.fromList([
   for (final p in points) ...[p.$1, p.$2],
 ]);
+
+/// Half a grid step, widened by a tiny relative margin: quantising then
+/// dequantising a coordinate that lands exactly on a rounding tie carries
+/// its own double-precision rounding error on top of the exact half-step
+/// bound (a few parts in 1e16 of [scale] — nowhere near the step itself).
+double _halfStepTolerance(double scale) => scale / 2 * (1 + 1e-6);
+
+/// Asserts [packed]'s decoded coords equal [expected] within half a grid
+/// step on each axis — the bound quantisation guarantees, computed from
+/// [packed]'s own stored scale rather than a fixed epsilon.
+void _expectCoordsClose(PackedPolygons packed, List<double> expected) {
+  final decoded = packed.decodeCoords();
+  expect(decoded.length, expected.length);
+  final toleranceX = _halfStepTolerance(packed.scaleX);
+  final toleranceY = _halfStepTolerance(packed.scaleY);
+  for (var i = 0; i < expected.length; i += 2) {
+    expect(decoded[i], closeTo(expected[i], toleranceX));
+    expect(decoded[i + 1], closeTo(expected[i + 1], toleranceY));
+  }
+}
 
 Float64List _fullyInside = _ring([
   (0.35, 0.15),
@@ -93,7 +114,7 @@ void main() {
       );
 
       expect(geometry.ground.classIds, [kClassGeometryIds['grass']]);
-      expect(geometry.ground.coords, [
+      _expectCoordsClose(geometry.ground, [
         0.35,
         0.15,
         0.45,
@@ -147,7 +168,7 @@ void main() {
 
       expect(geometry.ground.classIds, [kClassGeometryIds['cemetery']]);
       // Clipped to the cell's x=0.3 edge: half of the original square.
-      expect(geometry.ground.coords, [
+      _expectCoordsClose(geometry.ground, [
         0.3,
         0.15,
         0.35,
@@ -251,8 +272,10 @@ void main() {
           kClassGeometryIds['grass'],
           kClassGeometryIds['wood'],
         ]);
-        expect(geometry.ground.ringStarts, [0, 8]);
-        expect(geometry.ground.coords, [
+        // Ring starts are vertex indices (see PackedPolygons.coordAt): the
+        // first ring's 4 vertices put the second ring's start at 4.
+        expect(geometry.ground.ringStarts, [0, 4]);
+        _expectCoordsClose(geometry.ground, [
           0.35, 0.15, 0.45, 0.15, 0.45, 0.25, 0.35, 0.25, //
           0.55, 0.15, 0.59, 0.15, 0.59, 0.25, 0.55, 0.25,
         ]);
@@ -302,7 +325,71 @@ void main() {
       );
 
       expect(geometry.isEmpty, isTrue);
-      expect(geometry.byteSizeBytes, 0);
+      // Every container still carries its own 32-byte quantisation header
+      // even with no geometry: 4 containers * 32 bytes.
+      expect(geometry.byteSizeBytes, 128);
+    });
+
+    test('every container quantises against the same bbox, derived once '
+        'from the cell boundary', () {
+      final geometry = buildCellGeometry(
+        cellBoundary: _cellBoundary,
+        tileZoom: _tileAZoom,
+        tiles: [
+          (
+            tileX: _tileAX,
+            tileY: _tileAY,
+            features: ClassifiedTileFeatures(
+              groundPolygonsByClass: {
+                'grass': [_fullyInside],
+              },
+              buildingRings: [_fullyInside],
+              roadLinesByClass: {
+                'motorway': [
+                  _ring([(0.32, 0.2), (0.45, 0.2)]),
+                ],
+              },
+              waterwayLines: [
+                _ring([(0.32, 0.3), (0.45, 0.3)]),
+              ],
+            ),
+          ),
+        ],
+      );
+
+      // _cellBoundary spans x in [0.3, 0.6], y in [0.1, 0.4].
+      expect(geometry.ground.originX, 0.3);
+      expect(geometry.ground.originY, 0.1);
+      expect(geometry.ground.scaleX, closeTo(0.3 / 65535, 1e-12));
+      expect(geometry.ground.scaleY, closeTo(0.3 / 65535, 1e-12));
+
+      void expectSameGrid(
+        ({double originX, double originY, double scaleX, double scaleY}) other,
+      ) {
+        expect(other.originX, geometry.ground.originX);
+        expect(other.originY, geometry.ground.originY);
+        expect(other.scaleX, geometry.ground.scaleX);
+        expect(other.scaleY, geometry.ground.scaleY);
+      }
+
+      expectSameGrid((
+        originX: geometry.buildings.originX,
+        originY: geometry.buildings.originY,
+        scaleX: geometry.buildings.scaleX,
+        scaleY: geometry.buildings.scaleY,
+      ));
+      expectSameGrid((
+        originX: geometry.roads.originX,
+        originY: geometry.roads.originY,
+        scaleX: geometry.roads.scaleX,
+        scaleY: geometry.roads.scaleY,
+      ));
+      expectSameGrid((
+        originX: geometry.waterways.originX,
+        originY: geometry.waterways.originY,
+        scaleX: geometry.waterways.scaleX,
+        scaleY: geometry.waterways.scaleY,
+      ));
     });
   });
 
