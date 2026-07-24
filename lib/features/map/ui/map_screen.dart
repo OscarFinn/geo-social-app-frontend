@@ -47,12 +47,15 @@ import '../map_director_provider.dart';
 import '../map_focus_provider.dart';
 import '../map_sort_provider.dart';
 import '../patina_overlay_provider.dart';
+import '../patina_pipeline_provider.dart';
 import '../patina_style_palette.dart';
+import '../patina_vector_overlay_provider.dart';
 import '../top_cluster.dart';
 import './camera_control_glyphs.dart';
 import './cluster_panel.dart';
 import './filter_sheet.dart';
 import './patina_overlay_binding.dart';
+import './patina_vector_binding.dart';
 import '../../profile/ui/drafts_screen.dart';
 import '../../profile/ui/edit_profile_screen.dart';
 import '../../social/ui/friends_screen.dart';
@@ -234,11 +237,13 @@ class MapScreen extends ConsumerStatefulWidget {
   ConsumerState<MapScreen> createState() => _MapScreenState();
 }
 
-class _MapScreenState extends ConsumerState<MapScreen> {
+class _MapScreenState extends ConsumerState<MapScreen>
+    with WidgetsBindingObserver {
   MapLibreMapController? _controller;
   bool _styleLoaded = false;
   MapSceneRenderer? _renderer;
   PatinaOverlayBinding? _patinaBinding;
+  PatinaVectorBinding? _patinaVectorBinding;
 
   // ── Predict-and-pad culling ────────────────────────────────────────────────
   // Ring buffer of recent camera samples, trimmed to kVelocityWindowMs on
@@ -304,10 +309,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   void initState() {
     super.initState();
     _sheetController.addListener(_onSheetSizeChanged);
+    WidgetsBinding.instance.addObserver(this);
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _sheetController.dispose();
     _pitchNotifier.dispose();
     _distNotifier.dispose();
@@ -316,6 +323,16 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _invalidDrop.dispose();
     _invalidDropTimer?.cancel();
     super.dispose();
+  }
+
+  /// Shrinks the vector patina pipeline's geometry cache under system memory
+  /// pressure — a no-op while a different pipeline is selected, since only
+  /// the vector pipeline holds a client-side geometry cache to shrink.
+  @override
+  void didHaveMemoryPressure() {
+    if (ref.read(patinaPipelineProvider) == PatinaPipeline.vector) {
+      ref.read(patinaVectorOverlayProvider.notifier).onMemoryPressure();
+    }
   }
 
   /// Defers [write] to end-of-frame unless the scheduler is already idle. The
@@ -496,6 +513,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _renderer = MapSceneRenderer(_ControllerGeoJsonSink(controller));
     _patinaBinding = PatinaOverlayBinding(
       readNotifier: () => ref.read(patinaOverlayProvider.notifier),
+    );
+    _patinaVectorBinding = PatinaVectorBinding(
+      readPublished: () => ref.read(patinaVectorOverlayProvider),
     );
     controller.onFeatureTapped.add(_onFeatureTapped);
     widget.onMapReadyForTest?.call(controller);
@@ -975,6 +995,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       );
 
       await _patinaBinding?.onStyleLoaded(c);
+      if (ref.read(patinaPipelineProvider) == PatinaPipeline.vector) {
+        await _patinaVectorBinding?.onStyleLoaded(c);
+      }
 
       if (mounted) {
         setState(() => _styleLoaded = true);
@@ -1055,6 +1078,23 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       );
       if (!mounted) return;
       _patinaBinding!.forwardSettle(pos, pairs, devicePixelRatio);
+      if (ref.read(patinaPipelineProvider) == PatinaPipeline.vector) {
+        final fix = ref.read(locationProvider).value;
+        // Bands anchor to the user's location; until a real fix arrives they
+        // anchor to the camera target instead, so acquisition can still
+        // start around wherever the camera is looking.
+        final userLocation = fix != null
+            ? (lat: fix.latitude, lng: fix.longitude)
+            : (lat: pos.target.latitude, lng: pos.target.longitude);
+        ref
+            .read(patinaVectorOverlayProvider.notifier)
+            .onCameraIdle(
+              pos,
+              pairs,
+              userLocation: userLocation,
+              devicePixelRatio: devicePixelRatio,
+            );
+      }
     }
 
     final bounds = (
@@ -1829,6 +1869,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     });
 
     ref.listen(patinaOverlayProvider, (previous, next) {
+      if (ref.read(patinaPipelineProvider) != PatinaPipeline.bitmap) return;
       if (!_styleLoaded) return;
       final controller = _controller;
       if (controller == null) return;
@@ -1838,6 +1879,23 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         next,
       );
     });
+
+    // Gated on the outer registration, not just the callback body: watching
+    // patinaVectorOverlayProvider at all builds PatinaVectorOverlayNotifier,
+    // which unconditionally fetches the live style palette — a real network
+    // call the bitmap pipeline must never trigger.
+    if (ref.read(patinaPipelineProvider) == PatinaPipeline.vector) {
+      ref.listen(patinaVectorOverlayProvider, (previous, next) {
+        if (!_styleLoaded) return;
+        final controller = _controller;
+        if (controller == null) return;
+        _patinaVectorBinding?.onPublishedFramesChanged(
+          controller,
+          previous ?? const {},
+          next,
+        );
+      });
+    }
 
     return Scaffold(
       key: const Key('map-screen'),

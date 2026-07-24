@@ -65,6 +65,11 @@ dev_dependencies:
     sdk: flutter
   integration_test:
     sdk: flutter
+  # Fakes MapLibrePlatform for real-controller host-screen tests (see
+  # test/support/fake_maplibre_platform.dart) — maplibre_gl's own transitive
+  # dependency, pinned explicitly so the plugin interface types are
+  # importable from test code.
+  maplibre_gl_platform_interface: ^0.26.1
   flutter_lints: ^6.0.0
   build_runner: ^2.15.0
   freezed: ^3.2.5
