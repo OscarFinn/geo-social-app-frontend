@@ -137,6 +137,66 @@ void main() {
       expect(cache.get('drop-1', tileVersion: 1), isNull);
     });
 
+    test('resize down evicts LRU entries until back under the new budget', () {
+      final cache = CellGeometryCache(budgetBytes: 1000);
+      cache.put('a', _geometry(3), tileVersion: 1); // 152 bytes
+      cache.put('b', _geometry(3), tileVersion: 1); // 152 bytes
+      cache.get('a', tileVersion: 1); // touches a, b stays untouched
+      cache.put('c', _geometry(3), tileVersion: 1); // 152 bytes, total 456
+
+      cache.resize(304); // fits exactly two — b is the least recently used
+
+      expect(cache.budgetBytes, 304);
+      expect(cache.totalBytes, 304);
+      expect(cache.get('b', tileVersion: 1), isNull);
+      expect(cache.get('a', tileVersion: 1), isNotNull);
+      expect(cache.get('c', tileVersion: 1), isNotNull);
+    });
+
+    test('resize up never evicts', () {
+      final cache = CellGeometryCache(budgetBytes: 200);
+      cache.put('a', _geometry(3), tileVersion: 1); // 152 bytes
+
+      cache.resize(10000);
+
+      expect(cache.budgetBytes, 10000);
+      expect(cache.totalBytes, 152);
+      expect(cache.get('a', tileVersion: 1), isNotNull);
+    });
+
+    test('resize to exactly totalBytes does not evict', () {
+      final cache = CellGeometryCache(budgetBytes: 1000);
+      cache.put('a', _geometry(3), tileVersion: 1); // 152 bytes
+
+      cache.resize(152);
+
+      expect(cache.totalBytes, 152);
+      expect(cache.length, 1);
+    });
+
+    test('resize down to 0 evicts everything', () {
+      final cache = CellGeometryCache(budgetBytes: 1000);
+      cache.put('a', _geometry(3), tileVersion: 1);
+      cache.put('b', _geometry(3), tileVersion: 1);
+
+      cache.resize(0);
+
+      expect(cache.totalBytes, 0);
+      expect(cache.length, 0);
+    });
+
+    test('a subsequent put respects the resized budget', () {
+      final cache = CellGeometryCache(budgetBytes: 1000);
+      cache.put('a', _geometry(3), tileVersion: 1);
+      cache.resize(152);
+
+      cache.put('b', _geometry(3), tileVersion: 1); // forces a's eviction
+
+      expect(cache.get('a', tileVersion: 1), isNull);
+      expect(cache.get('b', tileVersion: 1), isNotNull);
+      expect(cache.totalBytes, 152);
+    });
+
     test('totalBytes and length track through a mixed sequence', () {
       final cache = CellGeometryCache(budgetBytes: 1000);
       expect(cache.totalBytes, 0);

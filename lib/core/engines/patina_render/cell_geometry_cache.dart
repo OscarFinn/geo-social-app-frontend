@@ -30,10 +30,14 @@ class _CellGeometryCacheEntry {
 /// predicate, not by recency.
 class CellGeometryCache {
   CellGeometryCache({
-    this.budgetBytes = kDefaultPatinaCellGeometryCacheBudgetBytes,
-  });
+    int budgetBytes = kDefaultPatinaCellGeometryCacheBudgetBytes,
+  }) : _budgetBytes = budgetBytes; // ignore: prefer_initializing_formals
 
-  final int budgetBytes;
+  int _budgetBytes;
+
+  /// The live budget — [resize] is the only way to change it after
+  /// construction.
+  int get budgetBytes => _budgetBytes;
 
   final Map<String, _CellGeometryCacheEntry> _entries = {};
 
@@ -81,6 +85,16 @@ class CellGeometryCache {
     _totalBytes += bytes;
 
     while (_totalBytes > budgetBytes) {
+      _remove(_entries.keys.first);
+    }
+  }
+
+  /// Changes the live budget to [newBudgetBytes], evicting LRU entries
+  /// immediately if it shrinks below [totalBytes] — `totalBytes <=
+  /// budgetBytes` holds again as soon as this returns, same as after [put].
+  void resize(int newBudgetBytes) {
+    _budgetBytes = newBudgetBytes;
+    while (_totalBytes > _budgetBytes) {
       _remove(_entries.keys.first);
     }
   }
