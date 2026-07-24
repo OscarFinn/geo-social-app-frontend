@@ -646,10 +646,12 @@ void main() {
       // default 2500m band cap of userLocation (0,0).
       final band = _simpleCell('band', lat: 0, lng: 0.01, size: 0.001);
       final fetcher = _ImmediateFetcher();
-      // One empty-geometry cell costs exactly 128 bytes (4 containers x
-      // the 32-byte quantisation header); 150 puts the high-water mark
-      // (0.85 x 150 = 127.5) just under that.
-      final cache = CellGeometryCache(budgetBytes: 150);
+      // An empty-geometry cell still carries its own ground undercoat (the
+      // cell boundary ring, 4 vertices here): 156 bytes total — 96 for the
+      // three empty containers (32-byte header each) plus 60 for ground
+      // (32-byte header + 16 bytes coords + 4+4+4 offset-table entries).
+      // 180 puts the high-water mark (0.85 x 180 = 153) just under that.
+      final cache = CellGeometryCache(budgetBytes: 180);
       final container = _setup(
         points: FakeMapNotifier(initialFar: [visible, band]),
         fetcher: fetcher,
@@ -673,7 +675,7 @@ void main() {
         reason: 'the band shard must stay halted at the high-water mark',
       );
 
-      // totalBytes (128) ~/ 2 = 64, floored to the 8MB default minimum —
+      // totalBytes (156) ~/ 2 = 78, floored to the 8MB default minimum —
       // comfortably clears the high-water mark again.
       notifier.onMemoryPressure();
       await notifier.whenIdle();
@@ -705,10 +707,10 @@ void main() {
       userLocation: (lat: 0, lng: 0),
     );
     await notifier.whenIdle();
-    expect(cache.totalBytes, 256); // two empty cells, 128 bytes each
+    expect(cache.totalBytes, 312); // two empty cells, 156 bytes each
     expect(cache.length, 2);
 
-    // totalBytes (256) ~/ 2 = 128, floored up to minBudgetBytes (200) —
+    // totalBytes (312) ~/ 2 = 156, floored up to minBudgetBytes (200) —
     // shrinks the budget below the current total, forcing real eviction.
     notifier.onMemoryPressure();
 

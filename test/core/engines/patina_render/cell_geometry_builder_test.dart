@@ -31,6 +31,12 @@ const _cellBoundary = [
   (mx: 0.3, my: 0.4),
 ];
 
+/// [_cellBoundary] as the flat coordinate list every `buildCellGeometry`
+/// ground container's undercoat ring (feature 0) now starts with.
+final List<double> _cellBoundaryFlat = [
+  for (final p in _cellBoundary) ...[p.mx, p.my],
+];
+
 Float64List _ring(List<(double, double)> points) => Float64List.fromList([
   for (final p in points) ...[p.$1, p.$2],
 ]);
@@ -113,8 +119,12 @@ void main() {
         ],
       );
 
-      expect(geometry.ground.classIds, [kClassGeometryIds['grass']]);
+      expect(geometry.ground.classIds, [
+        kClassGeometryIds['background'],
+        kClassGeometryIds['grass'],
+      ]);
       _expectCoordsClose(geometry.ground, [
+        ..._cellBoundaryFlat,
         0.35,
         0.15,
         0.45,
@@ -129,7 +139,8 @@ void main() {
       expect(geometry.waterways.isEmpty, isTrue);
     });
 
-    test('a polygon fully outside the cell is dropped', () {
+    test('a polygon fully outside the cell is dropped, leaving only the '
+        'ground undercoat', () {
       final geometry = buildCellGeometry(
         cellBoundary: _cellBoundary,
         tileZoom: _tileAZoom,
@@ -146,7 +157,11 @@ void main() {
         ],
       );
 
-      expect(geometry.isEmpty, isTrue);
+      expect(geometry.ground.classIds, [kClassGeometryIds['background']]);
+      _expectCoordsClose(geometry.ground, _cellBoundaryFlat);
+      expect(geometry.buildings.isEmpty, isTrue);
+      expect(geometry.roads.isEmpty, isTrue);
+      expect(geometry.waterways.isEmpty, isTrue);
     });
 
     test('a polygon straddling the cell edge is clipped to it', () {
@@ -166,9 +181,13 @@ void main() {
         ],
       );
 
-      expect(geometry.ground.classIds, [kClassGeometryIds['cemetery']]);
+      expect(geometry.ground.classIds, [
+        kClassGeometryIds['background'],
+        kClassGeometryIds['cemetery'],
+      ]);
       // Clipped to the cell's x=0.3 edge: half of the original square.
       _expectCoordsClose(geometry.ground, [
+        ..._cellBoundaryFlat,
         0.3,
         0.15,
         0.35,
@@ -180,7 +199,8 @@ void main() {
       ]);
     });
 
-    test('a feature in the tile buffer zone is excluded', () {
+    test('a feature in the tile buffer zone is excluded, leaving only the '
+        'ground undercoat', () {
       final geometry = buildCellGeometry(
         cellBoundary: _cellBoundary,
         tileZoom: _tileAZoom,
@@ -193,7 +213,11 @@ void main() {
         ],
       );
 
-      expect(geometry.isEmpty, isTrue);
+      expect(geometry.ground.classIds, [kClassGeometryIds['background']]);
+      _expectCoordsClose(geometry.ground, _cellBoundaryFlat);
+      expect(geometry.buildings.isEmpty, isTrue);
+      expect(geometry.roads.isEmpty, isTrue);
+      expect(geometry.waterways.isEmpty, isTrue);
     });
 
     test('water and road-surface polygons land in ground, waterway lines in '
@@ -225,9 +249,11 @@ void main() {
       );
 
       expect(geometry.ground.classIds.toSet(), {
+        kClassGeometryIds['background'],
         kClassGeometryIds['water'],
         kClassGeometryIds['bridge'],
       });
+      expect(geometry.ground.classIds.first, kClassGeometryIds['background']);
       expect(geometry.buildings.classIds, [kClassGeometryIds['building']]);
       expect(geometry.roads.classIds, [kClassGeometryIds['motorway']]);
       expect(geometry.waterways.classIds, [kClassGeometryIds['river']]);
@@ -269,13 +295,16 @@ void main() {
         );
 
         expect(geometry.ground.classIds, [
+          kClassGeometryIds['background'],
           kClassGeometryIds['grass'],
           kClassGeometryIds['wood'],
         ]);
         // Ring starts are vertex indices (see PackedPolygons.coordAt): the
-        // first ring's 4 vertices put the second ring's start at 4.
-        expect(geometry.ground.ringStarts, [0, 4]);
+        // undercoat's 4 vertices put the first tile's ring at 4, and its
+        // own 4 vertices put the second tile's ring at 8.
+        expect(geometry.ground.ringStarts, [0, 4, 8]);
         _expectCoordsClose(geometry.ground, [
+          ..._cellBoundaryFlat,
           0.35, 0.15, 0.45, 0.15, 0.45, 0.25, 0.35, 0.25, //
           0.55, 0.15, 0.59, 0.15, 0.59, 0.25, 0.55, 0.25,
         ]);
@@ -317,17 +346,28 @@ void main() {
       );
     });
 
-    test('empty inputs give isEmpty', () {
+    test('a cell with no tile geometry still emits the ground undercoat as '
+        'feature 0, exactly the cell boundary ring, at the background class '
+        'id', () {
       final geometry = buildCellGeometry(
         cellBoundary: _cellBoundary,
         tileZoom: _tileAZoom,
         tiles: const [],
       );
 
-      expect(geometry.isEmpty, isTrue);
-      // Every container still carries its own 32-byte quantisation header
-      // even with no geometry: 4 containers * 32 bytes.
-      expect(geometry.byteSizeBytes, 128);
+      expect(geometry.isEmpty, isFalse);
+      expect(geometry.ground.classIds, [kClassGeometryIds['background']]);
+      expect(geometry.ground.featureRingStarts, [0]);
+      expect(geometry.ground.ringStarts, [0]);
+      _expectCoordsClose(geometry.ground, _cellBoundaryFlat);
+      expect(geometry.buildings.isEmpty, isTrue);
+      expect(geometry.roads.isEmpty, isTrue);
+      expect(geometry.waterways.isEmpty, isTrue);
+      // ground: 32-byte header + 4 vertices * 4 bytes (16) + ringStarts
+      // (4) + featureRingStarts (4) + classIds (4) = 60; the other three
+      // containers stay at their bare 32-byte header each.
+      expect(geometry.ground.byteSizeBytes, 60);
+      expect(geometry.byteSizeBytes, 60 + 32 + 32 + 32);
     });
 
     test('every container quantises against the same bbox, derived once '

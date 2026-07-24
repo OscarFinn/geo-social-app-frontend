@@ -294,11 +294,14 @@ void main() {
       );
 
       final result = assembleShardGeoJson([('cell-a', geometry)]);
+      // Ground feature 0 is the builder's own background undercoat (the
+      // cell boundary, not knownRing) — the grass feature under test is
+      // feature 1.
+      final grassFeature = _features(result.groundFill).firstWhere(
+        (f) => (f['properties'] as Map)['class'] == kClassGeometryIds['grass'],
+      );
       final ring =
-          ((_features(result.groundFill).single['geometry']
-                          as Map)['coordinates']
-                      as List)
-                  .first
+          ((grassFeature['geometry'] as Map)['coordinates'] as List).first
               as List;
 
       expect(ring.length, knownRing.length + 1);

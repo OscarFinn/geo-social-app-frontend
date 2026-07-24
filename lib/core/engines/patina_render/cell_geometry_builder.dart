@@ -112,7 +112,14 @@ CellGeometry buildCellGeometry({
 }) {
   final cellBbox = _boundaryBbox(cellBoundary);
 
-  final groundPolygons = <PackedPolygonFeatureInput>[];
+  // The cell's own opaque undercoat: [cellBoundary] itself as a ground
+  // feature at the background class, first in the container so every
+  // sibling ground feature draws over it — coverage, not translucency,
+  // over bare basemap (`docs/patina-vector-plan.md`'s Contract), mirroring
+  // the bitmap compositor's flat-fill-first layering (`patina_paint.dart`).
+  final groundPolygons = <PackedPolygonFeatureInput>[
+    (classId: _classId('background'), rings: [cellBoundary]),
+  ];
   final buildingPolygons = <PackedPolygonFeatureInput>[];
   final roadLines = <PackedLineInput>[];
   final waterwayLines = <PackedLineInput>[];
