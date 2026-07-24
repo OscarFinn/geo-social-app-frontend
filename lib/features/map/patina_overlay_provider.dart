@@ -99,9 +99,9 @@ class PatinaTileFrame {
 const int kDefaultPatinaComposeZoomOffset = 1;
 
 /// Compose grid zoom clamps — see [patinaComposeZoomForCameraZoom]. The
-/// floor also bounds MVT fetch fan-in: a compose tile at [
-/// kDefaultPatinaTileZoom] or finer sits inside one data tile, and the floor
-/// caps how many data tiles a coarser compose can span.
+/// floor also bounds MVT fetch fan-in: a compose tile at
+/// [kDefaultPatinaTileZoom] or finer sits inside one data tile, and the
+/// floor caps how many data tiles a coarser compose can span.
 const int kDefaultPatinaMinComposeZoom = 13;
 const int kDefaultPatinaMaxComposeZoom = 18;
 
@@ -831,12 +831,6 @@ class PatinaOverlayNotifier extends Notifier<Map<String, PatinaTileFrame>> {
     }
   }
 
-  /// The MVT fetch zoom for a compose at grid zoom [zc]: one level finer —
-  /// enough that a coarser compose still only spans the 2x2 children one
-  /// quadtree step down — capped at [tileZoom], the finest the tileset
-  /// actually offers. Fan-in per compose is at most 4 data tiles at any
-  /// [zc], since [minComposeZoom] no longer bounds it (see
-  /// [kDefaultPatinaMinComposeZoom]'s own doc).
   /// The data tile(s) (at the fixed [tileZoom]) covering compose tile
   /// `(zc, x, y)` — a compose tile at or finer than [tileZoom] sits inside
   /// exactly one data tile (its ancestor); one coarser spans every data
