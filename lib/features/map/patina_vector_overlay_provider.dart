@@ -12,6 +12,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:isolate';
 import 'dart:ui' as ui;
 
@@ -131,11 +132,17 @@ typedef _ShardBuildResult = ({
   List<ShardMember> members,
   Map<String, CellGeometry> built,
   ShardGeoJson geojson,
+  int geojsonBytes,
 });
 
 /// Builds whatever geometry is missing from [inputs] and assembles the
 /// whole shard's [ShardGeoJson] in one pass — the pure, synchronous unit
 /// [PatinaVectorOverlayNotifier] hands to `Isolate.run` unchanged.
+/// [_ShardBuildResult.geojsonBytes] (the four collections' `jsonEncode`d
+/// UTF-8 size) exists purely for the `[PATINA-VEC]` span print — the real
+/// publish path hands the plugin the `Map` form directly (see
+/// `ui/patina_vector_binding.dart`) and never encodes it — so this cost is
+/// paid off the UI isolate alongside the geometry build it's reporting on.
 _ShardBuildResult _buildShardGeometry(
   List<_ShardBuildCellInput> inputs,
   int tileZoom,
@@ -153,10 +160,17 @@ _ShardBuildResult _buildShardGeometry(
     if (input.cached == null) built[input.cellId] = geometry;
     members.add((input.cellId, geometry));
   }
+  final geojson = assembleShardGeoJson(members);
+  final geojsonBytes =
+      utf8.encode(jsonEncode(geojson.groundFill)).length +
+      utf8.encode(jsonEncode(geojson.buildingFill)).length +
+      utf8.encode(jsonEncode(geojson.roadLines)).length +
+      utf8.encode(jsonEncode(geojson.waterwayLines)).length;
   return (
     members: members,
     built: built,
-    geojson: assembleShardGeoJson(members),
+    geojson: geojson,
+    geojsonBytes: geojsonBytes,
   );
 }
 
@@ -406,8 +420,14 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
   /// strengths and republishes with the same geojson identity and a bumped
   /// `paintVersion`. A shard not currently published (already removed, or
   /// this notifier never tracked it) is skipped — no geometry work either
-  /// way.
+  /// way. Prints one `[PATINA-VEC] recolour` span over the whole batch
+  /// (colour resolution is cheap per shard; timing each individually would
+  /// mostly report noise) — `shards=` counts only the ones actually
+  /// recoloured, not [shardIds]' own possibly-stale size, and the line is
+  /// skipped entirely when nothing was.
   void _recolourShards(Set<int> shardIds) {
+    final colourWatch = Stopwatch()..start();
+    var recoloured = 0;
     for (final shardId in shardIds) {
       final cells = _shardCells[shardId];
       final frame = _published[shardId];
@@ -421,6 +441,14 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
           paintVersion: frame.paintVersion + 1,
         ),
       );
+      recoloured++;
+    }
+    colourWatch.stop();
+    if (recoloured > 0) {
+      debugPrint(
+        '[PATINA-VEC] recolour shards=$recoloured '
+        'colour=${colourWatch.elapsedMilliseconds}ms',
+      );
     }
   }
 
@@ -428,6 +456,14 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
     _shardLifecycle[shardId] = _ShardLifecycle.building;
     final myGeneration = _generation;
     final fetcher = ref.read(patinaTileFetcherProvider);
+    // buildWatch spans fetch/decode through the isolate geometry build —
+    // the vector-side analogue of the bitmap notifier's own fetch+scene
+    // timing; publishWatch spans everything after (colour resolution,
+    // pending-command drain, the publish gate) — see the `[PATINA-VEC]`
+    // print at the bottom of the try block, which fires only on an actual
+    // publish (a build superseded before the gate reports nothing, same as
+    // the bitmap notifier's own compose-tile idiom prints nothing on drop).
+    final buildWatch = Stopwatch()..start();
     try {
       final inputs = <_ShardBuildCellInput>[];
       for (final cell in cells) {
@@ -488,6 +524,8 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
       final result = await Isolate.run(
         () => _buildShardGeometry(inputs, buildTileZoom),
       );
+      buildWatch.stop();
+      final publishWatch = Stopwatch()..start();
 
       for (final entry in result.built.entries) {
         _cache.put(
@@ -526,6 +564,13 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
           paint: paint,
           paintVersion: 0,
         ),
+      );
+      publishWatch.stop();
+      debugPrint(
+        '[PATINA-VEC] shard=$shardId cells=${cells.length} '
+        'build=${buildWatch.elapsedMilliseconds}ms '
+        'publish=${publishWatch.elapsedMilliseconds}ms '
+        'bytes=${result.geojsonBytes ~/ 1024}KB',
       );
       _scheduler.onShardBuilt(shardId);
     } catch (e, st) {
