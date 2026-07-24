@@ -32,7 +32,7 @@ const _cellBoundary = [
 ];
 
 /// [_cellBoundary] as the flat coordinate list every `buildCellGeometry`
-/// ground container's undercoat ring (feature 0) now starts with.
+/// ground container's undercoat ring (feature 0) starts with.
 final List<double> _cellBoundaryFlat = [
   for (final p in _cellBoundary) ...[p.mx, p.my],
 ];
