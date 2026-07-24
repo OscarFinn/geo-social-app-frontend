@@ -379,18 +379,18 @@ void main() {
     expect(frame.shardId, published.keys.single);
     expect(frame.paintVersion, 0);
 
-    for (final collection in [
-      frame.geojson.groundFill,
-      frame.geojson.buildingFill,
-      frame.geojson.roadLines,
-      frame.geojson.waterwayLines,
-    ]) {
-      expect(collection['type'], 'FeatureCollection');
-    }
-    expect(frame.geojson.groundFill['features'], isNotEmpty); // grass
-    expect(frame.geojson.buildingFill['features'], isNotEmpty);
-    expect(frame.geojson.roadLines['features'], isNotEmpty);
-    expect(frame.geojson.waterwayLines['features'], isNotEmpty);
+    expect(frame.geojson['type'], 'FeatureCollection');
+    final features = (frame.geojson['features'] as List)
+        .cast<Map<String, Object?>>();
+    int classIdOf(Map<String, Object?> f) =>
+        (f['properties'] as Map)['class'] as int;
+    final presentClassIds = features.map(classIdOf).toSet();
+    // One feature of each stratum is present: ground (grass), road
+    // (primary), building, waterway (river) — the fixture's own rich mix.
+    expect(presentClassIds, contains(kClassGeometryIds['grass']));
+    expect(presentClassIds, contains(kClassGeometryIds['primary']));
+    expect(presentClassIds, contains(kClassGeometryIds['building']));
+    expect(presentClassIds, contains(kClassGeometryIds['river']));
 
     expect(frame.paint.roadLine.lineWidth, isA<List>());
   });

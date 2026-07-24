@@ -19,16 +19,19 @@ import 'package:geo_social/core/engines/patina_render/packed_cell_geometry.dart'
 /// [assembleShardGeoJson]'s own input unit.
 typedef ShardMember = (String cellId, CellGeometry geometry);
 
-/// The four GeoJSON `FeatureCollection`s a shard publish sends
-/// (`docs/patina-vector-plan.md`'s "Publish topology"): ground fill (also
-/// carrying road-surface polygons — see [CellGeometry.ground]'s own doc),
-/// building fill, road lines, waterway lines.
-typedef ShardGeoJson = ({
-  Map<String, Object?> groundFill,
-  Map<String, Object?> buildingFill,
-  Map<String, Object?> roadLines,
-  Map<String, Object?> waterwayLines,
-});
+/// A shard's ONE published GeoJSON `FeatureCollection` — every stratum's
+/// features concatenated into a single feature list (`docs/patina-vector-
+/// plan.md`'s "Publish topology"): the shard's one published source, which
+/// each of `patina_layer_style.dart`'s four stratum filters restricts down
+/// to its own layer (`ui/patina_vector_binding.dart`). Draw order
+/// *across* strata is governed entirely by layer stacking, never by this
+/// array's own order — but *within* one stratum's own filtered subset,
+/// MapLibre paints features in the order they appear in the source, so the
+/// relative order [assembleShardGeoJson] gives a stratum's features still
+/// matters: the ground block's undercoat (see [CellGeometry.ground]'s own
+/// doc) must stay first among a cell's own ground features for its
+/// siblings to draw over it.
+typedef ShardGeoJson = Map<String, Object?>;
 
 /// Assembles [members]' packed geometry into [ShardGeoJson] — the transient
 /// GeoJSON a shard publish sends over the platform channel. Every feature
@@ -38,27 +41,24 @@ typedef ShardGeoJson = ({
 /// expressions keyed on those same two properties. A packed polygon
 /// feature's rings are unclosed ([PackedPolygons]'s own convention) and
 /// close here — first coordinate repeated last — since GeoJSON/MapLibre
-/// require it. [members] concatenate in order, so a multi-cell shard's
-/// feature order is deterministic.
+/// require it. Features concatenate stratum block by stratum block — ground
+/// (also carrying road-surface polygons, see [CellGeometry.ground]'s own
+/// doc), road, building, waterway, the same order the binding layer stacks
+/// them in — and within each block, [members] concatenate in order, so a
+/// multi-cell shard's feature order is deterministic throughout.
 ShardGeoJson assembleShardGeoJson(List<ShardMember> members) {
-  final groundFeatures = <Map<String, Object?>>[];
-  final buildingFeatures = <Map<String, Object?>>[];
-  final roadFeatures = <Map<String, Object?>>[];
-  final waterwayFeatures = <Map<String, Object?>>[];
+  final features = <Map<String, Object?>>[
+    for (final (cellId, geometry) in members)
+      ..._polygonFeatures(geometry.ground, cellId),
+    for (final (cellId, geometry) in members)
+      ..._lineFeatures(geometry.roads, cellId),
+    for (final (cellId, geometry) in members)
+      ..._polygonFeatures(geometry.buildings, cellId),
+    for (final (cellId, geometry) in members)
+      ..._lineFeatures(geometry.waterways, cellId),
+  ];
 
-  for (final (cellId, geometry) in members) {
-    groundFeatures.addAll(_polygonFeatures(geometry.ground, cellId));
-    buildingFeatures.addAll(_polygonFeatures(geometry.buildings, cellId));
-    roadFeatures.addAll(_lineFeatures(geometry.roads, cellId));
-    waterwayFeatures.addAll(_lineFeatures(geometry.waterways, cellId));
-  }
-
-  return (
-    groundFill: _featureCollection(groundFeatures),
-    buildingFill: _featureCollection(buildingFeatures),
-    roadLines: _featureCollection(roadFeatures),
-    waterwayLines: _featureCollection(waterwayFeatures),
-  );
+  return _featureCollection(features);
 }
 
 List<Map<String, Object?>> _polygonFeatures(

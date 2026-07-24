@@ -17,7 +17,7 @@ import 'dart:async';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
-import 'package:geo_social/core/engines/patina_render/shard_geojson.dart';
+import 'package:geo_social/core/engines/patina_render/patina_layer_style.dart';
 import '../patina_vector_overlay_provider.dart';
 
 /// Douglas-Peucker simplification tolerance every shard GeoJSON source is
@@ -44,22 +44,26 @@ const _kPatinaShardStrata = [
   _PatinaShardStratum.waterway,
 ];
 
-/// [shardId]'s GeoJSON source id for [stratum] — centralised here so an id
-/// never collides across shards or strata. The layer id is the source id
-/// suffixed `-layer`.
-String _patinaShardSourceId(int shardId, _PatinaShardStratum stratum) =>
-    'patina-shard-$shardId-${stratum.name}';
+/// [shardId]'s single published GeoJSON source id — centralised here so an
+/// id never collides across shards. Every stratum's own layer reads this
+/// same source, filtered down by [_filterFor].
+String _patinaShardSourceId(int shardId) => 'patina-shard-$shardId';
 
+/// [shardId]/[stratum]'s own layer id — the shared source id plus the
+/// stratum's own name, so the four layers reading one source still stay
+/// distinct.
 String _patinaShardLayerId(int shardId, _PatinaShardStratum stratum) =>
-    '${_patinaShardSourceId(shardId, stratum)}-layer';
+    '${_patinaShardSourceId(shardId)}-${stratum.name}-layer';
 
-Map<String, Object?> _geojsonFor(ShardGeoJson geojson, _PatinaShardStratum s) =>
-    switch (s) {
-      _PatinaShardStratum.ground => geojson.groundFill,
-      _PatinaShardStratum.road => geojson.roadLines,
-      _PatinaShardStratum.building => geojson.buildingFill,
-      _PatinaShardStratum.waterway => geojson.waterwayLines,
-    };
+/// [stratum]'s own class-membership filter — restricts its layer to the
+/// subset of the shard's single combined source that belongs to it (see
+/// `patina_layer_style.dart`'s stratum filter builders).
+List<Object> _filterFor(_PatinaShardStratum s) => switch (s) {
+  _PatinaShardStratum.ground => kPatinaGroundFillFilter,
+  _PatinaShardStratum.road => kPatinaRoadLineFilter,
+  _PatinaShardStratum.building => kPatinaBuildingFillFilter,
+  _PatinaShardStratum.waterway => kPatinaWaterwayLineFilter,
+};
 
 /// [paint]'s per-stratum layer properties, always colour bundled with width
 /// for the two line strata — `setLayerProperties` serialises every field
@@ -151,21 +155,19 @@ class PatinaVectorBinding {
     MapLibreMapController controller,
     PatinaShardFrame frame,
   ) async {
+    final sourceId = _patinaShardSourceId(frame.shardId);
+    await controller.addSource(
+      sourceId,
+      GeojsonSourceProperties(data: frame.geojson, tolerance: geojsonTolerance),
+    );
     for (final stratum in _kPatinaShardStrata) {
-      final sourceId = _patinaShardSourceId(frame.shardId, stratum);
-      await controller.addSource(
-        sourceId,
-        GeojsonSourceProperties(
-          data: _geojsonFor(frame.geojson, stratum),
-          tolerance: geojsonTolerance,
-        ),
-      );
       await controller.addLayer(
         sourceId,
         _patinaShardLayerId(frame.shardId, stratum),
         _layerPropertiesFor(frame.paint, stratum),
         belowLayerId: kFarLayer,
         enableInteraction: false,
+        filter: _filterFor(stratum),
       );
     }
   }
@@ -189,8 +191,6 @@ class PatinaVectorBinding {
     for (final stratum in _kPatinaShardStrata) {
       await controller.removeLayer(_patinaShardLayerId(shardId, stratum));
     }
-    for (final stratum in _kPatinaShardStrata) {
-      await controller.removeSource(_patinaShardSourceId(shardId, stratum));
-    }
+    await controller.removeSource(_patinaShardSourceId(shardId));
   }
 }

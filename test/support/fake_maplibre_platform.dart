@@ -1,7 +1,8 @@
 /// A [MapLibrePlatform] test double, ported from `maplibre_gl`'s own
 /// `test/helpers/fake_platform.dart` (not exported by the package, so not
 /// importable directly) onto this repo's needs: recorded calls carry
-/// `belowLayerId`/`enableInteraction` too, and [toLatLng] throws by default
+/// `belowLayerId`/`enableInteraction` too (`addFillLayer`/`addLineLayer`
+/// also carry `filter`), and [toLatLng] throws by default
 /// so `PatinaOverlayBinding.capturePatinaCornerPairs`'s real-unprojection
 /// path deterministically falls back to `getVisibleRegion`'s own bounds
 /// rather than needing a consistent lat/lng projection model here.
@@ -424,7 +425,11 @@ class FakeMapLibrePlatform extends MapLibrePlatform {
       PlatformCall(
         'addLineLayer',
         [sourceId, layerId, properties],
-        {'belowLayerId': belowLayerId, 'enableInteraction': enableInteraction},
+        {
+          'belowLayerId': belowLayerId,
+          'enableInteraction': enableInteraction,
+          'filter': filter,
+        },
       ),
     );
   }
@@ -474,7 +479,11 @@ class FakeMapLibrePlatform extends MapLibrePlatform {
       PlatformCall(
         'addFillLayer',
         [sourceId, layerId, properties],
-        {'belowLayerId': belowLayerId, 'enableInteraction': enableInteraction},
+        {
+          'belowLayerId': belowLayerId,
+          'enableInteraction': enableInteraction,
+          'filter': filter,
+        },
       ),
     );
   }

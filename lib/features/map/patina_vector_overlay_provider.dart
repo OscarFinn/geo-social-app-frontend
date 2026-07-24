@@ -138,11 +138,12 @@ typedef _ShardBuildResult = ({
 /// Builds whatever geometry is missing from [inputs] and assembles the
 /// whole shard's [ShardGeoJson] in one pass — the pure, synchronous unit
 /// [PatinaVectorOverlayNotifier] hands to `Isolate.run` unchanged.
-/// [_ShardBuildResult.geojsonBytes] (the four collections' `jsonEncode`d
-/// UTF-8 size) exists purely for the `[PATINA-VEC]` span print — the real
-/// publish path hands the plugin the `Map` form directly (see
-/// `ui/patina_vector_binding.dart`) and never encodes it — so this cost is
-/// paid off the UI isolate alongside the geometry build it's reporting on.
+/// [_ShardBuildResult.geojsonBytes] (the combined collection's own
+/// `jsonEncode`d UTF-8 size) exists purely for the `[PATINA-VEC]` span
+/// print — the real publish path hands the plugin the `Map` form directly
+/// (see `ui/patina_vector_binding.dart`) and never encodes it — so this
+/// cost is paid off the UI isolate alongside the geometry build it's
+/// reporting on.
 _ShardBuildResult _buildShardGeometry(
   List<_ShardBuildCellInput> inputs,
   int tileZoom,
@@ -161,11 +162,7 @@ _ShardBuildResult _buildShardGeometry(
     members.add((input.cellId, geometry));
   }
   final geojson = assembleShardGeoJson(members);
-  final geojsonBytes =
-      utf8.encode(jsonEncode(geojson.groundFill)).length +
-      utf8.encode(jsonEncode(geojson.buildingFill)).length +
-      utf8.encode(jsonEncode(geojson.roadLines)).length +
-      utf8.encode(jsonEncode(geojson.waterwayLines)).length;
+  final geojsonBytes = utf8.encode(jsonEncode(geojson)).length;
   return (
     members: members,
     built: built,

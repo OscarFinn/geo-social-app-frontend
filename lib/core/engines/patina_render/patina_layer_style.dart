@@ -60,6 +60,20 @@ Map<String, Map<String, ui.Color>> resolvePatinaCellColors({
     ),
 };
 
+/// One stratum's own layer filter: every [classes] member's own
+/// [kClassGeometryIds] id as a single `match` "OR" case — the exact
+/// `["match", ["get","class"], [id, ...], true, false]` shape MapLibre
+/// attaches at layer-add time (`ui/patina_vector_binding.dart`), which is
+/// how a shard's single combined GeoJSON source resolves down to each of
+/// its four layers' own stratum.
+List<Object> _stratumFilter(Set<String> classes) => [
+  'match',
+  ['get', 'class'],
+  [for (final cls in classes) kClassGeometryIds[cls]!],
+  true,
+  false,
+];
+
 /// Ground fill layer's own class set: every ground-stratum class
 /// ([kClassStrata]) except `river` (a waterway line, not a ground
 /// polygon), plus the road-surface classes `bridge`/`pier` — those gate
@@ -73,16 +87,36 @@ final Set<String> kPatinaGroundFillClasses = {
   'pier',
 };
 
+/// Ground fill layer's own filter — see [_stratumFilter].
+final List<Object> kPatinaGroundFillFilter = _stratumFilter(
+  kPatinaGroundFillClasses,
+);
+
 /// Building fill layer's own class set.
 const Set<String> kPatinaBuildingFillClasses = {'building'};
+
+/// Building fill layer's own filter — see [_stratumFilter].
+final List<Object> kPatinaBuildingFillFilter = _stratumFilter(
+  kPatinaBuildingFillClasses,
+);
 
 /// Road line layer's own class set — every class the classifier produces
 /// as a road/rail LINESTRING; `bridge`/`pier` are road-surface polygons
 /// and belong to [kPatinaGroundFillClasses] instead.
 const Set<String> kPatinaRoadLineClasses = kRoadAndRailClasses;
 
+/// Road line layer's own filter — see [_stratumFilter].
+final List<Object> kPatinaRoadLineFilter = _stratumFilter(
+  kPatinaRoadLineClasses,
+);
+
 /// Waterway line layer's own class set.
 const Set<String> kPatinaWaterwayLineClasses = {'river'};
+
+/// Waterway line layer's own filter — see [_stratumFilter].
+final List<Object> kPatinaWaterwayLineFilter = _stratumFilter(
+  kPatinaWaterwayLineClasses,
+);
 
 /// Ground fill layer's colour expression: outer `match` on `cellId`, inner
 /// `match` on `class` restricted to [kPatinaGroundFillClasses].

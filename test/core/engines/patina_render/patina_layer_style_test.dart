@@ -730,4 +730,69 @@ void main() {
       expect(kPatinaBuildingFillClasses, ['building']);
     });
   });
+
+  group('stratum filters', () {
+    Set<int> idsOf(Set<String> classes) => {
+      for (final cls in classes) kClassGeometryIds[cls]!,
+    };
+
+    void expectMatchIds(List<Object> filter, Set<String> classes) {
+      expect(filter[0], 'match');
+      expect(filter[1], ['get', 'class']);
+      expect((filter[2] as List).cast<int>().toSet(), idsOf(classes));
+      expect(filter[3], true);
+      expect(filter[4], false);
+    }
+
+    test('ground fill filter matches exactly its own class set', () {
+      expectMatchIds(kPatinaGroundFillFilter, kPatinaGroundFillClasses);
+    });
+
+    test('building fill filter matches exactly its own class set', () {
+      expectMatchIds(kPatinaBuildingFillFilter, kPatinaBuildingFillClasses);
+    });
+
+    test('road line filter matches exactly its own class set', () {
+      expectMatchIds(kPatinaRoadLineFilter, kPatinaRoadLineClasses);
+    });
+
+    test('waterway line filter matches exactly its own class set', () {
+      expectMatchIds(kPatinaWaterwayLineFilter, kPatinaWaterwayLineClasses);
+    });
+
+    test('the four filters are mutually exclusive over kClassGeometryIds', () {
+      final idSets = [
+        (kPatinaGroundFillFilter[2] as List).cast<int>().toSet(),
+        (kPatinaBuildingFillFilter[2] as List).cast<int>().toSet(),
+        (kPatinaRoadLineFilter[2] as List).cast<int>().toSet(),
+        (kPatinaWaterwayLineFilter[2] as List).cast<int>().toSet(),
+      ];
+      for (var i = 0; i < idSets.length; i++) {
+        for (var j = i + 1; j < idSets.length; j++) {
+          expect(idSets[i].intersection(idSets[j]), isEmpty);
+        }
+      }
+    });
+
+    test('the four filters are jointly exhaustive over kClassGeometryIds', () {
+      final union = <int>{
+        ...(kPatinaGroundFillFilter[2] as List).cast<int>(),
+        ...(kPatinaBuildingFillFilter[2] as List).cast<int>(),
+        ...(kPatinaRoadLineFilter[2] as List).cast<int>(),
+        ...(kPatinaWaterwayLineFilter[2] as List).cast<int>(),
+      };
+      expect(union, kClassGeometryIds.values.toSet());
+    });
+
+    test('every filter is legality-lint clean — no zoom dependence', () {
+      for (final filter in [
+        kPatinaGroundFillFilter,
+        kPatinaBuildingFillFilter,
+        kPatinaRoadLineFilter,
+        kPatinaWaterwayLineFilter,
+      ]) {
+        expect(() => assertCameraExpressionLegal(filter), returnsNormally);
+      }
+    });
+  });
 }

@@ -11,6 +11,7 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:geo_social/core/codec/wire_types.dart';
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
 import 'package:geo_social/core/engines/map_render/view_quad.dart';
+import 'package:geo_social/core/engines/patina_render/patina_layer_style.dart';
 import 'package:geo_social/core/location/location_provider.dart';
 import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/network/health.dart';
@@ -131,12 +132,7 @@ PatinaShardFrame _shardFrame(int shardId, {int paintVersion = 0}) {
   ];
   return PatinaShardFrame(
     shardId: shardId,
-    geojson: (
-      groundFill: _emptyFeatureCollection(),
-      buildingFill: _emptyFeatureCollection(),
-      roadLines: _emptyFeatureCollection(),
-      waterwayLines: _emptyFeatureCollection(),
-    ),
+    geojson: _emptyFeatureCollection(),
     paint: (
       groundFillColor: transparentMatch,
       buildingFillColor: transparentMatch,
@@ -233,57 +229,82 @@ void main() {
   });
 
   group('vector pipeline selected', () {
-    testWidgets(
-      'a published shard frame adds its four sources and four layers at '
-      'the shared kFarLayer anchor',
-      (tester) async {
-        final platform = FakeMapLibrePlatform();
-        final vectorNotifier = _FakeVectorNotifier();
-        await _pumpReadyMapScreen(
-          tester,
-          platform: platform,
-          pipeline: PatinaPipeline.vector,
-          vectorNotifier: vectorNotifier,
-        );
-        platform.reset();
+    testWidgets('a published shard frame adds its one source and four filtered '
+        'layers at the shared kFarLayer anchor', (tester) async {
+      final platform = FakeMapLibrePlatform();
+      final vectorNotifier = _FakeVectorNotifier();
+      await _pumpReadyMapScreen(
+        tester,
+        platform: platform,
+        pipeline: PatinaPipeline.vector,
+        vectorNotifier: vectorNotifier,
+      );
+      platform.reset();
 
-        vectorNotifier.publish({1: _shardFrame(1)});
-        await tester.pumpAndSettle();
+      vectorNotifier.publish({1: _shardFrame(1)});
+      await tester.pumpAndSettle();
 
-        final sourceCalls = platform.callsFor('addSource');
-        expect(sourceCalls.length, 4);
-        expect(sourceCalls.map((c) => c.positionalArgs[0]), [
-          'patina-shard-1-ground',
-          'patina-shard-1-road',
-          'patina-shard-1-building',
-          'patina-shard-1-waterway',
-        ]);
-        // MapLibre's own source default (0.375) collapses sub-tolerance
-        // geometry — patina delivers exact vertices, so every shard source
-        // opts simplification out entirely.
-        for (final call in sourceCalls) {
-          final properties = call.positionalArgs[1] as GeojsonSourceProperties;
-          expect(properties.tolerance, 0.0);
-        }
+      final sourceCalls = platform.callsFor('addSource');
+      expect(sourceCalls.length, 1);
+      expect(sourceCalls.single.positionalArgs[0], 'patina-shard-1');
+      // MapLibre's own source default (0.375) collapses sub-tolerance
+      // geometry — patina delivers exact vertices, so the shard source
+      // opts simplification out entirely.
+      final sourceProperties =
+          sourceCalls.single.positionalArgs[1] as GeojsonSourceProperties;
+      expect(sourceProperties.tolerance, 0.0);
 
-        final fillCalls = platform.callsFor('addFillLayer');
-        final lineCalls = platform.callsFor('addLineLayer');
-        expect(fillCalls.length, 2);
-        expect(lineCalls.length, 2);
-        expect(fillCalls.map((c) => c.positionalArgs[1]), [
-          'patina-shard-1-ground-layer',
-          'patina-shard-1-building-layer',
-        ]);
-        expect(lineCalls.map((c) => c.positionalArgs[1]), [
-          'patina-shard-1-road-layer',
-          'patina-shard-1-waterway-layer',
-        ]);
-        for (final call in [...fillCalls, ...lineCalls]) {
-          expect(call.namedArgs['belowLayerId'], kFarLayer);
-          expect(call.namedArgs['enableInteraction'], false);
-        }
-      },
-    );
+      final fillCalls = platform.callsFor('addFillLayer');
+      final lineCalls = platform.callsFor('addLineLayer');
+      expect(fillCalls.length, 2);
+      expect(lineCalls.length, 2);
+      expect(fillCalls.map((c) => c.positionalArgs[1]), [
+        'patina-shard-1-ground-layer',
+        'patina-shard-1-building-layer',
+      ]);
+      expect(lineCalls.map((c) => c.positionalArgs[1]), [
+        'patina-shard-1-road-layer',
+        'patina-shard-1-waterway-layer',
+      ]);
+      // Every layer reads the shard's single shared source.
+      for (final call in [...fillCalls, ...lineCalls]) {
+        expect(call.positionalArgs[0], 'patina-shard-1');
+        expect(call.namedArgs['belowLayerId'], kFarLayer);
+        expect(call.namedArgs['enableInteraction'], false);
+      }
+      expect(
+        fillCalls
+            .firstWhere(
+              (c) => c.positionalArgs[1] == 'patina-shard-1-ground-layer',
+            )
+            .namedArgs['filter'],
+        kPatinaGroundFillFilter,
+      );
+      expect(
+        fillCalls
+            .firstWhere(
+              (c) => c.positionalArgs[1] == 'patina-shard-1-building-layer',
+            )
+            .namedArgs['filter'],
+        kPatinaBuildingFillFilter,
+      );
+      expect(
+        lineCalls
+            .firstWhere(
+              (c) => c.positionalArgs[1] == 'patina-shard-1-road-layer',
+            )
+            .namedArgs['filter'],
+        kPatinaRoadLineFilter,
+      );
+      expect(
+        lineCalls
+            .firstWhere(
+              (c) => c.positionalArgs[1] == 'patina-shard-1-waterway-layer',
+            )
+            .namedArgs['filter'],
+        kPatinaWaterwayLineFilter,
+      );
+    });
 
     testWidgets(
       'a paintVersion bump republishes paint only — four setLayerProperties '
@@ -333,7 +354,7 @@ void main() {
     );
 
     testWidgets(
-      'a removed shard removes its four layers before its four sources',
+      'a removed shard removes its four layers before its one source',
       (tester) async {
         final platform = FakeMapLibrePlatform();
         final vectorNotifier = _FakeVectorNotifier();
@@ -354,27 +375,22 @@ void main() {
         final removeLayerCalls = platform.callsFor('removeLayer');
         final removeSourceCalls = platform.callsFor('removeSource');
         expect(removeLayerCalls.length, 4);
-        expect(removeSourceCalls.length, 4);
+        expect(removeSourceCalls.length, 1);
         expect(removeLayerCalls.map((c) => c.positionalArgs[0]).toSet(), {
           'patina-shard-1-ground-layer',
           'patina-shard-1-road-layer',
           'patina-shard-1-building-layer',
           'patina-shard-1-waterway-layer',
         });
-        expect(removeSourceCalls.map((c) => c.positionalArgs[0]).toSet(), {
-          'patina-shard-1-ground',
-          'patina-shard-1-road',
-          'patina-shard-1-building',
-          'patina-shard-1-waterway',
-        });
+        expect(removeSourceCalls.single.positionalArgs[0], 'patina-shard-1');
 
         final lastLayerRemoveIndex = platform.calls.lastIndexOf(
           removeLayerCalls.last,
         );
-        final firstSourceRemoveIndex = platform.calls.indexOf(
-          removeSourceCalls.first,
+        final sourceRemoveIndex = platform.calls.indexOf(
+          removeSourceCalls.single,
         );
-        expect(lastLayerRemoveIndex, lessThan(firstSourceRemoveIndex));
+        expect(lastLayerRemoveIndex, lessThan(sourceRemoveIndex));
       },
     );
 
@@ -404,7 +420,7 @@ void main() {
           call.positionalArgs.first is String &&
           (call.positionalArgs.first as String).startsWith('patina-shard-');
 
-      expect(platform.callsFor('addSource').where(touchesShard).length, 4);
+      expect(platform.callsFor('addSource').where(touchesShard).length, 1);
       expect(platform.callsFor('addFillLayer').where(touchesShard).length, 2);
       expect(platform.callsFor('addLineLayer').where(touchesShard).length, 2);
     });
@@ -490,11 +506,10 @@ void main() {
       await binding.onStyleLoaded(controller);
 
       final sourceCalls = platform.callsFor('addSource');
-      expect(sourceCalls.length, 4);
-      for (final call in sourceCalls) {
-        final properties = call.positionalArgs[1] as GeojsonSourceProperties;
-        expect(properties.tolerance, 1.5);
-      }
+      expect(sourceCalls.length, 1);
+      final properties =
+          sourceCalls.single.positionalArgs[1] as GeojsonSourceProperties;
+      expect(properties.tolerance, 1.5);
     });
   });
 
