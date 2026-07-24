@@ -15,7 +15,9 @@ import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
 import 'package:geo_social/core/engines/map_render/map_scene_renderer.dart';
 import 'package:geo_social/core/engines/map_render/radius_expression.dart';
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
+import 'package:geo_social/core/engines/map_render/view_quad.dart';
 import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
+import 'package:geo_social/core/engines/patina_render/mercator_grid.dart';
 import 'package:geo_social/core/models/near_point.dart';
 import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_type.dart';
@@ -1043,7 +1045,16 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     // Forwarded even while the overlay is disabled — the provider only
     // remembers the settle then, so enabling composes without a fresh one.
     if (pos != null) {
-      ref.read(patinaOverlayProvider.notifier).onCameraIdle(pos, region);
+      final devicePixelRatio = MediaQuery.of(context).devicePixelRatio;
+      final pairs = await _patinaCornerPairs(
+        region,
+        viewportSize,
+        devicePixelRatio,
+      );
+      if (!mounted) return;
+      ref
+          .read(patinaOverlayProvider.notifier)
+          .onCameraIdle(pos, pairs, devicePixelRatio: devicePixelRatio);
     }
 
     final bounds = (
@@ -1058,6 +1069,122 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _lastWrittenPad = padded;
     ref.read(cameraStrictViewportProvider.notifier).update(bounds);
     ref.read(cameraViewportProvider.notifier).update(padded);
+  }
+
+  /// The settle's four screen-corner/ground pairs [patinaOverlayProvider]
+  /// fits its view quad from: real `toLatLng` unprojections of the
+  /// [viewportSize] corners when the plugin answers, otherwise [region]'s
+  /// own corners (coarser axis-aligned coverage, never worse). A
+  /// debug-only check compares the two against each other — the plugin's
+  /// own [region] is itself the bbox of these same corners, so a
+  /// disagreement beyond rounding means the screen points hit a different
+  /// pixel space (logical vs device) than the native side assumed.
+  Future<List<CornerPair>> _patinaCornerPairs(
+    LatLngBounds region,
+    Size viewportSize,
+    double devicePixelRatio,
+  ) async {
+    final w = viewportSize.width;
+    final h = viewportSize.height;
+    final screenPoints = [
+      Point(0.0, 0.0),
+      Point(w, 0.0),
+      Point(0.0, h),
+      Point(w, h),
+    ];
+    // The Android plugin's toLatLng takes device pixels where iOS takes
+    // logical points — the span assert below trips at a ratio of exactly
+    // devicePixelRatio when the wrong space is used. Only the native query
+    // scales: the pair's screen side stays logical, so the fitted mapping
+    // and every extent measured through it read in logical px on both
+    // platforms.
+    final queryScale = defaultTargetPlatform == TargetPlatform.android
+        ? devicePixelRatio
+        : 1.0;
+
+    List<CornerPair>? pairs;
+    try {
+      final corners = await Future.wait([
+        for (final p in screenPoints)
+          _controller!.toLatLng(Point(p.x * queryScale, p.y * queryScale)),
+      ]);
+      pairs = [
+        for (var i = 0; i < screenPoints.length; i++)
+          (
+            ground: (
+              mx: mercatorXFraction(corners[i].longitude),
+              my: mercatorYFraction(corners[i].latitude),
+            ),
+            screen: (sx: screenPoints[i].x, sy: screenPoints[i].y),
+          ),
+      ];
+    } catch (_) {
+      pairs = null;
+    }
+    pairs ??= _fallbackPatinaCornerPairs(region, w, h);
+
+    final groundCorners = [for (final p in pairs) p.ground];
+    final cornerMxSpan =
+        groundCorners.map((g) => g.mx).reduce(max) -
+        groundCorners.map((g) => g.mx).reduce(min);
+    final cornerMySpan =
+        groundCorners.map((g) => g.my).reduce(max) -
+        groundCorners.map((g) => g.my).reduce(min);
+    final regionMxSpan =
+        mercatorXFraction(region.northeast.longitude) -
+        mercatorXFraction(region.southwest.longitude);
+    final regionMySpan =
+        mercatorYFraction(region.southwest.latitude) -
+        mercatorYFraction(region.northeast.latitude);
+    final mismatch =
+        (regionMxSpan > 0 &&
+            (cornerMxSpan - regionMxSpan).abs() / regionMxSpan > 0.2) ||
+        (regionMySpan > 0 &&
+            (cornerMySpan - regionMySpan).abs() / regionMySpan > 0.2);
+    if (mismatch) {
+      assert(
+        false,
+        'patina corner span ($cornerMxSpan x $cornerMySpan) disagrees with '
+        'getVisibleRegion span ($regionMxSpan x $regionMySpan) by more than '
+        '20% — the screen points passed to toLatLng are likely in a '
+        'different pixel space (logical vs device) than getVisibleRegion '
+        'assumes.',
+      );
+    }
+
+    return pairs;
+  }
+
+  /// [region]'s own corners as corner pairs — axis-aligned coverage from
+  /// the region alone, used when [_controller]'s `toLatLng` unprojection
+  /// fails.
+  List<CornerPair> _fallbackPatinaCornerPairs(
+    LatLngBounds region,
+    double w,
+    double h,
+  ) {
+    final minLat = region.southwest.latitude;
+    final maxLat = region.northeast.latitude;
+    final minLng = region.southwest.longitude;
+    final maxLng = region.northeast.longitude;
+    return [
+      (
+        ground: (mx: mercatorXFraction(minLng), my: mercatorYFraction(maxLat)),
+        screen: (sx: 0.0, sy: 0.0),
+      ),
+      (
+        ground: (mx: mercatorXFraction(maxLng), my: mercatorYFraction(maxLat)),
+        screen: (sx: w, sy: 0.0),
+      ),
+      (
+        ground: (mx: mercatorXFraction(minLng), my: mercatorYFraction(minLat)),
+        screen: (sx: 0.0, sy: h),
+      ),
+      (
+        ground: (mx: mercatorXFraction(maxLng), my: mercatorYFraction(minLat)),
+        screen: (sx: w, sy: h),
+      ),
+    ];
   }
 
   /// Diffs consecutive [patinaOverlayProvider] snapshots and applies exactly

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -6,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
+import 'package:geo_social/core/engines/map_render/view_quad.dart';
 import 'package:geo_social/core/engines/patina_render/mercator_grid.dart';
 import 'package:geo_social/core/engines/patina_render/oklch.dart';
 import 'package:geo_social/core/engines/patina_render/patina_transform.dart';
@@ -104,6 +106,44 @@ LatLngBounds _tinyBoundsAt(CameraPosition pose) => LatLngBounds(
   northeast: LatLng(pose.target.latitude + 1e-4, pose.target.longitude + 1e-4),
 );
 
+/// [bounds]'s four corners as fallback-style corner pairs — the same
+/// screen (0,0)/(W,0)/(0,H)/(W,H) <-> (maxLat,minLng)/(maxLat,maxLng)/
+/// (minLat,minLng)/(minLat,maxLng) convention `map_screen`'s own region
+/// fallback uses. An axis-aligned rectangle fits `GroundToScreen` exactly
+/// (the pitch-0 degenerate case), so with `maxLodDrop` pinned to 0 the
+/// quad path reproduces the bbox fallback's tile set exactly — the regression
+/// anchor every adapted lifecycle test below relies on. Every call site
+/// pins its LoD tunables explicitly; production defaults are not a test
+/// contract.
+List<CornerPair> _cornerPairsFor(
+  LatLngBounds bounds, {
+  double screenW = 400,
+  double screenH = 800,
+}) {
+  final minLat = bounds.southwest.latitude;
+  final maxLat = bounds.northeast.latitude;
+  final minLng = bounds.southwest.longitude;
+  final maxLng = bounds.northeast.longitude;
+  return [
+    (
+      ground: (mx: mercatorXFraction(minLng), my: mercatorYFraction(maxLat)),
+      screen: (sx: 0.0, sy: 0.0),
+    ),
+    (
+      ground: (mx: mercatorXFraction(maxLng), my: mercatorYFraction(maxLat)),
+      screen: (sx: screenW, sy: 0.0),
+    ),
+    (
+      ground: (mx: mercatorXFraction(minLng), my: mercatorYFraction(minLat)),
+      screen: (sx: 0.0, sy: screenH),
+    ),
+    (
+      ground: (mx: mercatorXFraction(maxLng), my: mercatorYFraction(minLat)),
+      screen: (sx: screenW, sy: screenH),
+    ),
+  ];
+}
+
 /// A pose centred on tile `(zc, x, y)`'s own centre, at a zoom high enough
 /// that a tiny on-screen viewport (see call sites) resolves to that single
 /// tile regardless of which compose grid zoom a test clamps to.
@@ -175,6 +215,7 @@ ProviderContainer _setup({
 /// tile `(0, 0)`, so tests that only care about the settle lifecycle (not
 /// tile geometry) don't have to reason about it.
 PatinaOverlayNotifier _testNotifier() => PatinaOverlayNotifier(
+  maxLodDrop: 0,
   apiKeyGetter: () => 'test-key',
   tileZoom: 0,
   minComposeZoom: 0,
@@ -185,7 +226,7 @@ PatinaOverlayNotifier _testNotifier() => PatinaOverlayNotifier(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  group('needed set (pure)', () {
+  group('needed set (pure) — axis-aligned fits (regression anchor)', () {
     test('explicit bounds resolve the exact visible tile set at the derived '
         'compose zoom', () {
       const pose = CameraPosition(target: LatLng(51.5, -0.12), zoom: 15.4);
@@ -193,9 +234,14 @@ void main() {
         southwest: const LatLng(51.494, -0.132),
         northeast: const LatLng(51.506, -0.108),
       );
-      final needed = patinaNeededSetForPose(pose, bounds: bounds, ringDepth: 0);
+      final needed = patinaNeededSetForPose(
+        maxLodDrop: 0,
+        pose,
+        cornerPairs: _cornerPairsFor(bounds),
+        ringDepth: 0,
+      );
 
-      expect(needed.composeZoom, 14); // floor(15.4) - 1
+      expect(needed.visible.map((k) => k.zc).toSet(), {14}); // floor(15.4)-1
 
       final expectedVisible = tilesForBox(
         minLat: bounds.southwest.latitude,
@@ -205,7 +251,7 @@ void main() {
         tileZoom: 14,
       ).map((t) => (zc: 14, x: t.x, y: t.y)).toSet();
 
-      expect(needed.visible, expectedVisible);
+      expect(needed.visible.toSet(), expectedVisible);
       expect(needed.prefetch, isEmpty);
     });
 
@@ -213,12 +259,20 @@ void main() {
       const below = CameraPosition(target: LatLng(0, 0), zoom: 14.999);
       const above = CameraPosition(target: LatLng(0, 0), zoom: 15.0);
       expect(
-        patinaNeededSetForPose(below, bounds: _tinyBoundsAt(below)).composeZoom,
-        13,
+        patinaNeededSetForPose(
+          maxLodDrop: 0,
+          below,
+          cornerPairs: _cornerPairsFor(_tinyBoundsAt(below)),
+        ).visible.map((k) => k.zc).toSet(),
+        {13},
       );
       expect(
-        patinaNeededSetForPose(above, bounds: _tinyBoundsAt(above)).composeZoom,
-        14,
+        patinaNeededSetForPose(
+          maxLodDrop: 0,
+          above,
+          cornerPairs: _cornerPairsFor(_tinyBoundsAt(above)),
+        ).visible.map((k) => k.zc).toSet(),
+        {14},
       );
     });
 
@@ -227,15 +281,15 @@ void main() {
       () {
         final pose = _poseForTile(1, 0, 0);
         final needed = patinaNeededSetForPose(
+          maxLodDrop: 0,
           pose,
-          bounds: _tinyBoundsAt(pose),
+          cornerPairs: _cornerPairsFor(_tinyBoundsAt(pose)),
           minComposeZoom: 1,
           maxComposeZoom: 1,
           ringDepth: 1,
         );
 
-        expect(needed.composeZoom, 1);
-        expect(needed.visible, {(zc: 1, x: 0, y: 0)});
+        expect(needed.visible.toSet(), {(zc: 1, x: 0, y: 0)});
         expect(needed.prefetch, {
           (zc: 1, x: 1, y: 0),
           (zc: 1, x: 0, y: 1),
@@ -243,6 +297,189 @@ void main() {
         });
       },
     );
+  });
+
+  group('needed set (pure) — true quad', () {
+    test('a pitched, rotated settle covers the quad at mixed zooms, ordered '
+        'by measured screen extent descending, with a same-zoom '
+        'non-overlapping prefetch ring', () {
+      final cam = _SyntheticCamera(
+        groundX: 0.499644,
+        groundY: 0.333320,
+        height: 4e-5,
+        pitchDeg: 60,
+        bearingDeg: 30,
+        fovDeg: 50,
+        screenW: 393,
+        screenH: 852,
+      );
+      final pairs = cam.cornerPairs();
+      // zoom 17 -> floor 17 -> composeZoomOffset 1 -> zc 16, matching
+      // `fullZoom` in the geometry this fixture is known-good against
+      // (test/core/engines/map_render/view_quad_test.dart's own pitch-60
+      // case uses the same camera at fullZoom 16, maxDrop 2, T 600).
+      const pose = CameraPosition(target: LatLng(0, 0), zoom: 17);
+
+      final needed = patinaNeededSetForPose(
+        pose,
+        cornerPairs: pairs,
+        maxLodDrop: 2,
+        splitThresholdPx: 600,
+        ringDepth: 1,
+      );
+
+      final zooms = needed.visible.map((k) => k.zc).toSet();
+      expect(
+        zooms.length,
+        greaterThanOrEqualTo(2),
+        reason: 'strong perspective must engage the LoD',
+      );
+      expect(zooms.every((z) => z >= 13 && z <= 16), isTrue);
+
+      // Independent re-measure of each visible tile's screen extent (mirrors
+      // view_quad_test.dart's own _measuredExtent) to check the ordering
+      // contract without the internal LodTile.screenExtentPx.
+      final fit = GroundToScreen.fromPairs(pairs)!;
+      final quad = [
+        pairs[0].ground,
+        pairs[1].ground,
+        pairs[3].ground,
+        pairs[2].ground,
+      ];
+      double extentOf(PatinaTileKey k) {
+        final clipped = clipTileToQuad(k.zc, k.x, k.y, quad);
+        var minX = double.infinity, maxX = double.negativeInfinity;
+        var minY = double.infinity, maxY = double.negativeInfinity;
+        for (final p in clipped) {
+          final s = fit.project(p.mx, p.my);
+          minX = min(minX, s.sx);
+          maxX = max(maxX, s.sx);
+          minY = min(minY, s.sy);
+          maxY = max(maxY, s.sy);
+        }
+        return max(maxX - minX, maxY - minY);
+      }
+
+      final extents = needed.visible.map(extentOf).toList();
+      for (var i = 1; i < extents.length; i++) {
+        expect(
+          extents[i],
+          lessThanOrEqualTo(extents[i - 1] + 1e-6),
+          reason: 'visible must be ordered by extent descending',
+        );
+      }
+
+      final visibleSet = needed.visible.toSet();
+      final tilesPerSideAt = {for (final z in zooms) z: 1 << z};
+      for (final p in needed.prefetch) {
+        expect(visibleSet.contains(p), isFalse);
+        expect(needed.visible.any((v) => _keysOverlap(p, v)), isFalse);
+        expect(p.x, inInclusiveRange(0, tilesPerSideAt[p.zc]! - 1));
+        expect(p.y, inInclusiveRange(0, tilesPerSideAt[p.zc]! - 1));
+        expect(
+          needed.visible.any(
+            (v) =>
+                v.zc == p.zc &&
+                (p.x - v.x).abs() <= 1 &&
+                (p.y - v.y).abs() <= 1,
+          ),
+          isTrue,
+          reason: 'prefetch $p must sit beside a same-zoom visible tile',
+        );
+      }
+    });
+
+    test('a higher devicePixelRatio halves the effective split threshold, '
+        'splitting the far field finer', () {
+      final cam = _SyntheticCamera(
+        groundX: 0.499644,
+        groundY: 0.333320,
+        height: 4e-5,
+        pitchDeg: 60,
+        bearingDeg: 30,
+        fovDeg: 50,
+        screenW: 393,
+        screenH: 852,
+      );
+      final pairs = cam.cornerPairs();
+      const pose = CameraPosition(target: LatLng(0, 0), zoom: 17);
+
+      final dpr1 = patinaNeededSetForPose(
+        pose,
+        cornerPairs: pairs,
+        maxLodDrop: 2,
+        splitThresholdPx: 600,
+        ringDepth: 1,
+        devicePixelRatio: 1.0,
+      );
+      final dpr2 = patinaNeededSetForPose(
+        pose,
+        cornerPairs: pairs,
+        maxLodDrop: 2,
+        splitThresholdPx: 600,
+        ringDepth: 1,
+        devicePixelRatio: 2.0,
+      );
+
+      expect(dpr2.visible.length, greaterThan(dpr1.visible.length));
+    });
+
+    test('a degenerate (duplicate-corner) fit falls back to the axis-aligned '
+        'bbox cover', () {
+      final cam = _SyntheticCamera(
+        groundX: 0.499644,
+        groundY: 0.333320,
+        height: 4e-5,
+        pitchDeg: 45,
+        bearingDeg: 0,
+        fovDeg: 50,
+        screenW: 400,
+        screenH: 800,
+      );
+      final pairs = cam.cornerPairs();
+      final degenerate = [pairs[0], pairs[1], pairs[2], pairs[2]];
+      expect(GroundToScreen.fromPairs(degenerate), isNull); // sanity
+
+      const pose = CameraPosition(target: LatLng(0, 0), zoom: 17);
+      final needed = patinaNeededSetForPose(
+        maxLodDrop: 0,
+        pose,
+        cornerPairs: degenerate,
+        ringDepth: 1,
+      );
+
+      expect(
+        needed.visible.toSet(),
+        _expectedFallbackVisible(degenerate, zc: 16),
+      );
+    });
+
+    test('forceAxisAlignedCoverage takes the bbox fallback even for a '
+        'well-conditioned fit', () {
+      final cam = _SyntheticCamera(
+        groundX: 0.499644,
+        groundY: 0.333320,
+        height: 4e-5,
+        pitchDeg: 45,
+        bearingDeg: 0,
+        fovDeg: 50,
+        screenW: 400,
+        screenH: 800,
+      );
+      final pairs = cam.cornerPairs();
+      expect(GroundToScreen.fromPairs(pairs), isNotNull); // sanity
+
+      const pose = CameraPosition(target: LatLng(0, 0), zoom: 17);
+      final needed = patinaNeededSetForPose(
+        maxLodDrop: 0,
+        pose,
+        cornerPairs: pairs,
+        ringDepth: 1,
+        forceAxisAlignedCoverage: true,
+      );
+
+      expect(needed.visible.toSet(), _expectedFallbackVisible(pairs, zc: 16));
+    });
   });
 
   test(
@@ -260,7 +497,7 @@ void main() {
 
       container
           .read(patinaOverlayProvider.notifier)
-          .onCameraIdle(_pose1, _bounds1);
+          .onCameraIdle(_pose1, _cornerPairsFor(_bounds1));
 
       expect(fetcher.callCount, 0);
       expect(container.read(patinaOverlayProvider), isEmpty);
@@ -281,7 +518,7 @@ void main() {
     container.read(patinaOverlayEnabledProvider.notifier).set(false);
 
     final notifier = container.read(patinaOverlayProvider.notifier);
-    notifier.onCameraIdle(_pose1, _bounds1);
+    notifier.onCameraIdle(_pose1, _cornerPairsFor(_bounds1));
     // A far-cell change while still disabled forces a disabled rebuild;
     // the remembered pose must survive it for enable to compose without
     // waiting on a fresh settle.
@@ -310,7 +547,7 @@ void main() {
         container.read(patinaOverlayEnabledProvider.notifier).set(true);
 
         final notifier = container.read(patinaOverlayProvider.notifier);
-        notifier.onCameraIdle(_pose1, _bounds1);
+        notifier.onCameraIdle(_pose1, _cornerPairsFor(_bounds1));
         await notifier.whenIdle();
 
         expect(fetcher.callCount, 0);
@@ -330,7 +567,7 @@ void main() {
       container.read(patinaOverlayEnabledProvider.notifier).set(true);
 
       final notifier = container.read(patinaOverlayProvider.notifier);
-      notifier.onCameraIdle(_pose1, _bounds1);
+      notifier.onCameraIdle(_pose1, _cornerPairsFor(_bounds1));
       await notifier.whenIdle();
       expect(fetcher.callCount, 0);
       expect(container.read(patinaOverlayProvider), isEmpty);
@@ -354,7 +591,7 @@ void main() {
       container.read(patinaOverlayEnabledProvider.notifier).set(true);
 
       final notifier = container.read(patinaOverlayProvider.notifier);
-      notifier.onCameraIdle(_pose1, _bounds1);
+      notifier.onCameraIdle(_pose1, _cornerPairsFor(_bounds1));
       await notifier.whenIdle();
       expect(container.read(patinaOverlayProvider), isNotEmpty);
 
@@ -376,7 +613,7 @@ void main() {
     container.read(patinaOverlayEnabledProvider.notifier).set(true);
 
     final notifier = container.read(patinaOverlayProvider.notifier);
-    notifier.onCameraIdle(_pose1, _bounds1);
+    notifier.onCameraIdle(_pose1, _cornerPairsFor(_bounds1));
     await notifier.whenIdle();
 
     final published = container.read(patinaOverlayProvider);
@@ -395,7 +632,7 @@ void main() {
     container.read(patinaOverlayEnabledProvider.notifier).set(true);
 
     final notifier = container.read(patinaOverlayProvider.notifier);
-    notifier.onCameraIdle(_pose1, _bounds1);
+    notifier.onCameraIdle(_pose1, _cornerPairsFor(_bounds1));
     await notifier.whenIdle();
     expect(container.read(patinaOverlayProvider), isNotEmpty);
 
@@ -411,6 +648,7 @@ void main() {
     // the higher-level compose-tile cache.
     PatinaOverlayNotifier notifier({required int maxDecodedTiles}) =>
         PatinaOverlayNotifier(
+          maxLodDrop: 0,
           apiKeyGetter: () => 'test-key',
           tileZoom: 2,
           minComposeZoom: 2,
@@ -435,17 +673,17 @@ void main() {
         container.read(patinaOverlayEnabledProvider.notifier).set(true);
         final n = container.read(patinaOverlayProvider.notifier);
 
-        n.onCameraIdle(poseA, _tinyBoundsAt(poseA));
+        n.onCameraIdle(poseA, _cornerPairsFor(_tinyBoundsAt(poseA)));
         await n.whenIdle();
         expect(fetcher.callCount, 1);
 
-        n.onCameraIdle(poseB, _tinyBoundsAt(poseB));
+        n.onCameraIdle(poseB, _cornerPairsFor(_tinyBoundsAt(poseB)));
         await n.whenIdle();
         expect(fetcher.callCount, 2);
 
         // Back to poseA's tile — both tiles fit under maxDecodedTiles: 2,
         // so this is a decode cache hit, not a third fetch.
-        n.onCameraIdle(poseA, _tinyBoundsAt(poseA));
+        n.onCameraIdle(poseA, _cornerPairsFor(_tinyBoundsAt(poseA)));
         await n.whenIdle();
         expect(fetcher.callCount, 2);
       },
@@ -463,18 +701,18 @@ void main() {
         container.read(patinaOverlayEnabledProvider.notifier).set(true);
         final n = container.read(patinaOverlayProvider.notifier);
 
-        n.onCameraIdle(poseA, _tinyBoundsAt(poseA));
+        n.onCameraIdle(poseA, _cornerPairsFor(_tinyBoundsAt(poseA)));
         await n.whenIdle();
         expect(fetcher.callCount, 1);
 
         // A decode-cache bound of 1 evicts poseA's tile the moment poseB's
         // is decoded.
-        n.onCameraIdle(poseB, _tinyBoundsAt(poseB));
+        n.onCameraIdle(poseB, _cornerPairsFor(_tinyBoundsAt(poseB)));
         await n.whenIdle();
         expect(fetcher.callCount, 2);
 
         // poseA's decoded tile was evicted, so this settle must refetch it.
-        n.onCameraIdle(poseA, _tinyBoundsAt(poseA));
+        n.onCameraIdle(poseA, _cornerPairsFor(_tinyBoundsAt(poseA)));
         await n.whenIdle();
         expect(fetcher.callCount, 3);
       },
@@ -486,6 +724,7 @@ void main() {
       required int maxComposeTileCache,
       int maxDecodedTiles = kDefaultPatinaMaxDecodedTiles,
     }) => PatinaOverlayNotifier(
+      maxLodDrop: 0,
       apiKeyGetter: () => 'test-key',
       tileZoom: 4,
       minComposeZoom: 4,
@@ -509,15 +748,15 @@ void main() {
       container.read(patinaOverlayEnabledProvider.notifier).set(true);
       final n = container.read(patinaOverlayProvider.notifier);
 
-      n.onCameraIdle(poseA, _tinyBoundsAt(poseA));
+      n.onCameraIdle(poseA, _cornerPairsFor(_tinyBoundsAt(poseA)));
       await n.whenIdle();
       expect(fetcher.callCount, 1);
 
-      n.onCameraIdle(poseB, _tinyBoundsAt(poseB));
+      n.onCameraIdle(poseB, _cornerPairsFor(_tinyBoundsAt(poseB)));
       await n.whenIdle();
       expect(fetcher.callCount, 2);
 
-      n.onCameraIdle(poseA, _tinyBoundsAt(poseA));
+      n.onCameraIdle(poseA, _cornerPairsFor(_tinyBoundsAt(poseA)));
       await n.whenIdle();
       expect(fetcher.callCount, 2); // both fit under the bound of 2
     });
@@ -537,15 +776,15 @@ void main() {
       container.read(patinaOverlayEnabledProvider.notifier).set(true);
       final n = container.read(patinaOverlayProvider.notifier);
 
-      n.onCameraIdle(poseA, _tinyBoundsAt(poseA));
+      n.onCameraIdle(poseA, _cornerPairsFor(_tinyBoundsAt(poseA)));
       await n.whenIdle();
       expect(fetcher.callCount, 1);
 
-      n.onCameraIdle(poseB, _tinyBoundsAt(poseB));
+      n.onCameraIdle(poseB, _cornerPairsFor(_tinyBoundsAt(poseB)));
       await n.whenIdle();
       expect(fetcher.callCount, 2); // poseA's tile evicted
 
-      n.onCameraIdle(poseA, _tinyBoundsAt(poseA));
+      n.onCameraIdle(poseA, _cornerPairsFor(_tinyBoundsAt(poseA)));
       await n.whenIdle();
       expect(fetcher.callCount, 3);
     });
@@ -559,6 +798,7 @@ void main() {
         points: FakeMapNotifier(initialFar: [_farCell('seed')]),
         fetcher: fetcher,
         notifierFactory: () => PatinaOverlayNotifier(
+          maxLodDrop: 0,
           apiKeyGetter: () => 'test-key',
           tileZoom: 1,
           minComposeZoom: 1,
@@ -571,7 +811,7 @@ void main() {
 
       n.onCameraIdle(
         _poseForTile(1, 0, 0),
-        _tinyBoundsAt(_poseForTile(1, 0, 0)),
+        _cornerPairsFor(_tinyBoundsAt(_poseForTile(1, 0, 0))),
       );
 
       await _waitUntil(() => fetcher.gates.isNotEmpty);
@@ -605,6 +845,7 @@ void main() {
           points: FakeMapNotifier(initialFar: [_farCell('seed')]),
           fetcher: fetcher,
           notifierFactory: () => PatinaOverlayNotifier(
+            maxLodDrop: 0,
             apiKeyGetter: () => 'test-key',
             tileZoom: 3,
             minComposeZoom: 3,
@@ -620,14 +861,14 @@ void main() {
         // tiles are needed once poseB settles.
         n.onCameraIdle(
           _poseForTile(3, 3, 3),
-          _tinyBoundsAt(_poseForTile(3, 3, 3)),
+          _cornerPairsFor(_tinyBoundsAt(_poseForTile(3, 3, 3))),
         );
         await _waitUntil(() => fetcher.gates.isNotEmpty);
         expect(fetcher.calls, [(z: 3, x: 3, y: 3)]);
 
         n.onCameraIdle(
           _poseForTile(3, 7, 7),
-          _tinyBoundsAt(_poseForTile(3, 7, 7)),
+          _cornerPairsFor(_tinyBoundsAt(_poseForTile(3, 7, 7))),
         );
 
         // poseA's in-flight tile (3,3) still finishes...
@@ -664,6 +905,7 @@ void main() {
           points: FakeMapNotifier(initialFar: [_farCell('seed')]),
           fetcher: fetcher,
           notifierFactory: () => PatinaOverlayNotifier(
+            maxLodDrop: 0,
             apiKeyGetter: () => 'test-key',
             tileZoom: 1,
             minComposeZoom: 1,
@@ -676,7 +918,7 @@ void main() {
 
         n.onCameraIdle(
           _poseForTile(1, 0, 0),
-          _tinyBoundsAt(_poseForTile(1, 0, 0)),
+          _cornerPairsFor(_tinyBoundsAt(_poseForTile(1, 0, 0))),
         );
 
         var idleResolved = false;
@@ -715,7 +957,7 @@ void main() {
         if (next.isNotEmpty) publishCount++;
       });
 
-      n.onCameraIdle(_pose1, _bounds1);
+      n.onCameraIdle(_pose1, _cornerPairsFor(_bounds1));
       await n.whenIdle();
       expect(publishCount, 1);
       expect(fetcher.callCount, 1);
@@ -742,6 +984,7 @@ void main() {
         points: points,
         fetcher: fetcher,
         notifierFactory: () => PatinaOverlayNotifier(
+          maxLodDrop: 0,
           apiKeyGetter: () => 'test-key',
           tileZoom: 3,
           minComposeZoom: 3,
@@ -754,12 +997,12 @@ void main() {
 
       n.onCameraIdle(
         _poseForTile(3, 1, 1),
-        _tinyBoundsAt(_poseForTile(3, 1, 1)),
+        _cornerPairsFor(_tinyBoundsAt(_poseForTile(3, 1, 1))),
       );
       await n.whenIdle();
       n.onCameraIdle(
         _poseForTile(3, 6, 6),
-        _tinyBoundsAt(_poseForTile(3, 6, 6)),
+        _cornerPairsFor(_tinyBoundsAt(_poseForTile(3, 6, 6))),
       );
       await n.whenIdle();
       expect(fetcher.callCount, 2); // one fetch per distinct tile
@@ -801,7 +1044,7 @@ void main() {
         if (next.isNotEmpty) publishCount++;
       });
 
-      notifier.onCameraIdle(_pose1, _bounds1);
+      notifier.onCameraIdle(_pose1, _cornerPairsFor(_bounds1));
       await notifier.whenIdle();
       expect(publishCount, 1);
       expect(notifier.originals, kDefaultBaseColors);
@@ -843,7 +1086,7 @@ void main() {
       container.read(patinaOverlayEnabledProvider.notifier).set(true);
       final notifier = container.read(patinaOverlayProvider.notifier);
 
-      notifier.onCameraIdle(_pose1, _bounds1);
+      notifier.onCameraIdle(_pose1, _cornerPairsFor(_bounds1));
       await notifier.whenIdle();
 
       expect(container.read(patinaOverlayProvider), isNotEmpty);
@@ -859,6 +1102,7 @@ void main() {
         points: FakeMapNotifier(initialFar: [_farCell('seed')]),
         fetcher: fetcher,
         notifierFactory: () => PatinaOverlayNotifier(
+          maxLodDrop: 0,
           apiKeyGetter: () => 'test-key',
           tileZoom: 14,
           minComposeZoom: 13,
@@ -875,7 +1119,7 @@ void main() {
 
       // zoom 15.5 -> composeZoom 14 -> tile (14, 100, 100).
       final settled15 = CameraPosition(target: LatLng(lat, lng), zoom: 15.5);
-      n.onCameraIdle(settled15, _tinyBoundsAt(settled15));
+      n.onCameraIdle(settled15, _cornerPairsFor(_tinyBoundsAt(settled15)));
       await _waitUntil(() => fetcher.gates.isNotEmpty);
       fetcher.gates[0].complete();
       await n.whenIdle();
@@ -891,7 +1135,7 @@ void main() {
       // 100) — is already decode-cached from the settle above, so exactly
       // 3 fresh fetches are outstanding while it composes.
       final settled14 = CameraPosition(target: LatLng(lat, lng), zoom: 14.5);
-      n.onCameraIdle(settled14, _tinyBoundsAt(settled14));
+      n.onCameraIdle(settled14, _cornerPairsFor(_tinyBoundsAt(settled14)));
       await _waitUntil(() => fetcher.gates.length == 4);
 
       final newSourceId = patinaTileSourceId((zc: 13, x: 50, y: 50));
@@ -916,6 +1160,112 @@ void main() {
       expect(finalSnapshot.containsKey(oldSourceId), isFalse);
     });
 
+    test('the reverse (coarsen-to-fine) transition: a coarse tile stays '
+        'published until every one of the several finer tiles covering it '
+        'has published', () async {
+      final fetcher = _RecordingGatedFetcher();
+      final container = _setup(
+        points: FakeMapNotifier(initialFar: [_farCell('seed')]),
+        fetcher: fetcher,
+        notifierFactory: () => PatinaOverlayNotifier(
+          maxLodDrop: 0,
+          apiKeyGetter: () => 'test-key',
+          tileZoom: 14,
+          minComposeZoom: 13,
+          maxComposeZoom: 14,
+          ringDepth: 0,
+          // Forces every data tile to miss the decode cache, so each of
+          // the 4 finer composes below issues its own gateable fetch
+          // rather than resolving instantly off the coarse tile's cache.
+          maxDecodedTiles: 0,
+        ),
+      );
+      container.read(patinaOverlayEnabledProvider.notifier).set(true);
+      final n = container.read(patinaOverlayProvider.notifier);
+
+      final oldBounds = tileLatLngBounds(zoom: 13, x: 50, y: 50);
+      final lat = (oldBounds.minLat + oldBounds.maxLat) / 2;
+      final lng = (oldBounds.minLng + oldBounds.maxLng) / 2;
+      final oldSourceId = patinaTileSourceId((zc: 13, x: 50, y: 50));
+      final childKeys = [
+        (zc: 14, x: 100, y: 100),
+        (zc: 14, x: 101, y: 100),
+        (zc: 14, x: 100, y: 101),
+        (zc: 14, x: 101, y: 101),
+      ];
+      int childrenPublishedCount() {
+        final published = container.read(patinaOverlayProvider);
+        return childKeys
+            .where((k) => published.containsKey(patinaTileSourceId(k)))
+            .length;
+      }
+
+      // zoom 14.5 -> composeZoom 13 -> the coarse tile (13, 50, 50); its 4
+      // data tiles (== its 4 z14 children) all miss the decode cache.
+      final settledCoarse = CameraPosition(
+        target: LatLng(lat, lng),
+        zoom: 14.5,
+      );
+      n.onCameraIdle(
+        settledCoarse,
+        _cornerPairsFor(_tinyBoundsAt(settledCoarse)),
+      );
+      await _waitUntil(() => fetcher.gates.length == 4);
+      for (final gate in fetcher.gates) {
+        gate.complete();
+      }
+      await n.whenIdle();
+      expect(
+        container.read(patinaOverlayProvider).containsKey(oldSourceId),
+        isTrue,
+      );
+
+      // zoom 15.5 -> composeZoom 14 -> exactly the coarse tile's 4
+      // children — the box is shrunk a hair off the coarse tile's own
+      // outer edge so it can't spill into a neighbouring z13 tile's
+      // children (tilesForBox treats an exact shared edge as belonging to
+      // the tile east/south of it).
+      final latMargin = (oldBounds.maxLat - oldBounds.minLat) * 0.001;
+      final lngMargin = (oldBounds.maxLng - oldBounds.minLng) * 0.001;
+      final childrenBounds = LatLngBounds(
+        southwest: LatLng(
+          oldBounds.minLat + latMargin,
+          oldBounds.minLng + lngMargin,
+        ),
+        northeast: LatLng(
+          oldBounds.maxLat - latMargin,
+          oldBounds.maxLng - lngMargin,
+        ),
+      );
+      final settledFine = CameraPosition(target: LatLng(lat, lng), zoom: 15.5);
+      n.onCameraIdle(settledFine, _cornerPairsFor(childrenBounds));
+
+      // Serial single-flight: releasing one child's fetch at a time lets
+      // each finish and publish before the next starts composing.
+      for (var i = 0; i < 3; i++) {
+        await _waitUntil(() => fetcher.gates.length == 5 + i);
+        fetcher.gates[4 + i].complete();
+        await _waitUntil(() => childrenPublishedCount() == i + 1);
+        expect(
+          container.read(patinaOverlayProvider).containsKey(oldSourceId),
+          isTrue,
+          reason:
+              'only ${i + 1}/4 children published — old tile must '
+              'survive',
+        );
+      }
+
+      await _waitUntil(() => fetcher.gates.length == 8);
+      fetcher.gates[7].complete();
+      await n.whenIdle();
+
+      final finalSnapshot = container.read(patinaOverlayProvider);
+      expect(finalSnapshot.containsKey(oldSourceId), isFalse);
+      for (final key in childKeys) {
+        expect(finalSnapshot.containsKey(patinaTileSourceId(key)), isTrue);
+      }
+    });
+
     test(
       'a same-zoom pan removes a tile once it is no longer on screen',
       () async {
@@ -924,6 +1274,7 @@ void main() {
           points: FakeMapNotifier(initialFar: [_farCell('seed')]),
           fetcher: fetcher,
           notifierFactory: () => PatinaOverlayNotifier(
+            maxLodDrop: 0,
             apiKeyGetter: () => 'test-key',
             tileZoom: 5,
             minComposeZoom: 5,
@@ -937,7 +1288,7 @@ void main() {
         final oldSourceId = patinaTileSourceId((zc: 5, x: 4, y: 4));
         n.onCameraIdle(
           _poseForTile(5, 4, 4),
-          _tinyBoundsAt(_poseForTile(5, 4, 4)),
+          _cornerPairsFor(_tinyBoundsAt(_poseForTile(5, 4, 4))),
         );
         await n.whenIdle();
         expect(
@@ -947,7 +1298,7 @@ void main() {
 
         n.onCameraIdle(
           _poseForTile(5, 20, 20),
-          _tinyBoundsAt(_poseForTile(5, 20, 20)),
+          _cornerPairsFor(_tinyBoundsAt(_poseForTile(5, 20, 20))),
         );
         await n.whenIdle();
 
@@ -967,6 +1318,7 @@ void main() {
         points: FakeMapNotifier(initialFar: [_farCell('seed')]),
         fetcher: fetcher,
         notifierFactory: () => PatinaOverlayNotifier(
+          maxLodDrop: 0,
           apiKeyGetter: () => 'test-key',
           tileZoom: 6,
           minComposeZoom: 6,
@@ -978,15 +1330,119 @@ void main() {
       final n = container.read(patinaOverlayProvider.notifier);
       final pose = _poseForTile(6, 20, 20);
 
-      n.onCameraIdle(pose, _tinyBoundsAt(pose));
+      n.onCameraIdle(pose, _cornerPairsFor(_tinyBoundsAt(pose)));
       await n.whenIdle();
       expect(container.read(patinaOverlayProvider), isEmpty);
 
-      n.onCameraIdle(pose, _tinyBoundsAt(pose));
+      n.onCameraIdle(pose, _cornerPairsFor(_tinyBoundsAt(pose)));
       await n.whenIdle();
 
       expect(fetcher.callCount, 2);
       expect(container.read(patinaOverlayProvider), isNotEmpty);
     });
   });
+}
+
+/// A real pinhole camera over a flat ground plane — the same fixture as
+/// `test/core/engines/map_render/view_quad_test.dart`'s own
+/// `_SyntheticCamera`, trimmed to what the needed-set tests above need
+/// (just the corner unprojection production actually receives).
+class _SyntheticCamera {
+  _SyntheticCamera({
+    required this.groundX,
+    required this.groundY,
+    required this.height,
+    required double pitchDeg,
+    required double bearingDeg,
+    required double fovDeg,
+    required this.screenW,
+    required this.screenH,
+  }) {
+    final p = pitchDeg * pi / 180;
+    final b = bearingDeg * pi / 180;
+    _view = (x: sin(b) * sin(p), y: cos(b) * sin(p), z: -cos(p));
+    _right = (x: cos(b), y: -sin(b), z: 0);
+    _imageDown = _cross(_view, _right);
+    _focal = (screenH / 2) / tan(fovDeg * pi / 180 / 2);
+  }
+
+  final double groundX;
+  final double groundY;
+  final double height;
+  final double screenW;
+  final double screenH;
+
+  late final ({double x, double y, double z}) _view;
+  late final ({double x, double y, double z}) _right;
+  late final ({double x, double y, double z}) _imageDown;
+  late final double _focal;
+
+  ({double mx, double my}) unprojectScreen(double sx, double sy) {
+    final a = (sx - screenW / 2) / _focal;
+    final c = (sy - screenH / 2) / _focal;
+    final dir = (
+      x: _right.x * a + _imageDown.x * c + _view.x,
+      y: _right.y * a + _imageDown.y * c + _view.y,
+      z: _right.z * a + _imageDown.z * c + _view.z,
+    );
+    assert(dir.z < 0, 'screen point looks above the horizon');
+    final t = height / -dir.z;
+    return (mx: groundX + dir.x * t, my: groundY + dir.y * t);
+  }
+
+  /// The four screen corners unprojected to ground — the exact shape of the
+  /// production input (toLatLng on each corner at settle).
+  List<CornerPair> cornerPairs() => [
+    for (final s in [
+      (sx: 0.0, sy: 0.0),
+      (sx: screenW, sy: 0.0),
+      (sx: 0.0, sy: screenH),
+      (sx: screenW, sy: screenH),
+    ])
+      (ground: unprojectScreen(s.sx, s.sy), screen: s),
+  ];
+}
+
+({double x, double y, double z}) _cross(
+  ({double x, double y, double z}) a,
+  ({double x, double y, double z}) b,
+) => (
+  x: a.y * b.z - a.z * b.y,
+  y: a.z * b.x - a.x * b.z,
+  z: a.x * b.y - a.y * b.x,
+);
+
+/// Independent re-implementation of the production ancestor/descendant
+/// overlap check, so the prefetch-exclusion assertions above don't just
+/// call the code under test on itself.
+bool _keysOverlap(PatinaTileKey a, PatinaTileKey b) {
+  if (a.zc == b.zc) return a.x == b.x && a.y == b.y;
+  final coarser = a.zc < b.zc ? a : b;
+  final finer = a.zc < b.zc ? b : a;
+  final shift = finer.zc - coarser.zc;
+  return (finer.x >> shift) == coarser.x && (finer.y >> shift) == coarser.y;
+}
+
+/// The bbox-fallback visible set for [pairs]' own ground corners at [zc] —
+/// an independent re-derivation (via the already-trusted [tilesForBox] plus
+/// the mercator inverse) of what `patinaNeededSetForPose`'s fallback branch
+/// should produce, used to pin the degenerate-fit and
+/// `forceAxisAlignedCoverage` tests against a value other than the
+/// function's own output.
+Set<PatinaTileKey> _expectedFallbackVisible(
+  List<CornerPair> pairs, {
+  required int zc,
+}) {
+  final ground = [for (final p in pairs) p.ground];
+  final westmost = ground.map((p) => p.mx).reduce(min);
+  final eastmost = ground.map((p) => p.mx).reduce(max);
+  final northmost = ground.map((p) => p.my).reduce(min);
+  final southmost = ground.map((p) => p.my).reduce(max);
+  return tilesForBox(
+    minLat: latDegFromMercatorYFraction(southmost),
+    maxLat: latDegFromMercatorYFraction(northmost),
+    minLng: westmost * 360 - 180,
+    maxLng: eastmost * 360 - 180,
+    tileZoom: zc,
+  ).map((t) => (zc: zc, x: t.x, y: t.y)).toSet();
 }

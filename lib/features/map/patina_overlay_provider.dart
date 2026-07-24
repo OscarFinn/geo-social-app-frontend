@@ -3,9 +3,11 @@
 /// composed independently and cached by tile key. On a camera settle, a
 /// far-cell change, or the live style palette ([patinaStylePaletteProvider])
 /// arriving, [PatinaOverlayNotifier] recomputes the needed tile set
-/// ([patinaNeededSetForPose]: on-screen VISIBLE tiles plus a prefetch ring)
-/// and schedules per-tile composes — visible before prefetch, serial (one
-/// compose in flight at a time), a needed-set change reprioritising the
+/// ([patinaNeededSetForPose]: the settle's true view quad covered by
+/// on-screen VISIBLE tiles, mixed-zoom in the far field, plus a same-zoom
+/// prefetch ring around each) and schedules per-tile composes — visible
+/// before prefetch, serial (one compose in flight at a time), a needed-set
+/// change reprioritising the
 /// queue and dropping jobs that fell out of it (an already in-flight job
 /// always finishes). Each tile's compose fetches its own basemap data
 /// tile(s) via [PatinaTileFetcher], runs [composePatinaScene] under
@@ -25,6 +27,7 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
+import 'package:geo_social/core/engines/map_render/view_quad.dart';
 import 'package:geo_social/core/engines/patina_render/mercator_grid.dart';
 import 'package:geo_social/core/engines/patina_render/oklch.dart';
 import 'package:geo_social/core/engines/patina_render/patina_compose.dart';
@@ -62,7 +65,7 @@ final patinaTileFetcherProvider = Provider<PatinaTileFetcher>(
 
 /// A compose tile's grid coordinate — the standard XYZ/quadtree scheme, so a
 /// tile at [zc] bit-shifts exactly onto its parent/children at any other
-/// zoom (see [PatinaOverlayNotifier._tilesCoveringOldTileAtNewZoom]).
+/// zoom (see [_tileKeysOverlap]).
 typedef PatinaTileKey = ({int zc, int x, int y});
 
 /// The MapLibre image-source id one compose tile publishes under.
@@ -95,7 +98,10 @@ class PatinaTileFrame {
 /// across the whole band it's clamped to before the next floor crossing.
 const int kDefaultPatinaComposeZoomOffset = 1;
 
-/// Compose grid zoom clamps — see [patinaComposeZoomForCameraZoom].
+/// Compose grid zoom clamps — see [patinaComposeZoomForCameraZoom]. The
+/// floor also bounds MVT fetch fan-in: a compose tile at [
+/// kDefaultPatinaTileZoom] or finer sits inside one data tile, and the floor
+/// caps how many data tiles a coarser compose can span.
 const int kDefaultPatinaMinComposeZoom = 13;
 const int kDefaultPatinaMaxComposeZoom = 18;
 
@@ -103,6 +109,20 @@ const int kDefaultPatinaMaxComposeZoom = 18;
 /// VISIBLE set get pre-composed (see [patinaNeededSetForPose]) so a small
 /// pan or zoom finds its next tile already cached.
 const int kDefaultPatinaRingDepth = 1;
+
+/// How many zooms coarser than the settle's compose zoom the far field of a
+/// [lodTileCover] cover may be served at (see [patinaNeededSetForPose]). 0
+/// keeps every tile at the settle's own zoom — true-quad culling with the
+/// LoD descent inert — until the LoD promise itself is settled.
+const int kDefaultPatinaMaxLodDrop = 0;
+
+/// The LoD descent's split threshold `T` (see [lodTileCover]), in physical
+/// device px: 2048 is the 1:1 texel-per-physical-px bound for the
+/// [kDefaultPatinaBitmapSizePx] bitmap. [patinaNeededSetForPose] divides it
+/// by the settle's own devicePixelRatio before handing it to [lodTileCover],
+/// which works in logical px — otherwise the same logical threshold reads as
+/// a different sharpness bound on every panel.
+const double kDefaultPatinaLodSplitThresholdPx = 2048.0;
 
 /// Decode-cache bound default: how many *data* tiles (the fixed MVT fetch
 /// zoom, not the compose grid zoom) [PatinaOverlayNotifier] keeps decoded in
@@ -139,29 +159,41 @@ int patinaComposeZoomForCameraZoom(
   maxComposeZoom,
 );
 
-/// One settle's tile need at its derived compose grid zoom: every tile
-/// intersecting the on-screen viewport ([visible]) plus the ring of tiles
-/// [ringDepth] deep around it ([prefetch]) that primes neighbours ahead of
-/// camera motion. [prefetch] excludes anything already in [visible] and any
-/// tile outside the grid's own bounds at [composeZoom].
+/// One settle's tile need: [visible] is every on-screen tile — a single
+/// zoom under the bbox fallback, a mixed-zoom [lodTileCover] cut otherwise —
+/// ordered by measured screen extent descending (the scheduler composes the
+/// biggest on-screen gap first; each key carries its own grid zoom, so
+/// there's no shared `composeZoom` to hang off the set itself). [prefetch]
+/// primes each visible tile's own-zoom neighbours ahead of camera motion,
+/// excluding anything in [visible] or overlapping it at another zoom
+/// (ancestor/descendant — see [_tileKeysOverlap]).
 typedef PatinaNeededSet = ({
-  int composeZoom,
-  Set<PatinaTileKey> visible,
+  List<PatinaTileKey> visible,
   Set<PatinaTileKey> prefetch,
 });
 
-/// Resolves a settle into its needed set: the compose grid zoom derived
-/// from [pose]'s camera zoom, the tiles intersecting [bounds] — the
-/// controller's own visible region, so aspect, bearing, and pitch are
-/// already accounted for — and the prefetch ring around them (the ring is
-/// the coverage margin; the bounds carry none of their own).
+/// Resolves a settle into its needed set. [cornerPairs] are the settle's
+/// four screen-corner/ground unprojections in `(0,0), (W,0), (0,H), (W,H)`
+/// order — `map_screen`'s `toLatLng` calls, or its region-corner fallback.
+///
+/// Fits [GroundToScreen.fromPairs] and covers the view quad with
+/// [lodTileCover] (dropping up to [maxLodDrop] zooms in the far field, split
+/// at [splitThresholdPx] physical device px — divided by [devicePixelRatio]
+/// before reaching [lodTileCover], which works in logical px). Falls back to
+/// the axis-aligned bbox coverage — [ringDepth]'s rectangular ring as
+/// prefetch, world-bounds clamped — when the fit is degenerate or
+/// [forceAxisAlignedCoverage] is set (the A/B harness's control arm).
 PatinaNeededSet patinaNeededSetForPose(
   CameraPosition pose, {
-  required LatLngBounds bounds,
+  required List<CornerPair> cornerPairs,
   int composeZoomOffset = kDefaultPatinaComposeZoomOffset,
   int minComposeZoom = kDefaultPatinaMinComposeZoom,
   int maxComposeZoom = kDefaultPatinaMaxComposeZoom,
   int ringDepth = kDefaultPatinaRingDepth,
+  int maxLodDrop = kDefaultPatinaMaxLodDrop,
+  double splitThresholdPx = kDefaultPatinaLodSplitThresholdPx,
+  double devicePixelRatio = 1.0,
+  bool forceAxisAlignedCoverage = false,
 }) {
   final zc = patinaComposeZoomForCameraZoom(
     pose.zoom,
@@ -169,14 +201,72 @@ PatinaNeededSet patinaNeededSetForPose(
     minComposeZoom: minComposeZoom,
     maxComposeZoom: maxComposeZoom,
   );
-  final visibleTiles = tilesForBox(
-    minLat: bounds.southwest.latitude,
-    maxLat: bounds.northeast.latitude,
-    minLng: bounds.southwest.longitude,
-    maxLng: bounds.northeast.longitude,
-    tileZoom: zc,
-  );
-  final visible = {for (final t in visibleTiles) (zc: zc, x: t.x, y: t.y)};
+
+  final groundCorners = [for (final p in cornerPairs) p.ground];
+  final fit = GroundToScreen.fromPairs(cornerPairs);
+  if (fit == null || forceAxisAlignedCoverage) {
+    return _fallbackNeededSet(
+      zc: zc,
+      groundCorners: groundCorners,
+      ringDepth: ringDepth,
+    );
+  }
+
+  // cornerPairs arrive in Z order (TL, TR, BL, BR); Sutherland-Hodgman
+  // clipping needs the perimeter cycle, so the last two swap.
+  final quad = [
+    groundCorners[0],
+    groundCorners[1],
+    groundCorners[3],
+    groundCorners[2],
+  ];
+
+  final lodTiles = lodTileCover(
+    quad: quad,
+    groundToScreen: fit,
+    fullZoom: zc,
+    maxDrop: maxLodDrop,
+    minZoom: minComposeZoom,
+    splitThresholdPx: splitThresholdPx / devicePixelRatio,
+  )..sort((a, b) => b.screenExtentPx.compareTo(a.screenExtentPx));
+
+  final visible = [for (final t in lodTiles) (zc: t.z, x: t.x, y: t.y)];
+  final visibleSet = visible.toSet();
+
+  final prefetch = <PatinaTileKey>{};
+  for (final key in visible) {
+    final tilesPerSide = 1 << key.zc;
+    for (var dx = -ringDepth; dx <= ringDepth; dx++) {
+      for (var dy = -ringDepth; dy <= ringDepth; dy++) {
+        if (dx == 0 && dy == 0) continue;
+        final nx = key.x + dx;
+        final ny = key.y + dy;
+        if (nx < 0 || nx >= tilesPerSide || ny < 0 || ny >= tilesPerSide) {
+          continue;
+        }
+        final candidate = (zc: key.zc, x: nx, y: ny);
+        if (visibleSet.contains(candidate)) continue;
+        if (visible.any((v) => _tileKeysOverlap(candidate, v))) continue;
+        prefetch.add(candidate);
+      }
+    }
+  }
+
+  return (visible: visible, prefetch: prefetch);
+}
+
+/// Axis-aligned coverage: every tile under the ground bbox of
+/// [groundCorners] at [zc], plus a rectangular [ringDepth] margin around it
+/// as prefetch, world-bounds clamped — the degenerate-fit fallback and the
+/// A/B control arm.
+PatinaNeededSet _fallbackNeededSet({
+  required int zc,
+  required List<GroundPoint> groundCorners,
+  required int ringDepth,
+}) {
+  final visibleTiles = _tilesForGroundBox(groundCorners, zc);
+  final visible = [for (final t in visibleTiles) (zc: zc, x: t.x, y: t.y)];
+  final visibleSet = visible.toSet();
 
   final tilesPerSide = 1 << zc;
   final xs = visibleTiles.map((t) => t.x);
@@ -192,16 +282,51 @@ PatinaNeededSet patinaNeededSetForPose(
     for (var y = minY; y <= maxY; y++) {
       if (y < 0 || y >= tilesPerSide) continue;
       final key = (zc: zc, x: x, y: y);
-      if (!visible.contains(key)) prefetch.add(key);
+      if (!visibleSet.contains(key)) prefetch.add(key);
     }
   }
 
-  return (composeZoom: zc, visible: visible, prefetch: prefetch);
+  return (visible: visible, prefetch: prefetch);
 }
 
-/// One remembered camera settle: the pose plus the visible-region bounds
-/// it settled with, needed together to re-derive a needed set.
-typedef _Settle = ({CameraPosition pose, LatLngBounds bounds});
+/// [tilesForBox] over [corners]' own ground bbox — the shared bbox-to-tiles
+/// step behind both [_fallbackNeededSet] and the AABB-equivalent cost metric
+/// [PatinaOverlayNotifier._reconcile] prints.
+List<({int x, int y})> _tilesForGroundBox(List<GroundPoint> corners, int zoom) {
+  final westmost = corners.map((p) => p.mx).reduce(min);
+  final eastmost = corners.map((p) => p.mx).reduce(max);
+  final northmost = corners.map((p) => p.my).reduce(min);
+  final southmost = corners.map((p) => p.my).reduce(max);
+  return tilesForBox(
+    minLat: latDegFromMercatorYFraction(southmost),
+    maxLat: latDegFromMercatorYFraction(northmost),
+    minLng: westmost * 360 - 180,
+    maxLng: eastmost * 360 - 180,
+    tileZoom: zoom,
+  );
+}
+
+/// Whether grid tiles [a] and [b] cover any of the same ground: identical
+/// tiles at equal zoom, or an ancestor/descendant pair at unequal zoom
+/// (checked by right-shifting the finer key's coordinates onto the
+/// coarser's grid). Shared by prefetch exclusion and published-tile
+/// pruning — the one overlap test a mixed-zoom cover needs everywhere.
+bool _tileKeysOverlap(PatinaTileKey a, PatinaTileKey b) {
+  if (a.zc == b.zc) return a.x == b.x && a.y == b.y;
+  final coarser = a.zc < b.zc ? a : b;
+  final finer = a.zc < b.zc ? b : a;
+  final shift = finer.zc - coarser.zc;
+  return (finer.x >> shift) == coarser.x && (finer.y >> shift) == coarser.y;
+}
+
+/// One remembered camera settle: the pose, the corner pairs it settled with,
+/// and the devicePixelRatio it read alongside them — all three needed
+/// together to re-derive a needed set.
+typedef _Settle = ({
+  CameraPosition pose,
+  List<CornerPair> pairs,
+  double devicePixelRatio,
+});
 
 /// Drives per-tile [PatinaTileFrame] production. Every tunable is
 /// constructor-settable with a production default so retuning breaks zero
@@ -212,6 +337,9 @@ class PatinaOverlayNotifier extends Notifier<Map<String, PatinaTileFrame>> {
     this.minComposeZoom = kDefaultPatinaMinComposeZoom,
     this.maxComposeZoom = kDefaultPatinaMaxComposeZoom,
     this.ringDepth = kDefaultPatinaRingDepth,
+    this.maxLodDrop = kDefaultPatinaMaxLodDrop,
+    this.splitThresholdPx = kDefaultPatinaLodSplitThresholdPx,
+    this.forceAxisAlignedCoverage = false,
     this.maxDecodedTiles = kDefaultPatinaMaxDecodedTiles,
     this.maxComposeTileCache = kDefaultPatinaMaxComposeTileCache,
     this.bitmapSizePx = kDefaultPatinaBitmapSizePx,
@@ -225,6 +353,13 @@ class PatinaOverlayNotifier extends Notifier<Map<String, PatinaTileFrame>> {
   final int minComposeZoom;
   final int maxComposeZoom;
   final int ringDepth;
+  final int maxLodDrop;
+  final double splitThresholdPx;
+
+  /// Forces every needed-set resolution through the axis-aligned bbox
+  /// fallback regardless of fit quality — the A/B harness's control arm
+  /// (`PATINA_QUAD=off`).
+  final bool forceAxisAlignedCoverage;
   final int maxDecodedTiles;
   final int maxComposeTileCache;
   final double bitmapSizePx;
@@ -270,7 +405,6 @@ class PatinaOverlayNotifier extends Notifier<Map<String, PatinaTileFrame>> {
 
   bool _disposed = false;
 
-  int _currentZc = -1;
   Set<PatinaTileKey> _currentVisibleKeys = {};
   Map<String, PatinaTileFrame> _published = {};
 
@@ -360,12 +494,23 @@ class PatinaOverlayNotifier extends Notifier<Map<String, PatinaTileFrame>> {
   }
 
   /// The settle entry `map_screen` calls once the camera comes to rest,
-  /// with the controller's visible-region [bounds] the needed set derives
-  /// from. Remembered even while disabled so enabling composes immediately.
-  void onCameraIdle(CameraPosition pose, LatLngBounds bounds) {
-    _lastSettle = (pose: pose, bounds: bounds);
+  /// with the settle's four screen-corner/ground [pairs] the needed set
+  /// derives from and the [devicePixelRatio] it read alongside them (the LoD
+  /// split threshold is physical px — see [kDefaultPatinaLodSplitThresholdPx]
+  /// — so the needed set must know the panel density it's resolving for).
+  /// Remembered even while disabled so enabling composes immediately.
+  void onCameraIdle(
+    CameraPosition pose,
+    List<CornerPair> pairs, {
+    double devicePixelRatio = 1.0,
+  }) {
+    _lastSettle = (
+      pose: pose,
+      pairs: pairs,
+      devicePixelRatio: devicePixelRatio,
+    );
     if (!ref.read(patinaOverlayEnabledProvider)) return;
-    _reconcile(_neededSetFor(_lastSettle!));
+    _reconcile(_lastSettle!, _neededSetFor(_lastSettle!));
   }
 
   /// Completes once no compose pass is in flight, queued, or deferred —
@@ -399,35 +544,65 @@ class PatinaOverlayNotifier extends Notifier<Map<String, PatinaTileFrame>> {
       _maybeCompleteIdle();
       return;
     }
-    _reconcile(_neededSetFor(settle));
+    _reconcile(settle, _neededSetFor(settle));
     _maybeCompleteIdle();
   }
 
   PatinaNeededSet _neededSetFor(_Settle settle) => patinaNeededSetForPose(
     settle.pose,
-    bounds: settle.bounds,
+    cornerPairs: settle.pairs,
     composeZoomOffset: composeZoomOffset,
     minComposeZoom: minComposeZoom,
     maxComposeZoom: maxComposeZoom,
     ringDepth: ringDepth,
+    maxLodDrop: maxLodDrop,
+    splitThresholdPx: splitThresholdPx,
+    devicePixelRatio: settle.devicePixelRatio,
+    forceAxisAlignedCoverage: forceAxisAlignedCoverage,
   );
 
   /// Applies a freshly computed needed set: drops queued jobs that fell out
   /// of it, reprioritises jobs whose class (visible/prefetch) changed,
   /// publishes any visible tile that's already cache-fresh with no compose
-  /// needed, enqueues everything else, then prunes stale-band published
-  /// tiles and kicks the drain loop.
+  /// needed, enqueues everything else, then prunes stale published tiles and
+  /// kicks the drain loop. Prints one `[PATINA] need` cost-metric summary —
+  /// tile counts by zoom, visible/prefetch totals, and the tile count the
+  /// axis-aligned bbox coverage would have given over the same settle
+  /// ([_tilesForGroundBox] at [settle]'s own zoom) — the before/after
+  /// culling number the A/B harness reads off stdout.
   ///
   /// Short-circuits to [_clearForEmptyWorld] when there are no far cells at
   /// all — every compose tile would otherwise encode and upload a fully
   /// transparent bitmap for a world with nothing to paint.
-  void _reconcile(PatinaNeededSet needed) {
+  void _reconcile(_Settle settle, PatinaNeededSet needed) {
     if ((_lastFar ?? const <FarCell>[]).isEmpty) {
       _clearForEmptyWorld();
       return;
     }
-    _currentZc = needed.composeZoom;
-    _currentVisibleKeys = needed.visible;
+    _currentVisibleKeys = needed.visible.toSet();
+
+    final byZoom = <int, int>{};
+    for (final key in needed.visible) {
+      byZoom[key.zc] = (byZoom[key.zc] ?? 0) + 1;
+    }
+    final zoomsSorted = byZoom.keys.toList()..sort();
+    final tilesSummary = zoomsSorted.map((z) => '$z: ${byZoom[z]}').join(', ');
+    final settleZc = patinaComposeZoomForCameraZoom(
+      settle.pose.zoom,
+      composeZoomOffset: composeZoomOffset,
+      minComposeZoom: minComposeZoom,
+      maxComposeZoom: maxComposeZoom,
+    );
+    final aabbEquivalent = _tilesForGroundBox([
+      for (final p in settle.pairs) p.ground,
+    ], settleZc).length;
+    debugPrint(
+      '[PATINA] need tiles={$tilesSummary} '
+      'visible=${needed.visible.length} '
+      'prefetch=${needed.prefetch.length} '
+      'aabbEquivalent=$aabbEquivalent',
+    );
+
     final allNeeded = {...needed.visible, ...needed.prefetch};
 
     _visibleQueue.removeWhere((k) => !allNeeded.contains(k));
@@ -600,11 +775,17 @@ class PatinaOverlayNotifier extends Notifier<Map<String, PatinaTileFrame>> {
       );
       paintWatch.stop();
 
-      final encodeWatch = Stopwatch()..start();
+      // Rasterisation and PNG compression timed apart: they're the two
+      // candidate costs the encode levers split over (raster-thread handoff
+      // vs replacing the engine's PNG path), so the span must say which
+      // dominates on a given device.
+      final rasterWatch = Stopwatch()..start();
       final image = await picture.toImage(
         bitmapSizePx.toInt(),
         bitmapSizePx.toInt(),
       );
+      rasterWatch.stop();
+      final pngWatch = Stopwatch()..start();
       final Uint8List pngBytes;
       try {
         final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
@@ -618,7 +799,7 @@ class PatinaOverlayNotifier extends Notifier<Map<String, PatinaTileFrame>> {
       } finally {
         image.dispose();
       }
-      encodeWatch.stop();
+      pngWatch.stop();
 
       debugPrint(
         '[PATINA] tile=${key.zc}/${key.x}/${key.y} '
@@ -626,7 +807,8 @@ class PatinaOverlayNotifier extends Notifier<Map<String, PatinaTileFrame>> {
         'fetch=${fetchWatch.elapsedMilliseconds}ms '
         'scene=${sceneWatch.elapsedMilliseconds}ms '
         'paint=${paintWatch.elapsedMilliseconds}ms '
-        'encode=${encodeWatch.elapsedMilliseconds}ms',
+        'raster=${rasterWatch.elapsedMilliseconds}ms '
+        'png=${pngWatch.elapsedMilliseconds}ms',
       );
 
       if (_disposed || _generation != myGeneration) return;
@@ -649,6 +831,12 @@ class PatinaOverlayNotifier extends Notifier<Map<String, PatinaTileFrame>> {
     }
   }
 
+  /// The MVT fetch zoom for a compose at grid zoom [zc]: one level finer —
+  /// enough that a coarser compose still only spans the 2x2 children one
+  /// quadtree step down — capped at [tileZoom], the finest the tileset
+  /// actually offers. Fan-in per compose is at most 4 data tiles at any
+  /// [zc], since [minComposeZoom] no longer bounds it (see
+  /// [kDefaultPatinaMinComposeZoom]'s own doc).
   /// The data tile(s) (at the fixed [tileZoom]) covering compose tile
   /// `(zc, x, y)` — a compose tile at or finer than [tileZoom] sits inside
   /// exactly one data tile (its ancestor); one coarser spans every data
@@ -656,44 +844,27 @@ class PatinaOverlayNotifier extends Notifier<Map<String, PatinaTileFrame>> {
   List<({int x, int y})> _dataTilesForComposeTile(int zc, int x, int y) =>
       _quadtreeTilesAtZoom(zc, x, y, tileZoom);
 
-  /// Every tile at [newZc] whose bounds cover [oldKey] — one tile when
-  /// coarsening (the exact parent, `newZc == oldKey.zc` included), several
-  /// when refining (the exact children). Drives the band-transition rule:
-  /// an old-band published tile is only dropped once every tile covering it
-  /// at the new zoom is itself published (see
-  /// [_pruneUnneededPublishedTiles]).
-  Set<PatinaTileKey> _tilesCoveringOldTileAtNewZoom(
-    PatinaTileKey oldKey,
-    int newZc,
-  ) => _quadtreeTilesAtZoom(
-    oldKey.zc,
-    oldKey.x,
-    oldKey.y,
-    newZc,
-  ).map((t) => (zc: newZc, x: t.x, y: t.y)).toSet();
-
-  /// Drops a published tile that's no longer needed. A same-band tile
-  /// (a plain pan) is dropped the moment it falls out of the current
-  /// visible set — nothing else can flash, it's the same resolution.
-  /// A superseded-band tile is dropped immediately if it no longer
-  /// overlaps anything on screen, otherwise only once every current-band
-  /// tile covering it has itself published — so the old crust never
-  /// flashes to nothing while its replacement is still composing.
+  /// Drops a published tile that's no longer needed, zoom-agnostically: a
+  /// tile still in [_currentVisibleKeys] is untouched; one that isn't is
+  /// dropped immediately if no visible tile overlaps it at all (genuinely
+  /// off-screen, at any zoom), otherwise kept until every visible tile
+  /// overlapping it ([_tileKeysOverlap] — same-zoom identity or an
+  /// ancestor/descendant pair across zooms) has itself published — so the
+  /// old crust never flashes to nothing while its replacement is still
+  /// composing.
   void _pruneUnneededPublishedTiles() {
     final toRemove = <String>[];
     for (final frame in _published.values) {
       final key = frame.key;
-      if (key.zc == _currentZc) {
-        if (!_currentVisibleKeys.contains(key)) toRemove.add(frame.sourceId);
-        continue;
-      }
-      final covering = _tilesCoveringOldTileAtNewZoom(key, _currentZc);
-      final coveringVisible = covering.intersection(_currentVisibleKeys);
-      if (coveringVisible.isEmpty) {
+      if (_currentVisibleKeys.contains(key)) continue;
+      final covering = _currentVisibleKeys.where(
+        (v) => _tileKeysOverlap(key, v),
+      );
+      if (covering.isEmpty) {
         toRemove.add(frame.sourceId); // no longer on screen at all
         continue;
       }
-      final allReady = coveringVisible.every(
+      final allReady = covering.every(
         (k) => _published.containsKey(patinaTileSourceId(k)),
       );
       if (allReady) toRemove.add(frame.sourceId);
