@@ -14,6 +14,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:geo_social/core/engines/patina_render/patina_style_width_rewrite.dart'
+    show kPatinaWidthLayerIds;
 import 'package:geo_social/core/engines/patina_render/patina_transform.dart';
 
 /// The MapTiler style id both the native map (`ui/map_screen.dart`) and this
@@ -76,6 +78,29 @@ Map<String, ui.Color> parseStylePalette(Map<String, dynamic> styleJson) {
     for (final cls in kBaseColorClasses)
       cls: found[cls] ?? kDefaultBaseColors[cls]!,
   };
+}
+
+/// Parses [styleJson]'s `layers` into every [kPatinaWidthLayerIds] entry's
+/// own raw `line-width` paint value — a MapLibre expression (`List`) or a
+/// legacy `{stops: [...], base: ...}` function (`Map`), untouched, for
+/// `patina_layer_style.dart`'s road-width rewrite to interpret. A layer
+/// missing from the style, or missing a `line-width` of its own, is simply
+/// absent from the result — the rewrite's own fallback handles that the
+/// same as an untranslatable field.
+Map<String, Object> parseStyleLineWidths(Map<String, dynamic> styleJson) {
+  final found = <String, Object>{};
+  final layers = styleJson['layers'];
+  if (layers is List) {
+    for (final layer in layers) {
+      if (layer is! Map) continue;
+      final id = layer['id'];
+      if (id is! String || !kPatinaWidthLayerIds.contains(id)) continue;
+      final width = (layer['paint'] as Map?)?['line-width'];
+      if (width == null) continue;
+      found[id] = width as Object;
+    }
+  }
+  return found;
 }
 
 ui.Color? _paintColor(dynamic paint) {
@@ -201,16 +226,51 @@ Future<Map<String, ui.Color>> fetchStylePalette({
   }
 }
 
-/// Fetches the live style's palette once per session. `patina_overlay_
-/// provider.dart` watches this and uses [kDefaultBaseColors] while it's
-/// loading or if it errors, recomposing once it lands (see
-/// [fetchStylePalette]'s own fallback for the error case).
-final patinaStylePaletteProvider = FutureProvider<Map<String, ui.Color>>((
+/// The live style's own decoded JSON, fetched once per session — the one
+/// GET [patinaStylePaletteProvider] and [patinaStyleLineWidthsProvider]
+/// both parse their own slice from, rather than each fetching it
+/// separately. `null` on any fetch/decode failure; each reader below
+/// resolves its own fallback rather than surfacing an error state.
+final _patinaStyleJsonProvider = FutureProvider<Map<String, dynamic>?>((
   ref,
 ) async {
   final apiKey = dotenv.env['MAPTILER_API_KEY']!;
-  return fetchStylePalette(
-    dio: Dio(),
-    styleUrl: patinaStyleUrl(apiKey: apiKey),
-  );
+  try {
+    final response = await Dio().get<String>(
+      patinaStyleUrl(apiKey: apiKey),
+      options: Options(responseType: ResponseType.plain),
+    );
+    return jsonDecode(response.data!) as Map<String, dynamic>;
+  } catch (e) {
+    debugPrint('[PATINA] style fetch failed: $e');
+    return null;
+  }
+}, name: 'patinaStyleJson');
+
+/// The live style's palette, resolved once per session from
+/// [_patinaStyleJsonProvider]'s shared fetch. `patina_overlay_provider.dart`
+/// and `patina_vector_overlay_provider.dart` both watch this and use
+/// [kDefaultBaseColors] while it's loading or if the fetch failed,
+/// recomposing once it lands.
+final patinaStylePaletteProvider = FutureProvider<Map<String, ui.Color>>((
+  ref,
+) async {
+  final styleJson = await ref.watch(_patinaStyleJsonProvider.future);
+  return styleJson == null
+      ? Map.of(kDefaultBaseColors)
+      : parseStylePalette(styleJson);
 }, name: 'patinaStylePalette');
+
+/// Every [kPatinaWidthLayerIds] layer's own raw `line-width` JSON, resolved
+/// once per session from the same [_patinaStyleJsonProvider] fetch
+/// [patinaStylePaletteProvider] shares. Empty while loading or on fetch
+/// failure — `patina_layer_style.dart`'s road-width rewrite already treats
+/// a missing layer as its own fallback case, so there's nothing extra to
+/// special-case here. `patina_vector_overlay_provider.dart` is the sole
+/// consumer (the bitmap pipeline keeps its own ground-true derivation).
+final patinaStyleLineWidthsProvider = FutureProvider<Map<String, Object>>((
+  ref,
+) async {
+  final styleJson = await ref.watch(_patinaStyleJsonProvider.future);
+  return styleJson == null ? const {} : parseStyleLineWidths(styleJson);
+}, name: 'patinaStyleLineWidths');

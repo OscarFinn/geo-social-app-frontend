@@ -19,6 +19,7 @@ import 'package:geo_social/core/engines/patina_render/cell_geometry_builder.dart
     show kClassGeometryIds;
 import 'package:geo_social/core/engines/patina_render/patina_paint.dart'
     show kDefaultRiverStrokeWidthPx;
+import 'package:geo_social/core/engines/patina_render/patina_style_width_rewrite.dart';
 import 'package:geo_social/core/engines/patina_render/patina_transform.dart';
 import 'package:geo_social/core/engines/patina_render/tile_features.dart'
     show RoadWidthTable, kRoadAndRailClasses;
@@ -34,7 +35,7 @@ const String kPatinaTransparentColor = 'rgba(0,0,0,0)';
 /// width (`docs/patina-vector-plan.md`, "Road widths") — an under-wide
 /// re-skin would leak the original road/waterway colour at its stroke
 /// edges, and re-skin-never-erase makes full coverage the priority.
-const double kDefaultPatinaRoadOverWidthFactor = 1.1;
+const double kDefaultPatinaRoadOverWidthFactor = 1.0;
 
 /// One cell's server-computed strength — [resolvePatinaCellColors]'s input
 /// shape, one entry per crusted cell the caller wants coloured.
@@ -105,6 +106,14 @@ List<Object> buildingFillColorExpression(
 /// forgotten.
 typedef PatinaLinePaint = ({List<Object> lineColor, Object lineWidth});
 
+/// Reports a road/waterway width layer whose live style expression couldn't
+/// be translated — see [unsupportedWidthTokens]. This file stays pure
+/// Dart and never logs itself (isolate-safety, this directory's own
+/// invariant); the caller with observability access supplies the reporter
+/// that actually surfaces it loudly.
+typedef PatinaWidthFallbackReporter =
+    void Function(String layerId, Set<String> untranslatableFields);
+
 /// Every road/rail class's ground-true width expression: an
 /// `["interpolate", ["exponential", 2], ["zoom"], ...]` doubling from
 /// [kMinZoom] to [kMaxZoom] exactly as Web Mercator ground resolution
@@ -114,10 +123,11 @@ typedef PatinaLinePaint = ({List<Object> lineColor, Object lineWidth});
 /// per-feature width. [roadWidths] supplies the logical-px width at
 /// [kMinZoom] per class ([RoadWidthTable]); each is scaled by
 /// [overWidthFactor] before either zoom stop is built, so the margin is
-/// ground-true too, not just the base width.
-List<Object> roadLineWidthExpression({
-  RoadWidthTable roadWidths = const RoadWidthTable(),
-  double overWidthFactor = kDefaultPatinaRoadOverWidthFactor,
+/// ground-true too, not just the base width. [roadLineWidthExpression]'s own
+/// fallback path when no live style width resolves a class.
+List<Object> _groundTrueRoadLineWidthExpression({
+  required RoadWidthTable roadWidths,
+  required double overWidthFactor,
 }) {
   final baseWidths = {
     for (final cls in kRoadAndRailClasses)
@@ -137,32 +147,209 @@ List<Object> roadLineWidthExpression({
   ];
 }
 
-/// Road line layer's paint — see [PatinaLinePaint].
+/// Road/rail width, class by class, baked into ONE legal top-level
+/// `["interpolate", ["linear"], ["zoom"], z, <match>, ...]` — MapLibre
+/// allows `["zoom"]` only as the input of a single outermost
+/// interpolate/step, so a per-class curve can't nest inside an outer
+/// per-class `match` the way colour does; instead every zoom this
+/// expression stops at gets its own `["match", ["get","class"], ...]` of
+/// already-computed numbers. Stop zooms are the union of every
+/// contributing layer's own stops ([styleWidthCurveShape]) plus
+/// [_groundTrueRoadLineWidthExpression]'s two — always exponential, so
+/// densified to every integer zoom in range
+/// ([kMinZoom]..[kMaxZoom]) for sub-pixel accuracy between baked stops,
+/// which any other non-linear contributing curve also triggers. A class
+/// whose [styleLineWidths] entry is missing (the live style hasn't arrived
+/// yet) or untranslatable (any field but `class` — reported via
+/// [onUntranslatableWidth]) is evaluated from the ground-true curve at
+/// each stop instead — never a separately nested curve. `styleLineWidths`
+/// left at its empty default returns the ground-true expression
+/// unmodified, the same shape as before this class existed.
+List<Object> roadLineWidthExpression({
+  RoadWidthTable roadWidths = const RoadWidthTable(),
+  double overWidthFactor = kDefaultPatinaRoadOverWidthFactor,
+  Map<String, Object> styleLineWidths = const {},
+  PatinaWidthFallbackReporter? onUntranslatableWidth,
+}) {
+  final groundTrue = _groundTrueRoadLineWidthExpression(
+    roadWidths: roadWidths,
+    overWidthFactor: overWidthFactor,
+  );
+  if (styleLineWidths.isEmpty) return groundTrue;
+
+  final resolved = <String, Object>{};
+  for (final layerId in kPatinaWidthLayerClasses.keys) {
+    final raw = styleLineWidths[layerId];
+    if (raw == null) continue;
+    final unsupported = unsupportedWidthTokens(raw);
+    if (unsupported.isNotEmpty) {
+      onUntranslatableWidth?.call(layerId, unsupported);
+      continue;
+    }
+    resolved[layerId] = raw;
+  }
+  if (resolved.isEmpty) return groundTrue;
+
+  return _bakeZoomCurve(
+        curves: [groundTrue, ...resolved.values],
+        outputAt: (zoom) => _bakedRoadClassMatch(
+          zoom: zoom,
+          resolved: resolved,
+          roadWidths: roadWidths,
+          overWidthFactor: overWidthFactor,
+        ),
+      ) ??
+      groundTrue; // groundTrue always contributes stops, so never actually null
+}
+
+/// One baked stop's output for [roadLineWidthExpression]: every road/rail
+/// class's width at [zoom], already [overWidthFactor]-scaled, as a single
+/// `["match", ["get","class"], intId, number, ..., fallback]` — a plain
+/// number arm, never a nested curve. [kPatinaWidthLayerClasses]'s classes
+/// exactly cover [kRoadAndRailClasses] (tested), so the trailing fallback
+/// is unreachable.
+Object _bakedRoadClassMatch({
+  required double zoom,
+  required Map<String, Object> resolved,
+  required RoadWidthTable roadWidths,
+  required double overWidthFactor,
+}) {
+  final arms = <Object>[];
+  for (final entry in kPatinaWidthLayerClasses.entries) {
+    final curve = resolved[entry.key];
+    for (final cls in entry.value) {
+      final value = curve != null
+          ? evaluateStyleWidthExpression(curve, zoom: zoom, classString: cls) *
+                overWidthFactor
+          : _groundTrueWidthAt(
+              cls: cls,
+              zoom: zoom,
+              roadWidths: roadWidths,
+              overWidthFactor: overWidthFactor,
+            );
+      arms
+        ..add(kClassGeometryIds[cls]!)
+        ..add(value);
+    }
+  }
+  return [
+    'match',
+    ['get', 'class'],
+    ...arms,
+    0.0, // unreachable: every road-layer feature's class is in kRoadAndRailClasses
+  ];
+}
+
+/// [cls]'s ground-true width at an arbitrary [zoom] — the same exponential-
+/// base-2 curve [_groundTrueRoadLineWidthExpression] bakes into a two-stop
+/// MapLibre expression, evaluated directly against [RoadWidthTable] instead
+/// of through that expression: its own match arms key on the published int
+/// class id (correct for a `["get","class"]` MapLibre reads at paint time),
+/// which [evaluateStyleWidthExpression]'s string `classString` can't match
+/// against, so per-class baking needs this closed-form twin rather than
+/// evaluating the expression form. Clamped outside [kMinZoom]/[kMaxZoom],
+/// matching both `RoadWidthTable.roadWidthLogicalPx` and MapLibre's own
+/// interpolate-outside-stops behaviour.
+double _groundTrueWidthAt({
+  required String cls,
+  required double zoom,
+  required RoadWidthTable roadWidths,
+  required double overWidthFactor,
+}) {
+  final base = roadWidths.roadWidthLogicalPx(cls, kMinZoom) * overWidthFactor;
+  final zoomSpan = math.pow(2, kMaxZoom - kMinZoom).toDouble();
+  final t = ((zoom - kMinZoom) / (kMaxZoom - kMinZoom)).clamp(0.0, 1.0);
+  return base + (base * zoomSpan - base) * (math.pow(2, t) - 1);
+}
+
+/// Bakes a single top-level `["interpolate", ["linear"], ["zoom"], ...]`
+/// over the union of [curves]' own stop zooms ([styleWidthCurveShape]),
+/// densified to every integer zoom in [kMinZoom]..[kMaxZoom] when any
+/// contributing curve is non-linear — piecewise-linear stops otherwise
+/// under- or over-shoot a curved original between them. [outputAt] computes
+/// each stop's own output. `null` when no contributing curve has any zoom
+/// dependence at all (nothing to bake — the caller falls back to a flat
+/// value).
+List<Object>? _bakeZoomCurve({
+  required Iterable<Object> curves,
+  required Object Function(double zoom) outputAt,
+}) {
+  final zooms = <double>{};
+  var needsDensify = false;
+  for (final curve in curves) {
+    final shape = styleWidthCurveShape(curve);
+    zooms.addAll(shape.stopZooms);
+    if (!shape.isLinear) needsDensify = true;
+  }
+  if (zooms.isEmpty) return null;
+  if (needsDensify) {
+    for (var z = kMinZoom.ceil(); z <= kMaxZoom.floor(); z++) {
+      zooms.add(z.toDouble());
+    }
+  }
+  final sortedZooms = zooms.toList()..sort();
+  return [
+    'interpolate',
+    const ['linear'],
+    const ['zoom'],
+    for (final z in sortedZooms) ...[z, outputAt(z)],
+  ];
+}
+
+/// Road line layer's paint — see [PatinaLinePaint] and
+/// [roadLineWidthExpression].
 PatinaLinePaint roadLinePaint(
   Map<String, Map<String, ui.Color>> cellColors, {
   RoadWidthTable roadWidths = const RoadWidthTable(),
   double overWidthFactor = kDefaultPatinaRoadOverWidthFactor,
+  Map<String, Object> styleLineWidths = const {},
+  PatinaWidthFallbackReporter? onUntranslatableWidth,
 }) => (
   lineColor: _layerColorExpression(cellColors, kPatinaRoadLineClasses),
   lineWidth: roadLineWidthExpression(
     roadWidths: roadWidths,
     overWidthFactor: overWidthFactor,
+    styleLineWidths: styleLineWidths,
+    onUntranslatableWidth: onUntranslatableWidth,
   ),
 );
 
-/// Waterway line layer's paint — see [PatinaLinePaint]. Waterway width
-/// isn't zoom-scaled, matching the bitmap compositor's own
-/// [kDefaultRiverStrokeWidthPx] (a flat default, not a [RoadWidthTable]
-/// entry), so unlike [roadLinePaint]'s width this stays a plain number,
-/// not an interpolate expression.
+/// Waterway line layer's paint — see [PatinaLinePaint]. The live style's
+/// own "River" width, baked into a legal top-level zoom curve the same way
+/// [roadLineWidthExpression] bakes its per-class one (single class here, so
+/// each stop is a plain number, never a `match`) when [styleLineWidths]
+/// carries a translatable entry; otherwise the ground-true flat default,
+/// matching the bitmap compositor's own [kDefaultRiverStrokeWidthPx] —
+/// unlike [roadLinePaint]'s width, never zoom-scaled in the fallback case,
+/// so it stays a plain number there, not an interpolate expression.
 PatinaLinePaint waterwayLinePaint(
   Map<String, Map<String, ui.Color>> cellColors, {
   double strokeWidthPx = kDefaultRiverStrokeWidthPx,
   double overWidthFactor = kDefaultPatinaRoadOverWidthFactor,
-}) => (
-  lineColor: _layerColorExpression(cellColors, kPatinaWaterwayLineClasses),
-  lineWidth: strokeWidthPx * overWidthFactor,
-);
+  Map<String, Object> styleLineWidths = const {},
+  PatinaWidthFallbackReporter? onUntranslatableWidth,
+}) {
+  final fallback = strokeWidthPx * overWidthFactor;
+  final raw = styleLineWidths[kPatinaWaterwayWidthLayerId];
+  Object lineWidth = fallback;
+  if (raw != null) {
+    final unsupported = unsupportedWidthTokens(raw);
+    if (unsupported.isNotEmpty) {
+      onUntranslatableWidth?.call(kPatinaWaterwayWidthLayerId, unsupported);
+    } else {
+      double valueAt(double zoom) =>
+          evaluateStyleWidthExpression(raw, zoom: zoom, classString: 'river') *
+          overWidthFactor;
+      lineWidth =
+          _bakeZoomCurve(curves: [raw], outputAt: valueAt) ??
+          valueAt(kMinZoom); // no zoom dependence at all: one flat number
+    }
+  }
+  return (
+    lineColor: _layerColorExpression(cellColors, kPatinaWaterwayLineClasses),
+    lineWidth: lineWidth,
+  );
+}
 
 List<Object> _layerColorExpression(
   Map<String, Map<String, ui.Color>> cellColors,

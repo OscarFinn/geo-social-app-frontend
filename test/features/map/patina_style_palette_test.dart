@@ -4,6 +4,8 @@ import 'dart:ui';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geo_social/core/engines/patina_render/patina_style_width_rewrite.dart'
+    show kPatinaWidthLayerIds;
 import 'package:geo_social/core/engines/patina_render/patina_transform.dart';
 import 'package:geo_social/features/map/patina_style_palette.dart';
 
@@ -52,6 +54,15 @@ Map<String, dynamic> _fixtureStyleJson() => {
             [14, 'hsl(205,56%,74%)'],
           ],
         },
+        'line-width': [
+          'interpolate',
+          ['linear'],
+          ['zoom'],
+          12,
+          1,
+          20,
+          3,
+        ],
       },
     },
     {
@@ -62,12 +73,35 @@ Map<String, dynamic> _fixtureStyleJson() => {
     {
       'id': 'Road network',
       'type': 'line',
-      'paint': {'line-color': 'hsl(15,89%,71%)'},
+      'paint': {
+        'line-color': 'hsl(15,89%,71%)',
+        'line-width': [
+          'interpolate',
+          ['linear', 1],
+          ['zoom'],
+          10,
+          [
+            'match',
+            ['get', 'class'],
+            'motorway',
+            2,
+            1,
+          ],
+        ],
+      },
     },
     {
       'id': 'Railway',
       'type': 'line',
-      'paint': {'line-color': 'hsl(13,89%,70%)'},
+      'paint': {
+        'line-color': 'hsl(13,89%,70%)',
+        'line-width': {
+          'stops': [
+            [13, 0.85],
+            [17, 2],
+          ],
+        },
+      },
     },
     {
       'id': 'Building',
@@ -77,12 +111,31 @@ Map<String, dynamic> _fixtureStyleJson() => {
     {
       'id': 'Path minor',
       'type': 'line',
-      'paint': {'line-color': 'hsl(15,85%,72%)'},
+      'paint': {
+        'line-color': 'hsl(15,85%,72%)',
+        'line-width': {
+          'stops': [
+            [14, 2],
+            [17, 4],
+          ],
+        },
+      },
     },
     {
       'id': 'Path',
       'type': 'line',
-      'paint': {'line-color': 'hsl(15,85%,72%)'},
+      'paint': {
+        'line-color': 'hsl(15,85%,72%)',
+        'line-width': [
+          'interpolate',
+          ['exponential', 1],
+          ['zoom'],
+          14,
+          0,
+          16,
+          3,
+        ],
+      },
     },
     {
       'id': 'Pier',
@@ -185,6 +238,71 @@ void main() {
     expect(() => parseStylePalette({'layers': 'not a list'}), returnsNormally);
     expect(() => parseStylePalette({}), returnsNormally);
     expect(parseStylePalette({'layers': 'not a list'}), kDefaultBaseColors);
+  });
+
+  group('parseStyleLineWidths', () {
+    final widths = parseStyleLineWidths(_fixtureStyleJson());
+
+    test('every kPatinaWidthLayerIds layer carries its own raw width JSON, '
+        'untouched', () {
+      expect(widths['River'], [
+        'interpolate',
+        ['linear'],
+        ['zoom'],
+        12,
+        1,
+        20,
+        3,
+      ]);
+      expect(widths['Road network'], [
+        'interpolate',
+        ['linear', 1],
+        ['zoom'],
+        10,
+        [
+          'match',
+          ['get', 'class'],
+          'motorway',
+          2,
+          1,
+        ],
+      ]);
+      expect(widths['Railway'], {
+        'stops': [
+          [13, 0.85],
+          [17, 2],
+        ],
+      });
+      expect(widths['Path minor'], {
+        'stops': [
+          [14, 2],
+          [17, 4],
+        ],
+      });
+      expect(widths['Path'], [
+        'interpolate',
+        ['exponential', 1],
+        ['zoom'],
+        14,
+        0,
+        16,
+        3,
+      ]);
+    });
+
+    test('carries only kPatinaWidthLayerIds layers — a colour-only layer '
+        'never appears even if it has its own paint map', () {
+      expect(widths.keys.toSet(), kPatinaWidthLayerIds);
+    });
+
+    test('never throws on a garbage document', () {
+      expect(
+        () => parseStyleLineWidths({'layers': 'not a list'}),
+        returnsNormally,
+      );
+      expect(parseStyleLineWidths({'layers': 'not a list'}), isEmpty);
+      expect(parseStyleLineWidths({}), isEmpty);
+    });
   });
 
   group('fetchStylePalette', () {

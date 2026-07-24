@@ -8,6 +8,7 @@ import 'package:geo_social/core/engines/patina_render/cell_geometry_builder.dart
 import 'package:geo_social/core/engines/patina_render/patina_layer_style.dart';
 import 'package:geo_social/core/engines/patina_render/patina_paint.dart'
     show kDefaultRiverStrokeWidthPx;
+import 'package:geo_social/core/engines/patina_render/patina_style_width_rewrite.dart';
 import 'package:geo_social/core/engines/patina_render/patina_transform.dart';
 import 'package:geo_social/core/engines/patina_render/tile_features.dart';
 
@@ -64,6 +65,28 @@ String _hexOf(ui.Color color) {
     arms: {for (var i = 0; i < pairs.length; i += 2) pairs[i]: pairs[i + 1]},
     fallback: fallback,
   );
+}
+
+/// The class->value map of the `["match", ["get","class"], ...]` output at
+/// exactly [zoom] inside a baked `["interpolate", ["linear"], ["zoom"],
+/// ...]` road-width expression — decodes int class ids back to names via
+/// [kClassGeometryIds] for readable assertions. [zoom] must equal one of
+/// the expression's own baked stops exactly.
+Map<String, double> _classArmsAt(List<Object> bakedInterpolate, double zoom) {
+  for (var i = 3; i < bakedInterpolate.length; i += 2) {
+    if (bakedInterpolate[i] == zoom) {
+      final unpacked = _unpackMatch(
+        bakedInterpolate[i + 1] as List<Object>,
+        'class',
+      );
+      return {
+        for (final entry in unpacked.arms.entries)
+          kClassGeometryIds.entries.firstWhere((e) => e.value == entry.key).key:
+              (entry.value as num).toDouble(),
+      };
+    }
+  }
+  throw StateError('no baked stop at zoom $zoom');
 }
 
 void main() {
@@ -316,6 +339,373 @@ void main() {
       for (final key in minMatch.arms.keys) {
         expect(key, isA<int>());
       }
+    });
+
+    test('with no styleLineWidths at all, the expression is exactly the '
+        'ground-true interpolate — no outer match wrapper', () {
+      final expr = roadLineWidthExpression();
+      expect(expr[0], 'interpolate');
+    });
+  });
+
+  group('roadLineWidthExpression styleLineWidths baking', () {
+    const roadNetworkFixture = [
+      'interpolate',
+      ['linear', 1],
+      ['zoom'],
+      10,
+      [
+        'match',
+        ['get', 'class'],
+        'motorway',
+        5,
+        2,
+      ],
+    ];
+    const pathFixture = [
+      'interpolate',
+      ['linear'],
+      ['zoom'],
+      14,
+      1,
+      18,
+      3,
+    ];
+    const pathMinorFixture = {
+      'stops': [
+        [14, 2],
+        [17, 4],
+      ],
+    };
+    const railwayFixture = {
+      'stops': [
+        [13, 0.85],
+        [17, 2],
+      ],
+    };
+    final styleLineWidths = <String, Object>{
+      'Road network': roadNetworkFixture,
+      'Path': pathFixture,
+      'Path minor': pathMinorFixture,
+      'Railway': railwayFixture,
+    };
+
+    test('bakes one legal top-level interpolate — never an outer match of '
+        'nested zoom curves', () {
+      final expr = roadLineWidthExpression(styleLineWidths: styleLineWidths);
+      expect(() => assertCameraExpressionLegal(expr), returnsNormally);
+      expect(expr[0], 'interpolate');
+      expect(expr[1], ['linear']);
+      expect(expr[2], ['zoom']);
+    });
+
+    test('the baked stop zooms are the union of every contributing '
+        'layer\'s own stops, densified to every integer zoom since the '
+        'ground-true fallback is exponential', () {
+      final expr = roadLineWidthExpression(styleLineWidths: styleLineWidths);
+      final stopZooms = [for (var i = 3; i < expr.length; i += 2) expr[i]];
+      expect(stopZooms, [
+        10.0,
+        13.0,
+        14.0,
+        14.5,
+        15.0,
+        16.0,
+        17.0,
+        18.0,
+        19.0,
+        20.0,
+        21.0,
+        22.0,
+      ]);
+    });
+
+    test('motorway is the Road-network fixture\'s single-stop match value '
+        'at any zoom (a one-stop interpolate is constant), scaled by '
+        'overWidthFactor — every other Road-network class gets that same '
+        'stop\'s fallback arm', () {
+      final expr = roadLineWidthExpression(
+        styleLineWidths: styleLineWidths,
+        overWidthFactor: 2.0,
+      );
+      final armsAt10 = _classArmsAt(expr, 10.0);
+      expect(armsAt10['motorway'], 10.0); // 5 * 2.0
+      expect(armsAt10['trunk'], 4.0); // 2 (the match's own fallback) * 2.0
+      final armsAt22 = _classArmsAt(expr, 22.0);
+      expect(armsAt22['motorway'], 10.0);
+    });
+
+    test('path at z14.5 linearly interpolates the Path fixture between '
+        'its z14/z18 stops, scaled by overWidthFactor', () {
+      final expr = roadLineWidthExpression(
+        styleLineWidths: styleLineWidths,
+        overWidthFactor: 2.0,
+      );
+      final arms = _classArmsAt(expr, 14.5);
+      // t = (14.5-14)/(18-14) = 0.125; 1 + (3-1)*0.125 = 1.25; *2.0 = 2.5
+      expect(arms['path'], closeTo(2.5, 1e-9));
+    });
+
+    test('path_pedestrian at z17 is the Path-minor legacy fixture\'s own '
+        'stop value exactly, scaled by overWidthFactor', () {
+      final expr = roadLineWidthExpression(
+        styleLineWidths: styleLineWidths,
+        overWidthFactor: 2.0,
+      );
+      final arms = _classArmsAt(expr, 17.0);
+      expect(
+        arms['path_pedestrian'],
+        8.0,
+      ); // Path minor's own z17 stop (4) * 2.0
+    });
+
+    test('rail at z15 linearly interpolates the Railway legacy fixture '
+        'between its z13/z17 stops, scaled by overWidthFactor', () {
+      final expr = roadLineWidthExpression(
+        styleLineWidths: styleLineWidths,
+        overWidthFactor: 2.0,
+      );
+      final arms = _classArmsAt(expr, 15.0);
+      // t = (15-13)/(17-13) = 0.5; 0.85 + (2-0.85)*0.5 = 1.425; *2.0 = 2.85
+      expect(arms['rail'], closeTo(2.85, 1e-9));
+    });
+
+    test('a class whose layer has no style data falls back to the '
+        'ground-true value at every baked stop, never a nested curve', () {
+      final partial = <String, Object>{'Road network': roadNetworkFixture};
+      final expr = roadLineWidthExpression(styleLineWidths: partial);
+      expect(() => assertCameraExpressionLegal(expr), returnsNormally);
+      final armsAtMin = _classArmsAt(expr, _kMinZoom);
+      // at kMinZoom the ground-true curve is exactly its own base width.
+      expect(
+        armsAtMin['rail'],
+        closeTo(
+          const RoadWidthTable().roadWidthLogicalPx('rail', _kMinZoom) *
+              kDefaultPatinaRoadOverWidthFactor,
+          1e-9,
+        ),
+      );
+    });
+
+    test('an untranslatable field omits that layer\'s classes (they fall '
+        'to ground truth) and reports the layer id and the field', () {
+      const brunnelFixture = [
+        'match',
+        ['get', 'brunnel'],
+        'tunnel',
+        1.0,
+        2.0,
+      ];
+      String? reportedLayerId;
+      Set<String>? reportedFields;
+      var reportCount = 0;
+      final expr = roadLineWidthExpression(
+        styleLineWidths: {
+          'Road network': roadNetworkFixture,
+          'Railway': brunnelFixture,
+        },
+        onUntranslatableWidth: (layerId, fields) {
+          reportCount++;
+          reportedLayerId = layerId;
+          reportedFields = fields;
+        },
+      );
+      expect(() => assertCameraExpressionLegal(expr), returnsNormally);
+      final armsAtMin = _classArmsAt(expr, _kMinZoom);
+      expect(
+        armsAtMin['rail'],
+        closeTo(
+          const RoadWidthTable().roadWidthLogicalPx('rail', _kMinZoom) *
+              kDefaultPatinaRoadOverWidthFactor,
+          1e-9,
+        ),
+      );
+      expect(armsAtMin['motorway'], isNot(0)); // the successful layer resolved
+      expect(reportCount, 1);
+      expect(reportedLayerId, 'Railway');
+      expect(reportedFields, {'brunnel'});
+    });
+
+    test('an empty styleLineWidths still returns the ground-true '
+        'expression unmodified — the style-fetch-entirely-absent case', () {
+      expect(
+        roadLineWidthExpression(styleLineWidths: const {}),
+        roadLineWidthExpression(),
+      );
+    });
+
+    test('a fully-untranslatable styleLineWidths also falls back to the '
+        'ground-true expression unmodified', () {
+      const brunnelFixture = [
+        'match',
+        ['get', 'brunnel'],
+        'tunnel',
+        1.0,
+        2.0,
+      ];
+      expect(
+        roadLineWidthExpression(
+          styleLineWidths: {'Road network': brunnelFixture},
+        ),
+        roadLineWidthExpression(),
+      );
+    });
+
+    test('roadLinePaint threads styleLineWidths through to the baked '
+        'width expression', () {
+      final paint = roadLinePaint(cellColors, styleLineWidths: styleLineWidths);
+      expect(
+        paint.lineWidth,
+        roadLineWidthExpression(styleLineWidths: styleLineWidths),
+      );
+    });
+  });
+
+  group('waterwayLinePaint styleLineWidths baking', () {
+    const riverFixture = [
+      'interpolate',
+      ['linear'],
+      ['zoom'],
+      12,
+      1,
+      15,
+      1.5,
+      20,
+      3,
+    ];
+
+    test('bakes one legal top-level interpolate of plain numbers — no '
+        'per-class match, since waterway is a single class', () {
+      final paint = waterwayLinePaint(
+        cellColors,
+        styleLineWidths: {'River': riverFixture},
+      );
+      final expr = paint.lineWidth as List<Object>;
+      expect(() => assertCameraExpressionLegal(expr), returnsNormally);
+      expect(expr, [
+        'interpolate',
+        ['linear'],
+        ['zoom'],
+        12.0,
+        1.0,
+        15.0,
+        1.5,
+        20.0,
+        3.0,
+      ]);
+    });
+
+    test('the baked stops are the River fixture\'s own — already linear, '
+        'so no densify — each scaled by overWidthFactor', () {
+      final paint = waterwayLinePaint(
+        cellColors,
+        styleLineWidths: {'River': riverFixture},
+        overWidthFactor: 2.0,
+      );
+      final expr = paint.lineWidth as List<Object>;
+      expect(expr[6], 3.0); // z=15 stop: River's own 1.5 * 2.0
+      expect(expr[8], 6.0); // z=20 stop: River's own 3 * 2.0
+    });
+
+    test('an untranslatable River field falls back to the flat default '
+        'and reports it', () {
+      const brunnelFixture = [
+        'match',
+        ['get', 'brunnel'],
+        'tunnel',
+        1.0,
+        2.0,
+      ];
+      String? reportedLayer;
+      Set<String>? reportedFields;
+      final paint = waterwayLinePaint(
+        cellColors,
+        styleLineWidths: {'River': brunnelFixture},
+        onUntranslatableWidth: (layerId, fields) {
+          reportedLayer = layerId;
+          reportedFields = fields;
+        },
+      );
+      expect(
+        paint.lineWidth,
+        kDefaultRiverStrokeWidthPx * kDefaultPatinaRoadOverWidthFactor,
+      );
+      expect(reportedLayer, 'River');
+      expect(reportedFields, {'brunnel'});
+    });
+  });
+
+  group('expression legality (assertCameraExpressionLegal)', () {
+    test('the four colour expressions carry no zoom and pass trivially', () {
+      expect(
+        () =>
+            assertCameraExpressionLegal(groundFillColorExpression(cellColors)),
+        returnsNormally,
+      );
+      expect(
+        () => assertCameraExpressionLegal(
+          buildingFillColorExpression(cellColors),
+        ),
+        returnsNormally,
+      );
+      expect(
+        () => assertCameraExpressionLegal(roadLinePaint(cellColors).lineColor),
+        returnsNormally,
+      );
+      expect(
+        () => assertCameraExpressionLegal(
+          waterwayLinePaint(cellColors).lineColor,
+        ),
+        returnsNormally,
+      );
+    });
+
+    test('the ground-true width fallback is legal on its own', () {
+      expect(
+        () => assertCameraExpressionLegal(roadLineWidthExpression()),
+        returnsNormally,
+      );
+    });
+
+    test('a baked road width expression mixing style and ground-true '
+        'classes is legal', () {
+      const roadNetworkFixture = [
+        'interpolate',
+        ['linear', 1],
+        ['zoom'],
+        10,
+        [
+          'match',
+          ['get', 'class'],
+          'motorway',
+          5,
+          2,
+        ],
+      ];
+      final expr = roadLineWidthExpression(
+        styleLineWidths: {'Road network': roadNetworkFixture},
+      );
+      expect(() => assertCameraExpressionLegal(expr), returnsNormally);
+    });
+
+    test('a baked waterway width expression is legal', () {
+      const riverFixture = [
+        'interpolate',
+        ['linear'],
+        ['zoom'],
+        12,
+        1,
+        20,
+        3,
+      ];
+      final paint = waterwayLinePaint(
+        cellColors,
+        styleLineWidths: {'River': riverFixture},
+      );
+      expect(
+        () => assertCameraExpressionLegal(paint.lineWidth),
+        returnsNormally,
+      );
     });
   });
 

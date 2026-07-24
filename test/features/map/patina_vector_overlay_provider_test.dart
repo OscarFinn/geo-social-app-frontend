@@ -333,6 +333,9 @@ ProviderContainer _setup({
       if (notifierFactory != null)
         patinaVectorOverlayProvider.overrideWith(notifierFactory),
       patinaStylePaletteProvider.overrideWith((ref) => kDefaultBaseColors),
+      patinaStyleLineWidthsProvider.overrideWith(
+        (ref) => const <String, Object>{},
+      ),
     ],
   );
   addTearDown(container.dispose);
@@ -494,6 +497,9 @@ void main() {
             ),
             patinaStylePaletteProvider.overrideWith(
               (ref) => kDefaultBaseColors,
+            ),
+            patinaStyleLineWidthsProvider.overrideWith(
+              (ref) => const <String, Object>{},
             ),
           ],
         );
@@ -727,6 +733,9 @@ void main() {
         mapDataProvider.overrideWith(() => FakeMapNotifier()),
         patinaTileFetcherProvider.overrideWithValue(_ImmediateFetcher()),
         patinaStylePaletteProvider.overrideWith((ref) => kDefaultBaseColors),
+        patinaStyleLineWidthsProvider.overrideWith(
+          (ref) => const <String, Object>{},
+        ),
       ],
     );
     container.listen(mapDataProvider, (_, _) {}, fireImmediately: true);

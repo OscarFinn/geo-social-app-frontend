@@ -15,6 +15,7 @@ import 'dart:async';
 import 'dart:isolate';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:maplibre_gl/maplibre_gl.dart' show CameraPosition;
@@ -39,12 +40,14 @@ import './map_fetch_provider.dart';
 import './patina_overlay_provider.dart' show patinaTileFetcherProvider;
 import './patina_style_palette.dart';
 
-/// MVT fetch zoom default — the same fixed fetch zoom the bitmap pipeline
-/// uses (`kDefaultPatinaTileZoom` there), deliberately its own constant
-/// rather than an import: `patina_overlay_provider.dart` dies in the strip
-/// lot (`docs/patina-vector-plan.md`, lot 9) and this file must not depend
-/// on anything that won't outlive it.
-const int kDefaultPatinaVectorTileZoom = 14;
+/// MVT fetch zoom default — the tileset's maxzoom, where building geometry
+/// carries its finest generalisation (coarser fetches bake z14-simplified
+/// footprints into cells that render beside the basemap's z15 detail).
+/// Deliberately its own constant rather than an import from the bitmap
+/// pipeline: `patina_overlay_provider.dart` dies in the strip lot
+/// (`docs/patina-vector-plan.md`, lot 9) and this file must not depend on
+/// anything that won't outlive it.
+const int kDefaultPatinaVectorTileZoom = 15;
 
 /// Decoded-data-tile LRU bound default — same idiom and default bound as
 /// the bitmap pipeline's own decode cache, deliberately duplicated for the
@@ -207,6 +210,15 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
   double get referenceHueDeg => _referenceHueDeg;
   double _referenceHueDeg = srgbToOklch(kDefaultBaseColors['background']!).h;
 
+  /// Every road/waterway style layer's own raw `line-width` JSON, once
+  /// [patinaStyleLineWidthsProvider] resolves — empty while loading or on
+  /// error, which `roadLineWidthExpression`/`waterwayLinePaint` already
+  /// treat as "no live style data for this layer" (the ground-true
+  /// fallback), so there's no separate not-yet-loaded state to track here.
+  Map<String, Object> get styleLineWidths => _styleLineWidths;
+  Map<String, Object> _styleLineWidths = const {};
+  Map<String, Object>? _lastAppliedLineWidths;
+
   List<FarCell> _lastFar = const [];
   Map<String, FarCell> _farById = const {};
 
@@ -260,7 +272,21 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
       _referenceHueDeg = srgbToOklch(resolvedOriginals['background']!).h;
     }
 
-    if (farChanged || paletteChanged) {
+    final lineWidthsAsync = ref.watch(patinaStyleLineWidthsProvider);
+    final resolvedLineWidths = lineWidthsAsync.maybeWhen(
+      data: (widths) => widths,
+      orElse: () => const <String, Object>{},
+    );
+    final lineWidthsChanged = !identical(
+      resolvedLineWidths,
+      _lastAppliedLineWidths,
+    );
+    if (lineWidthsChanged) {
+      _lastAppliedLineWidths = resolvedLineWidths;
+      _styleLineWidths = resolvedLineWidths;
+    }
+
+    if (farChanged || paletteChanged || lineWidthsChanged) {
       _lastFar = far;
       _farById = {for (final cell in far) cell.cellId: cell};
       _generation++;
@@ -269,7 +295,7 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
       unawaited(
         _deferredFarPaletteReaction(
           far: farChanged ? far : null,
-          recolourAll: paletteChanged,
+          recolourAll: paletteChanged || lineWidthsChanged,
           gen: gen,
         ),
       );
@@ -529,11 +555,34 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
         cellColors,
         roadWidths: roadWidths,
         overWidthFactor: overWidthFactor,
+        styleLineWidths: _styleLineWidths,
+        onUntranslatableWidth: _reportWidthFallback,
       ),
       waterwayLine: waterwayLinePaint(
         cellColors,
         overWidthFactor: overWidthFactor,
+        styleLineWidths: _styleLineWidths,
+        onUntranslatableWidth: _reportWidthFallback,
       ),
+    );
+  }
+
+  /// Surfaces a style layer whose width expression couldn't be translated —
+  /// `patina_layer_style.dart`'s `roadLineWidthExpression`/
+  /// `waterwayLinePaint` stay pure Dart and never log themselves, so this is
+  /// the one place that actually does: a restyle that breaks the
+  /// class-only-field assumption must announce itself, never render
+  /// silently wrong.
+  void _reportWidthFallback(String layerId, Set<String> untranslatableFields) {
+    final message =
+        '[PATINA] road width fallback: style layer "$layerId" reads '
+        'untranslatable field(s) ${untranslatableFields.join(', ')} — '
+        'using ground-true width';
+    debugPrint(message);
+    faultLog.report(
+      StateError(message),
+      StackTrace.current,
+      context: 'patinaVectorRoadWidth',
     );
   }
 
