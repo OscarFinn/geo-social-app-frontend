@@ -994,7 +994,9 @@ class _MapScreenState extends ConsumerState<MapScreen>
         enableInteraction: false,
       );
 
-      await _patinaBinding?.onStyleLoaded(c);
+      if (ref.read(patinaPipelineProvider) == PatinaPipeline.bitmap) {
+        await _patinaBinding?.onStyleLoaded(c);
+      }
       if (ref.read(patinaPipelineProvider) == PatinaPipeline.vector) {
         await _patinaVectorBinding?.onStyleLoaded(c);
       }
@@ -1077,7 +1079,9 @@ class _MapScreenState extends ConsumerState<MapScreen>
         devicePixelRatio,
       );
       if (!mounted) return;
-      _patinaBinding!.forwardSettle(pos, pairs, devicePixelRatio);
+      if (ref.read(patinaPipelineProvider) == PatinaPipeline.bitmap) {
+        _patinaBinding!.forwardSettle(pos, pairs, devicePixelRatio);
+      }
       if (ref.read(patinaPipelineProvider) == PatinaPipeline.vector) {
         final fix = ref.read(locationProvider).value;
         // Bands anchor to the user's location; until a real fix arrives they
@@ -1868,17 +1872,23 @@ class _MapScreenState extends ConsumerState<MapScreen>
       );
     });
 
-    ref.listen(patinaOverlayProvider, (previous, next) {
-      if (ref.read(patinaPipelineProvider) != PatinaPipeline.bitmap) return;
-      if (!_styleLoaded) return;
-      final controller = _controller;
-      if (controller == null) return;
-      _patinaBinding?.onPublishedFramesChanged(
-        controller,
-        previous ?? const {},
-        next,
-      );
-    });
+    // Gated on the outer registration, not just the callback body: watching
+    // patinaOverlayProvider at all builds PatinaOverlayNotifier, which
+    // unconditionally fetches the live style palette and, once a settle is
+    // remembered, recomposes tiles on every far-cell change — real work the
+    // vector and off pipelines must never trigger.
+    if (ref.read(patinaPipelineProvider) == PatinaPipeline.bitmap) {
+      ref.listen(patinaOverlayProvider, (previous, next) {
+        if (!_styleLoaded) return;
+        final controller = _controller;
+        if (controller == null) return;
+        _patinaBinding?.onPublishedFramesChanged(
+          controller,
+          previous ?? const {},
+          next,
+        );
+      });
+    }
 
     // Gated on the outer registration, not just the callback body: watching
     // patinaVectorOverlayProvider at all builds PatinaVectorOverlayNotifier,
