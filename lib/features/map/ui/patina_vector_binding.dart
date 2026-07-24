@@ -20,6 +20,15 @@ import 'package:geo_social/core/engines/map_render/map_sources.dart';
 import 'package:geo_social/core/engines/patina_render/shard_geojson.dart';
 import '../patina_vector_overlay_provider.dart';
 
+/// Douglas-Peucker simplification tolerance every shard GeoJSON source is
+/// created with. MapLibre's own source default (0.375) collapses geometry
+/// finer than that tolerance — small building protrusions snap to their
+/// midpoint — but the patina pipeline already delivers exact vertices, so
+/// simplification is opted out entirely rather than tuned down. Revisit as
+/// [PatinaVectorBinding.geojsonTolerance] if frame stats at scale ever call
+/// for some simplification back; this constant only sets its default.
+const double kDefaultPatinaGeojsonTolerance = 0.0;
+
 /// A shard's four published strata, in the order their layers are added —
 /// each anchored `belowLayerId: kFarLayer`, so the last-added stratum ends
 /// up painted directly below it and the earlier ones progressively further
@@ -80,13 +89,20 @@ LayerProperties _layerPropertiesFor(
 /// per map session; every method takes the live [MapLibreMapController]
 /// explicitly, so this binding never risks acting on a stale one.
 class PatinaVectorBinding {
-  PatinaVectorBinding({required this.readPublished});
+  PatinaVectorBinding({
+    required this.readPublished,
+    this.geojsonTolerance = kDefaultPatinaGeojsonTolerance,
+  });
 
   /// Reads the live [patinaVectorOverlayProvider] snapshot — a closure
   /// rather than a captured value, so [onStyleLoaded] always re-adds
   /// whatever is currently published rather than a stale snapshot from
   /// construction time.
   final Map<int, PatinaShardFrame> Function() readPublished;
+
+  /// Simplification tolerance every shard source is created with — see
+  /// [kDefaultPatinaGeojsonTolerance].
+  final double geojsonTolerance;
 
   /// Style-load init: a style reload drops every custom source/layer on the
   /// native side, so every currently published shard is re-added from
@@ -137,9 +153,12 @@ class PatinaVectorBinding {
   ) async {
     for (final stratum in _kPatinaShardStrata) {
       final sourceId = _patinaShardSourceId(frame.shardId, stratum);
-      await controller.addGeoJsonSource(
+      await controller.addSource(
         sourceId,
-        _geojsonFor(frame.geojson, stratum),
+        GeojsonSourceProperties(
+          data: _geojsonFor(frame.geojson, stratum),
+          tolerance: geojsonTolerance,
+        ),
       );
       await controller.addLayer(
         sourceId,

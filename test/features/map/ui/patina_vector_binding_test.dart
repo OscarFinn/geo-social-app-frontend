@@ -20,6 +20,7 @@ import 'package:geo_social/features/map/patina_overlay_provider.dart';
 import 'package:geo_social/features/map/patina_pipeline_provider.dart';
 import 'package:geo_social/features/map/patina_vector_overlay_provider.dart';
 import 'package:geo_social/features/map/ui/map_screen.dart';
+import 'package:geo_social/features/map/ui/patina_vector_binding.dart';
 
 import '../../../support/fake_maplibre_platform.dart';
 
@@ -249,7 +250,7 @@ void main() {
         vectorNotifier.publish({1: _shardFrame(1)});
         await tester.pumpAndSettle();
 
-        final sourceCalls = platform.callsFor('addGeoJsonSource');
+        final sourceCalls = platform.callsFor('addSource');
         expect(sourceCalls.length, 4);
         expect(sourceCalls.map((c) => c.positionalArgs[0]), [
           'patina-shard-1-ground',
@@ -257,6 +258,13 @@ void main() {
           'patina-shard-1-building',
           'patina-shard-1-waterway',
         ]);
+        // MapLibre's own source default (0.375) collapses sub-tolerance
+        // geometry — patina delivers exact vertices, so every shard source
+        // opts simplification out entirely.
+        for (final call in sourceCalls) {
+          final properties = call.positionalArgs[1] as GeojsonSourceProperties;
+          expect(properties.tolerance, 0.0);
+        }
 
         final fillCalls = platform.callsFor('addFillLayer');
         final lineCalls = platform.callsFor('addLineLayer');
@@ -297,7 +305,7 @@ void main() {
         vectorNotifier.publish({1: _shardFrame(1, paintVersion: 1)});
         await tester.pumpAndSettle();
 
-        expect(platform.callsFor('addGeoJsonSource'), isEmpty);
+        expect(platform.callsFor('addSource'), isEmpty);
         expect(platform.callsFor('addFillLayer'), isEmpty);
         expect(platform.callsFor('addLineLayer'), isEmpty);
         expect(platform.callsFor('removeLayer'), isEmpty);
@@ -396,10 +404,7 @@ void main() {
           call.positionalArgs.first is String &&
           (call.positionalArgs.first as String).startsWith('patina-shard-');
 
-      expect(
-        platform.callsFor('addGeoJsonSource').where(touchesShard).length,
-        4,
-      );
+      expect(platform.callsFor('addSource').where(touchesShard).length, 4);
       expect(platform.callsFor('addFillLayer').where(touchesShard).length, 2);
       expect(platform.callsFor('addLineLayer').where(touchesShard).length, 2);
     });
@@ -465,6 +470,31 @@ void main() {
       await tester.pump();
 
       expect(vectorNotifier.onMemoryPressureCallCount, 1);
+    });
+  });
+
+  group('geojsonTolerance is constructor-settable', () {
+    test('a non-default value flows into every addSource call, not just the '
+        "binding's own shipped default", () async {
+      final platform = FakeMapLibrePlatform();
+      final controller = MapLibreMapController(
+        maplibrePlatform: platform,
+        annotationOrder: const [],
+        annotationConsumeTapEvents: const [],
+      );
+      final binding = PatinaVectorBinding(
+        readPublished: () => {1: _shardFrame(1)},
+        geojsonTolerance: 1.5,
+      );
+
+      await binding.onStyleLoaded(controller);
+
+      final sourceCalls = platform.callsFor('addSource');
+      expect(sourceCalls.length, 4);
+      for (final call in sourceCalls) {
+        final properties = call.positionalArgs[1] as GeojsonSourceProperties;
+        expect(properties.tolerance, 1.5);
+      }
     });
   });
 

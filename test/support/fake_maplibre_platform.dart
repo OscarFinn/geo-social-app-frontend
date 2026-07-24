@@ -538,7 +538,9 @@ class FakeMapLibrePlatform extends MapLibrePlatform {
   }) async {}
 
   @override
-  Future<void> addSource(String sourceId, SourceProperties properties) async {}
+  Future<void> addSource(String sourceId, SourceProperties properties) async {
+    calls.add(PlatformCall('addSource', [sourceId, properties]));
+  }
 
   @override
   Future<void> setLayerVisibility(String layerId, bool visible) async {}
