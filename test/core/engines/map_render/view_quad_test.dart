@@ -343,6 +343,51 @@ void main() {
       _expectExactCover(cover, _groundSamples(cam));
     });
 
+    test('every kept coarse tile honours the split threshold at its densest '
+        'visible point', () {
+      final cam = _SyntheticCamera(
+        groundX: 0.499644,
+        groundY: 0.333320,
+        height: 4e-5,
+        pitchDeg: 60,
+        bearingDeg: 30,
+        fovDeg: 50,
+        screenW: 393,
+        screenH: 852,
+      );
+      final fit = GroundToScreen.fromPairs(cam.cornerPairs())!;
+      final quad = _viewQuadOf(cam);
+      // 2048 (and 1536) don't discriminate against this fixture: the
+      // average measure's worst kept-tile ratio stays under 1 there, so
+      // both measures agree and the test can't tell them apart. 1024 does,
+      // with a clear margin (worst-vertex/threshold ratio ~1.34).
+      const splitThresholdPx = 1024.0;
+      final cover = lodTileCover(
+        quad: quad,
+        groundToScreen: fit,
+        fullZoom: 16,
+        maxDrop: 2,
+        minZoom: 13,
+        splitThresholdPx: splitThresholdPx,
+      );
+
+      for (final t in cover.where((t) => t.z < 16)) {
+        final clipped = clipTileToQuad(t.z, t.x, t.y, quad);
+        expect(clipped.length, greaterThanOrEqualTo(3));
+        final tileSize = 1.0 / (1 << t.z);
+        final worstDensity = clipped
+            .map((p) => _maxAxisDensity(fit, p, tileSize))
+            .reduce(max);
+        expect(
+          tileSize * worstDensity,
+          lessThanOrEqualTo(splitThresholdPx * 1.001),
+          reason:
+              'coarse tile ${t.z}/${t.x}/${t.y} exceeds the split cap at its '
+              'densest visible vertex',
+        );
+      }
+    });
+
     test('minZoom floors the drop', () {
       final cam = _SyntheticCamera(
         groundX: 0.499644,
@@ -421,6 +466,31 @@ void _expectExactCover(List<LodTile> cover, List<GroundPoint> samples) {
     final hits = cover.where((t) => _tileContains(t, s)).length;
     expect(hits, 1, reason: 'ground (${s.mx}, ${s.my}) covered $hits times');
   }
+}
+
+/// The worse of [point]'s two per-axis local texel densities — screen
+/// distance per unit ground step, by finite difference through [fit.project]
+/// (mirrors the production split measure exactly: same eps, same per-axis
+/// stepping) — scaled by [tileSize] this is screen px per full tile width at
+/// that point.
+double _maxAxisDensity(GroundToScreen fit, GroundPoint point, double tileSize) {
+  final eps = tileSize * 1e-3;
+  final base = fit.project(point.mx, point.my);
+  final steppedX = fit.project(point.mx + eps, point.my);
+  final steppedY = fit.project(point.mx, point.my + eps);
+  final densityX =
+      sqrt(
+        (steppedX.sx - base.sx) * (steppedX.sx - base.sx) +
+            (steppedX.sy - base.sy) * (steppedX.sy - base.sy),
+      ) /
+      eps;
+  final densityY =
+      sqrt(
+        (steppedY.sx - base.sx) * (steppedY.sx - base.sx) +
+            (steppedY.sy - base.sy) * (steppedY.sy - base.sy),
+      ) /
+      eps;
+  return max(densityX, densityY);
 }
 
 /// Independent re-measure of a tile's visible screen extent, mirroring the

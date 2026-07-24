@@ -67,6 +67,17 @@ import 'package:geo_social/core/auth/ui/guest_gate.dart';
 /// tile source, mirroring `patinaTileSourceId`'s own per-tile key.
 String _patinaTileLayerId(String sourceId) => '$sourceId-layer';
 
+/// Debug overlay: tints, outlines, and labels every published patina tile's
+/// ground bounds by its grid zoom, so LoD tile placement can be checked
+/// against the live camera on device. Throwaway — flip off (and remove)
+/// once the placement pass is done.
+const bool kPatinaDebugTileBorders = false;
+
+const _patinaDebugBordersSource = 'patina-debug-borders-source';
+const _patinaDebugBordersFillLayer = 'patina-debug-borders-fill-layer';
+const _patinaDebugBordersLineLayer = 'patina-debug-borders-line-layer';
+const _patinaDebugBordersLabelLayer = 'patina-debug-borders-label-layer';
+
 /// Margin between the pin-placement ring and the shorter screen edge, so the
 /// 50 m circle fills most of the view with a little breathing room.
 const _pinRingMarginPx = 24.0;
@@ -259,6 +270,13 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   // Guards against a second re-cull's getVisibleRegion firing while one from
   // an earlier move is still in flight (onCameraMove fires every frame).
   bool _recullInFlight = false;
+
+  // Debug-only (kPatinaDebugTileBorders): the latest settle's corner pairs
+  // and devicePixelRatio, retained so the tile-border overlay can compute
+  // each visible tile's own delivered resolution without a fresh toLatLng
+  // round-trip.
+  List<CornerPair>? _patinaDebugCornerPairs;
+  double _patinaDebugDevicePixelRatio = 1.0;
 
   // Camera tilt in degrees — the debug HUD text and PitchGlyph's live shape
   // both read this directly (raw, no transform needed).
@@ -975,6 +993,14 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         enableInteraction: false,
       );
 
+      if (kPatinaDebugTileBorders) {
+        // Added last, with no belowLayerId, so the initial paint order puts
+        // them on top; _applyPatinaDebugBorders reclaims the top of the
+        // stack on every later refresh regardless of what else lands there.
+        await c.addGeoJsonSource(_patinaDebugBordersSource, empty);
+        await _addPatinaDebugBorderLayers(c);
+      }
+
       if (mounted) {
         setState(() => _styleLoaded = true);
         final scene = ref.read(mapSceneProvider);
@@ -1052,6 +1078,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         devicePixelRatio,
       );
       if (!mounted) return;
+      if (kPatinaDebugTileBorders) {
+        _patinaDebugCornerPairs = pairs;
+        _patinaDebugDevicePixelRatio = devicePixelRatio;
+      }
       ref
           .read(patinaOverlayProvider.notifier)
           .onCameraIdle(pos, pairs, devicePixelRatio: devicePixelRatio);
@@ -1230,6 +1260,210 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       '(${adds.length} adds, ${updates.length} updates, '
       '${removes.length} removes)',
     );
+  }
+
+  /// Debug-only ([kPatinaDebugTileBorders]): rebuilds the tile-border layers
+  /// and their FeatureCollection from [snapshot] — one polygon per
+  /// currently-published tile, ringed from its own [PatinaTileFrame.quad]
+  /// corners, tagged with its grid zoom for the fill/line colours to key off
+  /// and its delivered resolution (see [_patinaDebugResolutionLabel]) for
+  /// the label. The three layers are torn down and rebuilt with no
+  /// belowLayerId on every call: layers added after style load (the patina
+  /// image layers among them) can land above them otherwise, and this is
+  /// the only way to reclaim the top of the stack.
+  Future<void> _applyPatinaDebugBorders(
+    MapLibreMapController controller,
+    Map<String, PatinaTileFrame> snapshot,
+  ) async {
+    for (final layerId in [
+      _patinaDebugBordersFillLayer,
+      _patinaDebugBordersLineLayer,
+      _patinaDebugBordersLabelLayer,
+    ]) {
+      try {
+        await controller.removeLayer(layerId);
+      } catch (_) {
+        // Nothing to remove yet — expected on the very first call.
+      }
+    }
+    await _addPatinaDebugBorderLayers(controller);
+
+    try {
+      final pairs = _patinaDebugCornerPairs;
+      final fit = pairs == null ? null : GroundToScreen.fromPairs(pairs);
+      // Same TL/TR/BL/BR -> perimeter reorder patinaNeededSetForPose applies
+      // to cornerPairs before handing them to clipTileToQuad.
+      final quad = pairs == null
+          ? null
+          : [
+              pairs[0].ground,
+              pairs[1].ground,
+              pairs[3].ground,
+              pairs[2].ground,
+            ];
+
+      final features = [
+        for (final frame in snapshot.values)
+          {
+            'type': 'Feature',
+            'properties': {
+              'zc': frame.key.zc,
+              'res': _patinaDebugResolutionLabel(
+                frame.key,
+                fit: fit,
+                quad: quad,
+                devicePixelRatio: _patinaDebugDevicePixelRatio,
+              ),
+            },
+            'geometry': {
+              'type': 'Polygon',
+              'coordinates': [
+                [
+                  [frame.quad.topLeft.longitude, frame.quad.topLeft.latitude],
+                  [frame.quad.topRight.longitude, frame.quad.topRight.latitude],
+                  [
+                    frame.quad.bottomRight.longitude,
+                    frame.quad.bottomRight.latitude,
+                  ],
+                  [
+                    frame.quad.bottomLeft.longitude,
+                    frame.quad.bottomLeft.latitude,
+                  ],
+                  [frame.quad.topLeft.longitude, frame.quad.topLeft.latitude],
+                ],
+              ],
+            },
+          },
+      ];
+      await controller.setGeoJsonSource(_patinaDebugBordersSource, {
+        'type': 'FeatureCollection',
+        'features': features,
+      });
+    } catch (e, st) {
+      debugPrint('[PATINA] debug borders update failed: $e\n$st');
+    }
+  }
+
+  /// The tile-border overlay's three layers, keyed off
+  /// [_patinaDebugBordersSource]'s `zc` property: a fill for the primary
+  /// whole-tile tint, a line for the outline, a symbol for the zoom label.
+  /// Each is added independently so one throwing (e.g. a malformed match
+  /// expression) doesn't block the other two, and its own error prints
+  /// verbatim — the one signal available for a styling fault that would
+  /// otherwise just show as "nothing appeared".
+  Future<void> _addPatinaDebugBorderLayers(
+    MapLibreMapController controller,
+  ) async {
+    final zcColorMatch = [
+      Expressions.match,
+      [Expressions.get, 'zc'],
+      12,
+      '#ff2d55',
+      13,
+      '#ff3b30',
+      14,
+      '#ff9500',
+      15,
+      '#ffcc00',
+      16,
+      '#34c759',
+      17,
+      '#5ac8fa',
+      18,
+      '#af52de',
+      '#ffffff',
+    ];
+    try {
+      await controller.addFillLayer(
+        _patinaDebugBordersSource,
+        _patinaDebugBordersFillLayer,
+        FillLayerProperties(fillColor: zcColorMatch, fillOpacity: 0.18),
+        enableInteraction: false,
+      );
+    } catch (e) {
+      debugPrint('[PATINA] debug fill layer failed: $e');
+    }
+    try {
+      await controller.addLineLayer(
+        _patinaDebugBordersSource,
+        _patinaDebugBordersLineLayer,
+        LineLayerProperties(
+          lineColor: zcColorMatch,
+          lineWidth: 5.0,
+          lineOpacity: 0.9,
+        ),
+        enableInteraction: false,
+      );
+    } catch (e) {
+      debugPrint('[PATINA] debug line layer failed: $e');
+    }
+    try {
+      await controller.addSymbolLayer(
+        _patinaDebugBordersSource,
+        _patinaDebugBordersLabelLayer,
+        const SymbolLayerProperties(
+          textField: '{res}',
+          textSize: 26,
+          textColor: '#ffffff',
+          textHaloColor: '#000000',
+          textHaloWidth: 2.5,
+          textAllowOverlap: true,
+        ),
+        enableInteraction: false,
+      );
+    } catch (e) {
+      debugPrint('[PATINA] debug label layer failed: $e');
+    }
+  }
+
+  /// The tile-border overlay's label for [key]'s tile: its delivered
+  /// resolution at the densest visible point, as bitmap texels per PHYSICAL
+  /// screen pixel (`'2.4x'` oversampled and sharp, `'0.6x'` under-resolved
+  /// and soft), formatted to one decimal with a trailing `x`. `'off'` when
+  /// [fit] or [quad] is unavailable (no settle retained yet) or the tile has
+  /// no visible overlap with [quad] — a published tile can outlive the
+  /// settle that produced it while its replacement composes (see
+  /// `_pruneUnneededPublishedTiles`).
+  ///
+  /// Mirrors `lodTileCover`'s own split measure exactly (same finite
+  /// difference, same eps) so the label reads as the true input to that
+  /// decision rather than an approximation of it.
+  String _patinaDebugResolutionLabel(
+    PatinaTileKey key, {
+    required GroundToScreen? fit,
+    required List<GroundPoint>? quad,
+    required double devicePixelRatio,
+  }) {
+    if (fit == null || quad == null) return 'off';
+    final clipped = clipTileToQuad(key.zc, key.x, key.y, quad);
+    if (clipped.length < 3) return 'off';
+
+    final tileSize = 1.0 / (1 << key.zc);
+    final eps = tileSize * 1e-3;
+    var maxDensity = 0.0;
+    for (final point in clipped) {
+      final base = fit.project(point.mx, point.my);
+      final steppedX = fit.project(point.mx + eps, point.my);
+      final steppedY = fit.project(point.mx, point.my + eps);
+      final densityX =
+          sqrt(
+            (steppedX.sx - base.sx) * (steppedX.sx - base.sx) +
+                (steppedX.sy - base.sy) * (steppedX.sy - base.sy),
+          ) /
+          eps;
+      final densityY =
+          sqrt(
+            (steppedY.sx - base.sx) * (steppedY.sx - base.sx) +
+                (steppedY.sy - base.sy) * (steppedY.sy - base.sy),
+          ) /
+          eps;
+      maxDensity = max(maxDensity, max(densityX, densityY));
+    }
+
+    final fullTilePhysicalExtentPx = tileSize * maxDensity * devicePixelRatio;
+    final texelsPerPhysicalPx =
+        kDefaultPatinaBitmapSizePx / fullTilePhysicalExtentPx;
+    return '${texelsPerPhysicalPx.toStringAsFixed(1)}x';
   }
 
   Future<void> _addPatinaTileLayer(
@@ -2042,6 +2276,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       final controller = _controller;
       if (controller == null) return;
       unawaited(_applyPatinaDiff(controller, previous ?? const {}, next));
+      if (kPatinaDebugTileBorders) {
+        unawaited(_applyPatinaDebugBorders(controller, next));
+      }
     });
 
     return Scaffold(
