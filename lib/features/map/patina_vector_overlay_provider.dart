@@ -578,6 +578,13 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
     }
   }
 
+  /// [cells] is always the shard's own build-time member list, in the exact
+  /// order [assembleShardGeoJson] assigned member indices from — the
+  /// initial `BuildShard` cells at first publish, `_shardCells[shardId]`
+  /// (stored verbatim from that same list) at recolour — so `cells.map((c)
+  /// => c.cellId)` is exactly the label-index mapping
+  /// `patina_layer_style.dart`'s outer match needs, with no separate
+  /// bookkeeping to keep in sync.
   PatinaShardPaint _resolvePaint(List<FarCell> cells) {
     final strengths = <PatinaCellStrength>[
       for (final cell in cells)
@@ -590,11 +597,13 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
       cellStrengths: strengths,
       transform: transform,
     );
+    final memberOrder = [for (final cell in cells) cell.cellId];
     return (
-      groundFillColor: groundFillColorExpression(cellColors),
-      buildingFillColor: buildingFillColorExpression(cellColors),
+      groundFillColor: groundFillColorExpression(cellColors, memberOrder),
+      buildingFillColor: buildingFillColorExpression(cellColors, memberOrder),
       roadLine: roadLinePaint(
         cellColors,
+        memberOrder,
         roadWidths: roadWidths,
         overWidthFactor: overWidthFactor,
         styleLineWidths: _styleLineWidths,
@@ -602,6 +611,7 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
       ),
       waterwayLine: waterwayLinePaint(
         cellColors,
+        memberOrder,
         overWidthFactor: overWidthFactor,
         styleLineWidths: _styleLineWidths,
         onUntranslatableWidth: _reportWidthFallback,

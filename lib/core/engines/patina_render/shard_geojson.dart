@@ -35,27 +35,44 @@ typedef ShardGeoJson = Map<String, Object?>;
 
 /// Assembles [members]' packed geometry into [ShardGeoJson] — the transient
 /// GeoJSON a shard publish sends over the platform channel. Every feature
-/// carries exactly `{cellId, class}` properties, `class` the int id
+/// carries exactly `{class}` properties, `class` the int id
 /// `cell_geometry_builder.dart`'s `kClassGeometryIds` assigned during
-/// packing; colour resolves separately, in `patina_layer_style.dart`'s paint
-/// expressions keyed on those same two properties. A packed polygon
-/// feature's rings are unclosed ([PackedPolygons]'s own convention) and
-/// close here — first coordinate repeated last — since GeoJSON/MapLibre
-/// require it. Features concatenate stratum block by stratum block — ground
-/// (also carrying road-surface polygons, see [CellGeometry.ground]'s own
-/// doc), road, building, waterway, the same order the binding layer stacks
-/// them in — and within each block, [members] concatenate in order, so a
-/// multi-cell shard's feature order is deterministic throughout.
+/// packing; a member's own cellId identity rides on the feature's GeoJSON
+/// `id` instead — the STRING form of that member's own index in [members]
+/// (`"0"`, `"1"`, ...), never a numeric id: Android's mapbox-java `Feature`
+/// parses ids through gson's `String` adapter, which coerces a numeric id to
+/// its string form before `patina_layer_style.dart`'s `["match", ["id"],
+/// ...]` paint expression — a type-strict match — ever sees it, so a numeric
+/// label would never match on that platform; both platforms use strings so
+/// there's one code path rather than two. The index comes from a member's
+/// own position in [members] specifically, never a position in any
+/// filtered/derived list, so a live recolour that drops one member's colour
+/// data (an un-crusted cell — see `patina_vector_overlay_provider.dart`'s
+/// `_resolvePaint`) can omit just that member's own match arm without
+/// relabelling any other member's. Colour resolves separately, in
+/// `patina_layer_style.dart`'s paint expressions keyed on `id` and `class`.
+/// A packed polygon feature's rings are unclosed ([PackedPolygons]'s own
+/// convention) and close here — first coordinate repeated last — since
+/// GeoJSON/MapLibre require it. Features concatenate stratum block by
+/// stratum block — ground (also carrying road-surface polygons, see
+/// [CellGeometry.ground]'s own doc), road, building, waterway, the same
+/// order the binding layer stacks them in — and within each block, [members]
+/// concatenate in order, so a multi-cell shard's feature order is
+/// deterministic throughout.
 ShardGeoJson assembleShardGeoJson(List<ShardMember> members) {
+  final indexed = [
+    for (final (index, (_, geometry)) in members.indexed)
+      (index.toString(), geometry),
+  ];
   final features = <Map<String, Object?>>[
-    for (final (cellId, geometry) in members)
-      ..._polygonFeatures(geometry.ground, cellId),
-    for (final (cellId, geometry) in members)
-      ..._lineFeatures(geometry.roads, cellId),
-    for (final (cellId, geometry) in members)
-      ..._polygonFeatures(geometry.buildings, cellId),
-    for (final (cellId, geometry) in members)
-      ..._lineFeatures(geometry.waterways, cellId),
+    for (final (memberId, geometry) in indexed)
+      ..._polygonFeatures(geometry.ground, memberId),
+    for (final (memberId, geometry) in indexed)
+      ..._lineFeatures(geometry.roads, memberId),
+    for (final (memberId, geometry) in indexed)
+      ..._polygonFeatures(geometry.buildings, memberId),
+    for (final (memberId, geometry) in indexed)
+      ..._lineFeatures(geometry.waterways, memberId),
   ];
 
   return _featureCollection(features);
@@ -63,19 +80,19 @@ ShardGeoJson assembleShardGeoJson(List<ShardMember> members) {
 
 List<Map<String, Object?>> _polygonFeatures(
   PackedPolygons packed,
-  String cellId,
+  String memberId,
 ) {
   final vertexCount = packed.coords.length ~/ 2;
   return [
     for (var f = 0; f < packed.classIds.length; f++)
-      _polygonFeature(packed, f, cellId, vertexCount),
+      _polygonFeature(packed, f, memberId, vertexCount),
   ];
 }
 
 Map<String, Object?> _polygonFeature(
   PackedPolygons packed,
   int featureIndex,
-  String cellId,
+  String memberId,
   int vertexCount,
 ) {
   final ringStart = packed.featureRingStarts[featureIndex];
@@ -90,10 +107,8 @@ Map<String, Object?> _polygonFeature(
   ];
   return <String, Object?>{
     'type': 'Feature',
-    'properties': <String, Object?>{
-      'cellId': cellId,
-      'class': packed.classIds[featureIndex],
-    },
+    'id': memberId,
+    'properties': <String, Object?>{'class': packed.classIds[featureIndex]},
     'geometry': <String, Object?>{'type': 'Polygon', 'coordinates': rings},
   };
 }
@@ -112,18 +127,18 @@ List<List<double>> _closedRing(
   return points;
 }
 
-List<Map<String, Object?>> _lineFeatures(PackedLines packed, String cellId) {
+List<Map<String, Object?>> _lineFeatures(PackedLines packed, String memberId) {
   final vertexCount = packed.coords.length ~/ 2;
   return [
     for (var l = 0; l < packed.classIds.length; l++)
-      _lineFeature(packed, l, cellId, vertexCount),
+      _lineFeature(packed, l, memberId, vertexCount),
   ];
 }
 
 Map<String, Object?> _lineFeature(
   PackedLines packed,
   int lineIndex,
-  String cellId,
+  String memberId,
   int vertexCount,
 ) {
   final vertexStart = packed.lineStarts[lineIndex];
@@ -133,10 +148,8 @@ Map<String, Object?> _lineFeature(
   ];
   return <String, Object?>{
     'type': 'Feature',
-    'properties': <String, Object?>{
-      'cellId': cellId,
-      'class': packed.classIds[lineIndex],
-    },
+    'id': memberId,
+    'properties': <String, Object?>{'class': packed.classIds[lineIndex]},
     'geometry': <String, Object?>{'type': 'LineString', 'coordinates': points},
   };
 }

@@ -40,6 +40,19 @@ const _strengths = [
   (cellId: 'cellB', strength: 200),
 ];
 
+/// The shard's own ordered member list [_strengths] resolves colour for —
+/// a match arm's label is its cellId's position here (`cellA` -> `'0'`,
+/// `cellB` -> `'1'`), never a position in [_strengths] or `cellColors`
+/// themselves (both may omit a member the shard still carries).
+const _memberOrder = ['cellA', 'cellB'];
+
+const _threeMemberOrder = ['cellA', 'cellB', 'cellC'];
+const _threeMemberStrengths = [
+  (cellId: 'cellA', strength: 120),
+  (cellId: 'cellB', strength: 200),
+  (cellId: 'cellC', strength: 40),
+];
+
 String _hexOf(ui.Color color) {
   int channel(double v) => (v * 255).round().clamp(0, 255);
   final r = channel(color.r).toRadixString(16).padLeft(2, '0');
@@ -48,15 +61,17 @@ String _hexOf(ui.Color color) {
   return '#$r$g$b';
 }
 
-/// Unpacks a `["match", ["get", key], arm1key, arm1val, ..., fallback]`
-/// expression into its arms map plus its own fallback, asserting the
-/// `match`/`get` head shape along the way.
+/// Unpacks a `["match", head, arm1key, arm1val, ..., fallback]` expression
+/// into its arms map plus its own fallback, asserting the `match` head
+/// shape along the way. `head` is `["id"]` for the outer per-member match
+/// (`patina_layer_style.dart` matches a member's own feature id, never a
+/// `get` read) or `["get", "class"]` for an inner one.
 ({Map<Object, Object> arms, Object fallback}) _unpackMatch(
   List<Object> expr,
-  String getKey,
+  Object head,
 ) {
   expect(expr[0], 'match');
-  expect(expr[1], ['get', getKey]);
+  expect(expr[1], head);
   final body = expr.sublist(2);
   final fallback = body.last;
   final pairs = body.sublist(0, body.length - 1);
@@ -75,10 +90,10 @@ String _hexOf(ui.Color color) {
 Map<String, double> _classArmsAt(List<Object> bakedInterpolate, double zoom) {
   for (var i = 3; i < bakedInterpolate.length; i += 2) {
     if (bakedInterpolate[i] == zoom) {
-      final unpacked = _unpackMatch(
-        bakedInterpolate[i + 1] as List<Object>,
+      final unpacked = _unpackMatch(bakedInterpolate[i + 1] as List<Object>, [
+        'get',
         'class',
-      );
+      ]);
       return {
         for (final entry in unpacked.arms.entries)
           kClassGeometryIds.entries.firstWhere((e) => e.value == entry.key).key:
@@ -119,17 +134,22 @@ void main() {
   });
 
   group('groundFillColorExpression', () {
-    test('outer match carries every supplied cellId exactly once', () {
-      final expr = groundFillColorExpression(cellColors);
-      final unpacked = _unpackMatch(expr, 'cellId');
-      expect(unpacked.arms.keys, unorderedEquals(['cellA', 'cellB']));
+    test('outer match carries every present member\'s own index exactly '
+        'once', () {
+      final expr = groundFillColorExpression(cellColors, _memberOrder);
+      final unpacked = _unpackMatch(expr, ['id']);
+      expect(unpacked.arms.keys, unorderedEquals(['0', '1']));
       expect(unpacked.fallback, kPatinaTransparentColor);
     });
 
     test('inner match uses int class ids and resolveCellPaint colours', () {
-      final expr = groundFillColorExpression(cellColors);
-      final outer = _unpackMatch(expr, 'cellId');
-      final inner = _unpackMatch(outer.arms['cellA']! as List<Object>, 'class');
+      final expr = groundFillColorExpression(cellColors, _memberOrder);
+      final outer = _unpackMatch(expr, ['id']);
+      // cellA is _memberOrder[0].
+      final inner = _unpackMatch(outer.arms['0']! as List<Object>, [
+        'get',
+        'class',
+      ]);
 
       // background/grass (ground stratum) + bridge (road-surface-in-ground)
       // are the only palette classes in kPatinaGroundFillClasses.
@@ -144,39 +164,86 @@ void main() {
     });
 
     test('class keys are ints from kClassGeometryIds, not class names', () {
-      final expr = groundFillColorExpression(cellColors);
-      final outer = _unpackMatch(expr, 'cellId');
-      final inner = _unpackMatch(outer.arms['cellA']! as List<Object>, 'class');
+      final expr = groundFillColorExpression(cellColors, _memberOrder);
+      final outer = _unpackMatch(expr, ['id']);
+      final inner = _unpackMatch(outer.arms['0']! as List<Object>, [
+        'get',
+        'class',
+      ]);
       for (final key in inner.arms.keys) {
         expect(key, isA<int>());
       }
       expect(inner.arms.keys, contains(kClassGeometryIds['background']));
     });
 
-    test('omitting a cell drops it from the expression', () {
+    test('omitting a member from cellColors drops just its own index, '
+        'never another member\'s', () {
       final partial = {'cellA': cellColors['cellA']!};
-      final expr = groundFillColorExpression(partial);
-      final outer = _unpackMatch(expr, 'cellId');
-      expect(outer.arms.keys, ['cellA']);
+      final expr = groundFillColorExpression(partial, _memberOrder);
+      final outer = _unpackMatch(expr, ['id']);
+      expect(outer.arms.keys, ['0']);
     });
 
     test('a class absent from the palette never gets an arm', () {
       // river is ground-stratum but a waterway line, not a ground fill
       // class, so it must never appear here even though it's in the
       // palette.
-      final expr = groundFillColorExpression(cellColors);
-      final outer = _unpackMatch(expr, 'cellId');
-      final inner = _unpackMatch(outer.arms['cellA']! as List<Object>, 'class');
+      final expr = groundFillColorExpression(cellColors, _memberOrder);
+      final outer = _unpackMatch(expr, ['id']);
+      final inner = _unpackMatch(outer.arms['0']! as List<Object>, [
+        'get',
+        'class',
+      ]);
       expect(inner.arms.keys, isNot(contains(kClassGeometryIds['river'])));
+    });
+
+    test('un-crusting a MIDDLE member leaves every surviving member\'s own '
+        'arm label and colour untouched, and the removed member simply has '
+        'no arm — a label comes from a member\'s own index in the shard\'s '
+        'ordered member list, never a position in any filtered/derived '
+        'collection', () {
+      final fullColors = resolvePatinaCellColors(
+        palette: _palette,
+        referenceHueDeg: _referenceHueDeg,
+        cellStrengths: _threeMemberStrengths,
+        transform: _transform,
+      );
+      final before = groundFillColorExpression(fullColors, _threeMemberOrder);
+      final beforeOuter = _unpackMatch(before, ['id']);
+      expect(beforeOuter.arms.keys, unorderedEquals(['0', '1', '2']));
+
+      // cellB — the shard's middle member — drops out of the crusted set,
+      // the same shape a recolour sees when a member un-crusts; the
+      // shard's own member order (its geometry identity) never changes.
+      final afterStrengths = [
+        for (final s in _threeMemberStrengths)
+          if (s.cellId != 'cellB') s,
+      ];
+      final afterColors = resolvePatinaCellColors(
+        palette: _palette,
+        referenceHueDeg: _referenceHueDeg,
+        cellStrengths: afterStrengths,
+        transform: _transform,
+      );
+      final after = groundFillColorExpression(afterColors, _threeMemberOrder);
+      final afterOuter = _unpackMatch(after, ['id']);
+
+      expect(afterOuter.arms.keys, unorderedEquals(['0', '2']));
+      expect(afterOuter.arms['0'], beforeOuter.arms['0']);
+      expect(afterOuter.arms['2'], beforeOuter.arms['2']);
     });
   });
 
   group('buildingFillColorExpression', () {
     test('only the building class gets an inner arm', () {
-      final expr = buildingFillColorExpression(cellColors);
-      final outer = _unpackMatch(expr, 'cellId');
-      expect(outer.arms.keys, unorderedEquals(['cellA', 'cellB']));
-      final inner = _unpackMatch(outer.arms['cellB']! as List<Object>, 'class');
+      final expr = buildingFillColorExpression(cellColors, _memberOrder);
+      final outer = _unpackMatch(expr, ['id']);
+      expect(outer.arms.keys, unorderedEquals(['0', '1']));
+      // cellB is _memberOrder[1].
+      final inner = _unpackMatch(outer.arms['1']! as List<Object>, [
+        'get',
+        'class',
+      ]);
       expect(inner.arms.keys, [kClassGeometryIds['building']]);
       expect(
         inner.arms[kClassGeometryIds['building']],
@@ -188,9 +255,12 @@ void main() {
 
   group('roadLinePaint', () {
     test('lineColor is restricted to road/rail classes', () {
-      final paint = roadLinePaint(cellColors);
-      final outer = _unpackMatch(paint.lineColor, 'cellId');
-      final inner = _unpackMatch(outer.arms['cellA']! as List<Object>, 'class');
+      final paint = roadLinePaint(cellColors, _memberOrder);
+      final outer = _unpackMatch(paint.lineColor, ['id']);
+      final inner = _unpackMatch(outer.arms['0']! as List<Object>, [
+        'get',
+        'class',
+      ]);
       // motorway is the only road/rail class in the fixture palette.
       expect(inner.arms.keys, [kClassGeometryIds['motorway']]);
       expect(
@@ -207,6 +277,7 @@ void main() {
       );
       final paint = roadLinePaint(
         cellColors,
+        _memberOrder,
         roadWidths: roadWidths,
         overWidthFactor: 1.25,
       );
@@ -217,7 +288,7 @@ void main() {
     });
 
     test('always returns both a colour and a width', () {
-      final paint = roadLinePaint(cellColors);
+      final paint = roadLinePaint(cellColors, _memberOrder);
       expect(paint.lineColor, isNotEmpty);
       expect(paint.lineWidth, isNotNull);
     });
@@ -225,9 +296,13 @@ void main() {
 
   group('waterwayLinePaint', () {
     test('lineColor is restricted to the river class', () {
-      final paint = waterwayLinePaint(cellColors);
-      final outer = _unpackMatch(paint.lineColor, 'cellId');
-      final inner = _unpackMatch(outer.arms['cellB']! as List<Object>, 'class');
+      final paint = waterwayLinePaint(cellColors, _memberOrder);
+      final outer = _unpackMatch(paint.lineColor, ['id']);
+      // cellB is _memberOrder[1].
+      final inner = _unpackMatch(outer.arms['1']! as List<Object>, [
+        'get',
+        'class',
+      ]);
       expect(inner.arms.keys, [kClassGeometryIds['river']]);
       expect(
         inner.arms[kClassGeometryIds['river']],
@@ -237,7 +312,7 @@ void main() {
 
     test('lineWidth defaults to the compositor\'s waterway stroke width '
         'times the over-width factor', () {
-      final paint = waterwayLinePaint(cellColors);
+      final paint = waterwayLinePaint(cellColors, _memberOrder);
       expect(
         paint.lineWidth,
         kDefaultRiverStrokeWidthPx * kDefaultPatinaRoadOverWidthFactor,
@@ -248,6 +323,7 @@ void main() {
         'and combine multiplicatively', () {
       final paint = waterwayLinePaint(
         cellColors,
+        _memberOrder,
         strokeWidthPx: 5.0,
         overWidthFactor: 2.0,
       );
@@ -255,7 +331,7 @@ void main() {
     });
 
     test('always returns both a colour and a width', () {
-      final paint = waterwayLinePaint(cellColors);
+      final paint = waterwayLinePaint(cellColors, _memberOrder);
       expect(paint.lineColor, isNotEmpty);
       expect(paint.lineWidth, isNotNull);
     });
@@ -287,8 +363,8 @@ void main() {
         roadWidths: roadWidths,
         overWidthFactor: 1.0,
       );
-      final minMatch = _unpackMatch(expr[4] as List<Object>, 'class');
-      final maxMatch = _unpackMatch(expr[6] as List<Object>, 'class');
+      final minMatch = _unpackMatch(expr[4] as List<Object>, ['get', 'class']);
+      final maxMatch = _unpackMatch(expr[6] as List<Object>, ['get', 'class']);
       final scale = math.pow(2, _kMaxZoom - _kMinZoom);
 
       final motorwayId = kClassGeometryIds['motorway']!;
@@ -303,7 +379,7 @@ void main() {
         roadWidths: roadWidths,
         overWidthFactor: 1.0,
       );
-      final minMatch = _unpackMatch(expr[4] as List<Object>, 'class');
+      final minMatch = _unpackMatch(expr[4] as List<Object>, ['get', 'class']);
       expect(minMatch.arms[kClassGeometryIds['motorway']], closeTo(4.0, 1e-9));
       expect(minMatch.arms[kClassGeometryIds['primary']], closeTo(2.0, 1e-9));
     });
@@ -317,16 +393,16 @@ void main() {
         roadWidths: roadWidths,
         overWidthFactor: 2.0,
       );
-      final minOne = _unpackMatch(atOne[4] as List<Object>, 'class');
-      final minTwo = _unpackMatch(atTwo[4] as List<Object>, 'class');
+      final minOne = _unpackMatch(atOne[4] as List<Object>, ['get', 'class']);
+      final minTwo = _unpackMatch(atTwo[4] as List<Object>, ['get', 'class']);
       final motorwayId = kClassGeometryIds['motorway']!;
       expect(
         minTwo.arms[motorwayId],
         closeTo((minOne.arms[motorwayId]! as double) * 2, 1e-9),
       );
 
-      final maxOne = _unpackMatch(atOne[6] as List<Object>, 'class');
-      final maxTwo = _unpackMatch(atTwo[6] as List<Object>, 'class');
+      final maxOne = _unpackMatch(atOne[6] as List<Object>, ['get', 'class']);
+      final maxTwo = _unpackMatch(atTwo[6] as List<Object>, ['get', 'class']);
       expect(
         maxTwo.arms[motorwayId],
         closeTo((maxOne.arms[motorwayId]! as double) * 2, 1e-6),
@@ -335,7 +411,7 @@ void main() {
 
     test('class keys are ints from kClassGeometryIds', () {
       final expr = roadLineWidthExpression(roadWidths: roadWidths);
-      final minMatch = _unpackMatch(expr[4] as List<Object>, 'class');
+      final minMatch = _unpackMatch(expr[4] as List<Object>, ['get', 'class']);
       for (final key in minMatch.arms.keys) {
         expect(key, isA<int>());
       }
@@ -553,7 +629,11 @@ void main() {
 
     test('roadLinePaint threads styleLineWidths through to the baked '
         'width expression', () {
-      final paint = roadLinePaint(cellColors, styleLineWidths: styleLineWidths);
+      final paint = roadLinePaint(
+        cellColors,
+        _memberOrder,
+        styleLineWidths: styleLineWidths,
+      );
       expect(
         paint.lineWidth,
         roadLineWidthExpression(styleLineWidths: styleLineWidths),
@@ -578,6 +658,7 @@ void main() {
         'per-class match, since waterway is a single class', () {
       final paint = waterwayLinePaint(
         cellColors,
+        _memberOrder,
         styleLineWidths: {'River': riverFixture},
       );
       final expr = paint.lineWidth as List<Object>;
@@ -599,6 +680,7 @@ void main() {
         'so no densify — each scaled by overWidthFactor', () {
       final paint = waterwayLinePaint(
         cellColors,
+        _memberOrder,
         styleLineWidths: {'River': riverFixture},
         overWidthFactor: 2.0,
       );
@@ -620,6 +702,7 @@ void main() {
       Set<String>? reportedFields;
       final paint = waterwayLinePaint(
         cellColors,
+        _memberOrder,
         styleLineWidths: {'River': brunnelFixture},
         onUntranslatableWidth: (layerId, fields) {
           reportedLayer = layerId;
@@ -638,23 +721,26 @@ void main() {
   group('expression legality (assertCameraExpressionLegal)', () {
     test('the four colour expressions carry no zoom and pass trivially', () {
       expect(
-        () =>
-            assertCameraExpressionLegal(groundFillColorExpression(cellColors)),
-        returnsNormally,
-      );
-      expect(
         () => assertCameraExpressionLegal(
-          buildingFillColorExpression(cellColors),
+          groundFillColorExpression(cellColors, _memberOrder),
         ),
         returnsNormally,
       );
       expect(
-        () => assertCameraExpressionLegal(roadLinePaint(cellColors).lineColor),
+        () => assertCameraExpressionLegal(
+          buildingFillColorExpression(cellColors, _memberOrder),
+        ),
         returnsNormally,
       );
       expect(
         () => assertCameraExpressionLegal(
-          waterwayLinePaint(cellColors).lineColor,
+          roadLinePaint(cellColors, _memberOrder).lineColor,
+        ),
+        returnsNormally,
+      );
+      expect(
+        () => assertCameraExpressionLegal(
+          waterwayLinePaint(cellColors, _memberOrder).lineColor,
         ),
         returnsNormally,
       );
@@ -700,6 +786,7 @@ void main() {
       ];
       final paint = waterwayLinePaint(
         cellColors,
+        _memberOrder,
         styleLineWidths: {'River': riverFixture},
       );
       expect(

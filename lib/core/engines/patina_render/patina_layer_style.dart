@@ -5,9 +5,12 @@
 /// `features/map` layer (a later lot) wraps them into plugin
 /// `LayerProperties` types.
 ///
-/// A published feature carries exactly two properties, `cellId` (`String`)
-/// and `class` (the int id [kClassGeometryIds] assigns), so every
-/// expression here matches on those two properties only.
+/// A published feature carries exactly one property, `class` (the int id
+/// [kClassGeometryIds] assigns); its owning member's identity rides on the
+/// feature's own GeoJSON `id` instead (`shard_geojson.dart`'s
+/// `assembleShardGeoJson` — the STRING form of that member's index in the
+/// shard's own ordered member list), so every expression here matches on
+/// `["id"]` and `["get","class"]` only, never a `["get","cellId"]` read.
 library;
 
 import 'dart:math' as math;
@@ -122,16 +125,19 @@ final List<Object> kPatinaWaterwayLineFilter = _stratumFilter(
   kPatinaWaterwayLineClasses,
 );
 
-/// Ground fill layer's colour expression: outer `match` on `cellId`, inner
-/// `match` on `class` restricted to [kPatinaGroundFillClasses].
+/// Ground fill layer's colour expression: outer `match` on `["id"]`
+/// (a member's own index in [memberOrder] — see [_layerColorExpression]),
+/// inner `match` on `class` restricted to [kPatinaGroundFillClasses].
 List<Object> groundFillColorExpression(
   Map<String, Map<String, ui.Color>> cellColors,
-) => _layerColorExpression(cellColors, kPatinaGroundFillClasses);
+  List<String> memberOrder,
+) => _layerColorExpression(cellColors, memberOrder, kPatinaGroundFillClasses);
 
 /// Building fill layer's colour expression — see [groundFillColorExpression].
 List<Object> buildingFillColorExpression(
   Map<String, Map<String, ui.Color>> cellColors,
-) => _layerColorExpression(cellColors, kPatinaBuildingFillClasses);
+  List<String> memberOrder,
+) => _layerColorExpression(cellColors, memberOrder, kPatinaBuildingFillClasses);
 
 /// A line layer's colour and width expressions, always produced together.
 /// `setLayerProperties` (the plugin call every shard recolour goes
@@ -337,13 +343,18 @@ List<Object>? _bakeZoomCurve({
 /// Road line layer's paint — see [PatinaLinePaint] and
 /// [roadLineWidthExpression].
 PatinaLinePaint roadLinePaint(
-  Map<String, Map<String, ui.Color>> cellColors, {
+  Map<String, Map<String, ui.Color>> cellColors,
+  List<String> memberOrder, {
   RoadWidthTable roadWidths = const RoadWidthTable(),
   double overWidthFactor = kDefaultPatinaRoadOverWidthFactor,
   Map<String, Object> styleLineWidths = const {},
   PatinaWidthFallbackReporter? onUntranslatableWidth,
 }) => (
-  lineColor: _layerColorExpression(cellColors, kPatinaRoadLineClasses),
+  lineColor: _layerColorExpression(
+    cellColors,
+    memberOrder,
+    kPatinaRoadLineClasses,
+  ),
   lineWidth: roadLineWidthExpression(
     roadWidths: roadWidths,
     overWidthFactor: overWidthFactor,
@@ -361,7 +372,8 @@ PatinaLinePaint roadLinePaint(
 /// unlike [roadLinePaint]'s width, never zoom-scaled in the fallback case,
 /// so it stays a plain number there, not an interpolate expression.
 PatinaLinePaint waterwayLinePaint(
-  Map<String, Map<String, ui.Color>> cellColors, {
+  Map<String, Map<String, ui.Color>> cellColors,
+  List<String> memberOrder, {
   double strokeWidthPx = kDefaultRiverStrokeWidthPx,
   double overWidthFactor = kDefaultPatinaRoadOverWidthFactor,
   Map<String, Object> styleLineWidths = const {},
@@ -384,24 +396,40 @@ PatinaLinePaint waterwayLinePaint(
     }
   }
   return (
-    lineColor: _layerColorExpression(cellColors, kPatinaWaterwayLineClasses),
+    lineColor: _layerColorExpression(
+      cellColors,
+      memberOrder,
+      kPatinaWaterwayLineClasses,
+    ),
     lineWidth: lineWidth,
   );
 }
 
+/// Builds one layer's outer `["match", ["id"], ...]`: [memberOrder] is the
+/// shard's own ordered member cellId list (`shard_geojson.dart`'s
+/// `assembleShardGeoJson` input order), so a cellId's position in it is
+/// exactly the string label that function stamped onto the member's
+/// features as their GeoJSON `id`. A member missing from [cellColors]
+/// (un-crusted — see `patina_vector_overlay_provider.dart`'s
+/// `_resolvePaint`) is skipped outright rather than shifting every later
+/// member's own index down, which is what keeps a live recolour from
+/// relabelling an untouched member.
 List<Object> _layerColorExpression(
   Map<String, Map<String, ui.Color>> cellColors,
+  List<String> memberOrder,
   Set<String> layerClasses,
 ) {
   final arms = <Object>[];
-  for (final entry in cellColors.entries) {
+  for (var i = 0; i < memberOrder.length; i++) {
+    final classColors = cellColors[memberOrder[i]];
+    if (classColors == null) continue;
     arms
-      ..add(entry.key)
-      ..add(_classMatchExpression(entry.value, layerClasses));
+      ..add(i.toString())
+      ..add(_classMatchExpression(classColors, layerClasses));
   }
   return [
     'match',
-    ['get', 'cellId'],
+    ['id'],
     ...arms,
     kPatinaTransparentColor,
   ];

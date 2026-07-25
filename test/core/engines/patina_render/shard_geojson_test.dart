@@ -89,30 +89,22 @@ void main() {
       expect(features, hasLength(4));
 
       final ground = features[0];
-      expect(ground['properties'], {
-        'cellId': 'cell-a',
-        'class': kClassGeometryIds['grass'],
-      });
+      expect(ground['id'], '0');
+      expect(ground['properties'], {'class': kClassGeometryIds['grass']});
       expect((ground['geometry'] as Map)['type'], 'Polygon');
 
       final road = features[1];
-      expect(road['properties'], {
-        'cellId': 'cell-a',
-        'class': kClassGeometryIds['motorway'],
-      });
+      expect(road['id'], '0');
+      expect(road['properties'], {'class': kClassGeometryIds['motorway']});
       expect((road['geometry'] as Map)['type'], 'LineString');
 
       final building = features[2];
-      expect(building['properties'], {
-        'cellId': 'cell-a',
-        'class': kClassGeometryIds['building'],
-      });
+      expect(building['id'], '0');
+      expect(building['properties'], {'class': kClassGeometryIds['building']});
 
       final waterway = features[3];
-      expect(waterway['properties'], {
-        'cellId': 'cell-a',
-        'class': kClassGeometryIds['river'],
-      });
+      expect(waterway['id'], '0');
+      expect(waterway['properties'], {'class': kClassGeometryIds['river']});
     });
 
     test('the ground block keeps the undercoat as its own feature 0 even '
@@ -131,29 +123,29 @@ void main() {
       final features = _features(result);
 
       expect(features, hasLength(2));
+      expect(features[0]['id'], '0');
       expect(features[0]['properties'], {
-        'cellId': 'cell-a',
         'class': kClassGeometryIds['background'],
       });
-      expect(features[1]['properties'], {
-        'cellId': 'cell-a',
-        'class': kClassGeometryIds['grass'],
-      });
+      expect(features[1]['id'], '0');
+      expect(features[1]['properties'], {'class': kClassGeometryIds['grass']});
     });
 
-    test('feature properties are exactly cellId and the int class id', () {
+    test('feature properties carry exactly the int class id — no cellId — '
+        'and the feature id is the owning member\'s string index', () {
       final packed = PackedPolygons.fromFeatures([
         (classId: kClassGeometryIds['wood']!, rings: [_squareRing]),
       ], bbox: _squareBbox);
 
       final result = assembleShardGeoJson([('cell-xyz', _groundOnly(packed))]);
-      final properties = _features(result).single['properties'] as Map;
+      final feature = _features(result).single;
+      final properties = feature['properties'] as Map;
 
-      expect(properties.keys.toSet(), {'cellId', 'class'});
-      expect(properties['cellId'], 'cell-xyz');
-      expect(properties['cellId'], isA<String>());
+      expect(properties.keys.toSet(), {'class'});
       expect(properties['class'], kClassGeometryIds['wood']);
       expect(properties['class'], isA<int>());
+      expect(feature['id'], '0');
+      expect(feature['id'], isA<String>());
     });
 
     group('ring closure', () {
@@ -335,7 +327,8 @@ void main() {
       }
     });
 
-    test('concatenates two cells\' same-stratum features in member order', () {
+    test('concatenates two cells\' same-stratum features in member order, '
+        'each carrying its own member\'s string index as its id', () {
       final geometryA = _groundOnly(
         PackedPolygons.fromFeatures([
           (classId: kClassGeometryIds['grass']!, rings: [_squareRing]),
@@ -352,10 +345,50 @@ void main() {
         ('cell-b', geometryB),
       ]);
 
-      final cellIds = _features(
-        result,
-      ).map((f) => (f['properties'] as Map)['cellId']).toList();
-      expect(cellIds, ['cell-a', 'cell-b']);
+      final ids = _features(result).map((f) => f['id']).toList();
+      expect(ids, ['0', '1']);
+    });
+
+    test('a feature\'s id is its owning member\'s index in the members '
+        'list, not its position in the assembled (stratum-block-ordered) '
+        'feature list — un-crusting a member must never relabel another '
+        'member\'s features', () {
+      final groundOnlyMember = _groundOnly(
+        PackedPolygons.fromFeatures([
+          (classId: kClassGeometryIds['grass']!, rings: [_squareRing]),
+        ], bbox: _squareBbox),
+      );
+      final buildingOnlyMember = CellGeometry(
+        ground: _emptyPolygons(),
+        buildings: PackedPolygons.fromFeatures([
+          (classId: kClassGeometryIds['building']!, rings: [_squareRing]),
+        ], bbox: _squareBbox),
+        roads: _emptyLines(),
+        waterways: _emptyLines(),
+      );
+      final roadOnlyMember = CellGeometry(
+        ground: _emptyPolygons(),
+        buildings: _emptyPolygons(),
+        roads: PackedLines.fromLines([
+          (classId: kClassGeometryIds['motorway']!, points: _twoPointLine),
+        ], bbox: _lineBbox),
+        waterways: _emptyLines(),
+      );
+
+      final result = assembleShardGeoJson([
+        ('cell-0', groundOnlyMember),
+        ('cell-1', buildingOnlyMember),
+        ('cell-2', roadOnlyMember),
+      ]);
+      final features = _features(result);
+
+      // Assembly order is stratum-block first (ground, road, building,
+      // waterway), so the road feature (member 2) precedes the building
+      // feature (member 1) here — their ids must still read '2' and '1'.
+      expect(features, hasLength(3));
+      expect(features[0]['id'], '0'); // ground block: member 0's feature
+      expect(features[1]['id'], '2'); // road block: member 2's feature
+      expect(features[2]['id'], '1'); // building block: member 1's feature
     });
   });
 }

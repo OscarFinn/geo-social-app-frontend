@@ -309,6 +309,12 @@ const _fixtureTileY = 8;
   return (cell: cell, mvtBytes: mvtBytes);
 }
 
+/// Every outer-match arm label in a `patina_layer_style.dart` colour
+/// expression — `["match", ["id"], label1, value1, ..., fallback]`.
+List<String> _outerArmLabels(List<Object> expr) => [
+  for (var i = 2; i < expr.length - 1; i += 2) expr[i] as String,
+];
+
 /// Polls [condition] until it's true, rather than a fixed delay — mirrors
 /// `patina_overlay_provider_test.dart`'s own helper.
 Future<void> _waitUntil(bool Function() condition) async {
@@ -590,8 +596,8 @@ void main() {
 
     final before = container.read(patinaVectorOverlayProvider).values.single;
     expect(before.paintVersion, 0);
-    expect(before.paint.groundFillColor, contains(cellA.cellId));
-    expect(before.paint.groundFillColor, contains(cellB.cellId));
+    final beforeLabels = _outerArmLabels(before.paint.groundFillColor);
+    expect(beforeLabels, hasLength(2));
 
     // cellB drops out of the crusted set; cellA's strength changes.
     points.setFar([
@@ -611,8 +617,13 @@ void main() {
     final after = container.read(patinaVectorOverlayProvider).values.single;
     expect(after.paintVersion, 1);
     expect(identical(after.geojson, before.geojson), isTrue);
-    expect(after.paint.groundFillColor, contains(cellA.cellId));
-    expect(after.paint.groundFillColor, isNot(contains(cellB.cellId)));
+    // The shard's own member order (its geometry identity) never changes,
+    // so the surviving member (cellA) keeps its original arm label — the
+    // one un-crusted member (cellB) just loses its arm, not shifts anyone
+    // else's.
+    final afterLabels = _outerArmLabels(after.paint.groundFillColor);
+    expect(afterLabels, hasLength(1));
+    expect(beforeLabels, containsAll(afterLabels));
   });
 
   test('an evicted shard drops its published frame', () async {
