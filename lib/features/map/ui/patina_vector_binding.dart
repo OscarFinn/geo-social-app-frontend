@@ -21,13 +21,26 @@ import 'package:geo_social/core/engines/patina_render/patina_layer_style.dart';
 import '../patina_vector_overlay_provider.dart';
 
 /// Douglas-Peucker simplification tolerance every shard GeoJSON source is
-/// created with. MapLibre's own source default (0.375) collapses geometry
-/// finer than that tolerance — small building protrusions snap to their
-/// midpoint — but the patina pipeline already delivers exact vertices, so
-/// simplification is opted out entirely rather than tuned down. Revisit as
-/// [PatinaVectorBinding.geojsonTolerance] if frame stats at scale ever call
-/// for some simplification back; this constant only sets its default.
-const double kDefaultPatinaGeojsonTolerance = 0.0;
+/// created with. geojson-vt scales it per zoom (`tolerance / (2^z ·
+/// extent)`), so at leaf zooms the effect is centimetres — below the ~30cm
+/// precision of the z15 source MVT — while a zero value disables
+/// simplification at every pyramid level, retaining a full-resolution copy
+/// of all shard geometry per generated zoom: the dominant native-heap cost
+/// of the whole pipeline. Never set 0.0 for fidelity — leaf vertices are
+/// already exact to source precision at any small value. Tunable per
+/// binding via [PatinaVectorBinding.geojsonTolerance]; this only sets the
+/// default.
+const double kDefaultPatinaGeojsonTolerance = 0.375;
+
+/// Tile-edge buffer every shard GeoJSON source is created with, in units
+/// where 512 spans a full tile: each generated tile stores geometry this
+/// far past its own edges, so the plugin default (128 — 25% per side,
+/// 2.25x each tile's area) duplicates near-edge features and their
+/// property maps at every pyramid level. Patina geometry is hex-clipped
+/// and its widest stroke is a road a few px across, so a thin margin
+/// (tens of metres at data zooms) covers stroke bleed at internal tile
+/// seams without the duplication.
+const double kDefaultPatinaGeojsonBuffer = 8;
 
 /// A shard's four published strata, in the order their layers are added —
 /// each anchored `belowLayerId: kFarLayer`, so the last-added stratum ends
@@ -96,6 +109,7 @@ class PatinaVectorBinding {
   PatinaVectorBinding({
     required this.readPublished,
     this.geojsonTolerance = kDefaultPatinaGeojsonTolerance,
+    this.geojsonBuffer = kDefaultPatinaGeojsonBuffer,
   });
 
   /// Reads the live [patinaVectorOverlayProvider] snapshot — a closure
@@ -107,6 +121,10 @@ class PatinaVectorBinding {
   /// Simplification tolerance every shard source is created with — see
   /// [kDefaultPatinaGeojsonTolerance].
   final double geojsonTolerance;
+
+  /// Tile-edge buffer every shard source is created with — see
+  /// [kDefaultPatinaGeojsonBuffer].
+  final double geojsonBuffer;
 
   /// Style-load init: a style reload drops every custom source/layer on the
   /// native side, so every currently published shard is re-added from
@@ -158,7 +176,11 @@ class PatinaVectorBinding {
     final sourceId = _patinaShardSourceId(frame.shardId);
     await controller.addSource(
       sourceId,
-      GeojsonSourceProperties(data: frame.geojson, tolerance: geojsonTolerance),
+      GeojsonSourceProperties(
+        data: frame.geojson,
+        tolerance: geojsonTolerance,
+        buffer: geojsonBuffer,
+      ),
     );
     for (final stratum in _kPatinaShardStrata) {
       await controller.addLayer(

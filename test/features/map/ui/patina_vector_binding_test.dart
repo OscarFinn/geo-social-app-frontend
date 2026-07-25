@@ -252,7 +252,8 @@ void main() {
       // opts simplification out entirely.
       final sourceProperties =
           sourceCalls.single.positionalArgs[1] as GeojsonSourceProperties;
-      expect(sourceProperties.tolerance, 0.0);
+      expect(sourceProperties.tolerance, kDefaultPatinaGeojsonTolerance);
+      expect(sourceProperties.buffer, kDefaultPatinaGeojsonBuffer);
 
       final fillCalls = platform.callsFor('addFillLayer');
       final lineCalls = platform.callsFor('addLineLayer');
@@ -510,6 +511,30 @@ void main() {
       final properties =
           sourceCalls.single.positionalArgs[1] as GeojsonSourceProperties;
       expect(properties.tolerance, 1.5);
+    });
+  });
+
+  group('geojsonBuffer is constructor-settable', () {
+    test('a non-default value flows into every addSource call, not just the '
+        "binding's own shipped default", () async {
+      final platform = FakeMapLibrePlatform();
+      final controller = MapLibreMapController(
+        maplibrePlatform: platform,
+        annotationOrder: const [],
+        annotationConsumeTapEvents: const [],
+      );
+      final binding = PatinaVectorBinding(
+        readPublished: () => {1: _shardFrame(1)},
+        geojsonBuffer: 32,
+      );
+
+      await binding.onStyleLoaded(controller);
+
+      final sourceCalls = platform.callsFor('addSource');
+      expect(sourceCalls.length, 1);
+      final properties =
+          sourceCalls.single.positionalArgs[1] as GeojsonSourceProperties;
+      expect(properties.buffer, 32);
     });
   });
 
