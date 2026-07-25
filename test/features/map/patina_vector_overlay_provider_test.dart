@@ -13,6 +13,7 @@ import 'package:geo_social/core/engines/patina_render/cell_geometry_cache.dart';
 import 'package:geo_social/core/engines/patina_render/cell_scheduler.dart';
 import 'package:geo_social/core/engines/patina_render/mercator_grid.dart';
 import 'package:geo_social/core/engines/patina_render/patina_transform.dart';
+import 'package:geo_social/core/engines/patina_render/shard_geojson.dart';
 import 'package:geo_social/core/models/far_cell.dart';
 import 'package:geo_social/core/observability/fault.dart';
 import 'package:geo_social/core/observability/fault_log.dart';
@@ -385,9 +386,11 @@ void main() {
     expect(frame.shardId, published.keys.single);
     expect(frame.paintVersion, 0);
 
-    expect(frame.geojson['type'], 'FeatureCollection');
-    final features = (frame.geojson['features'] as List)
-        .cast<Map<String, Object?>>();
+    expect(frame.members, hasLength(1));
+    expect(frame.members.single.$1, fixture.cell.cellId);
+    final geojson = assembleShardGeoJson(frame.members);
+    expect(geojson['type'], 'FeatureCollection');
+    final features = (geojson['features'] as List).cast<Map<String, Object?>>();
     int classIdOf(Map<String, Object?> f) =>
         (f['properties'] as Map)['class'] as int;
     final presentClassIds = features.map(classIdOf).toSet();
@@ -573,7 +576,7 @@ void main() {
     );
   });
 
-  test('recolour bumps paintVersion, reuses geojson identity, and omits '
+  test('recolour bumps paintVersion, reuses members identity, and omits '
       'un-crusted cells from expressions', () async {
     final cellA = _simpleCell('cellA', lat: 0, lng: 0, patina: 200);
     final cellB = _simpleCell('cellB', lat: 0.002, lng: 0.002, patina: 200);
@@ -616,10 +619,14 @@ void main() {
 
     final after = container.read(patinaVectorOverlayProvider).values.single;
     expect(after.paintVersion, 1);
-    expect(identical(after.geojson, before.geojson), isTrue);
-    // The shard's own member order (its geometry identity) never changes,
-    // so the surviving member (cellA) keeps its original arm label — the
-    // one un-crusted member (cellB) just loses its arm, not shifts anyone
+    // The shard's own member order (its geometry identity) never changes —
+    // recolour reuses the published frame's own `members` list rather than
+    // a second parallel record of it, so both cells still carry their
+    // geometry even though cellB drops out of the crusted set.
+    expect(identical(after.members, before.members), isTrue);
+    expect(after.members.map((m) => m.$1).toSet(), {'cellA', 'cellB'});
+    // The surviving member (cellA) keeps its original arm label — the one
+    // un-crusted member (cellB) just loses its arm, not shifts anyone
     // else's.
     final afterLabels = _outerArmLabels(after.paint.groundFillColor);
     expect(afterLabels, hasLength(1));
@@ -755,12 +762,93 @@ void main() {
 
     expect(
       probe.snapshot().gauges.keys,
-      containsAll(['patinaVectorCacheBytes', 'patinaVectorShardCount']),
+      containsAll([
+        'patinaVectorCacheBytes',
+        'patinaVectorShardCount',
+        'patinaVectorPublishedBytes',
+      ]),
     );
 
     container.dispose(); // deliberately no addTearDown — disposed here
 
     expect(probe.snapshot().gauges, isEmpty);
+  });
+
+  test('the published-bytes gauge sums every published shard\'s packed '
+      'geometry and shrinks when one shard is evicted', () async {
+    final cellA = _simpleCell('cellA', lat: 0, lng: 0);
+    // ~5.5km east of cellA — inside neither shard's view quad nor the
+    // scheduler's band cap once the second settle below narrows to cellA
+    // alone, so it evicts independently of cellA.
+    final cellB = _simpleCell('cellB', lat: 0, lng: 0.05);
+    final fetcher = _ImmediateFetcher();
+    final probe = MemoryProbe();
+    final container = ProviderContainer(
+      overrides: [
+        memoryProbeProvider.overrideWithValue(probe),
+        mapDataProvider.overrideWith(
+          () => FakeMapNotifier(initialFar: [cellA, cellB]),
+        ),
+        patinaTileFetcherProvider.overrideWithValue(fetcher),
+        // shardSize: 1 so the two cells (well within one default shard's
+        // capacity) still publish as two separate shards — the gauge sums
+        // across shards, not within one.
+        patinaVectorOverlayProvider.overrideWith(
+          () => PatinaVectorOverlayNotifier(
+            apiKeyGetter: () => 'test-key',
+            scheduler: CellScheduler(shardSize: 1),
+          ),
+        ),
+        patinaStylePaletteProvider.overrideWith((ref) => kDefaultBaseColors),
+        patinaStyleLineWidthsProvider.overrideWith(
+          (ref) => const <String, Object>{},
+        ),
+      ],
+    );
+    container.listen(mapDataProvider, (_, _) {}, fireImmediately: true);
+    container.listen(patinaVectorOverlayProvider, (_, _) {});
+    addTearDown(container.dispose);
+    final notifier = container.read(patinaVectorOverlayProvider.notifier);
+
+    // A wide quad centred between the two cells so both are visible and
+    // both publish.
+    notifier.onCameraIdle(
+      _poseAt(0, 0.025),
+      _localCornerPairs(lat: 0, lng: 0.025, halfSpanDeg: 0.03),
+      userLocation: (lat: 0, lng: 0.025),
+    );
+    await notifier.whenIdle();
+
+    final published = container.read(patinaVectorOverlayProvider);
+    expect(published, hasLength(2));
+    final expectedTotal = published.values
+        .expand((frame) => frame.members)
+        .fold<int>(0, (sum, member) => sum + member.$2.byteSizeBytes);
+    expect(
+      probe.snapshot().gauges['patinaVectorPublishedBytes'],
+      expectedTotal,
+    );
+
+    // Narrow the quad and move the user to cellA alone — cellB is now
+    // neither visible nor within band range and the dual eviction rule
+    // drops its shard, cellA's own stays.
+    notifier.onCameraIdle(
+      _poseAt(0, 0),
+      _localCornerPairs(lat: 0, lng: 0, halfSpanDeg: 0.005),
+      userLocation: (lat: 0, lng: 0),
+    );
+    await notifier.whenIdle();
+
+    final afterPublished = container.read(patinaVectorOverlayProvider);
+    expect(afterPublished, hasLength(1));
+    final expectedRemaining = afterPublished.values
+        .expand((frame) => frame.members)
+        .fold<int>(0, (sum, member) => sum + member.$2.byteSizeBytes);
+    expect(
+      probe.snapshot().gauges['patinaVectorPublishedBytes'],
+      expectedRemaining,
+    );
+    expect(expectedRemaining, lessThan(expectedTotal));
   });
 
   test('a far-cell change alone (after an initial settle) drives '

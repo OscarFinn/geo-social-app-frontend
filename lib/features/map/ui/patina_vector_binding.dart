@@ -18,6 +18,7 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
 import 'package:geo_social/core/engines/patina_render/patina_layer_style.dart';
+import 'package:geo_social/core/engines/patina_render/shard_geojson.dart';
 import '../patina_vector_overlay_provider.dart';
 
 /// Douglas-Peucker simplification tolerance every shard GeoJSON source is
@@ -129,7 +130,10 @@ class PatinaVectorBinding {
   /// Style-load init: a style reload drops every custom source/layer on the
   /// native side, so every currently published shard is re-added from
   /// [patinaVectorOverlayProvider]'s own live snapshot rather than diffed
-  /// against a (now stale) previous one.
+  /// against a (now stale) previous one — assembling each shard's GeoJSON
+  /// afresh from its [PatinaShardFrame.members] via [_addShard], the reason
+  /// a published frame retains its packed geometry for its whole life
+  /// rather than only until first add.
   Future<void> onStyleLoaded(MapLibreMapController controller) async {
     for (final frame in readPublished().values) {
       await _addShard(controller, frame);
@@ -177,7 +181,7 @@ class PatinaVectorBinding {
     await controller.addSource(
       sourceId,
       GeojsonSourceProperties(
-        data: frame.geojson,
+        data: assembleShardGeoJson(frame.members),
         tolerance: geojsonTolerance,
         buffer: geojsonBuffer,
       ),

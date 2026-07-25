@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -11,7 +12,10 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:geo_social/core/codec/wire_types.dart';
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
 import 'package:geo_social/core/engines/map_render/view_quad.dart';
+import 'package:geo_social/core/engines/patina_render/cell_bounds.dart';
+import 'package:geo_social/core/engines/patina_render/cell_geometry_builder.dart';
 import 'package:geo_social/core/engines/patina_render/patina_layer_style.dart';
+import 'package:geo_social/core/engines/patina_render/shard_geojson.dart';
 import 'package:geo_social/core/location/location_provider.dart';
 import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/network/health.dart';
@@ -117,22 +121,45 @@ class _FakeVectorNotifier extends PatinaVectorOverlayNotifier {
   void publish(Map<int, PatinaShardFrame> next) => state = next;
 }
 
-Map<String, Object?> _emptyFeatureCollection() => const {
-  'type': 'FeatureCollection',
-  'features': <Map<String, Object?>>[],
-};
+/// One real (if trivial) member per shard id — a single cell's own
+/// background-undercoat geometry, nothing else — so a test can assert
+/// [_addShard]'s `addSource` payload is genuinely [assembleShardGeoJson] run
+/// over [PatinaShardFrame.members], not a hardcoded stand-in a test could
+/// pass even if the binding stopped assembling at all.
+List<ShardMember> _membersFor(int shardId) {
+  final boundary = cellBoundaryToMercator(
+    Float64List.fromList([
+      0.001,
+      -0.001,
+      0.001,
+      0.001,
+      -0.001,
+      0.001,
+      -0.001,
+      -0.001,
+    ]),
+  );
+  final geometry = buildCellGeometry(
+    cellBoundary: boundary,
+    tileZoom: 0,
+    tiles: const [],
+  );
+  return [('cell-$shardId', geometry)];
+}
 
-/// A [PatinaShardFrame] fixture with empty (but valid) GeoJSON — these tests
-/// assert the binding's controller-call wiring, not geometry content.
+/// A [PatinaShardFrame] fixture carrying one real member — these tests
+/// assert the binding's controller-call wiring, not geometry content, but
+/// the member must be real enough for [assembleShardGeoJson] to run over it
+/// the same way [PatinaVectorBinding] does.
 PatinaShardFrame _shardFrame(int shardId, {int paintVersion = 0}) {
   const transparentMatch = <Object>[
     'match',
-    ['get', 'cellId'],
+    ['id'],
     'rgba(0,0,0,0)',
   ];
   return PatinaShardFrame(
     shardId: shardId,
-    geojson: _emptyFeatureCollection(),
+    members: _membersFor(shardId),
     paint: (
       groundFillColor: transparentMatch,
       buildingFillColor: transparentMatch,
@@ -254,6 +281,7 @@ void main() {
           sourceCalls.single.positionalArgs[1] as GeojsonSourceProperties;
       expect(sourceProperties.tolerance, kDefaultPatinaGeojsonTolerance);
       expect(sourceProperties.buffer, kDefaultPatinaGeojsonBuffer);
+      expect(sourceProperties.data, assembleShardGeoJson(_membersFor(1)));
 
       final fillCalls = platform.callsFor('addFillLayer');
       final lineCalls = platform.callsFor('addLineLayer');
@@ -421,9 +449,16 @@ void main() {
           call.positionalArgs.first is String &&
           (call.positionalArgs.first as String).startsWith('patina-shard-');
 
-      expect(platform.callsFor('addSource').where(touchesShard).length, 1);
+      final shardSourceCalls = platform
+          .callsFor('addSource')
+          .where(touchesShard)
+          .toList();
+      expect(shardSourceCalls.length, 1);
       expect(platform.callsFor('addFillLayer').where(touchesShard).length, 2);
       expect(platform.callsFor('addLineLayer').where(touchesShard).length, 2);
+      final reloadedProperties =
+          shardSourceCalls.single.positionalArgs[1] as GeojsonSourceProperties;
+      expect(reloadedProperties.data, assembleShardGeoJson(_membersFor(1)));
     });
 
     testWidgets('a camera settle forwards the shared corner capture and the '

@@ -8,11 +8,10 @@
 /// `addGeoJsonSource`/`setGeoJsonSource`/`setLayerProperties`/`removeLayer`+
 /// `removeSource` calls: a shard appearing means add, disappearing means
 /// remove, a bumped `paintVersion` on the same shard id means a paint-only
-/// update (same GeoJSON identity, no source republish).
+/// update (same packed-geometry identity, no source republish).
 library;
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:isolate';
 import 'dart:ui' as ui;
 
@@ -89,21 +88,29 @@ typedef PatinaShardPaint = ({
   PatinaLinePaint waterwayLine,
 });
 
-/// One shard's publish frame: its geometry ([geojson]) and its resolved
-/// paint ([paint]), independently versioned. A recolour republishes the
-/// same [geojson] identity with [paintVersion] bumped — the binding layer
-/// (a later lot) diffs on that to skip a source republish and send a
-/// paint-properties-only update.
+/// One shard's publish frame: its packed geometry ([members]) and its
+/// resolved paint ([paint]), independently versioned. A recolour republishes
+/// the same [members] identity with [paintVersion] bumped — the binding
+/// layer (`ui/patina_vector_binding.dart`) diffs on that to skip a source
+/// republish and send a paint-properties-only update.
+///
+/// [members] retains its packed [CellGeometry] objects for as long as this
+/// frame stays published — shared references into whatever the cell cache
+/// holds, not copies — even after the LRU evicts its own entry, since a
+/// style reload needs to re-assemble this shard's GeoJSON from scratch
+/// (`PatinaVectorBinding.onStyleLoaded`) with no fetch/rebuild available at
+/// that point. This is the published-set bound `patinaVectorPublishedBytes`
+/// reports: the geometry no eviction policy can reclaim.
 class PatinaShardFrame {
   const PatinaShardFrame({
     required this.shardId,
-    required this.geojson,
+    required this.members,
     required this.paint,
     required this.paintVersion,
   });
 
   final int shardId;
-  final ShardGeoJson geojson;
+  final List<ShardMember> members;
   final PatinaShardPaint paint;
   final int paintVersion;
 }
@@ -124,26 +131,20 @@ typedef _ShardBuildCellInput = ({
   List<CellDataTile> tiles,
 });
 
-/// [_buildShardGeometry]'s result: every member's geometry in cell order
-/// (hit or freshly built) for [assembleShardGeoJson], just the freshly
-/// [built] ones for the caller's own `cache.put`, and the assembled
-/// [geojson] itself.
+/// [_buildShardGeometry]'s result: every member's packed geometry in cell
+/// order (hit or freshly built) — the exact list a [PatinaShardFrame]
+/// publishes and retains — plus just the freshly [built] ones for the
+/// caller's own `cache.put`. GeoJSON assembly happens later, at publish/
+/// re-add time (`ui/patina_vector_binding.dart`'s `_addShard`), never here —
+/// nothing keeps an assembled copy alive.
 typedef _ShardBuildResult = ({
   List<ShardMember> members,
   Map<String, CellGeometry> built,
-  ShardGeoJson geojson,
-  int geojsonBytes,
 });
 
-/// Builds whatever geometry is missing from [inputs] and assembles the
-/// whole shard's [ShardGeoJson] in one pass — the pure, synchronous unit
-/// [PatinaVectorOverlayNotifier] hands to `Isolate.run` unchanged.
-/// [_ShardBuildResult.geojsonBytes] (the combined collection's own
-/// `jsonEncode`d UTF-8 size) exists purely for the `[PATINA-VEC]` span
-/// print — the real publish path hands the plugin the `Map` form directly
-/// (see `ui/patina_vector_binding.dart`) and never encodes it — so this
-/// cost is paid off the UI isolate alongside the geometry build it's
-/// reporting on.
+/// Builds whatever geometry is missing from [inputs] — the pure,
+/// synchronous unit [PatinaVectorOverlayNotifier] hands to `Isolate.run`
+/// unchanged.
 _ShardBuildResult _buildShardGeometry(
   List<_ShardBuildCellInput> inputs,
   int tileZoom,
@@ -161,15 +162,16 @@ _ShardBuildResult _buildShardGeometry(
     if (input.cached == null) built[input.cellId] = geometry;
     members.add((input.cellId, geometry));
   }
-  final geojson = assembleShardGeoJson(members);
-  final geojsonBytes = utf8.encode(jsonEncode(geojson)).length;
-  return (
-    members: members,
-    built: built,
-    geojson: geojson,
-    geojsonBytes: geojsonBytes,
-  );
+  return (members: members, built: built);
 }
+
+/// Sum of every member's own packed [CellGeometry.byteSizeBytes] — the
+/// currency both the `[PATINA-VEC]` publish log and the
+/// `patinaVectorPublishedBytes` gauge report in, reusing the same
+/// byte-accounting the cell cache budget is measured in rather than
+/// inventing a second counter.
+int _packedBytes(List<ShardMember> members) =>
+    members.fold(0, (sum, member) => sum + member.$2.byteSizeBytes);
 
 /// A shard's lifecycle as this notifier itself has observed it through the
 /// commands [CellScheduler] emitted — [CellScheduler]'s own registry is
@@ -245,7 +247,6 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
   Completer<void>? _idle;
 
   Map<int, PatinaShardFrame> _published = {};
-  final Map<int, List<FarCell>> _shardCells = {};
   final Map<int, _ShardLifecycle> _shardLifecycle = {};
 
   /// Main-isolate decode cache: mercator-fraction classified features
@@ -255,6 +256,14 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
 
   static const _kCacheBytesGauge = 'patinaVectorCacheBytes';
   static const _kShardCountGauge = 'patinaVectorShardCount';
+  static const _kPublishedBytesGauge = 'patinaVectorPublishedBytes';
+
+  /// Sum of every published frame's own [_packedBytes] — the geometry the
+  /// published set alone keeps resident regardless of what the LRU has
+  /// evicted (see [PatinaShardFrame]'s own doc).
+  int get _publishedBytes => [
+    for (final frame in _published.values) _packedBytes(frame.members),
+  ].fold(0, (sum, bytes) => sum + bytes);
 
   @override
   Map<int, PatinaShardFrame> build() {
@@ -262,10 +271,12 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
     final probe = ref.watch(memoryProbeProvider);
     probe.registerGauge(_kCacheBytesGauge, () => _cache.totalBytes);
     probe.registerGauge(_kShardCountGauge, () => _published.length);
+    probe.registerGauge(_kPublishedBytesGauge, () => _publishedBytes);
     ref.onDispose(() {
       _disposed = true;
       probe.unregisterGauge(_kCacheBytesGauge);
       probe.unregisterGauge(_kShardCountGauge);
+      probe.unregisterGauge(_kPublishedBytesGauge);
     });
 
     final far = ref.watch(mapDataProvider.select((s) => s.far));
@@ -406,7 +417,6 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
 
   void _handleRemoveShard(int shardId) {
     _shardLifecycle[shardId] = _ShardLifecycle.removed;
-    _shardCells.remove(shardId);
     if (!_published.containsKey(shardId)) return;
     final next = Map.of(_published)..remove(shardId);
     _published = next;
@@ -414,26 +424,28 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
   }
 
   /// Rebuilds each of [shardIds]' own paint bundle from the current
-  /// strengths and republishes with the same geojson identity and a bumped
-  /// `paintVersion`. A shard not currently published (already removed, or
-  /// this notifier never tracked it) is skipped — no geometry work either
-  /// way. Prints one `[PATINA-VEC] recolour` span over the whole batch
-  /// (colour resolution is cheap per shard; timing each individually would
-  /// mostly report noise) — `shards=` counts only the ones actually
-  /// recoloured, not [shardIds]' own possibly-stale size, and the line is
-  /// skipped entirely when nothing was.
+  /// strengths and republishes with the same [PatinaShardFrame.members]
+  /// identity and a bumped `paintVersion`. Member order comes from the
+  /// published frame itself — the single owner of that order, so it cannot
+  /// drift from the feature ids `assembleShardGeoJson` stamped — and a
+  /// shard not currently published (already removed, or this notifier
+  /// never tracked it) is skipped, no geometry work either way. Prints one `[PATINA-VEC] recolour` span over
+  /// the whole batch (colour resolution is cheap per shard; timing each
+  /// individually would mostly report noise) — `shards=` counts only the
+  /// ones actually recoloured, not [shardIds]' own possibly-stale size, and
+  /// the line is skipped entirely when nothing was.
   void _recolourShards(Set<int> shardIds) {
     final colourWatch = Stopwatch()..start();
     var recoloured = 0;
     for (final shardId in shardIds) {
-      final cells = _shardCells[shardId];
       final frame = _published[shardId];
-      if (cells == null || frame == null) continue;
-      final paint = _resolvePaint(cells);
+      if (frame == null) continue;
+      final cellIds = [for (final member in frame.members) member.$1];
+      final paint = _resolvePaint(cellIds);
       _publishFrame(
         PatinaShardFrame(
           shardId: shardId,
-          geojson: frame.geojson,
+          members: frame.members,
           paint: paint,
           paintVersion: frame.paintVersion + 1,
         ),
@@ -533,7 +545,8 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
       }
       if (result.built.isNotEmpty) _evaluateBudget();
 
-      final paint = _resolvePaint(cells);
+      final memberCellIds = [for (final member in result.members) member.$1];
+      final paint = _resolvePaint(memberCellIds);
 
       // Commands emitted while this build was in flight (e.g. an eviction
       // from a concurrent settle) haven't reached this notifier's own
@@ -552,44 +565,43 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
         return;
       }
 
-      _shardCells[shardId] = cells;
       _shardLifecycle[shardId] = _ShardLifecycle.published;
       _publishFrame(
         PatinaShardFrame(
           shardId: shardId,
-          geojson: result.geojson,
+          members: result.members,
           paint: paint,
           paintVersion: 0,
         ),
       );
       publishWatch.stop();
+      final packedBytes = _packedBytes(result.members);
       debugPrint(
         '[PATINA-VEC] shard=$shardId cells=${cells.length} '
         'build=${buildWatch.elapsedMilliseconds}ms '
         'publish=${publishWatch.elapsedMilliseconds}ms '
-        'bytes=${result.geojsonBytes ~/ 1024}KB',
+        'packedBytes=${packedBytes ~/ 1024}KB',
       );
       _scheduler.onShardBuilt(shardId);
     } catch (e, st) {
       faultLog.report(e, st, context: 'patinaVectorOverlay');
       _shardLifecycle.remove(shardId);
-      _shardCells.remove(shardId);
       _scheduler.onShardBuildFailed(shardId);
     }
   }
 
-  /// [cells] is always the shard's own build-time member list, in the exact
-  /// order [assembleShardGeoJson] assigned member indices from — the
-  /// initial `BuildShard` cells at first publish, `_shardCells[shardId]`
-  /// (stored verbatim from that same list) at recolour — so `cells.map((c)
-  /// => c.cellId)` is exactly the label-index mapping
+  /// [cellIds] is always the shard's own published member order, in the
+  /// exact index sequence [assembleShardGeoJson] assigns member labels
+  /// from — [PatinaShardFrame.members]' own cellId order, whether freshly
+  /// built (first publish) or carried over from the existing frame
+  /// (recolour) — so this is exactly the label-index mapping
   /// `patina_layer_style.dart`'s outer match needs, with no separate
   /// bookkeeping to keep in sync.
-  PatinaShardPaint _resolvePaint(List<FarCell> cells) {
+  PatinaShardPaint _resolvePaint(List<String> cellIds) {
     final strengths = <PatinaCellStrength>[
-      for (final cell in cells)
-        if (_farById.containsKey(cell.cellId))
-          (cellId: cell.cellId, strength: _farById[cell.cellId]!.patina),
+      for (final cellId in cellIds)
+        if (_farById.containsKey(cellId))
+          (cellId: cellId, strength: _farById[cellId]!.patina),
     ];
     final cellColors = resolvePatinaCellColors(
       palette: _originals,
@@ -597,13 +609,12 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
       cellStrengths: strengths,
       transform: transform,
     );
-    final memberOrder = [for (final cell in cells) cell.cellId];
     return (
-      groundFillColor: groundFillColorExpression(cellColors, memberOrder),
-      buildingFillColor: buildingFillColorExpression(cellColors, memberOrder),
+      groundFillColor: groundFillColorExpression(cellColors, cellIds),
+      buildingFillColor: buildingFillColorExpression(cellColors, cellIds),
       roadLine: roadLinePaint(
         cellColors,
-        memberOrder,
+        cellIds,
         roadWidths: roadWidths,
         overWidthFactor: overWidthFactor,
         styleLineWidths: _styleLineWidths,
@@ -611,7 +622,7 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
       ),
       waterwayLine: waterwayLinePaint(
         cellColors,
-        memberOrder,
+        cellIds,
         overWidthFactor: overWidthFactor,
         styleLineWidths: _styleLineWidths,
         onUntranslatableWidth: _reportWidthFallback,
