@@ -21,16 +21,13 @@ import 'package:geo_social/core/observability/fault_sink.dart';
 import 'package:geo_social/core/observability/memory_probe.dart';
 import 'package:geo_social/core/observability/memory_probe_provider.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
-import 'package:geo_social/features/map/patina_overlay_provider.dart'
-    show patinaTileFetcherProvider;
 import 'package:geo_social/features/map/patina_style_palette.dart';
 import 'package:geo_social/features/map/patina_tiles.dart';
 import 'package:geo_social/features/map/patina_vector_overlay_provider.dart';
 
 import '../../support/mvt_fixtures.dart';
 
-/// Skips all GPS/network wiring — state is driven by [setFar] instead
-/// (mirrors `patina_overlay_provider_test.dart`'s own `FakeMapNotifier`).
+/// Skips all GPS/network wiring — state is driven by [setFar] instead.
 class FakeMapNotifier extends MapNotifier {
   FakeMapNotifier({this.initialFar = const []});
   final List<FarCell> initialFar;
@@ -167,8 +164,7 @@ CameraPosition _poseAt(double lat, double lng) =>
     CameraPosition(target: LatLng(lat, lng), zoom: 10);
 
 /// An axis-aligned corner-pair quad centred on ([lat], [lng]) — the
-/// fallback-style TL/TR/BL/BR convention `onSettle` expects (matches
-/// `patina_overlay_provider_test.dart`'s own `_cornerPairsFor`).
+/// fallback-style TL/TR/BL/BR convention `onSettle` expects.
 List<CornerPair> _localCornerPairs({
   required double lat,
   required double lng,
@@ -316,8 +312,7 @@ List<String> _outerArmLabels(List<Object> expr) => [
   for (var i = 2; i < expr.length - 1; i += 2) expr[i] as String,
 ];
 
-/// Polls [condition] until it's true, rather than a fixed delay — mirrors
-/// `patina_overlay_provider_test.dart`'s own helper.
+/// Polls [condition] until it's true, rather than a fixed delay.
 Future<void> _waitUntil(bool Function() condition) async {
   final deadline = DateTime.now().add(const Duration(seconds: 5));
   while (!condition()) {

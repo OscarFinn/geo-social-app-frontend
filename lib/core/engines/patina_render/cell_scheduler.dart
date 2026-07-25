@@ -222,8 +222,7 @@ class CellScheduler {
   }) {
     final movement = _movementSince(cameraTarget);
     // Z order (TL, TR, BL, BR) swapped to the perimeter cycle (TL, TR, BR,
-    // BL) for Sutherland-Hodgman clipping, matching
-    // patina_overlay_provider.dart's patinaNeededSetForPose.
+    // BL) for Sutherland-Hodgman clipping.
     final quad = [
       cornerPairs[0].ground,
       cornerPairs[1].ground,
@@ -315,6 +314,15 @@ class CellScheduler {
     _budgetHalted = halted;
     _pump();
   }
+
+  /// Whether [shardId] is currently in the [_ShardState.building] state —
+  /// false once it publishes, gets evicted (a [RemoveShard] may land before
+  /// the caller's own build finishes, e.g. a concurrent settle), or was
+  /// never assigned. The caller's own publish gate reads this after
+  /// draining pending commands to tell a genuinely still-building shard
+  /// apart from one this registry has already moved on from.
+  bool isShardBuilding(int shardId) =>
+      _shards[shardId]?.state == _ShardState.building;
 
   /// Drains and returns every command queued since the last call.
   List<SchedulerCommand> takeCommands() {

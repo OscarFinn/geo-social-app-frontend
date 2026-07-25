@@ -1,4 +1,4 @@
-/// MapTiler MVT fetch for the patina compositor, bounded by an LRU byte
+/// MapTiler MVT fetch for the vector patina pipeline, bounded by an LRU byte
 /// cache — lifted from `patina_repaint_spike.dart`'s proven fetch/gzip
 /// handling, productionised with an injectable [Dio] and cache bound.
 library;
@@ -7,6 +7,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Default cache bound: comfortably covers one settled viewport's tile
 /// enumeration plus its immediate neighbours across a few settles, without
@@ -65,3 +66,10 @@ class PatinaTileFetcher {
     return bytes;
   }
 }
+
+/// The single [PatinaTileFetcher] (and so its LRU tile cache) shared across
+/// every shard build for the lifetime of the container.
+final patinaTileFetcherProvider = Provider<PatinaTileFetcher>(
+  (ref) => PatinaTileFetcher(),
+  name: 'patinaTileFetcher',
+);

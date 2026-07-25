@@ -37,21 +37,15 @@ import 'package:geo_social/core/models/far_cell.dart';
 import 'package:geo_social/core/observability/fault_log.dart';
 import 'package:geo_social/core/observability/memory_probe_provider.dart';
 import './map_fetch_provider.dart';
-import './patina_overlay_provider.dart' show patinaTileFetcherProvider;
 import './patina_style_palette.dart';
+import './patina_tiles.dart' show patinaTileFetcherProvider;
 
 /// MVT fetch zoom default — the tileset's maxzoom, where building geometry
 /// carries its finest generalisation (coarser fetches bake z14-simplified
 /// footprints into cells that render beside the basemap's z15 detail).
-/// Deliberately its own constant rather than an import from the bitmap
-/// pipeline: `patina_overlay_provider.dart` dies in the strip lot
-/// (`docs/patina-vector-plan.md`, lot 9) and this file must not depend on
-/// anything that won't outlive it.
 const int kDefaultPatinaVectorTileZoom = 15;
 
-/// Decoded-data-tile LRU bound default — same idiom and default bound as
-/// the bitmap pipeline's own decode cache, deliberately duplicated for the
-/// same reason as [kDefaultPatinaVectorTileZoom].
+/// Decoded-data-tile LRU bound default.
 const int kDefaultPatinaVectorMaxDecodedTiles = 64;
 
 /// Acquisition high-water mark default: the fraction of the geometry
@@ -64,11 +58,10 @@ const double kDefaultPatinaCacheHighWaterFraction = 0.85;
 const int kDefaultPatinaCacheMinBudgetBytes = 8 * 1024 * 1024;
 
 /// The [CellGeometryCache] version every entry is stored/read under. No
-/// per-data-tile content/version notion exists to reuse from the bitmap
-/// pipeline (its own content version tracks composed *tiles*, not raw MVT
-/// data), so every cached [CellGeometry] shares this one constant and never
-/// goes stale by version; invalidation instead rides
-/// [PatinaVectorOverlayNotifier]'s own generation counter.
+/// per-data-tile content/version notion exists, so every cached
+/// [CellGeometry] shares this one constant and never goes stale by version;
+/// invalidation instead rides [PatinaVectorOverlayNotifier]'s own generation
+/// counter.
 const int kPatinaVectorCellTileVersion = 0;
 
 /// The MVT extent every fetched data tile decodes against — the vector
@@ -173,12 +166,6 @@ _ShardBuildResult _buildShardGeometry(
 int _packedBytes(List<ShardMember> members) =>
     members.fold(0, (sum, member) => sum + member.$2.byteSizeBytes);
 
-/// A shard's lifecycle as this notifier itself has observed it through the
-/// commands [CellScheduler] emitted — [CellScheduler]'s own registry is
-/// private and exposes no query, so this is the local mirror the publish
-/// gate (see [PatinaVectorOverlayNotifier._handleBuildShard]) reads instead.
-enum _ShardLifecycle { building, published, removed }
-
 /// Drives [PatinaShardFrame] production and publish. Every tunable is
 /// constructor-settable with a production default so retuning breaks zero
 /// tests.
@@ -210,8 +197,7 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
   final CellScheduler _scheduler;
   final CellGeometryCache _cache;
 
-  /// Every classified feature class's own original sRGB colour — mirrors
-  /// `patina_overlay_provider.dart`'s own `originals` field: the live
+  /// Every classified feature class's own original sRGB colour — the live
   /// style's loaded palette once [patinaStylePaletteProvider] resolves,
   /// [kDefaultBaseColors] while loading or on error.
   Map<String, ui.Color> get originals => _originals;
@@ -241,13 +227,11 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
 
   /// True between `build` scheduling a deferred far/palette reaction and
   /// that reaction actually starting — [whenIdle] must see busy immediately,
-  /// before the deferred microtask fires (mirrors
-  /// `patina_overlay_provider.dart`'s own `_deferredPending`).
+  /// before the deferred microtask fires.
   bool _deferredPending = false;
   Completer<void>? _idle;
 
   Map<int, PatinaShardFrame> _published = {};
-  final Map<int, _ShardLifecycle> _shardLifecycle = {};
 
   /// Main-isolate decode cache: mercator-fraction classified features
   /// already decoded for a given data tile, reused by the next cell that
@@ -416,7 +400,6 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
   }
 
   void _handleRemoveShard(int shardId) {
-    _shardLifecycle[shardId] = _ShardLifecycle.removed;
     if (!_published.containsKey(shardId)) return;
     final next = Map.of(_published)..remove(shardId);
     _published = next;
@@ -462,16 +445,13 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
   }
 
   Future<void> _handleBuildShard(int shardId, List<FarCell> cells) async {
-    _shardLifecycle[shardId] = _ShardLifecycle.building;
     final myGeneration = _generation;
     final fetcher = ref.read(patinaTileFetcherProvider);
-    // buildWatch spans fetch/decode through the isolate geometry build —
-    // the vector-side analogue of the bitmap notifier's own fetch+scene
-    // timing; publishWatch spans everything after (colour resolution,
-    // pending-command drain, the publish gate) — see the `[PATINA-VEC]`
-    // print at the bottom of the try block, which fires only on an actual
-    // publish (a build superseded before the gate reports nothing, same as
-    // the bitmap notifier's own compose-tile idiom prints nothing on drop).
+    // buildWatch spans fetch/decode through the isolate geometry build;
+    // publishWatch spans everything after (colour resolution, pending-
+    // command drain, the publish gate) — see the `[PATINA-VEC]` print at
+    // the bottom of the try block, which fires only on an actual publish (a
+    // build superseded before the gate reports nothing).
     final buildWatch = Stopwatch()..start();
     try {
       final inputs = <_ShardBuildCellInput>[];
@@ -558,14 +538,12 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
         await _applyCommand(pending);
       }
 
-      final stillBuilding =
-          _shardLifecycle[shardId] == _ShardLifecycle.building;
+      final stillBuilding = _scheduler.isShardBuilding(shardId);
       if (myGeneration != _generation || _disposed || !stillBuilding) {
         _scheduler.onShardBuilt(shardId);
         return;
       }
 
-      _shardLifecycle[shardId] = _ShardLifecycle.published;
       _publishFrame(
         PatinaShardFrame(
           shardId: shardId,
@@ -585,7 +563,6 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
       _scheduler.onShardBuilt(shardId);
     } catch (e, st) {
       faultLog.report(e, st, context: 'patinaVectorOverlay');
-      _shardLifecycle.remove(shardId);
       _scheduler.onShardBuildFailed(shardId);
     }
   }

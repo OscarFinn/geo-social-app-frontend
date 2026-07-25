@@ -248,10 +248,9 @@ final _patinaStyleJsonProvider = FutureProvider<Map<String, dynamic>?>((
 }, name: 'patinaStyleJson');
 
 /// The live style's palette, resolved once per session from
-/// [_patinaStyleJsonProvider]'s shared fetch. `patina_overlay_provider.dart`
-/// and `patina_vector_overlay_provider.dart` both watch this and use
-/// [kDefaultBaseColors] while it's loading or if the fetch failed,
-/// recomposing once it lands.
+/// [_patinaStyleJsonProvider]'s shared fetch. `patina_vector_overlay_provider.dart`
+/// watches this and uses [kDefaultBaseColors] while it's loading or if the
+/// fetch failed, recolouring once it lands.
 final patinaStylePaletteProvider = FutureProvider<Map<String, ui.Color>>((
   ref,
 ) async {
@@ -266,8 +265,7 @@ final patinaStylePaletteProvider = FutureProvider<Map<String, ui.Color>>((
 /// [patinaStylePaletteProvider] shares. Empty while loading or on fetch
 /// failure — `patina_layer_style.dart`'s road-width rewrite already treats
 /// a missing layer as its own fallback case, so there's nothing extra to
-/// special-case here. `patina_vector_overlay_provider.dart` is the sole
-/// consumer (the bitmap pipeline keeps its own ground-true derivation).
+/// special-case here.
 final patinaStyleLineWidthsProvider = FutureProvider<Map<String, Object>>((
   ref,
 ) async {

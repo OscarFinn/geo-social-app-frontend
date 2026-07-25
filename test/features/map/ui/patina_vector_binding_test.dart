@@ -11,7 +11,6 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 
 import 'package:geo_social/core/codec/wire_types.dart';
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
-import 'package:geo_social/core/engines/map_render/view_quad.dart';
 import 'package:geo_social/core/engines/patina_render/cell_bounds.dart';
 import 'package:geo_social/core/engines/patina_render/cell_geometry_builder.dart';
 import 'package:geo_social/core/engines/patina_render/patina_layer_style.dart';
@@ -21,13 +20,12 @@ import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/network/health.dart';
 import 'package:geo_social/features/map/map_api.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
-import 'package:geo_social/features/map/patina_overlay_provider.dart';
-import 'package:geo_social/features/map/patina_pipeline_provider.dart';
 import 'package:geo_social/features/map/patina_vector_overlay_provider.dart';
 import 'package:geo_social/features/map/ui/map_screen.dart';
 import 'package:geo_social/features/map/ui/patina_vector_binding.dart';
 
 import '../../../support/fake_maplibre_platform.dart';
+import '../../../support/fake_patina_vector_notifier.dart';
 
 /// Resolves every call immediately with an empty payload — mirrors
 /// `map_screen_test.dart`'s own `_NullMapApi`; these tests don't care about
@@ -78,47 +76,6 @@ class _NullMapApi implements MapApi {
     required double lng,
     required DateTime since,
   }) async => const MapStatsResult(baseTime: 0, payloadBytes: 0);
-}
-
-/// No test in this file exercises the bitmap pipeline — off so mounting
-/// [MapScreen] never reaches the real MapTiler style-palette fetch (mirrors
-/// `map_screen_test.dart`'s own `_PatinaOffNotifier`).
-class _PatinaOffNotifier extends PatinaOverlayEnabledNotifier {
-  @override
-  bool build() => false;
-}
-
-/// A directly-publishable stand-in for [PatinaVectorOverlayNotifier]: skips
-/// the real scheduler/geometry/isolate pipeline (covered end to end by
-/// `patina_vector_overlay_provider_test.dart`) so these tests can assert the
-/// map-controller wiring against known-exact [PatinaShardFrame] snapshots,
-/// and records every [onCameraIdle]/[onMemoryPressure] forward so the
-/// wiring's own call arguments (not the scheduler's reaction to them) can be
-/// checked.
-class _FakeVectorNotifier extends PatinaVectorOverlayNotifier {
-  final onCameraIdleCalls =
-      <({List<CornerPair> pairs, ({double lat, double lng}) userLocation})>[];
-  int onMemoryPressureCallCount = 0;
-
-  @override
-  Map<int, PatinaShardFrame> build() => {};
-
-  @override
-  void onCameraIdle(
-    CameraPosition pose,
-    List<CornerPair> pairs, {
-    required ({double lat, double lng}) userLocation,
-    double devicePixelRatio = 1.0,
-  }) {
-    onCameraIdleCalls.add((pairs: pairs, userLocation: userLocation));
-  }
-
-  @override
-  void onMemoryPressure() => onMemoryPressureCallCount++;
-
-  /// Publishes [next] as the provider's own state — the trigger for
-  /// `map_screen`'s `ref.listen(patinaVectorOverlayProvider, ...)`.
-  void publish(Map<int, PatinaShardFrame> next) => state = next;
 }
 
 /// One real (if trivial) member per shard id — a single cell's own
@@ -192,8 +149,7 @@ Position _pos(double lat, double lng) => Position(
 Future<ProviderContainer> _pumpReadyMapScreen(
   WidgetTester tester, {
   required FakeMapLibrePlatform platform,
-  required PatinaPipeline pipeline,
-  required _FakeVectorNotifier vectorNotifier,
+  required FakePatinaVectorNotifier vectorNotifier,
   ({double lat, double lng})? locationFix,
 }) async {
   tester.view.physicalSize = const Size(390, 844);
@@ -220,17 +176,14 @@ Future<ProviderContainer> _pumpReadyMapScreen(
             ? const Stream<Position>.empty()
             : Stream.value(_pos(locationFix.lat, locationFix.lng)),
       ),
-      patinaOverlayEnabledProvider.overrideWith(_PatinaOffNotifier.new),
-      patinaPipelineProvider.overrideWithValue(pipeline),
       patinaVectorOverlayProvider.overrideWith(() => vectorNotifier),
     ],
   );
   addTearDown(container.dispose);
 
   // Forces patinaVectorOverlayProvider to build (attaching vectorNotifier to
-  // its Riverpod element) regardless of which pipeline map_screen itself
-  // reads — a test calls vectorNotifier.publish(...)/records its callbacks
-  // directly, bypassing map_screen's own (pipeline-gated) reads of it.
+  // its Riverpod element) — a test calls vectorNotifier.publish(...)/records
+  // its callbacks directly, bypassing map_screen's own reads of it.
   container.read(patinaVectorOverlayProvider);
 
   await tester.pumpWidget(
@@ -255,15 +208,14 @@ void main() {
     await dotenv.load(fileName: '.env');
   });
 
-  group('vector pipeline selected', () {
+  group('shard publish wiring', () {
     testWidgets('a published shard frame adds its one source and four filtered '
         'layers at the shared kFarLayer anchor', (tester) async {
       final platform = FakeMapLibrePlatform();
-      final vectorNotifier = _FakeVectorNotifier();
+      final vectorNotifier = FakePatinaVectorNotifier();
       await _pumpReadyMapScreen(
         tester,
         platform: platform,
-        pipeline: PatinaPipeline.vector,
         vectorNotifier: vectorNotifier,
       );
       platform.reset();
@@ -340,11 +292,10 @@ void main() {
       'and no source or layer-add operations',
       (tester) async {
         final platform = FakeMapLibrePlatform();
-        final vectorNotifier = _FakeVectorNotifier();
+        final vectorNotifier = FakePatinaVectorNotifier();
         await _pumpReadyMapScreen(
           tester,
           platform: platform,
-          pipeline: PatinaPipeline.vector,
           vectorNotifier: vectorNotifier,
         );
 
@@ -386,11 +337,10 @@ void main() {
       'a removed shard removes its four layers before its one source',
       (tester) async {
         final platform = FakeMapLibrePlatform();
-        final vectorNotifier = _FakeVectorNotifier();
+        final vectorNotifier = FakePatinaVectorNotifier();
         await _pumpReadyMapScreen(
           tester,
           platform: platform,
-          pipeline: PatinaPipeline.vector,
           vectorNotifier: vectorNotifier,
         );
 
@@ -425,11 +375,10 @@ void main() {
 
     testWidgets('a style reload re-adds every published shard', (tester) async {
       final platform = FakeMapLibrePlatform();
-      final vectorNotifier = _FakeVectorNotifier();
+      final vectorNotifier = FakePatinaVectorNotifier();
       await _pumpReadyMapScreen(
         tester,
         platform: platform,
-        pipeline: PatinaPipeline.vector,
         vectorNotifier: vectorNotifier,
       );
 
@@ -464,11 +413,10 @@ void main() {
     testWidgets('a camera settle forwards the shared corner capture and the '
         "location provider's last fix as userLocation", (tester) async {
       final platform = FakeMapLibrePlatform();
-      final vectorNotifier = _FakeVectorNotifier();
+      final vectorNotifier = FakePatinaVectorNotifier();
       await _pumpReadyMapScreen(
         tester,
         platform: platform,
-        pipeline: PatinaPipeline.vector,
         vectorNotifier: vectorNotifier,
         locationFix: (lat: 12.0, lng: 34.0),
       );
@@ -487,11 +435,10 @@ void main() {
     testWidgets('a camera settle with no location fix falls back to the camera '
         'target as userLocation', (tester) async {
       final platform = FakeMapLibrePlatform();
-      final vectorNotifier = _FakeVectorNotifier();
+      final vectorNotifier = FakePatinaVectorNotifier();
       await _pumpReadyMapScreen(
         tester,
         platform: platform,
-        pipeline: PatinaPipeline.vector,
         vectorNotifier: vectorNotifier,
         locationFix: null,
       );
@@ -510,11 +457,10 @@ void main() {
       tester,
     ) async {
       final platform = FakeMapLibrePlatform();
-      final vectorNotifier = _FakeVectorNotifier();
+      final vectorNotifier = FakePatinaVectorNotifier();
       await _pumpReadyMapScreen(
         tester,
         platform: platform,
-        pipeline: PatinaPipeline.vector,
         vectorNotifier: vectorNotifier,
       );
 
@@ -570,51 +516,6 @@ void main() {
       final properties =
           sourceCalls.single.positionalArgs[1] as GeojsonSourceProperties;
       expect(properties.buffer, 32);
-    });
-  });
-
-  group('bitmap pipeline selected (default)', () {
-    testWidgets(
-      'publishing a vector frame produces zero controller operations',
-      (tester) async {
-        final platform = FakeMapLibrePlatform();
-        final vectorNotifier = _FakeVectorNotifier();
-        await _pumpReadyMapScreen(
-          tester,
-          platform: platform,
-          pipeline: PatinaPipeline.bitmap,
-          vectorNotifier: vectorNotifier,
-        );
-        platform.reset();
-
-        vectorNotifier.publish({1: _shardFrame(1)});
-        await tester.pumpAndSettle();
-
-        bool touchesShard(PlatformCall call) =>
-            call.positionalArgs.isNotEmpty &&
-            call.positionalArgs.first is String &&
-            (call.positionalArgs.first as String).startsWith('patina-shard-');
-
-        expect(platform.calls.where(touchesShard), isEmpty);
-      },
-    );
-
-    testWidgets('system memory pressure does not reach the vector notifier', (
-      tester,
-    ) async {
-      final platform = FakeMapLibrePlatform();
-      final vectorNotifier = _FakeVectorNotifier();
-      await _pumpReadyMapScreen(
-        tester,
-        platform: platform,
-        pipeline: PatinaPipeline.bitmap,
-        vectorNotifier: vectorNotifier,
-      );
-
-      WidgetsBinding.instance.handleMemoryPressure();
-      await tester.pump();
-
-      expect(vectorNotifier.onMemoryPressureCallCount, 0);
     });
   });
 }

@@ -794,4 +794,97 @@ void main() {
       expect(scheduler.takeCommands(), isEmpty);
     });
   });
+
+  group('isShardBuilding', () {
+    test('true for a freshly emitted shard, false once published', () {
+      final scheduler = _scheduler(shardSize: 5);
+      final cell = _latLngCell('solo', lat: 10.0005, lng: 10.0005);
+      final quad = _quadCovering(
+        minLat: 10.0,
+        maxLat: 10.001,
+        minLng: 10.0,
+        maxLng: 10.001,
+      );
+
+      scheduler.onFarCellsChanged([cell]);
+      scheduler.onSettle(
+        cornerPairs: quad,
+        userLocation: (lat: 0.0, lng: 0.0),
+        cameraTarget: (lat: 0.0, lng: 0.0),
+      );
+      final built = scheduler.takeCommands().single as BuildShard;
+      expect(scheduler.isShardBuilding(built.shardId), isTrue);
+
+      scheduler.onShardBuilt(built.shardId);
+      expect(scheduler.isShardBuilding(built.shardId), isFalse);
+    });
+
+    test('false once a failed build clears the registry entry', () {
+      final scheduler = _scheduler(shardSize: 5);
+      final cell = _latLngCell('solo', lat: 10.0005, lng: 10.0005);
+      final quad = _quadCovering(
+        minLat: 10.0,
+        maxLat: 10.001,
+        minLng: 10.0,
+        maxLng: 10.001,
+      );
+
+      scheduler.onFarCellsChanged([cell]);
+      scheduler.onSettle(
+        cornerPairs: quad,
+        userLocation: (lat: 0.0, lng: 0.0),
+        cameraTarget: (lat: 0.0, lng: 0.0),
+      );
+      final built = scheduler.takeCommands().single as BuildShard;
+
+      scheduler.onShardBuildFailed(built.shardId);
+      expect(scheduler.isShardBuilding(built.shardId), isFalse);
+    });
+
+    test('false once an in-flight shard is evicted before it publishes', () {
+      final scheduler = _scheduler(
+        shardSize: 1,
+        bandCapMetres: 1000,
+        bandStepMetres: 0,
+      );
+      final cell = _latLngCell('solo', lat: 5.0005, lng: 5.0005);
+      final buildQuad = _quadCovering(
+        minLat: -1,
+        maxLat: 6,
+        minLng: -1,
+        maxLng: 6,
+      );
+
+      scheduler.onFarCellsChanged([cell]);
+      scheduler.onSettle(
+        cornerPairs: buildQuad,
+        userLocation: (lat: 0.0, lng: 0.0),
+        cameraTarget: (lat: 0.0, lng: 0.0),
+      );
+      final built = scheduler.takeCommands().single as BuildShard;
+      expect(scheduler.isShardBuilding(built.shardId), isTrue);
+
+      // A settle whose view and band both miss the cell entirely evicts the
+      // still-building shard — the notifier's own publish gate depends on
+      // this being visible mid-build, not only after onShardBuilt.
+      final evictionQuad = _quadCovering(
+        minLat: 50.0,
+        maxLat: 50.001,
+        minLng: 50.0,
+        maxLng: 50.001,
+      );
+      scheduler.onSettle(
+        cornerPairs: evictionQuad,
+        userLocation: (lat: 50.0005, lng: 50.0005),
+        cameraTarget: (lat: 50.0005, lng: 50.0005),
+      );
+      expect(scheduler.takeCommands().whereType<RemoveShard>(), isNotEmpty);
+      expect(scheduler.isShardBuilding(built.shardId), isFalse);
+    });
+
+    test('false for an id the scheduler has never assigned', () {
+      final scheduler = _scheduler();
+      expect(scheduler.isShardBuilding(999), isFalse);
+    });
+  });
 }

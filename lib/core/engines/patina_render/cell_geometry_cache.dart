@@ -22,12 +22,10 @@ class _CellGeometryCacheEntry {
   final int tileVersion;
 }
 
-/// Map insertion order doubles as recency order (mirroring
-/// `features/map/patina_overlay_provider.dart`'s decode-cache idiom): [get]
-/// bumps a hit to the end, [put] evicts from the front until [totalBytes]
-/// is back at or under [budgetBytes]. [sweep] is the separate out-of-range
-/// hook a caller drives as acquisition bands shift — it evicts by
-/// predicate, not by recency.
+/// Map insertion order doubles as recency order: [get] bumps a hit to the
+/// end, [put] evicts from the front until [totalBytes] is back at or under
+/// [budgetBytes]. [sweep] is the separate out-of-range hook a caller drives
+/// as acquisition bands shift — it evicts by predicate, not by recency.
 class CellGeometryCache {
   CellGeometryCache({
     int budgetBytes = kDefaultPatinaCellGeometryCacheBudgetBytes,

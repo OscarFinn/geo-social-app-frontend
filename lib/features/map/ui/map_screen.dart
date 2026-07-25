@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
@@ -21,6 +22,7 @@ import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/core/location/location_provider.dart';
+import 'package:geo_social/core/observability/settle_profile.dart';
 import 'package:geo_social/core/auth/auth_provider.dart';
 import 'package:geo_social/core/utils/geo_utils.dart';
 import 'package:geo_social/core/navigation/panel_detent_provider.dart';
@@ -46,15 +48,12 @@ import '../map_scene_provider.dart';
 import '../map_director_provider.dart';
 import '../map_focus_provider.dart';
 import '../map_sort_provider.dart';
-import '../patina_overlay_provider.dart';
-import '../patina_pipeline_provider.dart';
 import '../patina_style_palette.dart';
 import '../patina_vector_overlay_provider.dart';
 import '../top_cluster.dart';
 import './camera_control_glyphs.dart';
 import './cluster_panel.dart';
 import './filter_sheet.dart';
-import './patina_overlay_binding.dart';
 import './patina_vector_binding.dart';
 import '../../profile/ui/drafts_screen.dart';
 import '../../profile/ui/edit_profile_screen.dart';
@@ -242,7 +241,6 @@ class _MapScreenState extends ConsumerState<MapScreen>
   MapLibreMapController? _controller;
   bool _styleLoaded = false;
   MapSceneRenderer? _renderer;
-  PatinaOverlayBinding? _patinaBinding;
   PatinaVectorBinding? _patinaVectorBinding;
 
   // ── Predict-and-pad culling ────────────────────────────────────────────────
@@ -310,10 +308,16 @@ class _MapScreenState extends ConsumerState<MapScreen>
     super.initState();
     _sheetController.addListener(_onSheetSizeChanged);
     WidgetsBinding.instance.addObserver(this);
+    if (settleProfiler.enabled) {
+      SchedulerBinding.instance.addTimingsCallback(_recordFrameTimings);
+    }
   }
 
   @override
   void dispose() {
+    if (settleProfiler.enabled) {
+      SchedulerBinding.instance.removeTimingsCallback(_recordFrameTimings);
+    }
     WidgetsBinding.instance.removeObserver(this);
     _sheetController.dispose();
     _pitchNotifier.dispose();
@@ -325,14 +329,23 @@ class _MapScreenState extends ConsumerState<MapScreen>
     super.dispose();
   }
 
+  /// Splits each frame's build/raster duration into [settleProfiler] —
+  /// raster-thread cost a Dart-side stopwatch elsewhere in this file can
+  /// never see directly.
+  void _recordFrameTimings(List<FrameTiming> timings) {
+    for (final timing in timings) {
+      settleProfiler.recordFrame(
+        buildMs: timing.buildDuration.inMicroseconds / 1000,
+        rasterMs: timing.rasterDuration.inMicroseconds / 1000,
+      );
+    }
+  }
+
   /// Shrinks the vector patina pipeline's geometry cache under system memory
-  /// pressure — a no-op while a different pipeline is selected, since only
-  /// the vector pipeline holds a client-side geometry cache to shrink.
+  /// pressure.
   @override
   void didHaveMemoryPressure() {
-    if (ref.read(patinaPipelineProvider) == PatinaPipeline.vector) {
-      ref.read(patinaVectorOverlayProvider.notifier).onMemoryPressure();
-    }
+    ref.read(patinaVectorOverlayProvider.notifier).onMemoryPressure();
   }
 
   /// Defers [write] to end-of-frame unless the scheduler is already idle. The
@@ -511,9 +524,6 @@ class _MapScreenState extends ConsumerState<MapScreen>
   void _onMapCreated(MapLibreMapController controller) {
     _controller = controller;
     _renderer = MapSceneRenderer(_ControllerGeoJsonSink(controller));
-    _patinaBinding = PatinaOverlayBinding(
-      readNotifier: () => ref.read(patinaOverlayProvider.notifier),
-    );
     _patinaVectorBinding = PatinaVectorBinding(
       readPublished: () => ref.read(patinaVectorOverlayProvider),
     );
@@ -775,8 +785,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
       await c.addGeoJsonSource(kFarSource, empty);
       // Invisible by design, not dead: this is (a) the far-cell tap target
       // (interaction stays on, radius kept at a real tap-target size) and
-      // (b) the belowLayerId anchor the patina tile layers slot under —
-      // the patina bitmap is the far-cell visual now.
+      // (b) the belowLayerId anchor every patina shard layer slots under —
+      // the patina shards are the far-cell visual.
       await c.addCircleLayer(
         kFarSource,
         kFarLayer,
@@ -994,12 +1004,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
         enableInteraction: false,
       );
 
-      if (ref.read(patinaPipelineProvider) == PatinaPipeline.bitmap) {
-        await _patinaBinding?.onStyleLoaded(c);
-      }
-      if (ref.read(patinaPipelineProvider) == PatinaPipeline.vector) {
-        await _patinaVectorBinding?.onStyleLoaded(c);
-      }
+      await _patinaVectorBinding?.onStyleLoaded(c);
 
       if (mounted) {
         setState(() => _styleLoaded = true);
@@ -1048,6 +1053,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
 
   Future<void> _onCameraIdle() async {
     if (_controller == null || !_styleLoaded) return;
+    settleProfiler.beginSettle();
     final pos = _controller!.cameraPosition;
     final viewportSize = MediaQuery.of(context).size;
 
@@ -1072,33 +1078,28 @@ class _MapScreenState extends ConsumerState<MapScreen>
     // remembers the settle then, so enabling composes without a fresh one.
     if (pos != null) {
       final devicePixelRatio = MediaQuery.of(context).devicePixelRatio;
-      final pairs = await _patinaBinding!.capturePatinaCornerPairs(
+      final pairs = await _patinaVectorBinding!.capturePatinaCornerPairs(
         _controller!,
         region,
         viewportSize,
         devicePixelRatio,
       );
       if (!mounted) return;
-      if (ref.read(patinaPipelineProvider) == PatinaPipeline.bitmap) {
-        _patinaBinding!.forwardSettle(pos, pairs, devicePixelRatio);
-      }
-      if (ref.read(patinaPipelineProvider) == PatinaPipeline.vector) {
-        final fix = ref.read(locationProvider).value;
-        // Bands anchor to the user's location; until a real fix arrives they
-        // anchor to the camera target instead, so acquisition can still
-        // start around wherever the camera is looking.
-        final userLocation = fix != null
-            ? (lat: fix.latitude, lng: fix.longitude)
-            : (lat: pos.target.latitude, lng: pos.target.longitude);
-        ref
-            .read(patinaVectorOverlayProvider.notifier)
-            .onCameraIdle(
-              pos,
-              pairs,
-              userLocation: userLocation,
-              devicePixelRatio: devicePixelRatio,
-            );
-      }
+      final fix = ref.read(locationProvider).value;
+      // Bands anchor to the user's location; until a real fix arrives they
+      // anchor to the camera target instead, so acquisition can still
+      // start around wherever the camera is looking.
+      final userLocation = fix != null
+          ? (lat: fix.latitude, lng: fix.longitude)
+          : (lat: pos.target.latitude, lng: pos.target.longitude);
+      ref
+          .read(patinaVectorOverlayProvider.notifier)
+          .onCameraIdle(
+            pos,
+            pairs,
+            userLocation: userLocation,
+            devicePixelRatio: devicePixelRatio,
+          );
     }
 
     final bounds = (
@@ -1872,40 +1873,16 @@ class _MapScreenState extends ConsumerState<MapScreen>
       );
     });
 
-    // Gated on the outer registration, not just the callback body: watching
-    // patinaOverlayProvider at all builds PatinaOverlayNotifier, which
-    // unconditionally fetches the live style palette and, once a settle is
-    // remembered, recomposes tiles on every far-cell change — real work the
-    // vector and off pipelines must never trigger.
-    if (ref.read(patinaPipelineProvider) == PatinaPipeline.bitmap) {
-      ref.listen(patinaOverlayProvider, (previous, next) {
-        if (!_styleLoaded) return;
-        final controller = _controller;
-        if (controller == null) return;
-        _patinaBinding?.onPublishedFramesChanged(
-          controller,
-          previous ?? const {},
-          next,
-        );
-      });
-    }
-
-    // Gated on the outer registration, not just the callback body: watching
-    // patinaVectorOverlayProvider at all builds PatinaVectorOverlayNotifier,
-    // which unconditionally fetches the live style palette — a real network
-    // call the bitmap pipeline must never trigger.
-    if (ref.read(patinaPipelineProvider) == PatinaPipeline.vector) {
-      ref.listen(patinaVectorOverlayProvider, (previous, next) {
-        if (!_styleLoaded) return;
-        final controller = _controller;
-        if (controller == null) return;
-        _patinaVectorBinding?.onPublishedFramesChanged(
-          controller,
-          previous ?? const {},
-          next,
-        );
-      });
-    }
+    ref.listen(patinaVectorOverlayProvider, (previous, next) {
+      if (!_styleLoaded) return;
+      final controller = _controller;
+      if (controller == null) return;
+      _patinaVectorBinding?.onPublishedFramesChanged(
+        controller,
+        previous ?? const {},
+        next,
+      );
+    });
 
     return Scaffold(
       key: const Key('map-screen'),
@@ -2335,8 +2312,29 @@ class _ControllerGeoJsonSink implements GeoJsonSink {
   final MapLibreMapController _controller;
 
   @override
-  Future<void> setGeoJson(String sourceId, Map<String, dynamic> fc) =>
-      _controller.setGeoJsonSource(sourceId, fc);
+  Future<void> setGeoJson(String sourceId, Map<String, dynamic> fc) async {
+    if (!settleProfiler.enabled) {
+      return _controller.setGeoJsonSource(sourceId, fc);
+    }
+    // The plugin's own `setGeoJsonSource` re-encodes `fc` internally rather
+    // than taking pre-encoded bytes (see `method_channel_maplibre_gl.dart`),
+    // so there's no way to read its real encode cost apart from the channel
+    // call it's fused into — this is a second, measurement-only pass over
+    // the same data, timed on its own so it's not mistaken for free.
+    final encodeStopwatch = Stopwatch()..start();
+    final encoded = utf8.encode(jsonEncode(fc));
+    encodeStopwatch.stop();
+    final channelStopwatch = Stopwatch()..start();
+    await _controller.setGeoJsonSource(sourceId, fc);
+    channelStopwatch.stop();
+    settleProfiler.recordSourcePublish(
+      sourceId: sourceId,
+      encodeMs: encodeStopwatch.elapsedMicroseconds / 1000,
+      channelAwaitMs: channelStopwatch.elapsedMicroseconds / 1000,
+      bytes: encoded.length,
+      featureCount: (fc['features'] as List).length,
+    );
+  }
 
   @override
   Future<void> addImage(String name, Uint8List bytes) =>

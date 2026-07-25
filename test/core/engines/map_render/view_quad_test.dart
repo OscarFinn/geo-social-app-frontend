@@ -234,8 +234,8 @@ void main() {
     });
   });
 
-  group('lodTileCover', () {
-    test('pitch 0, maxDrop 0: exactly the full-zoom tiles under the view', () {
+  group('tileCoverForQuad', () {
+    test('pitch 0: exactly the full-zoom bbox tiles under the view', () {
       final cam = _SyntheticCamera(
         groundX: 0.499644,
         groundY: 0.333320,
@@ -246,26 +246,18 @@ void main() {
         screenW: 393,
         screenH: 852,
       );
-      final fit = GroundToScreen.fromPairs(cam.cornerPairs())!;
       final quad = _viewQuadOf(cam);
-      final cover = lodTileCover(
-        quad: quad,
-        groundToScreen: fit,
-        fullZoom: 16,
-        maxDrop: 0,
-        minZoom: 13,
-        splitThresholdPx: 600,
-      );
+      final cover = tileCoverForQuad(quad: quad, zoom: 16);
 
       // Flat and unrotated the quad IS its own bounding box, so the cover
-      // must equal the plain bbox enumeration at full zoom.
+      // must equal the plain bbox enumeration.
       expect({
-        for (final t in cover) (t.z, t.x, t.y),
+        for (final t in cover) (16, t.x, t.y),
       }, equals(_bboxTileKeys(quad, 16)));
-      _expectExactCover(cover, _groundSamples(cam));
+      _expectExactCover(cover, _groundSamples(cam), zoom: 16);
     });
 
-    test('bearing 45 flat: exact cover, strictly cheaper than the bbox', () {
+    test('bearing 45: exact cover, strictly cheaper than the bbox', () {
       final cam = _SyntheticCamera(
         groundX: 0.499644,
         groundY: 0.333320,
@@ -276,142 +268,11 @@ void main() {
         screenW: 393,
         screenH: 852,
       );
-      final fit = GroundToScreen.fromPairs(cam.cornerPairs())!;
       final quad = _viewQuadOf(cam);
-      final cover = lodTileCover(
-        quad: quad,
-        groundToScreen: fit,
-        fullZoom: 16,
-        maxDrop: 0,
-        minZoom: 13,
-        splitThresholdPx: 600,
-      );
+      final cover = tileCoverForQuad(quad: quad, zoom: 16);
 
       expect(cover.length, lessThan(_bboxTileKeys(quad, 16).length));
-      expect(cover.every((t) => t.z == 16), isTrue);
-      _expectExactCover(cover, _groundSamples(cam));
-    });
-
-    test('pitch 60: mixed zooms, coarse tiles obey the cap, near field at '
-        'full zoom', () {
-      final cam = _SyntheticCamera(
-        groundX: 0.499644,
-        groundY: 0.333320,
-        height: 4e-5,
-        pitchDeg: 60,
-        bearingDeg: 30,
-        fovDeg: 50,
-        screenW: 393,
-        screenH: 852,
-      );
-      final fit = GroundToScreen.fromPairs(cam.cornerPairs())!;
-      final quad = _viewQuadOf(cam);
-      final cover = lodTileCover(
-        quad: quad,
-        groundToScreen: fit,
-        fullZoom: 16,
-        maxDrop: 2,
-        minZoom: 13,
-        splitThresholdPx: 600,
-      );
-
-      final zooms = cover.map((t) => t.z).toSet();
-      expect(
-        zooms.length,
-        greaterThanOrEqualTo(2),
-        reason: 'strong perspective must engage the LoD',
-      );
-      expect(zooms.every((z) => z >= 14 && z <= 16), isTrue);
-
-      for (final t in cover.where((t) => t.z < 16)) {
-        expect(
-          _measuredExtent(t, quad, fit),
-          lessThanOrEqualTo(600 + 1e-6),
-          reason: 'coarse tile ${t.z}/${t.x}/${t.y} exceeds the split cap',
-        );
-      }
-
-      final near = cam.unprojectScreen(cam.screenW / 2, cam.screenH * 0.95);
-      final hit = cover.where((t) => _tileContains(t, near)).toList();
-      expect(hit, hasLength(1));
-      expect(
-        hit.single.z,
-        16,
-        reason: 'the near field must stay full-resolution',
-      );
-
-      _expectExactCover(cover, _groundSamples(cam));
-    });
-
-    test('every kept coarse tile honours the split threshold at its densest '
-        'visible point', () {
-      final cam = _SyntheticCamera(
-        groundX: 0.499644,
-        groundY: 0.333320,
-        height: 4e-5,
-        pitchDeg: 60,
-        bearingDeg: 30,
-        fovDeg: 50,
-        screenW: 393,
-        screenH: 852,
-      );
-      final fit = GroundToScreen.fromPairs(cam.cornerPairs())!;
-      final quad = _viewQuadOf(cam);
-      // 2048 (and 1536) don't discriminate against this fixture: the
-      // average measure's worst kept-tile ratio stays under 1 there, so
-      // both measures agree and the test can't tell them apart. 1024 does,
-      // with a clear margin (worst-vertex/threshold ratio ~1.34).
-      const splitThresholdPx = 1024.0;
-      final cover = lodTileCover(
-        quad: quad,
-        groundToScreen: fit,
-        fullZoom: 16,
-        maxDrop: 2,
-        minZoom: 13,
-        splitThresholdPx: splitThresholdPx,
-      );
-
-      for (final t in cover.where((t) => t.z < 16)) {
-        final clipped = clipTileToQuad(t.z, t.x, t.y, quad);
-        expect(clipped.length, greaterThanOrEqualTo(3));
-        final tileSize = 1.0 / (1 << t.z);
-        final worstDensity = clipped
-            .map((p) => _maxAxisDensity(fit, p, tileSize))
-            .reduce(max);
-        expect(
-          tileSize * worstDensity,
-          lessThanOrEqualTo(splitThresholdPx * 1.001),
-          reason:
-              'coarse tile ${t.z}/${t.x}/${t.y} exceeds the split cap at its '
-              'densest visible vertex',
-        );
-      }
-    });
-
-    test('minZoom floors the drop', () {
-      final cam = _SyntheticCamera(
-        groundX: 0.499644,
-        groundY: 0.333320,
-        height: 4e-5,
-        pitchDeg: 60,
-        bearingDeg: 30,
-        fovDeg: 50,
-        screenW: 393,
-        screenH: 852,
-      );
-      final fit = GroundToScreen.fromPairs(cam.cornerPairs())!;
-      final quad = _viewQuadOf(cam);
-      final cover = lodTileCover(
-        quad: quad,
-        groundToScreen: fit,
-        fullZoom: 14,
-        maxDrop: 3,
-        minZoom: 13,
-        splitThresholdPx: 600,
-      );
-
-      expect(cover.every((t) => t.z >= 13 && t.z <= 14), isTrue);
-      _expectExactCover(cover, _groundSamples(cam));
+      _expectExactCover(cover, _groundSamples(cam), zoom: 16);
     });
   });
 }
@@ -453,60 +314,21 @@ Set<(int, int, int)> _bboxTileKeys(List<GroundPoint> quad, int zoom) {
   };
 }
 
-bool _tileContains(LodTile t, GroundPoint p) {
-  final n = (1 << t.z).toDouble();
+bool _tileContains(({int x, int y}) t, int zoom, GroundPoint p) {
+  final n = (1 << zoom).toDouble();
   return p.mx >= t.x / n &&
       p.mx < (t.x + 1) / n &&
       p.my >= t.y / n &&
       p.my < (t.y + 1) / n;
 }
 
-void _expectExactCover(List<LodTile> cover, List<GroundPoint> samples) {
+void _expectExactCover(
+  List<({int x, int y})> cover,
+  List<GroundPoint> samples, {
+  required int zoom,
+}) {
   for (final s in samples) {
-    final hits = cover.where((t) => _tileContains(t, s)).length;
+    final hits = cover.where((t) => _tileContains(t, zoom, s)).length;
     expect(hits, 1, reason: 'ground (${s.mx}, ${s.my}) covered $hits times');
   }
-}
-
-/// The worse of [point]'s two per-axis local texel densities — screen
-/// distance per unit ground step, by finite difference through [fit.project]
-/// (mirrors the production split measure exactly: same eps, same per-axis
-/// stepping) — scaled by [tileSize] this is screen px per full tile width at
-/// that point.
-double _maxAxisDensity(GroundToScreen fit, GroundPoint point, double tileSize) {
-  final eps = tileSize * 1e-3;
-  final base = fit.project(point.mx, point.my);
-  final steppedX = fit.project(point.mx + eps, point.my);
-  final steppedY = fit.project(point.mx, point.my + eps);
-  final densityX =
-      sqrt(
-        (steppedX.sx - base.sx) * (steppedX.sx - base.sx) +
-            (steppedX.sy - base.sy) * (steppedX.sy - base.sy),
-      ) /
-      eps;
-  final densityY =
-      sqrt(
-        (steppedY.sx - base.sx) * (steppedY.sx - base.sx) +
-            (steppedY.sy - base.sy) * (steppedY.sy - base.sy),
-      ) /
-      eps;
-  return max(densityX, densityY);
-}
-
-/// Independent re-measure of a tile's visible screen extent, mirroring the
-/// contract: clip to the quad, project the vertices, take the longest
-/// dimension of their screen bounding box.
-double _measuredExtent(LodTile t, List<GroundPoint> quad, GroundToScreen fit) {
-  final clipped = clipTileToQuad(t.z, t.x, t.y, quad);
-  expect(clipped.length, greaterThanOrEqualTo(3));
-  var minX = double.infinity, maxX = double.negativeInfinity;
-  var minY = double.infinity, maxY = double.negativeInfinity;
-  for (final p in clipped) {
-    final s = fit.project(p.mx, p.my);
-    minX = min(minX, s.sx);
-    maxX = max(maxX, s.sx);
-    minY = min(minY, s.sy);
-    maxY = max(maxY, s.sy);
-  }
-  return max(maxX - minX, maxY - minY);
 }

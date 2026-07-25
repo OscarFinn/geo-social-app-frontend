@@ -2,10 +2,10 @@
 /// `test/helpers/fake_platform.dart` (not exported by the package, so not
 /// importable directly) onto this repo's needs: recorded calls carry
 /// `belowLayerId`/`enableInteraction` too (`addFillLayer`/`addLineLayer`
-/// also carry `filter`), and [toLatLng] throws by default
-/// so `PatinaOverlayBinding.capturePatinaCornerPairs`'s real-unprojection
-/// path deterministically falls back to `getVisibleRegion`'s own bounds
-/// rather than needing a consistent lat/lng projection model here.
+/// also carry `filter`), and [toLatLng] throws by default so
+/// `PatinaVectorBinding.capturePatinaCornerPairs`'s real-unprojection path
+/// deterministically falls back to `getVisibleRegion`'s own bounds rather
+/// than needing a consistent lat/lng projection model here.
 ///
 /// Registering [MapLibrePlatform.createInstance] to return an instance of
 /// this class before pumping a widget that mounts a real `MapLibreMap` lets

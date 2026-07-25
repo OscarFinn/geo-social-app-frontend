@@ -2,11 +2,10 @@
 /// spike — ratified 2026-07-24"): mounts the real [MapScreen] at a fixed
 /// worst-case pose, synthesises a crusted H3 cover over the settled view
 /// quad, and runs the fetch/decode/clip/colour/publish pipeline
-/// (`integration_test/support/vector_spike_pipeline.dart`) instead of the
-/// bitmap compositor, answering whether the vector path can hit the
-/// baseline's span budget on device. One arm per process, selected by
-/// `--dart-define=SPIKE_ARM=cold|recolour|steady|baseline` (plus `RUNDIR`
-/// for screenshot naming, unused by this rig beyond that convention).
+/// (`integration_test/support/vector_spike_pipeline.dart`), measuring
+/// whether it hits its span budget on device. One arm per process, selected
+/// by `--dart-define=SPIKE_ARM=cold|recolour|steady` (plus `RUNDIR` for
+/// screenshot naming, unused by this rig beyond that convention).
 ///
 /// Throwaway: no assertions, nothing here or in `support/` lands in `lib/`.
 library;
@@ -24,8 +23,8 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:geo_social/core/engines/map_render/view_quad.dart';
 import 'package:geo_social/core/engines/patina_render/oklch.dart';
 import 'package:geo_social/core/location/location_provider.dart';
-import 'package:geo_social/features/map/patina_overlay_provider.dart';
 import 'package:geo_social/features/map/patina_style_palette.dart';
+import 'package:geo_social/features/map/patina_tiles.dart';
 import 'package:geo_social/features/map/ui/map_screen.dart';
 
 import '../test/support/frame_stats.dart';
@@ -57,22 +56,20 @@ void main() {
   final timestamp =
       '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}_'
       '${now.hour.toString().padLeft(2, '0')}-${now.minute.toString().padLeft(2, '0')}-${now.second.toString().padLeft(2, '0')}';
-  final runDir = rundirOverride.isNotEmpty ? rundirOverride : 'vector-spike_$timestamp';
+  final runDir = rundirOverride.isNotEmpty
+      ? rundirOverride
+      : 'vector-spike_$timestamp';
 
   testWidgets('patina vector spike ($arm)', (tester) async {
     await dotenv.load(fileName: '.env');
     debugPrint('[PATINA-SPIKE] run=$runDir arm=$arm');
 
     final container = ProviderContainer(
-      overrides: [locationProvider.overrideWith((ref) => Stream.value(_londonPos))],
+      overrides: [
+        locationProvider.overrideWith((ref) => Stream.value(_londonPos)),
+      ],
     );
     addTearDown(container.dispose);
-    // The baseline arm is the only one that wants the real bitmap pipeline
-    // live; every other arm bypasses it so nothing composes/encodes/uploads
-    // while the vector path is being measured.
-    if (arm != 'baseline') {
-      container.read(patinaOverlayEnabledProvider.notifier).set(false);
-    }
 
     final frameTimings = <FrameTiming>[];
     void onTimings(List<FrameTiming> timings) => frameTimings.addAll(timings);
@@ -86,7 +83,10 @@ void main() {
         child: MaterialApp(
           home: Stack(
             children: [
-              MapScreen(onMapReadyForTest: (c) => controller = c, showUserLocation: false),
+              MapScreen(
+                onMapReadyForTest: (c) => controller = c,
+                showUserLocation: false,
+              ),
               const Positioned(left: 0, top: 0, child: _FrameDriver()),
             ],
           ),
@@ -108,16 +108,18 @@ void main() {
       '[PATINA-SPIKE] settling pose zoom=${_pose.zoom} tilt=${_pose.tilt} '
       'bearing=${_pose.bearing}',
     );
-    final settleFrameStart = frameTimings.length;
     await tester.runAsync(() async {
       await controller!.animateCamera(CameraUpdate.newCameraPosition(_pose));
       await Future<void>.delayed(const Duration(seconds: 10));
     });
     await tester.pump();
 
-    final viewportSize = MediaQuery.of(tester.element(find.byType(MapScreen))).size;
-    final devicePixelRatio =
-        MediaQuery.of(tester.element(find.byType(MapScreen))).devicePixelRatio;
+    final viewportSize = MediaQuery.of(
+      tester.element(find.byType(MapScreen)),
+    ).size;
+    final devicePixelRatio = MediaQuery.of(
+      tester.element(find.byType(MapScreen)),
+    ).devicePixelRatio;
 
     switch (arm) {
       case 'cold':
@@ -147,8 +149,6 @@ void main() {
           devicePixelRatio: devicePixelRatio,
           frameTimings: frameTimings,
         );
-      case 'baseline':
-        await _runBaseline(frameTimings: frameTimings, settleFrameStart: settleFrameStart);
       default:
         throw ArgumentError('Unknown SPIKE_ARM=$arm');
     }
@@ -195,7 +195,9 @@ Future<_SpikeContext> _buildSpikeContext({
     );
     final fit = GroundToScreen.fromPairs(pairs);
     if (fit == null) {
-      throw StateError('patina vector spike: degenerate corner fit — cannot build a view quad.');
+      throw StateError(
+        'patina vector spike: degenerate corner fit — cannot build a view quad.',
+      );
     }
     final quad = cornerPairsToQuad(pairs);
     final cells = synthesizeCrustedCells(quad);
@@ -244,7 +246,8 @@ Future<_Published> _publishInitial({
     final apiKey = dotenv.env['MAPTILER_API_KEY']!;
     final fetchWatch = Stopwatch()..start();
     bytesList = await Future.wait([
-      for (final t in tiles) fetcher.tileBytes(kSpikeDataTileZoom, t.x, t.y, apiKey: apiKey),
+      for (final t in tiles)
+        fetcher.tileBytes(kSpikeDataTileZoom, t.x, t.y, apiKey: apiKey),
     ]);
     fetchWatch.stop();
     fetchMs = fetchWatch.elapsedMilliseconds;
@@ -301,10 +304,14 @@ Future<_Published> _publishInitial({
   );
 }
 
-({int over16ms, int over32ms}) _jankSince(List<FrameTiming> all, int startIndex) {
+({int over16ms, int over32ms}) _jankSince(
+  List<FrameTiming> all,
+  int startIndex,
+) {
   if (startIndex >= all.length) return (over16ms: 0, over32ms: 0);
   final spans = [
-    for (final f in all.sublist(startIndex)) f.totalSpan.inMicroseconds / 1000.0,
+    for (final f in all.sublist(startIndex))
+      f.totalSpan.inMicroseconds / 1000.0,
   ];
   if (spans.isEmpty) return (over16ms: 0, over32ms: 0);
   return jankCounts(spans);
@@ -512,22 +519,6 @@ Future<void> _runSteady({
   await sweep('overlay');
 }
 
-/// Bitmap pipeline at the identical pose: `patinaOverlayEnabledProvider`
-/// stays at its default (on), so `map_screen.dart`'s own settle handler has
-/// already driven a real compose/publish by the time this runs, printing
-/// its own `[PATINA] tile=` spans. This only adds the frame-stat window
-/// around that settle for comparison against the vector arms.
-Future<void> _runBaseline({
-  required List<FrameTiming> frameTimings,
-  required int settleFrameStart,
-}) async {
-  final jank = _jankSince(frameTimings, settleFrameStart);
-  debugPrint(
-    '[PATINA-SPIKE] arm=baseline frames=${frameTimings.length - settleFrameStart} '
-    'over16ms=${jank.over16ms} over32ms=${jank.over32ms}',
-  );
-}
-
 /// Forces the engine to attempt a frame every vsync so `addTimingsCallback`
 /// can see UI-thread stalls even while the screen is otherwise a static
 /// platform view — same technique and rationale as `cluster_perf_test.dart`'s
@@ -539,7 +530,8 @@ class _FrameDriver extends StatefulWidget {
   State<_FrameDriver> createState() => _FrameDriverState();
 }
 
-class _FrameDriverState extends State<_FrameDriver> with SingleTickerProviderStateMixin {
+class _FrameDriverState extends State<_FrameDriver>
+    with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
     duration: const Duration(seconds: 1),

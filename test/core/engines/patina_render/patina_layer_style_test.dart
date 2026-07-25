@@ -6,8 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/patina_render/cell_geometry_builder.dart'
     show kClassGeometryIds;
 import 'package:geo_social/core/engines/patina_render/patina_layer_style.dart';
-import 'package:geo_social/core/engines/patina_render/patina_paint.dart'
-    show kDefaultRiverStrokeWidthPx;
 import 'package:geo_social/core/engines/patina_render/patina_style_width_rewrite.dart';
 import 'package:geo_social/core/engines/patina_render/patina_transform.dart';
 import 'package:geo_social/core/engines/patina_render/tile_features.dart';

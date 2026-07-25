@@ -4,9 +4,8 @@
 /// every synthesised far cell, colours each clipped feature through the
 /// production [PatinaTransform] at the cell's own strength, and publishes
 /// one GeoJSON source/layer per stratum at the [kFarLayer] anchor. Decode
-/// and clip run under `Isolate.run` ([computeClippedGeometry]), mirroring
-/// `patina_overlay_provider.dart`'s own off-UI-isolate compose step; colour
-/// and JSON assembly get their own `Isolate.run` call
+/// and clip run under `Isolate.run` ([computeClippedGeometry]), off the UI
+/// isolate; colour and JSON assembly get their own `Isolate.run` call
 /// ([colourAndAssemble]) so the recolour arm can rerun just that half
 /// against cached, unchanged geometry.
 library;
@@ -25,14 +24,18 @@ import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
 import 'package:geo_social/core/engines/map_render/view_quad.dart';
 import 'package:geo_social/core/engines/patina_render/mercator_grid.dart';
-import 'package:geo_social/core/engines/patina_render/patina_compose.dart'
-    show kPatinaMvtExtent;
 import 'package:geo_social/core/engines/patina_render/patina_transform.dart';
 import 'package:geo_social/core/engines/patina_render/tile_features.dart';
-import 'package:geo_social/features/map/patina_overlay_provider.dart'
-    show kDefaultPatinaTileZoom;
 
 import 'vector_spike_geometry.dart';
+
+/// The MVT extent every fetched data tile decodes against — the vector tile
+/// spec default every real MapTiler layer shares.
+const int _kSpikeMvtExtent = 4096;
+
+/// The compose grid's fixed MVT fetch zoom this spike enumerates tiles and
+/// fetches at.
+const int kSpikeDataTileZoom = 14;
 
 // ── Corner pairs / tile enumeration ─────────────────────────────────────
 
@@ -118,24 +121,15 @@ List<GroundPoint> cornerPairsToQuad(List<CornerPair> pairs) => [
   pairs[2].ground,
 ];
 
-/// Every z-[zoom] data tile touching [quad], found by [lodTileCover] with
-/// no LoD drop — the mixed-zoom cover collapses to a single-zoom, quad-exact
-/// enumeration when `fullZoom == minZoom` and `maxDrop == 0`.
+/// Every z-[zoom] data tile touching [quad], quad-exact via
+/// [tileCoverForQuad]. [fit] is accepted only so this keeps the call shape
+/// `patina_vector_playground.dart`'s own untouched call site already uses —
+/// the enumeration itself needs no screen projection.
 List<({int x, int y})> zoomTilesForQuad(
   List<GroundPoint> quad,
   GroundToScreen fit,
   int zoom,
-) => [
-  for (final t in lodTileCover(
-    quad: quad,
-    groundToScreen: fit,
-    fullZoom: zoom,
-    maxDrop: 0,
-    minZoom: zoom,
-    splitThresholdPx: double.infinity,
-  ))
-    (x: t.x, y: t.y),
-];
+) => tileCoverForQuad(quad: quad, zoom: zoom);
 
 // ── Decode + clip (Isolate.run) ─────────────────────────────────────────
 
@@ -224,7 +218,7 @@ SpikeClippedGeometry computeClippedGeometry(SpikeClipInput input) {
       tileX: tile.x,
       tileY: tile.y,
       tileZoom: input.tileZoom,
-      extent: kPatinaMvtExtent,
+      extent: _kSpikeMvtExtent,
     );
     final decoded = decodeTileFeaturesBytes(tile.bytes, frame);
     perTile.add(_reduceAndClipToTile(decoded, tile.x, tile.y, input.tileZoom));
@@ -935,8 +929,3 @@ int _kb(int bytes) => (bytes / 1024).round();
 /// read right after a publish completes since RSS keeps climbing with GC
 /// pauses/allocator slack otherwise.
 int currentRssMb() => (ProcessInfo.currentRss / (1024 * 1024)).round();
-
-/// The compose grid's fixed MVT fetch zoom, re-exported so the test file
-/// doesn't need its own import of the production provider just for this one
-/// constant.
-const int kSpikeDataTileZoom = kDefaultPatinaTileZoom;

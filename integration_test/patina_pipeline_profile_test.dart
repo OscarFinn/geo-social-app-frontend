@@ -1,20 +1,14 @@
-/// Head-to-head bitmap-vs-vector profiling harness (`docs/patina-vector-plan.md`
-/// lot 8): mounts the real [MapScreen] — same full-app mount, settle
-/// mechanics, and dart-define config as `patina_lod_ab_test.dart`/
-/// `patina_overlay_pipeline_test.dart` — and drives it through one of four
-/// scenarios at identical poses. `PATINA_PIPELINE` (`bitmap|vector|off`)
-/// selects the arm exactly as production does: this harness reads
-/// [patinaPipelineProvider] rather than overriding it, and only ever touches
-/// the notifier the selected arm actually builds — reading the other one
-/// would build it too and trigger real work it must never pay for (see
-/// `features/map/context.md`'s invariant on this). `PROFILE_SCENARIO`
-/// (`cold|roam|steady|pose`) selects the scenario below. One arm × one
-/// scenario per process. Every line is prefixed `[PROFILE]` so a drive log
-/// greps straight into the evidence table; numbers are honest wall time off
-/// real network/isolate work, not a synthetic stand-in. `pose` settles at
-/// `_coldPose` — full crust wait for bitmap/vector, camera-only for `off` —
-/// then holds for `PROFILE_HOLD_SECONDS` seconds (default 240) so an
-/// external `adb shell dumpsys meminfo` can sample the settled process.
+/// Vector patina profiling harness (`docs/patina-vector-plan.md` lot 8):
+/// mounts the real [MapScreen] — same full-app mount and settle mechanics
+/// as `patina_overlay_pipeline_test.dart` — and drives it through one of
+/// four scenarios at identical poses. `PROFILE_SCENARIO`
+/// (`cold|roam|steady|pose`) selects the scenario below. One scenario per
+/// process. Every line is prefixed `[PROFILE]` so a drive log greps
+/// straight into the evidence table; numbers are honest wall time off real
+/// network/isolate work, not a synthetic stand-in. `pose` settles at
+/// `_coldPose` — a full crust wait — then holds for `PROFILE_HOLD_SECONDS`
+/// seconds (default 240) so an external `adb shell dumpsys meminfo` can
+/// sample the settled process.
 library;
 
 import 'package:flutter/material.dart';
@@ -28,8 +22,6 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 
 import 'package:geo_social/core/location/location_provider.dart';
 import 'package:geo_social/core/observability/memory_probe_provider.dart';
-import 'package:geo_social/features/map/patina_overlay_provider.dart';
-import 'package:geo_social/features/map/patina_pipeline_provider.dart';
 import 'package:geo_social/features/map/patina_vector_overlay_provider.dart';
 import 'package:geo_social/features/map/ui/map_screen.dart';
 
@@ -134,18 +126,12 @@ void main() {
   // it from each other (private to each file).
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
-  const armEnv = String.fromEnvironment(
-    'PATINA_PIPELINE',
-    defaultValue: 'bitmap',
-  );
   const scenario = String.fromEnvironment(
     'PROFILE_SCENARIO',
     defaultValue: 'cold',
   );
 
-  testWidgets('patina pipeline profile: arm=$armEnv scenario=$scenario', (
-    tester,
-  ) async {
+  testWidgets('patina pipeline profile: scenario=$scenario', (tester) async {
     await dotenv.load(fileName: '.env');
 
     final container = ProviderContainer(
@@ -154,8 +140,7 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
-    final pipeline = container.read(patinaPipelineProvider);
-    debugPrint('[PROFILE] starting arm=${pipeline.name} scenario=$scenario');
+    debugPrint('[PROFILE] starting scenario=$scenario');
 
     final frameTimings = <FrameTiming>[];
     void onTimings(List<FrameTiming> timings) => frameTimings.addAll(timings);
@@ -197,7 +182,6 @@ void main() {
           tester: tester,
           container: container,
           controller: controller!,
-          pipeline: pipeline,
           frameTimings: frameTimings,
         );
       case 'pose':
@@ -205,14 +189,12 @@ void main() {
           tester: tester,
           container: container,
           controller: controller!,
-          pipeline: pipeline,
         );
       case 'roam':
         await _runRoam(
           tester: tester,
           container: container,
           controller: controller!,
-          pipeline: pipeline,
           frameTimings: frameTimings,
         );
       case 'steady':
@@ -220,7 +202,6 @@ void main() {
           tester: tester,
           container: container,
           controller: controller!,
-          pipeline: pipeline,
           frameTimings: frameTimings,
         );
       default:
@@ -229,32 +210,11 @@ void main() {
   });
 }
 
-// ── Pipeline-agnostic reads ─────────────────────────────────────────────
-//
-// Each of these switches on [PatinaPipeline] and only ever calls
-// `container.read` for the selected arm's own provider — reading the other
-// arm's provider would build its notifier too (a real network fetch, and
-// for bitmap a real compose once a settle lands), which the unselected
-// pipeline must never pay for.
+Future<void> Function() _whenIdleFn(ProviderContainer container) =>
+    () => container.read(patinaVectorOverlayProvider.notifier).whenIdle();
 
-Future<void> Function() _whenIdleFn(
-  ProviderContainer container,
-  PatinaPipeline pipeline,
-) => switch (pipeline) {
-  PatinaPipeline.bitmap =>
-    () => container.read(patinaOverlayProvider.notifier).whenIdle(),
-  PatinaPipeline.vector =>
-    () => container.read(patinaVectorOverlayProvider.notifier).whenIdle(),
-  PatinaPipeline.off => () async {},
-};
-
-int _publishedUnitCount(ProviderContainer container, PatinaPipeline pipeline) =>
-    switch (pipeline) {
-      PatinaPipeline.bitmap => container.read(patinaOverlayProvider).length,
-      PatinaPipeline.vector =>
-        container.read(patinaVectorOverlayProvider).length,
-      PatinaPipeline.off => 0,
-    };
+int _publishedUnitCount(ProviderContainer container) =>
+    container.read(patinaVectorOverlayProvider).length;
 
 // ── Settle + idle timing ────────────────────────────────────────────────
 
@@ -322,10 +282,9 @@ Future<void> _runCold({
   required WidgetTester tester,
   required ProviderContainer container,
   required MapLibreMapController controller,
-  required PatinaPipeline pipeline,
   required List<FrameTiming> frameTimings,
 }) async {
-  final whenIdleFn = _whenIdleFn(container, pipeline);
+  final whenIdleFn = _whenIdleFn(container);
   final frameStart = frameTimings.length;
   final timeToCrustMs = await _settleAndMeasureIdle(
     tester: tester,
@@ -334,36 +293,31 @@ Future<void> _runCold({
     whenIdleFn: whenIdleFn,
   );
   final jank = _jankSince(frameTimings, frameStart);
-  final units = _publishedUnitCount(container, pipeline);
+  final units = _publishedUnitCount(container);
   debugPrint(
-    '[PROFILE] scenario=cold arm=${pipeline.name} timeToCrustMs=$timeToCrustMs '
+    '[PROFILE] scenario=cold timeToCrustMs=$timeToCrustMs '
     'units=$units over16ms=${jank.over16ms} over32ms=${jank.over32ms}',
   );
 }
 
-/// Settles at [_coldPose] — the same per-arm readiness wait `_runCold` uses,
-/// so `bitmap`/`vector` wait for a full crust and `off` (whose
-/// [_whenIdleFn] is a no-op) waits only for the native camera to report
-/// idle — then holds real wall-clock time for an external `adb shell
-/// dumpsys meminfo` sample to land against a settled, otherwise-idle
-/// process.
+/// Settles at [_coldPose] — the same full-crust wait `_runCold` uses — then
+/// holds real wall-clock time for an external `adb shell dumpsys meminfo`
+/// sample to land against a settled, otherwise-idle process.
 Future<void> _runPose({
   required WidgetTester tester,
   required ProviderContainer container,
   required MapLibreMapController controller,
-  required PatinaPipeline pipeline,
 }) async {
-  final whenIdleFn = _whenIdleFn(container, pipeline);
+  final whenIdleFn = _whenIdleFn(container);
   final timeToReadyMs = await _settleAndMeasureIdle(
     tester: tester,
     controller: controller,
     pose: _coldPose,
     whenIdleFn: whenIdleFn,
   );
-  final units = _publishedUnitCount(container, pipeline);
+  final units = _publishedUnitCount(container);
   debugPrint(
-    '[PROFILE] scenario=pose arm=${pipeline.name} timeToReadyMs=$timeToReadyMs '
-    'units=$units',
+    '[PROFILE] scenario=pose timeToReadyMs=$timeToReadyMs units=$units',
   );
 
   const holdSeconds = int.fromEnvironment(
@@ -382,10 +336,9 @@ Future<void> _runRoam({
   required WidgetTester tester,
   required ProviderContainer container,
   required MapLibreMapController controller,
-  required PatinaPipeline pipeline,
   required List<FrameTiming> frameTimings,
 }) async {
-  final whenIdleFn = _whenIdleFn(container, pipeline);
+  final whenIdleFn = _whenIdleFn(container);
   final probe = container.read(memoryProbeProvider);
 
   var peakRssBytes = 0;
@@ -402,25 +355,22 @@ Future<void> _runRoam({
       pose: pose,
       whenIdleFn: whenIdleFn,
     );
-    final units = _publishedUnitCount(container, pipeline);
+    final units = _publishedUnitCount(container);
     final snapshot = probe.snapshot();
     if (snapshot.rssBytes > peakRssBytes) peakRssBytes = snapshot.rssBytes;
 
-    // Cache-bytes/live-shard gauges only exist for the vector arm — the
-    // bitmap notifier registers nothing on the shared probe.
-    final gaugeSuffix = pipeline == PatinaPipeline.vector
-        ? ' cacheBytesKB=${(snapshot.gauges['patinaVectorCacheBytes'] ?? 0) ~/ 1024} '
-              'liveShards=${snapshot.gauges['patinaVectorShardCount'] ?? 0}'
-        : '';
+    final cacheBytesKB =
+        (snapshot.gauges['patinaVectorCacheBytes'] ?? 0) ~/ 1024;
+    final liveShards = snapshot.gauges['patinaVectorShardCount'] ?? 0;
     debugPrint(
-      '[PROFILE] scenario=roam arm=${pipeline.name} waypoint=${wp.name} '
-      'timeToIdleMs=$timeToIdleMs units=$units rssKB=${snapshot.rssBytes ~/ 1024}'
-      '$gaugeSuffix',
+      '[PROFILE] scenario=roam waypoint=${wp.name} '
+      'timeToIdleMs=$timeToIdleMs units=$units rssKB=${snapshot.rssBytes ~/ 1024} '
+      'cacheBytesKB=$cacheBytesKB liveShards=$liveShards',
     );
   }
 
   debugPrint(
-    '[PROFILE] scenario=roam arm=${pipeline.name} totals '
+    '[PROFILE] scenario=roam totals '
     'waypoints=${_roamWaypoints.length} peakRssKB=${peakRssBytes ~/ 1024}',
   );
 }
@@ -429,10 +379,9 @@ Future<void> _runSteady({
   required WidgetTester tester,
   required ProviderContainer container,
   required MapLibreMapController controller,
-  required PatinaPipeline pipeline,
   required List<FrameTiming> frameTimings,
 }) async {
-  final whenIdleFn = _whenIdleFn(container, pipeline);
+  final whenIdleFn = _whenIdleFn(container);
   await _settleAndMeasureIdle(
     tester: tester,
     controller: controller,
@@ -462,18 +411,17 @@ Future<void> _runSteady({
     for (final f in frameTimings.sublist(frameStart))
       f.totalSpan.inMicroseconds / 1000.0,
   ];
-  final units = _publishedUnitCount(container, pipeline);
+  final units = _publishedUnitCount(container);
   if (spans.isEmpty) {
     debugPrint(
-      '[PROFILE] scenario=steady arm=${pipeline.name} frames=0 units=$units '
-      '(no frames captured)',
+      '[PROFILE] scenario=steady frames=0 units=$units (no frames captured)',
     );
     return;
   }
   final summary = summarizeMs(spans);
   final jank = jankCounts(spans);
   debugPrint(
-    '[PROFILE] scenario=steady arm=${pipeline.name} frames=${spans.length} '
+    '[PROFILE] scenario=steady frames=${spans.length} '
     'units=$units p50=${summary.p50.toStringAsFixed(1)}ms '
     'p90=${summary.p90.toStringAsFixed(1)}ms p99=${summary.p99.toStringAsFixed(1)}ms '
     'max=${summary.max.toStringAsFixed(1)}ms over16ms=${jank.over16ms} '

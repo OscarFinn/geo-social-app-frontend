@@ -20,8 +20,6 @@ import 'package:geo_social/core/engines/clustering/zoom_radius.dart'
     show kMinZoom, kMaxZoom;
 import 'package:geo_social/core/engines/patina_render/cell_geometry_builder.dart'
     show kClassGeometryIds;
-import 'package:geo_social/core/engines/patina_render/patina_paint.dart'
-    show kDefaultRiverStrokeWidthPx;
 import 'package:geo_social/core/engines/patina_render/patina_style_width_rewrite.dart';
 import 'package:geo_social/core/engines/patina_render/patina_transform.dart';
 import 'package:geo_social/core/engines/patina_render/tile_features.dart'
@@ -34,11 +32,16 @@ import 'package:geo_social/core/engines/patina_render/tile_features.dart'
 /// omitted from [resolvePatinaCellColors]'s input never gets an outer arm.
 const String kPatinaTransparentColor = 'rgba(0,0,0,0)';
 
-/// Default line-width margin over the compositor's own ground-true stroke
-/// width (`docs/patina-vector-plan.md`, "Road widths") — an under-wide
-/// re-skin would leak the original road/waterway colour at its stroke
-/// edges, and re-skin-never-erase makes full coverage the priority.
+/// Default line-width margin over the ground-true stroke width
+/// (`docs/patina-vector-plan.md`, "Road widths") — an under-wide re-skin
+/// would leak the original road/waterway colour at its stroke edges, and
+/// re-skin-never-erase makes full coverage the priority.
 const double kDefaultPatinaRoadOverWidthFactor = 1.0;
+
+/// Stroke width for waterway (river) lines — not part of [RoadWidthTable]
+/// since waterways aren't zoom-scaled the way roads are; a flat default,
+/// constructor-settable per call.
+const double kDefaultRiverStrokeWidthPx = 3.0;
 
 /// One cell's server-computed strength — [resolvePatinaCellColors]'s input
 /// shape, one entry per crusted cell the caller wants coloured.
@@ -368,8 +371,8 @@ PatinaLinePaint roadLinePaint(
 /// [roadLineWidthExpression] bakes its per-class one (single class here, so
 /// each stop is a plain number, never a `match`) when [styleLineWidths]
 /// carries a translatable entry; otherwise the ground-true flat default,
-/// matching the bitmap compositor's own [kDefaultRiverStrokeWidthPx] —
-/// unlike [roadLinePaint]'s width, never zoom-scaled in the fallback case,
+/// [kDefaultRiverStrokeWidthPx] — unlike [roadLinePaint]'s width, never
+/// zoom-scaled in the fallback case,
 /// so it stays a plain number there, not an interpolate expression.
 PatinaLinePaint waterwayLinePaint(
   Map<String, Map<String, ui.Color>> cellColors,

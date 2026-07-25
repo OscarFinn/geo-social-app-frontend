@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the `pose` scenario (integration_test/patina_pipeline_profile_test.dart)
-# once per pipeline arm and captures `adb shell dumpsys meminfo` against the
-# settled process, for the off/bitmap/vector meminfo comparison.
+# once per arm and captures `adb shell dumpsys meminfo` against the settled
+# process.
 set -euo pipefail
 
 frontend_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -9,12 +9,12 @@ cd "$frontend_root"
 
 package=com.geosocial.geo_social
 out_dir=docs/meminfo
-# Arms default to the full comparison; pass a subset as arguments to rerun
-# selectively (e.g. `tool/meminfo_session.sh vector` after a tunable change).
+# Pass one or more arm names as arguments to rerun a subset (e.g. after a
+# tunable change); defaults to the one arm the harness drives.
 if (( $# )); then
   arms=("$@")
 else
-  arms=(off bitmap vector)
+  arms=(vector)
 fi
 
 # The measurement is Android-specific (dumpsys categories, Scudo, the Android
@@ -59,11 +59,6 @@ for arm in "${arms[@]}"; do
     --dart-define=PROFILE_SCENARIO=pose
     --dart-define=PROFILE_HOLD_SECONDS="$hold_seconds"
   )
-  # bitmap is the harness default (no PATINA_PIPELINE define); off/vector
-  # name themselves, since PatinaPipeline's enum names equal the define values.
-  if [[ "$arm" != bitmap ]]; then
-    drive_args+=(--dart-define=PATINA_PIPELINE="$arm")
-  fi
 
   # Redirected rather than tee'd: `$!` below must be flutter drive's own
   # pid so it can be killed on timeout, and a `| tee` pipeline would make

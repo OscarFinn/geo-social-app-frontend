@@ -119,28 +119,15 @@ class GroundToScreen {
   }
 }
 
-/// One tile of a mixed-zoom LoD cover: grid coordinates plus the measured
-/// screen extent of its visible part — the longest dimension, in px, of the
-/// screen bounding box of the clipped tile's projected vertices. Carried so
-/// the scheduler can order composes biggest-first without re-measuring.
-typedef LodTile = ({int z, int x, int y, double screenExtentPx});
-
-/// The mixed-zoom tile cover of [quad]: quadtree descent from
-/// `fullZoom - maxDrop` (clamped below by [minZoom]), splitting any tile
-/// still coarser than [fullZoom] whose full-tile screen extent — the tile
-/// size scaled by its densest visible texel density — exceeds
-/// [splitThresholdPx]; tiles with no visible overlap are dropped. Covers
-/// the quad exactly — every visible point in exactly one tile.
-List<LodTile> lodTileCover({
+/// Every tile at [zoom] with any visible overlap against [quad] (mercator
+/// fractions, perimeter order) — quad-exact via [clipTileToQuad], so a
+/// rotated or pitched quad drops tiles a plain axis-aligned bbox enumeration
+/// would keep.
+List<({int x, int y})> tileCoverForQuad({
   required List<GroundPoint> quad,
-  required GroundToScreen groundToScreen,
-  required int fullZoom,
-  required int maxDrop,
-  required int minZoom,
-  required double splitThresholdPx,
+  required int zoom,
 }) {
-  final startZoom = (fullZoom - maxDrop).clamp(minZoom, fullZoom);
-  final tilesPerSide = (1 << startZoom).toDouble();
+  final tilesPerSide = (1 << zoom).toDouble();
 
   final westmost = quad.map((p) => p.mx).reduce(min);
   final eastmost = quad.map((p) => p.mx).reduce(max);
@@ -152,81 +139,12 @@ List<LodTile> lodTileCover({
   final yMin = (northmost * tilesPerSide).floor();
   final yMax = (southmost * tilesPerSide).floor();
 
-  final tiles = <LodTile>[];
-
-  void visit(int z, int x, int y) {
-    final clippedTile = clipTileToQuad(z, x, y, quad);
-    if (clippedTile.length < 3) return;
-    List<ScreenPoint> screenPoints = [];
-    for (GroundPoint point in clippedTile) {
-      screenPoints.add(groundToScreen.project(point.mx, point.my));
-    }
-    final xMinScreen = screenPoints.map((p) => p.sx).reduce(min);
-    final xMaxScreen = screenPoints.map((p) => p.sx).reduce(max);
-    final yMinScreen = screenPoints.map((p) => p.sy).reduce(min);
-    final yMaxScreen = screenPoints.map((p) => p.sy).reduce(max);
-    final extent = max(xMaxScreen - xMinScreen, yMaxScreen - yMinScreen);
-
-    // The split decision cannot use [extent] directly: every clip lies
-    // inside the quad, so the visible measurement saturates at the viewport
-    // and a tile far larger than the screen still measures screen-sized.
-    final tileSize = 1.0 / (1 << z);
-    final groundSpanX =
-        clippedTile.map((p) => p.mx).reduce(max) -
-        clippedTile.map((p) => p.mx).reduce(min);
-    final groundSpanY =
-        clippedTile.map((p) => p.my).reduce(max) -
-        clippedTile.map((p) => p.my).reduce(min);
-    if (groundSpanX <= 0 || groundSpanY <= 0) return;
-
-    // Sharpness is texel density at the WORST visible point, not the
-    // average over the clip: averaging lets a tile spanning near and far
-    // ground pass on the strength of its cheap far half while its near rows
-    // still render under-resolved. The densest point of a convex clip is
-    // always one of its vertices, because camera depth (and so density)
-    // varies linearly over the ground plane — a linear function over a
-    // convex region peaks on the boundary, and the clip's boundary vertices
-    // are exactly where two such linear edges meet. Density is measured per
-    // ground axis by finite difference through the fitted projection: the
-    // screen distance covered by a small step in that axis, divided by the
-    // step.
-    final eps = tileSize * 1e-3;
-    var maxDensityX = 0.0;
-    var maxDensityY = 0.0;
-    for (final point in clippedTile) {
-      final base = groundToScreen.project(point.mx, point.my);
-      final steppedX = groundToScreen.project(point.mx + eps, point.my);
-      final steppedY = groundToScreen.project(point.mx, point.my + eps);
-      final densityX =
-          sqrt(
-            (steppedX.sx - base.sx) * (steppedX.sx - base.sx) +
-                (steppedX.sy - base.sy) * (steppedX.sy - base.sy),
-          ) /
-          eps;
-      final densityY =
-          sqrt(
-            (steppedY.sx - base.sx) * (steppedY.sx - base.sx) +
-                (steppedY.sy - base.sy) * (steppedY.sy - base.sy),
-          ) /
-          eps;
-      if (densityX > maxDensityX) maxDensityX = densityX;
-      if (densityY > maxDensityY) maxDensityY = densityY;
-    }
-    final fullTileExtent = tileSize * max(maxDensityX, maxDensityY);
-
-    if (fullTileExtent > splitThresholdPx && z < fullZoom) {
-      visit(z + 1, 2 * x, 2 * y);
-      visit(z + 1, 2 * x + 1, 2 * y);
-      visit(z + 1, 2 * x, 2 * y + 1);
-      visit(z + 1, 2 * x + 1, 2 * y + 1);
-    } else {
-      tiles.add((z: z, x: x, y: y, screenExtentPx: extent));
-    }
-  }
-
+  final tiles = <({int x, int y})>[];
   for (var x = xMin; x <= xMax; x++) {
     for (var y = yMin; y <= yMax; y++) {
-      visit(startZoom, x, y);
+      if (clipTileToQuad(zoom, x, y, quad).length >= 3) {
+        tiles.add((x: x, y: y));
+      }
     }
   }
   return tiles;

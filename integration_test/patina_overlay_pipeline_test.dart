@@ -109,7 +109,7 @@ void main() {
         // controller.cameraPosition here — reading it mid-animation aborts
         // the native map on the simulator. The wait also covers the settle
         // pipeline: map_screen forwards the idle pose to the provider, and
-        // the composed frame lands via updateImageSource.
+        // the acquired shards land via addSource/setLayerProperties.
         await Future<void>.delayed(const Duration(seconds: 10));
       });
       await tester.pump();
