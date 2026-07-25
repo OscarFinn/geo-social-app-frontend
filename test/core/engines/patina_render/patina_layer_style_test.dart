@@ -736,36 +736,54 @@ void main() {
       for (final cls in classes) kClassGeometryIds[cls]!,
     };
 
-    void expectMatchIds(List<Object> filter, Set<String> classes) {
-      expect(filter[0], 'match');
-      expect(filter[1], ['get', 'class']);
-      expect((filter[2] as List).cast<int>().toSet(), idsOf(classes));
-      expect(filter[3], true);
-      expect(filter[4], false);
+    /// Every arm's own third element — the class id an
+    /// `["==", ["get","class"], id]` arm tests against.
+    Set<int> armIdsOf(List<Object> filter) => {
+      for (final arm in filter.sublist(1)) (arm as List<Object>)[2] as int,
+    };
+
+    void expectEqualityChain(List<Object> filter, Set<String> classes) {
+      expect(filter[0], 'any');
+      final arms = filter.sublist(1);
+      for (final arm in arms) {
+        final armList = arm as List<Object>;
+        expect(armList[0], '==');
+        expect(armList[1], ['get', 'class']);
+        expect(armList[2], isA<int>());
+      }
+      final ids = armIdsOf(filter);
+      expect(ids.length, arms.length, reason: 'no duplicate arms');
+      expect(ids, idsOf(classes));
     }
 
     test('ground fill filter matches exactly its own class set', () {
-      expectMatchIds(kPatinaGroundFillFilter, kPatinaGroundFillClasses);
+      expectEqualityChain(kPatinaGroundFillFilter, kPatinaGroundFillClasses);
     });
 
     test('building fill filter matches exactly its own class set', () {
-      expectMatchIds(kPatinaBuildingFillFilter, kPatinaBuildingFillClasses);
+      expectEqualityChain(
+        kPatinaBuildingFillFilter,
+        kPatinaBuildingFillClasses,
+      );
     });
 
     test('road line filter matches exactly its own class set', () {
-      expectMatchIds(kPatinaRoadLineFilter, kPatinaRoadLineClasses);
+      expectEqualityChain(kPatinaRoadLineFilter, kPatinaRoadLineClasses);
     });
 
     test('waterway line filter matches exactly its own class set', () {
-      expectMatchIds(kPatinaWaterwayLineFilter, kPatinaWaterwayLineClasses);
+      expectEqualityChain(
+        kPatinaWaterwayLineFilter,
+        kPatinaWaterwayLineClasses,
+      );
     });
 
     test('the four filters are mutually exclusive over kClassGeometryIds', () {
       final idSets = [
-        (kPatinaGroundFillFilter[2] as List).cast<int>().toSet(),
-        (kPatinaBuildingFillFilter[2] as List).cast<int>().toSet(),
-        (kPatinaRoadLineFilter[2] as List).cast<int>().toSet(),
-        (kPatinaWaterwayLineFilter[2] as List).cast<int>().toSet(),
+        armIdsOf(kPatinaGroundFillFilter),
+        armIdsOf(kPatinaBuildingFillFilter),
+        armIdsOf(kPatinaRoadLineFilter),
+        armIdsOf(kPatinaWaterwayLineFilter),
       ];
       for (var i = 0; i < idSets.length; i++) {
         for (var j = i + 1; j < idSets.length; j++) {
@@ -776,10 +794,10 @@ void main() {
 
     test('the four filters are jointly exhaustive over kClassGeometryIds', () {
       final union = <int>{
-        ...(kPatinaGroundFillFilter[2] as List).cast<int>(),
-        ...(kPatinaBuildingFillFilter[2] as List).cast<int>(),
-        ...(kPatinaRoadLineFilter[2] as List).cast<int>(),
-        ...(kPatinaWaterwayLineFilter[2] as List).cast<int>(),
+        ...armIdsOf(kPatinaGroundFillFilter),
+        ...armIdsOf(kPatinaBuildingFillFilter),
+        ...armIdsOf(kPatinaRoadLineFilter),
+        ...armIdsOf(kPatinaWaterwayLineFilter),
       };
       expect(union, kClassGeometryIds.values.toSet());
     });

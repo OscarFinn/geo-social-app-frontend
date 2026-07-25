@@ -61,17 +61,21 @@ Map<String, Map<String, ui.Color>> resolvePatinaCellColors({
 };
 
 /// One stratum's own layer filter: every [classes] member's own
-/// [kClassGeometryIds] id as a single `match` "OR" case — the exact
-/// `["match", ["get","class"], [id, ...], true, false]` shape MapLibre
-/// attaches at layer-add time (`ui/patina_vector_binding.dart`), which is
-/// how a shard's single combined GeoJSON source resolves down to each of
-/// its four layers' own stratum.
+/// [kClassGeometryIds] id as an `["==", ["get","class"], id]` arm, OR'd
+/// together in a single `["any", ...]` — the shape MapLibre attaches at
+/// layer-add time (`ui/patina_vector_binding.dart`), which is how a
+/// shard's single combined GeoJSON source resolves down to each of its
+/// four layers' own stratum. Never a `match` over these ids: Android's
+/// layer-filter converter rejects integer `match` labels, so a filter must
+/// stay an equality chain even though `match` reads tidier.
 List<Object> _stratumFilter(Set<String> classes) => [
-  'match',
-  ['get', 'class'],
-  [for (final cls in classes) kClassGeometryIds[cls]!],
-  true,
-  false,
+  'any',
+  for (final cls in classes)
+    [
+      '==',
+      ['get', 'class'],
+      kClassGeometryIds[cls]!,
+    ],
 ];
 
 /// Ground fill layer's own class set: every ground-stratum class
