@@ -2,10 +2,14 @@
 /// mounts the real [MapScreen] — same full-app mount and settle mechanics
 /// as `patina_overlay_pipeline_test.dart` — and drives it through one of
 /// four scenarios at identical poses. `PROFILE_SCENARIO`
-/// (`cold|roam|steady|pose`) selects the scenario below. One scenario per
-/// process. Every line is prefixed `[PROFILE]` so a drive log greps
+/// (`cold|local|roam|steady|pose`) selects the scenario below. One scenario per
+/// process. Scenario lines are prefixed `[PROFILE]` so a drive log greps
 /// straight into the evidence table; numbers are honest wall time off real
-/// network/isolate work, not a synthetic stand-in. `pose` settles at
+/// network/isolate work, not a synthetic stand-in.
+///
+/// Building with `--dart-define=SETTLE_PROFILING=true` additionally emits the
+/// cluster settle profile — `[SETTLE]`, `[SETTLE_FRAMES]`, `[SETTLE_SRC]` and
+/// `[SETTLE_MEM]` lines — after whichever scenario ran. `pose` settles at
 /// `_coldPose` — a full crust wait — then holds for `PROFILE_HOLD_SECONDS`
 /// seconds (default 240) so an external `adb shell dumpsys meminfo` can
 /// sample the settled process.
@@ -22,6 +26,8 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 
 import 'package:geo_social/core/location/location_provider.dart';
 import 'package:geo_social/core/observability/memory_probe_provider.dart';
+import 'package:geo_social/core/observability/settle_profile.dart';
+import 'package:geo_social/features/map/cluster_preview_images_provider.dart';
 import 'package:geo_social/features/map/patina_vector_overlay_provider.dart';
 import 'package:geo_social/features/map/ui/map_screen.dart';
 
@@ -51,6 +57,135 @@ const _kSteadySweepSteps = <({double zoom, double tilt, double bearing})>[
   (zoom: 14.0, tilt: 50, bearing: 20),
   (zoom: 14.5, tilt: 60, bearing: 45),
 ];
+
+/// Sweep that never leaves the 500 m readable disc: zoom in past drill-in
+/// depth and back out, with ~100 m pans and bearing changes at the tighter
+/// zooms.
+///
+/// The `roam` waypoints below pan kilometres, which walks the camera off the
+/// disc entirely — past 500 m from the pinned location nothing is readable,
+/// so every cluster culls away and the run measures far cells only. Offsets
+/// here are ~100 m (0.0009° lat; 0.00144° lng at this latitude), small
+/// enough that the disc stays under the camera the whole way. Tilt is held
+/// at the pose whose marker distribution is in question; bearing rotates in
+/// place so a stop re-runs selection against the same points seen from a
+/// different heading.
+const _localWaypoints =
+    <
+      ({
+        String name,
+        double lat,
+        double lng,
+        double zoom,
+        double tilt,
+        double bearing,
+      })
+    >[
+      (
+        name: 'centre',
+        lat: 51.5074,
+        lng: -0.1278,
+        zoom: 15.5,
+        tilt: 60,
+        bearing: 45,
+      ),
+      (
+        name: 'zoom-17',
+        lat: 51.5074,
+        lng: -0.1278,
+        zoom: 17.0,
+        tilt: 60,
+        bearing: 45,
+      ),
+      (
+        name: 'zoom-18',
+        lat: 51.5074,
+        lng: -0.1278,
+        zoom: 18.0,
+        tilt: 60,
+        bearing: 45,
+      ),
+      (
+        name: 'bearing-135',
+        lat: 51.5074,
+        lng: -0.1278,
+        zoom: 18.0,
+        tilt: 60,
+        bearing: 135,
+      ),
+      (
+        name: 'pan-east-100m',
+        lat: 51.5074,
+        lng: -0.12636,
+        zoom: 18.0,
+        tilt: 60,
+        bearing: 135,
+      ),
+      (
+        name: 'zoom-19',
+        lat: 51.5074,
+        lng: -0.12636,
+        zoom: 19.0,
+        tilt: 60,
+        bearing: 135,
+      ),
+      (
+        name: 'bearing-225',
+        lat: 51.5074,
+        lng: -0.12636,
+        zoom: 19.0,
+        tilt: 60,
+        bearing: 225,
+      ),
+      (
+        name: 'pan-north-100m',
+        lat: 51.50830,
+        lng: -0.12636,
+        zoom: 19.0,
+        tilt: 60,
+        bearing: 225,
+      ),
+      (
+        name: 'zoom-20',
+        lat: 51.50830,
+        lng: -0.12636,
+        zoom: 20.0,
+        tilt: 60,
+        bearing: 225,
+      ),
+      (
+        name: 'zoom-21',
+        lat: 51.50830,
+        lng: -0.12636,
+        zoom: 21.0,
+        tilt: 60,
+        bearing: 225,
+      ),
+      (
+        name: 'bearing-315-z21',
+        lat: 51.50830,
+        lng: -0.12636,
+        zoom: 21.0,
+        tilt: 60,
+        bearing: 315,
+      ),
+      (
+        name: 'pan-east-100m-z21',
+        lat: 51.50830,
+        lng: -0.1278,
+        zoom: 21.0,
+        tilt: 60,
+        bearing: 315,
+      ),
+      (
+        name: 'zoom-out-16',
+        lat: 51.5074,
+        lng: -0.1278,
+        zoom: 16.0,
+        tilt: 60,
+        bearing: 45,
+      ),
+    ];
 
 /// Six-stop roam over the same London area: three ~viewport-wide pans (a
 /// flat ~1.8km lat/lng delta held constant across zoom changes — a
@@ -190,6 +325,12 @@ void main() {
           container: container,
           controller: controller!,
         );
+      case 'local':
+        await _runLocal(
+          tester: tester,
+          container: container,
+          controller: controller!,
+        );
       case 'roam':
         await _runRoam(
           tester: tester,
@@ -207,7 +348,81 @@ void main() {
       default:
         throw ArgumentError('Unknown PROFILE_SCENARIO=$scenario');
     }
+
+    _emitSettleProfile(container);
   });
+}
+
+/// Writes the cluster settle profile out as aggregate lines — one per settle,
+/// one per settle's frame percentiles, one per source published.
+///
+/// Aggregates rather than [SettleProfiler.dump]'s raw JSON because a settle
+/// holds every frame sample taken until the next camera idle: several KB
+/// serialised, past the length one Android log line survives, so the raw form
+/// would reach the drive log truncated and unparseable.
+void _emitSettleProfile(ProviderContainer container) {
+  final records = settleProfiler.records;
+  if (records.isEmpty) {
+    debugPrint(
+      '[SETTLE] no records — SETTLE_PROFILING was not enabled for this build',
+    );
+    return;
+  }
+
+  for (final record in records) {
+    final s = record.summary;
+    debugPrint(
+      '[SETTLE] i=${s.index} '
+      'materialize=${s.materializeCount} memoHits=${s.materializeMemoHits} '
+      'materializeMs=${s.materializeMs.toStringAsFixed(1)} '
+      'maxPointsIn=${s.maxPointsIn} clustersOut=${s.clustersOut} '
+      'sceneRebuilds=${s.sceneRebuilds} '
+      'sortCullMs=${s.sortCullMs.toStringAsFixed(1)} '
+      'cull=${s.clustersBeforeCull}->${s.clustersAfterCull} '
+      'featureBuildMs=${s.featureBuildMs.toStringAsFixed(1)} '
+      'publishes=${s.publishes} '
+      'encodeMs=${s.encodeMs.toStringAsFixed(1)} '
+      'channelMs=${s.channelAwaitMs.toStringAsFixed(1)} '
+      'publishKB=${s.publishBytes ~/ 1024} features=${s.publishFeatures} '
+      'compositions=${s.compositionsCompleted}/${s.compositionsStarted} '
+      'compositionMs=${s.compositionMs.toStringAsFixed(1)} '
+      'pngEncodes=${s.pngEncodes} '
+      'pngEncodeMs=${s.pngEncodeMs.toStringAsFixed(1)} '
+      'thumbnailFetches=${s.thumbnailFetches} frames=${s.frames}',
+    );
+
+    if (record.frames.isNotEmpty) {
+      final build = summarizeMs([for (final f in record.frames) f.buildMs]);
+      final raster = summarizeMs([for (final f in record.frames) f.rasterMs]);
+      debugPrint(
+        '[SETTLE_FRAMES] i=${s.index} '
+        'buildP50=${build.p50.toStringAsFixed(1)} '
+        'buildP90=${build.p90.toStringAsFixed(1)} '
+        'buildMax=${build.max.toStringAsFixed(1)} '
+        'rasterP50=${raster.p50.toStringAsFixed(1)} '
+        'rasterP90=${raster.p90.toStringAsFixed(1)} '
+        'rasterMax=${raster.max.toStringAsFixed(1)}',
+      );
+    }
+
+    for (final t in record.sourceTotals) {
+      debugPrint(
+        '[SETTLE_SRC] i=${s.index} source=${t.sourceId} '
+        'publishes=${t.publishes} '
+        'encodeMs=${t.encodeMs.toStringAsFixed(1)} '
+        'channelMs=${t.channelAwaitMs.toStringAsFixed(1)} '
+        'KB=${t.bytes ~/ 1024} features=${t.featureCount}',
+      );
+    }
+  }
+
+  final snapshot = container.read(memoryProbeProvider).snapshot();
+  final thumbnailKB =
+      (snapshot.gauges['clusterThumbnailCacheBytes'] ?? 0) ~/ 1024;
+  debugPrint(
+    '[SETTLE_MEM] settles=${records.length} '
+    'rssKB=${snapshot.rssBytes ~/ 1024} thumbnailCacheKB=$thumbnailKB',
+  );
 }
 
 Future<void> Function() _whenIdleFn(ProviderContainer container) =>
@@ -330,6 +545,92 @@ Future<void> _runPose({
   );
   debugPrint('[PROFILE] hold-done');
   await tester.pump();
+}
+
+/// Blocks until preview composition stops generating work, or [timeoutMs]
+/// elapses. Returns the wall time waited.
+///
+/// One `whenIdle()` is not enough: it awaits only the compositions in flight
+/// when it was called, and each landing bitmap rebuilds the scene and can
+/// queue the next wave, so the first call returns mid-cascade. Polls until
+/// [settleRounds] consecutive calls find nothing to wait on. The timeout is
+/// the point — a pose whose composition backlog cannot drain is itself the
+/// measurement, and without a cap the run would never reach the next stop.
+Future<int> _awaitCompositionIdle(
+  WidgetTester tester,
+  ProviderContainer container, {
+  int settleRounds = 3,
+  int timeoutMs = 45000,
+}) async {
+  late int waitedMs;
+  await tester.runAsync(() async {
+    final sw = Stopwatch()..start();
+    var consecutiveInstant = 0;
+    while (consecutiveInstant < settleRounds &&
+        sw.elapsedMilliseconds < timeoutMs) {
+      final before = sw.elapsedMilliseconds;
+      await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+      if (sw.elapsedMilliseconds - before > 20) {
+        consecutiveInstant = 0;
+      } else {
+        consecutiveInstant++;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+    waitedMs = sw.elapsedMilliseconds;
+  });
+  await tester.pump();
+  return waitedMs;
+}
+
+/// Drives [_localWaypoints], holding at each stop until both the patina
+/// pipeline and preview composition have gone quiet, then dwelling
+/// `PROFILE_DWELL_SECONDS` longer.
+///
+/// Each stop reports the settle index it produced so a `[SETTLE]` line reads
+/// back against the pose that caused it, and `compositionWaitMs` separately
+/// from `timeToIdleMs` — the patina pipeline reaching idle says nothing
+/// about whether marker bitmaps are still being composed.
+Future<void> _runLocal({
+  required WidgetTester tester,
+  required ProviderContainer container,
+  required MapLibreMapController controller,
+}) async {
+  const dwellSeconds = int.fromEnvironment(
+    'PROFILE_DWELL_SECONDS',
+    defaultValue: 6,
+  );
+  final whenIdleFn = _whenIdleFn(container);
+  final probe = container.read(memoryProbeProvider);
+
+  for (final wp in _localWaypoints) {
+    final pose = CameraPosition(
+      target: LatLng(wp.lat, wp.lng),
+      zoom: wp.zoom,
+      tilt: wp.tilt,
+      bearing: wp.bearing,
+    );
+    final timeToIdleMs = await _settleAndMeasureIdle(
+      tester: tester,
+      controller: controller,
+      pose: pose,
+      whenIdleFn: whenIdleFn,
+    );
+    final compositionWaitMs = await _awaitCompositionIdle(tester, container);
+    await tester.runAsync(
+      () => Future<void>.delayed(Duration(seconds: dwellSeconds)),
+    );
+    await tester.pump();
+
+    final snapshot = probe.snapshot();
+    debugPrint(
+      '[PROFILE] scenario=local waypoint=${wp.name} zoom=${wp.zoom} '
+      'bearing=${wp.bearing} settle=${settleProfiler.records.length - 1} '
+      'timeToIdleMs=$timeToIdleMs compositionWaitMs=$compositionWaitMs '
+      'units=${_publishedUnitCount(container)} '
+      'rssKB=${snapshot.rssBytes ~/ 1024}',
+    );
+  }
 }
 
 Future<void> _runRoam({
