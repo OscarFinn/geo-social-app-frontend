@@ -2,17 +2,34 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geo_social/core/utils/connector_elbow.dart';
+import 'package:geo_social/features/map/ui/connector_elbow.dart';
+import 'package:geo_social/features/map/ui/marker_style.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  // Every tunable an assertion here rests on is pinned, so retuning the
+  // shipped look cannot move a coordinate these tests hardcode.
+  const elbowStyle = MarkerStyle(
+    connectorStrokeWidthPx: 4.0,
+    connectorAlignmentEpsilonPx: 2.0,
+  );
+  const tightStyle = MarkerStyle(
+    connectorStrokeWidthPx: 4.0,
+    connectorAlignmentEpsilonPx: 1.0,
+  );
+  const fatCornerStyle = MarkerStyle(
+    connectorStrokeWidthPx: 4.0,
+    connectorAlignmentEpsilonPx: 2.0,
+    connectorCornerRadiusPx: 40.0,
+  );
 
   group('computeConnectorElbowGeometry', () {
     test('steps at the midpoint of the vertical distance', () {
       final geometry = computeConnectorElbowGeometry(
         groundScreen: const ui.Offset(100, 300),
         cardScreen: const ui.Offset(140, 200),
-        strokeWidthPx: 4.0,
+        style: elbowStyle,
       );
 
       expect(geometry.degenerate, isFalse);
@@ -28,7 +45,7 @@ void main() {
       final geometry = computeConnectorElbowGeometry(
         groundScreen: const ui.Offset(100, 200),
         cardScreen: const ui.Offset(140, 300),
-        strokeWidthPx: 4.0,
+        style: elbowStyle,
       );
 
       expect(geometry.degenerate, isFalse);
@@ -44,8 +61,7 @@ void main() {
       final geometry = computeConnectorElbowGeometry(
         groundScreen: const ui.Offset(100, 300),
         cardScreen: const ui.Offset(100.5, 200),
-        strokeWidthPx: 4.0,
-        alignmentEpsilonPx: 1.0,
+        style: tightStyle,
       );
 
       expect(geometry.degenerate, isTrue);
@@ -61,8 +77,7 @@ void main() {
       final geometry = computeConnectorElbowGeometry(
         groundScreen: const ui.Offset(100, 300),
         cardScreen: const ui.Offset(101.5, 200),
-        strokeWidthPx: 4.0,
-        alignmentEpsilonPx: 1.0,
+        style: tightStyle,
       );
 
       expect(geometry.degenerate, isFalse);
@@ -75,7 +90,7 @@ void main() {
         final geometry = computeConnectorElbowGeometry(
           groundScreen: const ui.Offset(100, 300),
           cardScreen: const ui.Offset(140, 200),
-          strokeWidthPx: 4.0,
+          style: elbowStyle,
         );
 
         expect(geometry.bounds, const ui.Rect.fromLTRB(98, 198, 142, 302));
@@ -91,8 +106,7 @@ void main() {
       final geometry = computeConnectorElbowGeometry(
         groundScreen: const ui.Offset(100, 300),
         cardScreen: const ui.Offset(100.5, 200),
-        strokeWidthPx: 4.0,
-        alignmentEpsilonPx: 1.0,
+        style: tightStyle,
       );
 
       expect(geometry.bounds, const ui.Rect.fromLTRB(98, 198, 102, 302));
@@ -103,12 +117,12 @@ void main() {
       final ordinary = computeConnectorElbowGeometry(
         groundScreen: const ui.Offset(100, 300),
         cardScreen: const ui.Offset(140, 200),
-        strokeWidthPx: 4.0,
+        style: elbowStyle,
       );
       final mirrored = computeConnectorElbowGeometry(
         groundScreen: const ui.Offset(100, 200),
         cardScreen: const ui.Offset(140, 300),
-        strokeWidthPx: 4.0,
+        style: elbowStyle,
       );
 
       final ordinaryYs = ordinary.vertices.map((v) => v.dy).toList();
@@ -122,17 +136,16 @@ void main() {
       test('decodes at the geometry bounds size * $scale (stepped)', () async {
         const groundScreen = ui.Offset(100, 300);
         const cardScreen = ui.Offset(140, 200);
-        const strokeWidthPx = 4.0;
 
         final geometry = computeConnectorElbowGeometry(
           groundScreen: groundScreen,
           cardScreen: cardScreen,
-          strokeWidthPx: strokeWidthPx,
+          style: elbowStyle,
         );
         final bytes = await composeConnectorElbowImage(
           groundScreen: groundScreen,
           cardScreen: cardScreen,
-          strokeWidthPx: strokeWidthPx,
+          style: elbowStyle,
           scale: scale,
         );
         final image = await _decodePng(bytes);
@@ -146,20 +159,16 @@ void main() {
         () async {
           const groundScreen = ui.Offset(100, 300);
           const cardScreen = ui.Offset(100.5, 200);
-          const strokeWidthPx = 4.0;
-          const alignmentEpsilonPx = 1.0;
 
           final geometry = computeConnectorElbowGeometry(
             groundScreen: groundScreen,
             cardScreen: cardScreen,
-            strokeWidthPx: strokeWidthPx,
-            alignmentEpsilonPx: alignmentEpsilonPx,
+            style: tightStyle,
           );
           final bytes = await composeConnectorElbowImage(
             groundScreen: groundScreen,
             cardScreen: cardScreen,
-            strokeWidthPx: strokeWidthPx,
-            alignmentEpsilonPx: alignmentEpsilonPx,
+            style: tightStyle,
             scale: scale,
           );
           final image = await _decodePng(bytes);
@@ -174,8 +183,7 @@ void main() {
       Future<Uint8List> compose() => composeConnectorElbowImage(
         groundScreen: const ui.Offset(100, 300),
         cardScreen: const ui.Offset(140, 200),
-        strokeWidthPx: 4.0,
-        cornerRadiusPx: 6.0,
+        style: elbowStyle,
       );
 
       final a = await compose();
@@ -190,8 +198,7 @@ void main() {
       final bytes = await composeConnectorElbowImage(
         groundScreen: const ui.Offset(100, 300),
         cardScreen: const ui.Offset(102, 200),
-        strokeWidthPx: 4.0,
-        cornerRadiusPx: 40.0,
+        style: fatCornerStyle,
       );
 
       expect(bytes, isNotEmpty);
@@ -203,7 +210,7 @@ void main() {
         final bytes = await composeConnectorElbowImage(
           groundScreen: const ui.Offset(100, 250),
           cardScreen: const ui.Offset(140, 250),
-          strokeWidthPx: 4.0,
+          style: elbowStyle,
         );
 
         expect(bytes, isNotEmpty);

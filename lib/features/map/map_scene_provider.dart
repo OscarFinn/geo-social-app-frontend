@@ -7,7 +7,7 @@ import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
 import 'package:geo_social/core/models/far_cell.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
-import 'package:geo_social/core/utils/text_layout_utils.dart';
+import './ui/marker_style.dart';
 import './camera_viewport_provider.dart';
 import './cluster_preview_images_provider.dart';
 import './clusters_provider.dart';
@@ -20,23 +20,6 @@ import './preview_selection_provider.dart';
 
 export 'package:geo_social/core/engines/map_render/map_scene.dart'
     show MapScene;
-
-/// Font size (logical px) both [breakMarkerText]'s measurement below and the
-/// text-marker symbol layer's own `text-size` (`ui/map_screen.dart`) must
-/// share — breaking at one size and rendering at another moves every wrap
-/// point computed against it. Tunable.
-const double kMarkerTextFontSizePx = 12.0;
-
-/// Line-height multiple both [breakMarkerText]'s measurement and the
-/// text-marker symbol layer's own `text-line-height` must share, for the
-/// same reason as [kMarkerTextFontSizePx]. Tunable.
-const double kMarkerTextLineHeightMultiple = 1.2;
-
-/// Line budget both [breakMarkerText] and the text-marker symbol layer's
-/// `text-max-width`-driven wrap must agree on — MapLibre draws every line it
-/// wraps to, so a mismatch here either truncates real content or leaves a
-/// wrapped remainder [breakMarkerText] never accounted for. Tunable.
-const int kMarkerTextMaxLines = 2;
 
 /// Far cells whose centroid falls outside the readable disc. Inside it the
 /// clusters already carry the story point-by-point, so the far aggregate
@@ -90,16 +73,11 @@ final mapSceneProvider = Provider<MapScene>((ref) {
   // post's body is never needed, and breaking it would be wasted work.
   final seedSnippets = {
     for (final id in textMarkerSeeds)
-      if (previews[id] != null)
-        id: breakMarkerText(
-          body: previews[id]!.body,
-          width: kDefaultTextPreviewSize.width,
-          fontSize: kMarkerTextFontSizePx,
-          lineHeightMultiple: kMarkerTextLineHeightMultiple,
-          maxLines: kMarkerTextMaxLines,
-        ),
+      if (previews[id] != null) id: kMarkerStyle.breakBody(previews[id]!.body),
   };
-  final sortCullStopwatch = settleProfiler.enabled ? (Stopwatch()..start()) : null;
+  final sortCullStopwatch = settleProfiler.enabled
+      ? (Stopwatch()..start())
+      : null;
   // This renderer paints the first feature on top and ignores circleSortKey,
   // so order nearer clusters first — radius grows with depth, so a smaller
   // radius means nearer. Nearer, tighter clusters then occlude farther ones.

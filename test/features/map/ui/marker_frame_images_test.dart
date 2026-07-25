@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/features/map/ui/marker_frame_images.dart';
+import 'package:geo_social/features/map/ui/marker_style.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -29,9 +30,21 @@ void main() {
       final rects = computeSkeletonBarRects(
         size: const ui.Size(200, 56),
         leftPx: 0,
+        topPx: 8,
+        rightPx: 8,
+        barHeightPx: 8,
+        barGapPx: 6,
         widthFractions: const [1.0, 0.5, 0.25],
       );
       expect(rects, hasLength(3));
+    });
+
+    test('bars begin at the style\'s text inset', () {
+      // The agreement that stops a marker jumping when its post resolves:
+      // placeholder bars start where the real text will.
+      const style = MarkerStyle(textInsetPx: 22);
+      final rects = skeletonBarRectsFor(style, const ui.Size(176, 56));
+      expect(rects.first.left, 22);
     });
   });
 
@@ -78,7 +91,7 @@ void main() {
         // corner falls inside the ramp and reads mid-scale, not zero.
         final bytes = await composeMarkerFrameSdfImage(
           size: size,
-          cornerRadius: 24,
+          style: const MarkerStyle(cornerRadiusPx: 24),
           spreadPx: 4,
         );
         final image = await _decodePng(bytes);
@@ -115,60 +128,103 @@ void main() {
     });
   });
 
+  // Corner radius is pinned large so pixel (0,0) sits unambiguously outside
+  // the rounded shape — at a small radius it falls inside and the corner
+  // assertions below invert. Every other value an assertion reads is pinned
+  // for the same reason.
+  const skeletonStyle = MarkerStyle(
+    cornerRadiusPx: 24,
+    frameColor: ui.Color(0xFFFFFFFF),
+    textInsetPx: 16,
+    skeletonGradientTopColor: ui.Color(0xFFE6E6E6),
+    skeletonGradientBottomColor: ui.Color(0xFFCCCCCC),
+    skeletonBarColor: ui.Color(0xFFCCCCCC),
+    skeletonAvatarColor: ui.Color(0xFFB8B8B8),
+    skeletonAvatarDiameterPx: 20,
+    skeletonAvatarInsetPx: 6,
+    skeletonBarPaddingPx: 8,
+    skeletonBarHeightPx: 8,
+    skeletonBarGapPx: 6,
+    skeletonBarWidthFractions: [1.0, 0.6],
+  );
+
+  /// Centre of the skeleton avatar placeholder for a frame of [size], derived
+  /// from the same fields the composer draws it from.
+  ui.Offset avatarCentre(MarkerStyle style, ui.Size size) {
+    final radius = style.skeletonAvatarDiameterPx / 2;
+    return ui.Offset(
+      style.skeletonAvatarInsetPx + radius,
+      size.height - style.skeletonAvatarInsetPx - radius,
+    );
+  }
+
   group('composePhotoSkeletonImage', () {
     test('fills the frame and carries the avatar placeholder', () async {
       const size = ui.Size(80, 80);
       final image = await _decodePng(
-        await composePhotoSkeletonImage(size: size),
+        await composePhotoSkeletonImage(size: size, style: skeletonStyle),
       );
       final raw = await _rawRgba(image);
 
+      final centre = avatarCentre(skeletonStyle, size);
       final corner = _pixelAt(raw, image.width, 0, 0);
-      final panel = _pixelAt(raw, image.width, 40, 5);
+      // Horizontally centred and just inside the top edge: clear of both
+      // rounded top corners at the pinned radius.
+      final panel = _pixelAt(raw, image.width, size.width ~/ 2, 5);
       final avatarCenter = _pixelAt(
         raw,
         image.width,
-        (kSkeletonAvatarInsetPx + kSkeletonAvatarDiameterPx / 2).round(),
-        (size.height - kSkeletonAvatarInsetPx - kSkeletonAvatarDiameterPx / 2)
-            .round(),
+        centre.dx.round(),
+        centre.dy.round(),
       );
 
       expect(corner[3], lessThan(10));
       expect(panel[3], 255);
-      expect(avatarCenter, [..._rgb(kSkeletonAvatarColor), 255]);
+      expect(avatarCenter, [..._rgb(skeletonStyle.skeletonAvatarColor), 255]);
     });
   });
 
   group('composeTextSkeletonImage', () {
-    test('white frame with grey bars and the avatar placeholder', () async {
+    test('frame colour with grey bars and the avatar placeholder', () async {
       const size = ui.Size(176, 56);
       final image = await _decodePng(
-        await composeTextSkeletonImage(size: size),
+        await composeTextSkeletonImage(size: size, style: skeletonStyle),
       );
       final raw = await _rawRgba(image);
 
-      final background = _pixelAt(raw, image.width, 140, 40);
-      final bar = computeSkeletonBarRects(
-        size: size,
-        leftPx: kSkeletonBarLeftPx,
-      ).first;
+      final bars = skeletonBarRectsFor(skeletonStyle, size);
+      final centre = avatarCentre(skeletonStyle, size);
+      // Bare frame: below the last bar, right of the avatar's column, and
+      // inset from the rounded corner — derived rather than hardcoded, so
+      // retuning the bars or the avatar can't quietly park this probe on
+      // top of one of them.
+      final emptyPoint = ui.Offset(
+        size.width - skeletonStyle.cornerRadiusPx - 10,
+        bars.last.bottom + 6,
+      );
+
+      final background = _pixelAt(
+        raw,
+        image.width,
+        emptyPoint.dx.round(),
+        emptyPoint.dy.round(),
+      );
       final barPixel = _pixelAt(
         raw,
         image.width,
-        bar.center.dx.round(),
-        bar.center.dy.round(),
+        bars.first.center.dx.round(),
+        bars.first.center.dy.round(),
       );
       final avatarCenter = _pixelAt(
         raw,
         image.width,
-        (kSkeletonAvatarInsetPx + kSkeletonAvatarDiameterPx / 2).round(),
-        (size.height - kSkeletonAvatarInsetPx - kSkeletonAvatarDiameterPx / 2)
-            .round(),
+        centre.dx.round(),
+        centre.dy.round(),
       );
 
-      expect(background, [255, 255, 255, 255]);
-      expect(barPixel, [..._rgb(kSkeletonBarColor), 255]);
-      expect(avatarCenter, [..._rgb(kSkeletonAvatarColor), 255]);
+      expect(background, [..._rgb(skeletonStyle.frameColor), 255]);
+      expect(barPixel, [..._rgb(skeletonStyle.skeletonBarColor), 255]);
+      expect(avatarCenter, [..._rgb(skeletonStyle.skeletonAvatarColor), 255]);
     });
   });
 

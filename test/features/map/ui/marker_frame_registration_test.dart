@@ -9,6 +9,8 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 
 import 'package:geo_social/core/codec/wire_types.dart';
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
+import 'package:geo_social/features/map/ui/connector_elbow.dart'
+    show kConnectorCornerImage;
 import 'package:geo_social/core/location/location_provider.dart';
 import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/network/health.dart';
@@ -139,7 +141,14 @@ Future<void> _triggerStyleLoaded(
 ) async {
   await tester.runAsync(() async {
     platform.onMapStyleLoadedPlatform.call(null);
-    for (var i = 0; i < 100 && platform.callsFor('addImage').length < 4; i++) {
+    // Waits on the layers rather than an image count: registration now
+    // composes the connector's shared strip library after the frames, so a
+    // fixed image total would let the wait finish mid-way through it.
+    for (var i = 0; i < 400; i++) {
+      final layered = platform
+          .callsFor('addSymbolLayer')
+          .any((c) => c.positionalArgs[1] == kTextMarkerLayer);
+      if (layered) break;
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
   });
@@ -159,9 +168,12 @@ void main() {
       await _pumpReadyMapScreen(tester, platform: platform);
 
       final calls = platform.callsFor('addImage');
+      // Only the frames: the connector's strip library registers here too,
+      // and its own contents are asserted where it is built.
       final sdfByName = {
         for (final call in calls)
-          call.positionalArgs[0] as String: call.positionalArgs[1] as bool,
+          if ((call.positionalArgs[0] as String).startsWith('marker-frame-'))
+            call.positionalArgs[0] as String: call.positionalArgs[1] as bool,
       };
 
       expect(sdfByName, {
@@ -173,24 +185,24 @@ void main() {
     },
   );
 
-  testWidgets(
-    'no symbol layer references the two photo-form images yet — '
-    'photo markers stay composed bitmaps until a later lot',
-    (tester) async {
-      final platform = FakeMapLibrePlatform();
-      await _pumpReadyMapScreen(tester, platform: platform);
+  testWidgets('no symbol layer references the two photo-form images yet — '
+      'photo markers stay composed bitmaps until a later lot', (tester) async {
+    final platform = FakeMapLibrePlatform();
+    await _pumpReadyMapScreen(tester, platform: platform);
 
-      final iconImages = platform
-          .callsFor('addSymbolLayer')
-          .map((c) => (c.positionalArgs[2] as Map)['icon-image'])
-          .where((iconImage) => iconImage != null)
-          .toSet();
+    final iconImages = platform
+        .callsFor('addSymbolLayer')
+        .map((c) => (c.positionalArgs[2] as Map)['icon-image'])
+        .where((iconImage) => iconImage != null)
+        .toSet();
 
-      for (final name in [kMarkerFramePhotoImage, kMarkerFramePhotoSkeletonImage]) {
-        expect(iconImages, isNot(contains(name)));
-      }
-    },
-  );
+    for (final name in [
+      kMarkerFramePhotoImage,
+      kMarkerFramePhotoSkeletonImage,
+    ]) {
+      expect(iconImages, isNot(contains(name)));
+    }
+  });
 
   group('text marker layer', () {
     testWidgets(
@@ -251,13 +263,25 @@ void main() {
     );
   });
 
-  testWidgets('a style reload re-registers all four images', (tester) async {
+  testWidgets('a style reload re-registers every image', (tester) async {
+    // Registered images do not survive a style reload, so all of them have to
+    // go back — the four frames and the connector's whole shared library.
     final platform = FakeMapLibrePlatform();
     await _pumpReadyMapScreen(tester, platform: platform);
     platform.reset();
 
     await _triggerStyleLoaded(tester, platform);
 
-    expect(platform.callsFor('addImage'), hasLength(4));
+    final names = {
+      for (final call in platform.callsFor('addImage'))
+        call.positionalArgs[0] as String,
+    };
+    expect(names, containsAll([kMarkerFramePhotoImage, kMarkerFrameTextImage]));
+    expect(names, contains(kConnectorCornerImage));
+    expect(
+      names.where((n) => n.startsWith('connector-run-')),
+      isNotEmpty,
+      reason: 'the strip library has to be re-registered too',
+    );
   });
 }

@@ -5,6 +5,9 @@
 /// registration names themselves live in `core/engines/map_render/map_sources.dart`
 /// (re-exported below) since feature builders in that engine package need to
 /// reference them too.
+///
+/// Every dimension and colour comes from a [MarkerStyle]; nothing here holds
+/// a tunable of its own.
 library;
 
 import 'dart:async';
@@ -24,70 +27,27 @@ export 'package:geo_social/core/engines/map_render/map_sources.dart'
         kMarkerFramePhotoSkeletonImage,
         kMarkerFrameTextSkeletonImage;
 
-import '../cluster_preview_images_provider.dart'
-    show kDefaultPhotoPreviewSize, kDefaultTextPreviewSize;
+import 'marker_style.dart';
 import 'rounded_rect_sdf.dart';
-
-// ── Tunables ─────────────────────────────────────────────────────────────
-
-/// Corner radius shared by every marker frame form and its skeleton. Tunable.
-const kMarkerFrameCornerRadiusPx = 8.0;
-
-/// Photo skeleton panel gradient — top and bottom stops. Tunable.
-const kSkeletonGradientTopColor = ui.Color(0xFFE6E6E6);
-const kSkeletonGradientBottomColor = ui.Color(0xFFCCCCCC);
-
-/// Text skeleton's line-placeholder bar fill. Tunable.
-const kSkeletonBarColor = ui.Color(0xFFCCCCCC);
-
-/// Skeleton avatar placeholder fill — distinct from the bar/gradient greys so
-/// the real avatar's arrival over it (a later lot) is visibly a hand-off, not
-/// a colour-matched blend. Tunable.
-const kSkeletonAvatarColor = ui.Color(0xFFB8B8B8);
-
-/// Skeleton avatar placeholder diameter. Tunable, independent of the real
-/// avatar's own geometry (`cluster_preview_image.dart`'s `avatarDiameterPx`)
-/// — the two aren't wired together yet.
-const kSkeletonAvatarDiameterPx = 28.0;
-
-/// Skeleton avatar placeholder's inset from the frame's bottom-left corner.
-/// Unlike the composed marker this replaces, the placeholder sits fully
-/// inside the frame's own canvas rather than spilling past it — the spill
-/// only matters once a separate avatar layer is positioned against this
-/// frame, which is a later lot. Tunable.
-const kSkeletonAvatarInsetPx = 4.0;
-
-/// Text skeleton bar geometry — top/right inset, height, and the gap between
-/// stacked bars. Tunable.
-const kSkeletonBarPaddingPx = 8.0;
-const kSkeletonBarHeightPx = 8.0;
-const kSkeletonBarGapPx = 6.0;
-
-/// Width of each stacked bar as a fraction of the space available to it, one
-/// entry per line — a shorter final bar reads as a ragged last line rather
-/// than a block of solid colour. Tunable.
-const kSkeletonBarWidthFractions = [1.0, 0.6];
-
-/// Left inset for the text skeleton's bars, clearing the avatar placeholder's
-/// own column at its current geometry ([kSkeletonAvatarDiameterPx] +
-/// [kSkeletonAvatarInsetPx]) plus a small gap — retuning the avatar's size or
-/// inset without revisiting this can reintroduce overlap. Tunable.
-const kSkeletonBarLeftPx = 40.0;
 
 // ── Pure geometry ────────────────────────────────────────────────────────
 
 /// Rects for one skeleton text-line bar per entry in [widthFractions], inside
 /// a frame of [size]: stacked top to bottom from [topPx] with [barGapPx]
-/// between them, indented [leftPx] from the left edge (clearing the skeleton
-/// avatar's own column) and [rightPx] from the right.
+/// between them, indented [leftPx] from the left edge and [rightPx] from the
+/// right.
+///
+/// Every dimension is an explicit parameter rather than read off a style, so
+/// a test can pin the values its assertion rests on and derive its probe
+/// points from the result instead of hardcoding coordinates.
 List<ui.Rect> computeSkeletonBarRects({
   required ui.Size size,
   required double leftPx,
-  double topPx = kSkeletonBarPaddingPx,
-  double rightPx = kSkeletonBarPaddingPx,
-  double barHeightPx = kSkeletonBarHeightPx,
-  double barGapPx = kSkeletonBarGapPx,
-  List<double> widthFractions = kSkeletonBarWidthFractions,
+  required double topPx,
+  required double rightPx,
+  required double barHeightPx,
+  required double barGapPx,
+  required List<double> widthFractions,
 }) {
   final maxWidth = size.width - leftPx - rightPx;
   return [
@@ -100,6 +60,20 @@ List<ui.Rect> computeSkeletonBarRects({
       ),
   ];
 }
+
+/// [style]'s skeleton bars for a frame of [size] — the arrangement the text
+/// skeleton actually draws, so a caller checking placement doesn't restate
+/// which style fields feed it.
+List<ui.Rect> skeletonBarRectsFor(MarkerStyle style, ui.Size size) =>
+    computeSkeletonBarRects(
+      size: size,
+      leftPx: style.skeletonBarLeftPx,
+      topPx: style.skeletonBarPaddingPx,
+      rightPx: style.skeletonBarPaddingPx,
+      barHeightPx: style.skeletonBarHeightPx,
+      barGapPx: style.skeletonBarGapPx,
+      widthFractions: style.skeletonBarWidthFractions,
+    );
 
 // ── Composition ──────────────────────────────────────────────────────────
 
@@ -115,14 +89,14 @@ List<ui.Rect> computeSkeletonBarRects({
 /// registered image crisp on high-density displays.
 Future<Uint8List> composeMarkerFrameSdfImage({
   required ui.Size size,
+  MarkerStyle style = kMarkerStyle,
   double scale = 1.0,
-  double cornerRadius = kMarkerFrameCornerRadiusPx,
   double spreadPx = kDefaultSdfSpreadPx,
 }) async {
   final width = (size.width * scale).ceil();
   final height = (size.height * scale).ceil();
   final pixelSize = ui.Size(width.toDouble(), height.toDouble());
-  final scaledRadius = cornerRadius * scale;
+  final scaledRadius = style.cornerRadiusPx * scale;
   final scaledSpread = spreadPx * scale;
 
   final pixels = Uint8List(width * height * 4);
@@ -149,13 +123,8 @@ Future<Uint8List> composeMarkerFrameSdfImage({
 /// the gradient needs more than one channel), so it never recolours.
 Future<Uint8List> composePhotoSkeletonImage({
   required ui.Size size,
+  MarkerStyle style = kMarkerStyle,
   double scale = 1.0,
-  double cornerRadius = kMarkerFrameCornerRadiusPx,
-  ui.Color gradientTopColor = kSkeletonGradientTopColor,
-  ui.Color gradientBottomColor = kSkeletonGradientBottomColor,
-  double avatarDiameterPx = kSkeletonAvatarDiameterPx,
-  double avatarInsetPx = kSkeletonAvatarInsetPx,
-  ui.Color avatarColor = kSkeletonAvatarColor,
 }) async {
   final width = (size.width * scale).ceil();
   final height = (size.height * scale).ceil();
@@ -167,7 +136,7 @@ Future<Uint8List> composePhotoSkeletonImage({
 
   final rrect = ui.RRect.fromRectAndRadius(
     ui.Rect.fromLTWH(0, 0, size.width, size.height),
-    ui.Radius.circular(cornerRadius),
+    ui.Radius.circular(style.cornerRadiusPx),
   );
   canvas.drawRRect(
     rrect,
@@ -175,36 +144,24 @@ Future<Uint8List> composePhotoSkeletonImage({
       ..shader = ui.Gradient.linear(
         const ui.Offset(0, 0),
         ui.Offset(0, size.height),
-        [gradientTopColor, gradientBottomColor],
+        [style.skeletonGradientTopColor, style.skeletonGradientBottomColor],
       ),
   );
-  _drawSkeletonAvatar(
-    canvas,
-    size,
-    diameterPx: avatarDiameterPx,
-    insetPx: avatarInsetPx,
-    color: avatarColor,
-  );
+  _drawSkeletonAvatar(canvas, size, style);
 
   final picture = recorder.endRecording();
   final image = await picture.toImage(width, height);
   return _encodePng(image);
 }
 
-/// Composes the text form's loading-state frame: the same white rounded-rect
-/// frame carrying grey bars standing in for text lines, plus the skeleton
-/// avatar placeholder. Registered normally (not SDF — it mixes white and
+/// Composes the text form's loading-state frame: the same rounded-rect frame
+/// carrying grey bars standing in for text lines, plus the skeleton avatar
+/// placeholder. Registered normally (not SDF — it mixes the frame colour and
 /// grey, more than one channel can carry).
 Future<Uint8List> composeTextSkeletonImage({
   required ui.Size size,
+  MarkerStyle style = kMarkerStyle,
   double scale = 1.0,
-  double cornerRadius = kMarkerFrameCornerRadiusPx,
-  ui.Color frameColor = const ui.Color(0xFFFFFFFF),
-  ui.Color barColor = kSkeletonBarColor,
-  double barLeftPx = kSkeletonBarLeftPx,
-  double avatarDiameterPx = kSkeletonAvatarDiameterPx,
-  double avatarInsetPx = kSkeletonAvatarInsetPx,
-  ui.Color avatarColor = kSkeletonAvatarColor,
 }) async {
   final width = (size.width * scale).ceil();
   final height = (size.height * scale).ceil();
@@ -216,39 +173,34 @@ Future<Uint8List> composeTextSkeletonImage({
 
   final rrect = ui.RRect.fromRectAndRadius(
     ui.Rect.fromLTWH(0, 0, size.width, size.height),
-    ui.Radius.circular(cornerRadius),
+    ui.Radius.circular(style.cornerRadiusPx),
   );
-  canvas.drawRRect(rrect, ui.Paint()..color = frameColor);
+  canvas.drawRRect(rrect, ui.Paint()..color = style.frameColor);
 
-  for (final bar in computeSkeletonBarRects(size: size, leftPx: barLeftPx)) {
+  for (final bar in skeletonBarRectsFor(style, size)) {
     canvas.drawRRect(
       ui.RRect.fromRectAndRadius(bar, ui.Radius.circular(bar.height / 2)),
-      ui.Paint()..color = barColor,
+      ui.Paint()..color = style.skeletonBarColor,
     );
   }
-  _drawSkeletonAvatar(
-    canvas,
-    size,
-    diameterPx: avatarDiameterPx,
-    insetPx: avatarInsetPx,
-    color: avatarColor,
-  );
+  _drawSkeletonAvatar(canvas, size, style);
 
   final picture = recorder.endRecording();
   final image = await picture.toImage(width, height);
   return _encodePng(image);
 }
 
-void _drawSkeletonAvatar(
-  ui.Canvas canvas,
-  ui.Size size, {
-  required double diameterPx,
-  required double insetPx,
-  required ui.Color color,
-}) {
-  final radius = diameterPx / 2;
-  final center = ui.Offset(insetPx + radius, size.height - insetPx - radius);
-  canvas.drawCircle(center, radius, ui.Paint()..color = color);
+void _drawSkeletonAvatar(ui.Canvas canvas, ui.Size size, MarkerStyle style) {
+  final radius = style.skeletonAvatarDiameterPx / 2;
+  final center = ui.Offset(
+    style.skeletonAvatarInsetPx + radius,
+    size.height - style.skeletonAvatarInsetPx - radius,
+  );
+  canvas.drawCircle(
+    center,
+    radius,
+    ui.Paint()..color = style.skeletonAvatarColor,
+  );
 }
 
 Future<ui.Image> _decodeRgba(Uint8List pixels, int width, int height) {
@@ -289,19 +241,29 @@ typedef MarkerFrameImageSet = ({
 /// skeletons.
 typedef MarkerFrameImage = ({String name, Uint8List bytes, bool sdf});
 
-/// Composes all four marker frame images at [photoSize]/[textSize] and
-/// [scale]. The only entry point a caller registering images at style load
-/// needs.
+/// Composes all four marker frame images at [style]'s own frame sizes. The
+/// only entry point a caller registering images at style load needs.
 Future<MarkerFrameImageSet> composeMarkerFrameImages({
-  ui.Size photoSize = kDefaultPhotoPreviewSize,
-  ui.Size textSize = kDefaultTextPreviewSize,
+  MarkerStyle style = kMarkerStyle,
   double scale = 1.0,
 }) async {
   final results = await Future.wait([
-    composeMarkerFrameSdfImage(size: photoSize, scale: scale),
-    composeMarkerFrameSdfImage(size: textSize, scale: scale),
-    composePhotoSkeletonImage(size: photoSize, scale: scale),
-    composeTextSkeletonImage(size: textSize, scale: scale),
+    composeMarkerFrameSdfImage(
+      size: style.photoSize,
+      style: style,
+      scale: scale,
+    ),
+    composeMarkerFrameSdfImage(
+      size: style.textSize,
+      style: style,
+      scale: scale,
+    ),
+    composePhotoSkeletonImage(
+      size: style.photoSize,
+      style: style,
+      scale: scale,
+    ),
+    composeTextSkeletonImage(size: style.textSize, style: style, scale: scale),
   ]);
   return (
     photoFrame: results[0],

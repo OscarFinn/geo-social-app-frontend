@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' hide Visibility;
@@ -41,8 +42,10 @@ import '../../posts/ui/post_compose_form.dart';
 import '../../posts/ui/post_detail_panel.dart';
 import '../camera_viewport_provider.dart';
 import '../cluster_bin_provider.dart';
-import '../cluster_preview_images_provider.dart' show kDefaultTextPreviewSize;
+import './marker_style.dart';
+import 'package:geo_social/core/engines/map_render/camera_projection.dart';
 import '../clusters_provider.dart';
+import '../preview_selection_provider.dart';
 import '../drill_ghosts_provider.dart';
 import '../map_fetch_provider.dart';
 import '../map_scene_provider.dart';
@@ -53,6 +56,7 @@ import '../patina_style_palette.dart';
 import '../patina_vector_overlay_provider.dart';
 import '../top_cluster.dart';
 import './camera_control_glyphs.dart';
+import './connector_elbow.dart';
 import './cluster_panel.dart';
 import './filter_sheet.dart';
 import './marker_frame_images.dart';
@@ -306,6 +310,15 @@ class _MapScreenState extends ConsumerState<MapScreen>
   final _sheetController = DraggableScrollableController();
   double _lastAppliedInsetBottom = 0;
 
+  // The insets actually applied to the controller. The camera centres on the
+  // middle of the inset-reduced area, so a projection that ignores them is
+  // offset by half the panel height.
+  EdgeInsets _appliedContentInsets = EdgeInsets.zero;
+
+  // Whether the connector source currently holds anything, so a gesture only
+  // pays for clearing it once.
+  bool _connectorsShown = false;
+
   // ── Map lifecycle ──────────────────────────────────────────────────────────
 
   @override
@@ -408,9 +421,11 @@ class _MapScreenState extends ConsumerState<MapScreen>
     final bottom = MediaQuery.of(context).size.height * fraction;
     if ((bottom - _lastAppliedInsetBottom).abs() < 1.0) return;
     _lastAppliedInsetBottom = bottom;
-    _controller?.updateContentInsets(
-      EdgeInsets.only(top: MediaQuery.of(context).padding.top, bottom: bottom),
+    _appliedContentInsets = EdgeInsets.only(
+      top: MediaQuery.of(context).padding.top,
+      bottom: bottom,
     );
+    _controller?.updateContentInsets(_appliedContentInsets);
   }
 
   /// The single source of a detent's sheet fraction, so the sheet's snap sizes
@@ -791,6 +806,18 @@ class _MapScreenState extends ConsumerState<MapScreen>
       for (final image in markerFrameImageList(markerFrameImages)) {
         await c.addImage(image.name, image.bytes, image.sdf);
       }
+      // The connector's shared library: one corner plus a strip per length
+      // bucket, registered once here rather than composed per marker per
+      // settle. Bounded by kMarkerStyle.connectorMaxRunPx.
+      for (final image in await composeConnectorImageSet(
+        maxRunPx: kMarkerStyle.connectorMaxRunPx,
+        bucketPx: kMarkerStyle.connectorRunBucketPx,
+        scale:
+            ui.PlatformDispatcher.instance.implicitView?.devicePixelRatio ??
+            1.0,
+      )) {
+        await c.addImage(image.name, image.bytes, image.sdf);
+      }
 
       const empty = <String, dynamic>{
         'type': 'FeatureCollection',
@@ -971,6 +998,32 @@ class _MapScreenState extends ConsumerState<MapScreen>
         enableInteraction: false,
       );
 
+      await c.addGeoJsonSource(kConnectorSource, empty);
+      // Connector pieces, added below the card layers so a connector always
+      // passes behind the marker it belongs to. Each feature is anchored at
+      // its seed and placed by its own iconOffset; symbolSortKey is the
+      // marker's screen depth and is shared across its pieces, so a whole
+      // connector sorts as one unit rather than fragmenting against another
+      // marker's. symbolZOrder is left at its default, which defers to the
+      // sort key when one is present.
+      await c.addSymbolLayer(
+        kConnectorSource,
+        kConnectorLayer,
+        SymbolLayerProperties(
+          iconImage: [Expressions.get, 'iconImage'],
+          iconSize: 1,
+          iconAnchor: 'center',
+          iconOffset: [Expressions.get, 'iconOffset'],
+          iconRotate: [Expressions.get, 'iconRotate'],
+          iconRotationAlignment: 'viewport',
+          iconPitchAlignment: 'viewport',
+          iconAllowOverlap: true,
+          iconIgnorePlacement: true,
+          symbolSortKey: [Expressions.get, 'sortKey'],
+        ),
+        enableInteraction: false,
+      );
+
       await c.addGeoJsonSource(kPreviewSource, empty);
       // Above every cluster layer, so the composed bitmap always wins the
       // paint order over the plain circle/hull it floats above.
@@ -983,10 +1036,14 @@ class _MapScreenState extends ConsumerState<MapScreen>
       await c.addSymbolLayer(
         kPreviewSource,
         kPreviewLayer,
-        const SymbolLayerProperties(
+        SymbolLayerProperties(
           iconImage: [Expressions.get, 'iconImage'],
           iconSize: 1,
           iconAnchor: 'bottom',
+          // Floats the card off its ground point, leaving room for the
+          // connector to run between them. An offset rather than padding in
+          // the image, which would cost resident memory for the session.
+          iconOffset: [0, -kMarkerStyle.cardFloatPx],
           iconRotationAlignment: 'viewport',
           iconPitchAlignment: 'viewport',
           iconAllowOverlap: true,
@@ -1001,14 +1058,14 @@ class _MapScreenState extends ConsumerState<MapScreen>
       // bitmap: iconImage and textField are both feature properties on this
       // one layer (loading vs. resolved swaps the frame and supplies the
       // body), matching kPreviewLayer's own iconAllowOverlap/rotation/pitch/
-      // zOrder conventions. iconAnchor bottom matches kPreviewLayer too, so
-      // textOffsetEms recentres textField vertically inside the frame from
-      // that same anchor — text-offset units are ems of text-size.
+      // zOrder conventions. iconAnchor bottom matches kPreviewLayer too.
+      // Every size, colour and offset here comes from kMarkerStyle, which the
+      // frame images and the line breaking are built from as well — the text
+      // must render at the size it was broken at, and the frame must be the
+      // width the wrap was measured against.
       // iconColor is set because the frame is a plain SDF image (alpha-only,
       // no colour of its own) and SDF's own default tint is black, not the
       // white the frame is designed to read as.
-      final textOffsetEms =
-          -(kDefaultTextPreviewSize.height / 2) / kMarkerTextFontSizePx;
       await c.addSymbolLayer(
         kTextMarkerSource,
         kTextMarkerLayer,
@@ -1016,19 +1073,21 @@ class _MapScreenState extends ConsumerState<MapScreen>
           iconImage: [Expressions.get, 'iconImage'],
           iconSize: 1,
           iconAnchor: 'bottom',
-          iconColor: '#FFFFFF',
+          iconOffset: [0, -kMarkerStyle.cardFloatPx],
+          iconColor: markerColorHex(kMarkerStyle.frameColor),
           iconRotationAlignment: 'viewport',
           iconPitchAlignment: 'viewport',
           iconAllowOverlap: true,
           textField: [Expressions.get, 'text'],
-          textSize: kMarkerTextFontSizePx,
-          textMaxWidth: kDefaultTextPreviewSize.width / kMarkerTextFontSizePx,
-          textLineHeight: kMarkerTextLineHeightMultiple,
+          textSize: kMarkerStyle.textFontSizePx,
+          textColor: markerColorHex(kMarkerStyle.textColor),
+          textMaxWidth: kMarkerStyle.textMaxWidthEms,
+          textLineHeight: kMarkerStyle.textLineHeightMultiple,
           textAnchor: 'left',
           textJustify: 'left',
           textOffset: [
-            (-kDefaultTextPreviewSize.width / 2 + 16) / kMarkerTextFontSizePx,
-            textOffsetEms,
+            kMarkerStyle.textOffsetEms.dx,
+            kMarkerStyle.textOffsetEms.dy,
           ],
           textRotationAlignment: 'viewport',
           textPitchAlignment: 'viewport',
@@ -1060,6 +1119,10 @@ class _MapScreenState extends ConsumerState<MapScreen>
         enableInteraction: false,
       );
 
+      // Style load awaits real image composition before reaching here, so
+      // the screen can be gone by now — and the binding reads providers off
+      // a container that would already be disposed.
+      if (!mounted) return;
       await _patinaVectorBinding?.onStyleLoaded(c);
 
       if (mounted) {
@@ -1107,11 +1170,80 @@ class _MapScreenState extends ConsumerState<MapScreen>
         );
   }
 
+  /// Rebuilds the connector pieces for every selected marker from the
+  /// settled pose.
+  ///
+  /// Positions come from projecting each marker's seed and its centroid, so
+  /// they are only valid for the pose that produced them — which is why
+  /// [_hideConnectors] clears the source the moment the camera moves rather
+  /// than letting stale pieces drift.
+  Future<void> _publishConnectors(CameraPosition pos, Size viewportSize) async {
+    final projection = CameraProjection(
+      targetLat: pos.target.latitude,
+      targetLng: pos.target.longitude,
+      zoom: pos.zoom,
+      bearingDegrees: pos.bearing,
+      tiltDegrees: pos.tilt,
+      viewportWidth: viewportSize.width,
+      viewportHeight: viewportSize.height,
+      insetTop: _appliedContentInsets.top,
+      insetBottom: _appliedContentInsets.bottom,
+      insetLeft: _appliedContentInsets.left,
+      insetRight: _appliedContentInsets.right,
+    );
+
+    final features = <Map<String, dynamic>>[];
+    for (final cluster in ref.read(previewSelectionProvider).selected) {
+      final ground = projection.project(cluster.seed.lat, cluster.seed.lng);
+      final centroid = projection.project(
+        cluster.centroid.lat,
+        cluster.centroid.lng,
+      );
+      if (ground == null || centroid == null) continue;
+      features.addAll(
+        connectorFeatures(
+          seedId: cluster.seed.id,
+          seedLat: cluster.seed.lat,
+          seedLng: cluster.seed.lng,
+          groundScreen: ground,
+          // The card floats above its centroid, so that is where the
+          // connector has to arrive rather than at the centroid itself.
+          cardScreen: (
+            sx: centroid.sx,
+            sy: centroid.sy - kMarkerStyle.cardFloatPx,
+          ),
+          // Screen depth, shared by every piece so one connector sorts as a
+          // unit against other markers.
+          sortKey: centroid.sy,
+          bucketPx: kMarkerStyle.connectorRunBucketPx,
+        ),
+      );
+    }
+
+    _connectorsShown = features.isNotEmpty;
+    await _controller?.setGeoJsonSource(kConnectorSource, {
+      'type': 'FeatureCollection',
+      'features': features,
+    });
+  }
+
+  /// Empties the connector source. Pieces are placed for one pose; carrying
+  /// them through a gesture would slide them off both ends.
+  void _hideConnectors() {
+    if (!_connectorsShown) return;
+    _connectorsShown = false;
+    _controller?.setGeoJsonSource(kConnectorSource, const {
+      'type': 'FeatureCollection',
+      'features': <Map<String, dynamic>>[],
+    });
+  }
+
   Future<void> _onCameraIdle() async {
     if (_controller == null || !_styleLoaded) return;
     settleProfiler.beginSettle();
     final pos = _controller!.cameraPosition;
     final viewportSize = MediaQuery.of(context).size;
+    if (pos != null) unawaited(_publishConnectors(pos, viewportSize));
 
     final zoom = pos?.zoom ?? kInitialZoom;
     final latDeg = pos?.target.latitude ?? kClusterBinReferenceLatDeg;
@@ -1179,6 +1311,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
   /// platform.
   void _onCameraMove(CameraPosition position) {
     if (_controller == null || !_styleLoaded) return;
+    _hideConnectors();
     // The compass needle and pitch glyph are always on screen, so they track
     // live mid-gesture rather than waiting for camera idle — including during
     // a hold-drag's own moveCamera writes, which fire this callback.
@@ -1370,6 +1503,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
     // Zero content insets during placement so the camera centre equals the
     // geometric _screenCentre that the overlay and _pinLatLng() assume.
     _lastAppliedInsetBottom = 0;
+    _appliedContentInsets = EdgeInsets.zero;
     _controller?.updateContentInsets(EdgeInsets.zero);
     ref.read(createPostProvider.notifier).beginCreate();
     // Flatten tilt so the ring stays a true radius — a pitched view foreshortens
@@ -1761,6 +1895,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
       if (wasComposing && nowPlacing) {
         // Zero insets before the isEmpty listener fires to avoid a redundant call.
         _lastAppliedInsetBottom = 0;
+        _appliedContentInsets = EdgeInsets.zero;
         _controller?.updateContentInsets(EdgeInsets.zero);
         _controller?.animateCamera(
           CameraUpdate.newLatLngZoom(
@@ -1922,11 +2057,12 @@ class _MapScreenState extends ConsumerState<MapScreen>
       // the geometric screen centre, so insets stay zero. Browse keeps the top
       // inset to hold map attribution below the status bar.
       final active = ref.read(createPostProvider).active;
-      _controller?.updateContentInsets(
-        active
-            ? EdgeInsets.zero
-            : EdgeInsets.only(top: MediaQuery.of(context).padding.top),
-      );
+
+      _appliedContentInsets = active
+          ? EdgeInsets.zero
+          : EdgeInsets.only(top: MediaQuery.of(context).padding.top);
+
+      _controller?.updateContentInsets(_appliedContentInsets);
     });
 
     ref.listen(patinaVectorOverlayProvider, (previous, next) {

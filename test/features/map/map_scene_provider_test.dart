@@ -14,7 +14,7 @@ import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/core/engines/map_render/preview_budget.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
-import 'package:geo_social/core/utils/text_layout_utils.dart';
+import 'package:geo_social/features/map/ui/marker_style.dart';
 import 'package:geo_social/features/map/camera_viewport_provider.dart';
 import 'package:geo_social/features/map/cluster_preview_images_provider.dart';
 import 'package:geo_social/features/map/cluster_snippets_provider.dart';
@@ -76,17 +76,18 @@ class _FixedCameraViewport extends CameraViewportNotifier {
 
 // ── Data helpers ──────────────────────────────────────────────────────────────
 
-NearPoint _point(String id, {PostType postType = PostType.textOnly}) => NearPoint(
-  id: id,
-  lat: 51.5,
-  lng: -0.1,
-  score: 0,
-  publishedAt: DateTime.utc(2026, 1, 1),
-  visibility: Visibility.public,
-  isFriend: false,
-  isOwn: false,
-  postType: postType,
-);
+NearPoint _point(String id, {PostType postType = PostType.textOnly}) =>
+    NearPoint(
+      id: id,
+      lat: 51.5,
+      lng: -0.1,
+      score: 0,
+      publishedAt: DateTime.utc(2026, 1, 1),
+      visibility: Visibility.public,
+      isFriend: false,
+      isOwn: false,
+      postType: postType,
+    );
 
 MarkerCluster _cluster(
   String id, {
@@ -508,52 +509,45 @@ void main() {
         (_, _) {},
         fireImmediately: true,
       );
-      return (container: container, clusters: fakeClusters, selection: fakeSelection);
+      return (
+        container: container,
+        clusters: fakeClusters,
+        selection: fakeSelection,
+      );
     }
 
-    test(
-      'a selected text-only cluster with no resolved post yet is in '
-      'textMarkerSeeds but not yet in seedSnippets',
-      () async {
-        final (:container, :clusters, :selection) = setupWithPosts(const {});
-        await container.read(clusterSnippetsProvider.future);
-        final a = _cluster('a', postType: PostType.textOnly);
-        clusters.set([a]);
-        selection.set((selected: [a], slots: const {'a': 0}));
+    test('a selected text-only cluster with no resolved post yet is in '
+        'textMarkerSeeds but not yet in seedSnippets', () async {
+      final (:container, :clusters, :selection) = setupWithPosts(const {});
+      await container.read(clusterSnippetsProvider.future);
+      final a = _cluster('a', postType: PostType.textOnly);
+      clusters.set([a]);
+      selection.set((selected: [a], slots: const {'a': 0}));
 
-        final scene = container.read(mapSceneProvider);
-        expect(scene.textMarkerSeeds, {'a'});
-        expect(scene.seedSnippets, isEmpty);
-      },
-    );
+      final scene = container.read(mapSceneProvider);
+      expect(scene.textMarkerSeeds, {'a'});
+      expect(scene.seedSnippets, isEmpty);
+    });
 
-    test(
-      'a selected text-only cluster with a resolved post carries '
-      "breakMarkerText's own output in seedSnippets, sized to the text frame",
-      () async {
-        final posts = {
-          'a': buildPost(id: 'a', postType: PostType.textOnly, body: 'hello world'),
-        };
-        final (:container, :clusters, :selection) = setupWithPosts(posts);
-        await container.read(clusterSnippetsProvider.future);
-        final a = _cluster('a', postType: PostType.textOnly);
-        clusters.set([a]);
-        selection.set((selected: [a], slots: const {'a': 0}));
+    test('a selected text-only cluster with a resolved post carries '
+        'the marker style\'s own broken text in seedSnippets', () async {
+      final posts = {
+        'a': buildPost(
+          id: 'a',
+          postType: PostType.textOnly,
+          body: 'hello world',
+        ),
+      };
+      final (:container, :clusters, :selection) = setupWithPosts(posts);
+      await container.read(clusterSnippetsProvider.future);
+      final a = _cluster('a', postType: PostType.textOnly);
+      clusters.set([a]);
+      selection.set((selected: [a], slots: const {'a': 0}));
 
-        final scene = container.read(mapSceneProvider);
-        expect(scene.textMarkerSeeds, {'a'});
-        expect(
-          scene.seedSnippets['a'],
-          breakMarkerText(
-            body: 'hello world',
-            width: kDefaultTextPreviewSize.width,
-            fontSize: kMarkerTextFontSizePx,
-            lineHeightMultiple: kMarkerTextLineHeightMultiple,
-            maxLines: kMarkerTextMaxLines,
-          ),
-        );
-      },
-    );
+      final scene = container.read(mapSceneProvider);
+      expect(scene.textMarkerSeeds, {'a'});
+      expect(scene.seedSnippets['a'], kMarkerStyle.breakBody('hello world'));
+    });
 
     test('a selected photo-form cluster never lands in textMarkerSeeds or '
         'seedSnippets', () async {
@@ -571,26 +565,26 @@ void main() {
       expect(scene.seedSnippets, isEmpty);
     });
 
-    test(
-      'a long body wraps across multiple lines rather than being cut at a '
-      'fixed 50 characters',
-      () async {
-        final longBody = List.filled(40, 'word').join(' ');
-        final posts = {
-          'a': buildPost(id: 'a', postType: PostType.textOnly, body: longBody),
-        };
-        final (:container, :clusters, :selection) = setupWithPosts(posts);
-        await container.read(clusterSnippetsProvider.future);
-        final a = _cluster('a', postType: PostType.textOnly);
-        clusters.set([a]);
-        selection.set((selected: [a], slots: const {'a': 0}));
+    test('a long body wraps across multiple lines rather than being cut at a '
+        'fixed 50 characters', () async {
+      final longBody = List.filled(40, 'word').join(' ');
+      final posts = {
+        'a': buildPost(id: 'a', postType: PostType.textOnly, body: longBody),
+      };
+      final (:container, :clusters, :selection) = setupWithPosts(posts);
+      await container.read(clusterSnippetsProvider.future);
+      final a = _cluster('a', postType: PostType.textOnly);
+      clusters.set([a]);
+      selection.set((selected: [a], slots: const {'a': 0}));
 
-        final scene = container.read(mapSceneProvider);
-        final snippet = scene.seedSnippets['a']!;
-        expect(snippet, contains('\n'));
-        expect(snippet.split('\n').length, lessThanOrEqualTo(kMarkerTextMaxLines));
-      },
-    );
+      final scene = container.read(mapSceneProvider);
+      final snippet = scene.seedSnippets['a']!;
+      expect(snippet, contains('\n'));
+      expect(
+        snippet.split('\n').length,
+        lessThanOrEqualTo(kMarkerStyle.textMaxLines),
+      );
+    });
   });
 
   group('mapSceneProvider — settle profiling', () {

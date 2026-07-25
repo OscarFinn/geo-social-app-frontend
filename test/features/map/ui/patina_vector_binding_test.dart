@@ -215,7 +215,15 @@ Future<void> _triggerStyleLoaded(
 ) async {
   await tester.runAsync(() async {
     platform.onMapStyleLoadedPlatform.call(null);
-    for (var i = 0; i < 100 && platform.callsFor('addImage').length < 4; i++) {
+    // Waits for the binding's own work rather than an image count: style
+    // load composes the connector's strip library as well as the frames, so
+    // a fixed image total finishes part-way through registration, and under
+    // full-suite CPU contention it finishes even earlier.
+    for (var i = 0; i < 600; i++) {
+      final layered = platform
+          .callsFor('addSymbolLayer')
+          .any((c) => c.positionalArgs[1] == kTextMarkerLayer);
+      if (layered) break;
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
   });

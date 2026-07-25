@@ -6,27 +6,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
 import 'ui/cluster_preview_image.dart';
+import 'ui/marker_style.dart';
 import './cluster_snippets_provider.dart';
 import './cluster_thumbnail_provider.dart';
 import './preview_selection_provider.dart';
-
-/// Default photo-form frame size in logical px — a square, per the design
-/// brief. Tunable.
-const ui.Size kDefaultPhotoPreviewSize = ui.Size(80, 80);
 
 /// One slot's composed bitmap plus which seed it was composed for — the
 /// provenance `mapSceneProvider` checks before attaching a slot's pooled
 /// image name to a cluster, so a reassigned slot's stale bitmap never
 /// renders on its new seed's cell while the replacement composes.
 typedef SlotImage = ({String seedId, Uint8List bytes});
-
-/// Default text-form frame size in logical px — wider than tall, per the
-/// design brief. Height is sized to the composer's defaults for exactly two
-/// full lines (top padding + 2 × fontSize × lineHeight) plus bottom
-/// clearance for the avatar's spill, so the cutoff never lands mid-line and
-/// the avatar never sits over text. Tunable, but keep it derived from those
-/// values.
-const ui.Size kDefaultTextPreviewSize = ui.Size(176, 56);
 
 /// One slot's composed-bitmap inputs — value-equal, so an unchanged tuple
 /// across a rebuild skips recomposition. [imageBytes]/[avatarBytes] compare
@@ -57,12 +46,10 @@ typedef _SlotInputs = (
 /// [photoSize] until its image bytes arrive, then swaps to
 /// [ClusterPreviewVariant.photo].
 class ClusterPreviewImagesNotifier extends Notifier<Map<int, SlotImage>> {
-  ClusterPreviewImagesNotifier({
-    this.photoSize = kDefaultPhotoPreviewSize,
-    double? bitmapScale,
-  }) : _bitmapScaleOverride = bitmapScale;
+  ClusterPreviewImagesNotifier({this.style = kMarkerStyle, double? bitmapScale})
+    : _bitmapScaleOverride = bitmapScale;
 
-  final ui.Size photoSize;
+  final MarkerStyle style;
 
   /// Pins the composition pixel scale; null resolves to the device pixel
   /// ratio at compose time (see [composeClusterPreviewImage]'s `scale` for
@@ -121,7 +108,7 @@ class ClusterPreviewImagesNotifier extends Notifier<Map<int, SlotImage>> {
     try {
       final bytes = await composeClusterPreviewImage(
         variant: inputs.$2,
-        size: photoSize,
+        size: style.photoSize,
         scale: _bitmapScale,
         imageBytes: inputs.$3,
         avatarBytes: inputs.$4,

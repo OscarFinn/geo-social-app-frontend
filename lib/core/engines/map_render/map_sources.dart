@@ -22,6 +22,8 @@ const kPreviewSource = 'preview-source';
 const kPreviewLayer = 'preview-layer';
 const kTextMarkerSource = 'text-marker-source';
 const kTextMarkerLayer = 'text-marker-layer';
+const kConnectorSource = 'connector-source';
+const kConnectorLayer = 'connector-layer';
 
 // Registered `addImage` names for the marker-frame images (`ui/marker_frame_images.dart`
 // composes the bytes; feature builders/layers here just need the names to
