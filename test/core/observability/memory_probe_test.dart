@@ -65,6 +65,40 @@ void main() {
     });
   });
 
+  group('deltaSync', () {
+    test('records before, after and delta bytes for a synchronous job', () {
+      final values = [1000, 1500];
+      var i = 0;
+      final probe = MemoryProbe(rssBytes: () => values[i++]);
+
+      probe.deltaSync('materializeClusters', () => null);
+
+      final recorded = probe.deltas.single;
+      expect(recorded.name, 'materializeClusters');
+      expect(recorded.beforeBytes, 1000);
+      expect(recorded.afterBytes, 1500);
+      expect(recorded.deltaBytes, 500);
+    });
+
+    test('returns the job\'s result', () {
+      final probe = MemoryProbe(rssBytes: () => 0);
+
+      final result = probe.deltaSync('job', () => 'done');
+
+      expect(result, 'done');
+    });
+
+    test('shares the same bounded history as delta', () async {
+      var rss = 0;
+      final probe = MemoryProbe(rssBytes: () => rss++);
+
+      await probe.delta('async-job', () async => null);
+      probe.deltaSync('sync-job', () => null);
+
+      expect(probe.deltas.map((d) => d.name), ['async-job', 'sync-job']);
+    });
+  });
+
   group('gauges', () {
     test('a registered gauge appears in the snapshot', () {
       final probe = MemoryProbe(rssBytes: () => 0);

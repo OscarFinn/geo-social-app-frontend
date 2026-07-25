@@ -57,12 +57,25 @@ class MemoryProbe {
   Future<T> delta<T>(String name, Future<T> Function() job) async {
     final before = _rssBytes();
     final result = await job();
-    final after = _rssBytes();
+    _recordDelta(name, before, _rssBytes());
+    return result;
+  }
+
+  /// Synchronous counterpart to [delta], for a job that must stay
+  /// synchronous (e.g. a Riverpod `Notifier.build`, which can't `await`).
+  /// Shares the same bounded history.
+  T deltaSync<T>(String name, T Function() job) {
+    final before = _rssBytes();
+    final result = job();
+    _recordDelta(name, before, _rssBytes());
+    return result;
+  }
+
+  void _recordDelta(String name, int before, int after) {
     _deltas.add(
       MemoryDelta(name: name, beforeBytes: before, afterBytes: after),
     );
     if (_deltas.length > _maxDeltas) _deltas.removeAt(0);
-    return result;
   }
 
   /// Registers a named live gauge (e.g. a cache reporting its byte total),

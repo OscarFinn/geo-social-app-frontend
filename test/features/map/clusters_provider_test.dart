@@ -14,6 +14,7 @@ import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
 import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/models/far_cell.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
+import 'package:geo_social/core/observability/settle_profile.dart';
 import 'package:geo_social/features/map/cluster_worker.dart';
 import 'package:geo_social/features/map/cluster_worker_session.dart';
 import 'package:geo_social/features/map/clusters_provider.dart';
@@ -1171,6 +1172,95 @@ void main() {
         expect(compute.callCount, 4);
       },
     );
+  });
+
+  group('clustersProvider — settle profiling', () {
+    test('records a materialize sample for a fresh worker reply', () async {
+      final original = settleProfiler;
+      settleProfiler = SettleProfiler(enabled: true);
+      addTearDown(() => settleProfiler = original);
+
+      final (:container, :points, :compute) = _setup();
+      container
+          .read(clusterBinProvider.notifier)
+          .update(_dEffForBin(kMinZoomBin));
+      points.set(
+        _state(
+          points: [_point(id: 'p1'), _point(id: 'p2')],
+          sweepPosition: _centre,
+        ),
+      );
+
+      container.read(clustersProvider);
+      compute.releaseLatest();
+      await container.read(clustersProvider.notifier).whenSettled();
+
+      final sample = settleProfiler.records.single.materializeSamples.single;
+      expect(sample.pointsIn, 2);
+      expect(sample.clustersOut, container.read(clustersProvider).length);
+      expect(sample.memoHit, isFalse);
+    });
+
+    test(
+      'a memo hit records its own sample, distinct from the fresh replies '
+      'that filled the memo',
+      () async {
+        final original = settleProfiler;
+        settleProfiler = SettleProfiler(enabled: true);
+        addTearDown(() => settleProfiler = original);
+
+        final (:container, :points, :compute) = _setup();
+        points.set(
+          _state(
+            points: [
+              _point(id: 'p1'),
+              _point(id: 'p2', lat: 51.5009),
+            ],
+            sweepPosition: _centre,
+          ),
+        );
+
+        container
+            .read(clusterBinProvider.notifier)
+            .update(_dEffForBin(kMinZoomBin));
+        container.read(clustersProvider);
+        compute.releaseLatest();
+        await container.read(clustersProvider.notifier).whenSettled();
+
+        container
+            .read(clusterBinProvider.notifier)
+            .update(_dEffForBin(kMaxZoomBin));
+        container.read(clustersProvider);
+        compute.releaseLatest();
+        await container.read(clustersProvider.notifier).whenSettled();
+
+        container
+            .read(clusterBinProvider.notifier)
+            .update(_dEffForBin(kMinZoomBin));
+        container.read(clustersProvider); // memo hit, no dispatch
+
+        final samples = settleProfiler.records.single.materializeSamples;
+        expect(samples.where((s) => !s.memoHit).length, 2);
+        expect(samples.where((s) => s.memoHit).length, 1);
+      },
+    );
+
+    test('records nothing when disabled', () async {
+      final original = settleProfiler;
+      settleProfiler = SettleProfiler(enabled: false);
+      addTearDown(() => settleProfiler = original);
+
+      final (:container, :points, :compute) = _setup();
+      container
+          .read(clusterBinProvider.notifier)
+          .update(_dEffForBin(kMinZoomBin));
+      points.set(_state(points: [_point(id: 'p1')], sweepPosition: _centre));
+      container.read(clustersProvider);
+      compute.releaseLatest();
+      await container.read(clustersProvider.notifier).whenSettled();
+
+      expect(settleProfiler.records, isEmpty);
+    });
   });
 
   group("clustersProvider — owner's stale-reply rule", () {

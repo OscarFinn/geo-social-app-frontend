@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/map_render/preview_budget.dart';
 import 'package:geo_social/core/models/near_point.dart';
+import 'package:geo_social/core/observability/settle_profile.dart';
 import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/signed_media.dart';
@@ -236,5 +237,43 @@ void main() {
       await _decodedWidth(bytes[0]!),
       isNot(equals(await _decodedWidth(bytes[1]!))),
     );
+  });
+
+  group('settle profiling', () {
+    test('counts every composition attempted, and times each one', () async {
+      final original = settleProfiler;
+      settleProfiler = SettleProfiler(enabled: true);
+      addTearDown(() => settleProfiler = original);
+
+      final posts = {
+        'text-a': buildPost(id: 'text-a', postType: PostType.textOnly, body: 'hi'),
+      };
+      final (:container, :selection, :thumbnails) = _setup(posts: posts);
+      await container.read(clusterSnippetsProvider.future);
+
+      selection.set(_selectionOf({'text-a': 0}));
+      await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+
+      final record = settleProfiler.records.single;
+      expect(record.compositionsStarted, 1);
+      expect(record.compositionMs, hasLength(1));
+    });
+
+    test('records nothing when disabled', () async {
+      final original = settleProfiler;
+      settleProfiler = SettleProfiler(enabled: false);
+      addTearDown(() => settleProfiler = original);
+
+      final posts = {
+        'text-a': buildPost(id: 'text-a', postType: PostType.textOnly, body: 'hi'),
+      };
+      final (:container, :selection, :thumbnails) = _setup(posts: posts);
+      await container.read(clusterSnippetsProvider.future);
+
+      selection.set(_selectionOf({'text-a': 0}));
+      await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+
+      expect(settleProfiler.records, isEmpty);
+    });
   });
 }

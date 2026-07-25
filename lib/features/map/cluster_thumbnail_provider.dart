@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geo_social/core/media/media_paths.dart';
 import 'package:geo_social/core/media/post_image_resolver.dart';
 import 'package:geo_social/core/models/signed_media.dart';
+import 'package:geo_social/core/observability/memory_probe_provider.dart';
+import 'package:geo_social/core/observability/settle_profile.dart';
 import './cluster_snippets_provider.dart';
 import './preview_selection_provider.dart';
 
@@ -80,8 +82,18 @@ class ClusterThumbnailNotifier extends Notifier<Map<String, Uint8List>> {
   final Map<String, Future<void>> _pending = {};
   Map<String, Uint8List> _bytes = const {};
 
+  /// Summed length of every cached entry — the gauge value
+  /// [memoryProbeProvider] reports under `clusterThumbnailCacheBytes`.
+  int get totalCacheBytes =>
+      _bytes.values.fold(0, (sum, bytes) => sum + bytes.lengthInBytes);
+
   @override
   Map<String, Uint8List> build() {
+    if (settleProfiler.enabled) {
+      ref
+          .read(memoryProbeProvider)
+          .registerGauge('clusterThumbnailCacheBytes', () => totalCacheBytes);
+    }
     final selection = ref.watch(previewSelectionProvider);
     final posts = ref.watch(clusterSnippetsProvider).value ?? const {};
 
@@ -105,6 +117,7 @@ class ClusterThumbnailNotifier extends Notifier<Map<String, Uint8List>> {
   }
 
   Future<void> _fetch(SignedMedia media, MediaVariant variant) async {
+    if (settleProfiler.enabled) settleProfiler.recordThumbnailFetch();
     final key = media.key;
     try {
       final bytes = await ref

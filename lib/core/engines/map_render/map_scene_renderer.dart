@@ -6,6 +6,7 @@ import 'package:geo_social/core/engines/map_render/feature_builders.dart';
 import 'package:geo_social/core/engines/map_render/map_scene.dart';
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
 import 'package:geo_social/core/engines/map_render/scene_diff.dart';
+import 'package:geo_social/core/observability/settle_profile.dart';
 
 // ── GeoJsonSink ───────────────────────────────────────────────────────────────
 
@@ -79,9 +80,9 @@ class MapSceneRenderer {
     );
 
     if (clustersChanged || highlightChanged) {
-      await _sink.setGeoJson(
+      await _publish(
         kClustersSource,
-        scene.clusters.isEmpty
+        () => scene.clusters.isEmpty
             ? emptyFc()
             : featureCollection([
                 for (final c in scene.clusters)
@@ -95,19 +96,20 @@ class MapSceneRenderer {
       );
       // The hull depends on the same inputs as the circle/label feature
       // above, so it rides the same changed-check rather than a separate one.
-      final hullFeatures = [
-        for (final c in scene.clusters)
-          if (c.hull.isNotEmpty)
-            clusterHullFeature(
-              c,
-              highlightIds: scene.highlightIds,
-              primaryId: scene.primaryId,
-            ),
-      ];
-      await _sink.setGeoJson(
-        kClusterHullSource,
-        hullFeatures.isEmpty ? emptyFc() : featureCollection(hullFeatures),
-      );
+      await _publish(kClusterHullSource, () {
+        final hullFeatures = [
+          for (final c in scene.clusters)
+            if (c.hull.isNotEmpty)
+              clusterHullFeature(
+                c,
+                highlightIds: scene.highlightIds,
+                primaryId: scene.primaryId,
+              ),
+        ];
+        return hullFeatures.isEmpty
+            ? emptyFc()
+            : featureCollection(hullFeatures);
+      });
       _appliedClusters = scene.clusters;
       _appliedPrimaryId = scene.primaryId;
       _appliedHighlightIds = scene.highlightIds;
@@ -117,11 +119,13 @@ class MapSceneRenderer {
     // holds a preview — rides clustersChanged alone, since dots carry no
     // highlight state.
     if (clustersChanged) {
-      await _sink.setGeoJson(
+      await _publish(
         kDotSource,
-        scene.clusters.isEmpty
+        () => scene.clusters.isEmpty
             ? emptyFc()
-            : featureCollection([for (final c in scene.clusters) dotFeature(c)]),
+            : featureCollection([
+                for (final c in scene.clusters) dotFeature(c),
+              ]),
       );
     }
 
@@ -150,9 +154,9 @@ class MapSceneRenderer {
         for (final c in scene.clusters)
           if (scene.previewSlots.containsKey(c.seed.id)) c,
       ];
-      await _sink.setGeoJson(
+      await _publish(
         kPreviewSource,
-        previewClusters.isEmpty
+        () => previewClusters.isEmpty
             ? emptyFc()
             : featureCollection([
                 for (final c in previewClusters)
@@ -160,18 +164,19 @@ class MapSceneRenderer {
               ]),
       );
 
-      final stemFeatures = <Map<String, dynamic>>[];
-      for (final c in previewClusters) {
-        final feature = stemFeature(
-          c,
-          minSeparationMetres: stemMinSeparationMetres,
-        );
-        if (feature != null) stemFeatures.add(feature);
-      }
-      await _sink.setGeoJson(
-        kStemSource,
-        stemFeatures.isEmpty ? emptyFc() : featureCollection(stemFeatures),
-      );
+      await _publish(kStemSource, () {
+        final stemFeatures = <Map<String, dynamic>>[];
+        for (final c in previewClusters) {
+          final feature = stemFeature(
+            c,
+            minSeparationMetres: stemMinSeparationMetres,
+          );
+          if (feature != null) stemFeatures.add(feature);
+        }
+        return stemFeatures.isEmpty
+            ? emptyFc()
+            : featureCollection(stemFeatures);
+      });
 
       _appliedPreviewSlots = scene.previewSlots;
     }
@@ -179,32 +184,31 @@ class MapSceneRenderer {
     // Ghosts carry no highlight state — they're never in the panel list or
     // the card, so the plain feature (hl defaults to 0) is always correct.
     if (!clustersSame(scene.ghostClusters, _appliedGhostClusters)) {
-      await _sink.setGeoJson(
+      await _publish(
         kGhostClustersSource,
-        scene.ghostClusters.isEmpty
+        () => scene.ghostClusters.isEmpty
             ? emptyFc()
             : featureCollection([
                 for (final c in scene.ghostClusters)
                   clusterFeature(c, scene.centerLat),
               ]),
       );
-      final ghostHullFeatures = [
-        for (final c in scene.ghostClusters)
-          if (c.hull.isNotEmpty) clusterHullFeature(c),
-      ];
-      await _sink.setGeoJson(
-        kGhostClusterHullSource,
-        ghostHullFeatures.isEmpty
+      await _publish(kGhostClusterHullSource, () {
+        final ghostHullFeatures = [
+          for (final c in scene.ghostClusters)
+            if (c.hull.isNotEmpty) clusterHullFeature(c),
+        ];
+        return ghostHullFeatures.isEmpty
             ? emptyFc()
-            : featureCollection(ghostHullFeatures),
-      );
+            : featureCollection(ghostHullFeatures);
+      });
       _appliedGhostClusters = scene.ghostClusters;
     }
 
     if (!farSame(scene.far, _appliedFar)) {
-      await _sink.setGeoJson(
+      await _publish(
         kFarSource,
-        scene.far.isEmpty
+        () => scene.far.isEmpty
             ? emptyFc()
             : featureCollection([for (final c in scene.far) farFeature(c)]),
       );
@@ -212,9 +216,9 @@ class MapSceneRenderer {
     }
 
     if (scene.pinLat != _appliedPinLat || scene.pinLng != _appliedPinLng) {
-      await _sink.setGeoJson(
+      await _publish(
         kPinSource,
-        scene.pinLat == null || scene.pinLng == null
+        () => scene.pinLat == null || scene.pinLng == null
             ? emptyFc()
             : featureCollection([pinFeature(scene.pinLat!, scene.pinLng!)]),
       );
@@ -224,9 +228,9 @@ class MapSceneRenderer {
 
     if (scene.pinAnchorLat != _appliedPinAnchorLat ||
         scene.pinAnchorLng != _appliedPinAnchorLng) {
-      await _sink.setGeoJson(
+      await _publish(
         kPinRadiusSource,
-        scene.pinAnchorLat == null || scene.pinAnchorLng == null
+        () => scene.pinAnchorLat == null || scene.pinAnchorLng == null
             ? emptyFc()
             : featureCollection([
                 pinRadiusFeature(scene.pinAnchorLat!, scene.pinAnchorLng!),
@@ -235,5 +239,23 @@ class MapSceneRenderer {
       _appliedPinAnchorLat = scene.pinAnchorLat;
       _appliedPinAnchorLng = scene.pinAnchorLng;
     }
+  }
+
+  /// Every `setGeoJson` call funnels through here so [build]'s cost — the
+  /// list comprehension plus `featureCollection` wrap — is timed per source
+  /// id from one place rather than at each call site.
+  Future<void> _publish(
+    String sourceId,
+    Map<String, dynamic> Function() build,
+  ) {
+    if (!settleProfiler.enabled) return _sink.setGeoJson(sourceId, build());
+    final stopwatch = Stopwatch()..start();
+    final fc = build();
+    stopwatch.stop();
+    settleProfiler.recordFeatureBuild(
+      sourceId: sourceId,
+      durationMs: stopwatch.elapsedMicroseconds / 1000,
+    );
+    return _sink.setGeoJson(sourceId, fc);
   }
 }

@@ -10,6 +10,8 @@ import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/signed_media.dart';
 import 'package:geo_social/core/models/visibility.dart';
+import 'package:geo_social/core/observability/memory_probe_provider.dart';
+import 'package:geo_social/core/observability/settle_profile.dart';
 import 'package:geo_social/features/map/cluster_snippets_provider.dart';
 import 'package:geo_social/features/map/cluster_thumbnail_provider.dart';
 import 'package:geo_social/features/map/preview_selection_provider.dart';
@@ -250,5 +252,70 @@ void main() {
         ('avatars/a.webp', MediaVariant.avatarThumb),
       ]),
     );
+  });
+
+  group('settle profiling', () {
+    test('counts a fetch attempt in settleProfiler when enabled', () async {
+      final original = settleProfiler;
+      settleProfiler = SettleProfiler(enabled: true);
+      addTearDown(() => settleProfiler = original);
+
+      final posts = {
+        'a': buildPost(
+          id: 'a',
+          image: const SignedMedia(key: 'posts/a.webp', token: 't'),
+        ),
+      };
+      final (:container, :selection, :api) = _setup(posts: posts);
+      await container.read(clusterSnippetsProvider.future);
+
+      selection.set(_selectionOf(['a']));
+      await container.read(clusterThumbnailProvider.notifier).whenIdle();
+
+      expect(settleProfiler.records.single.thumbnailFetches, 1);
+    });
+
+    test('records nothing when disabled', () async {
+      final original = settleProfiler;
+      settleProfiler = SettleProfiler(enabled: false);
+      addTearDown(() => settleProfiler = original);
+
+      final posts = {
+        'a': buildPost(
+          id: 'a',
+          image: const SignedMedia(key: 'posts/a.webp', token: 't'),
+        ),
+      };
+      final (:container, :selection, :api) = _setup(posts: posts);
+      await container.read(clusterSnippetsProvider.future);
+
+      selection.set(_selectionOf(['a']));
+      await container.read(clusterThumbnailProvider.notifier).whenIdle();
+
+      expect(settleProfiler.records, isEmpty);
+    });
+
+    test('registers a gauge on memoryProbeProvider reporting total cache bytes', () async {
+      final original = settleProfiler;
+      settleProfiler = SettleProfiler(enabled: true);
+      addTearDown(() => settleProfiler = original);
+
+      final posts = {
+        'a': buildPost(
+          id: 'a',
+          image: const SignedMedia(key: 'posts/a.webp', token: 't'),
+        ),
+      };
+      final fakeApi = _FakeThumbnailApi()
+        ..bytesByKey['posts/a.webp'] = Uint8List(1000);
+      final (:container, :selection, :api) = _setup(posts: posts, api: fakeApi);
+      await container.read(clusterSnippetsProvider.future);
+
+      selection.set(_selectionOf(['a']));
+      await container.read(clusterThumbnailProvider.notifier).whenIdle();
+
+      final gauges = container.read(memoryProbeProvider).snapshot().gauges;
+      expect(gauges['clusterThumbnailCacheBytes'], 1000);
+    });
   });
 }

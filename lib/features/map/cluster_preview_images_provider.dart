@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:geo_social/core/models/post_type.dart';
+import 'package:geo_social/core/observability/settle_profile.dart';
 import 'ui/cluster_preview_image.dart';
 import './cluster_snippets_provider.dart';
 import './cluster_thumbnail_provider.dart';
@@ -128,6 +129,8 @@ class ClusterPreviewImagesNotifier extends Notifier<Map<int, SlotImage>> {
   }
 
   Future<void> _compose(int slot, _SlotInputs inputs) async {
+    if (settleProfiler.enabled) settleProfiler.recordCompositionStarted();
+    final stopwatch = settleProfiler.enabled ? (Stopwatch()..start()) : null;
     try {
       final bytes = await composeClusterPreviewImage(
         variant: inputs.$2,
@@ -137,6 +140,9 @@ class ClusterPreviewImagesNotifier extends Notifier<Map<int, SlotImage>> {
         avatarBytes: inputs.$4,
         textSnippet: inputs.$5,
       );
+      if (stopwatch != null) {
+        settleProfiler.recordComposition(stopwatch.elapsedMicroseconds / 1000);
+      }
       if (!ref.mounted) return;
       // A rebuild may have reassigned the slot while this composed; a
       // superseded result must never land, whichever future finishes first.

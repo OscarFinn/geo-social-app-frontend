@@ -5,6 +5,7 @@ import 'package:geo_social/core/engines/clustering/projection.dart';
 import 'package:geo_social/core/engines/map_render/map_scene.dart';
 import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
 import 'package:geo_social/core/models/far_cell.dart';
+import 'package:geo_social/core/observability/settle_profile.dart';
 import './camera_viewport_provider.dart';
 import './cluster_preview_images_provider.dart';
 import './clusters_provider.dart';
@@ -67,11 +68,13 @@ final mapSceneProvider = Provider<MapScene>((ref) {
           ? '${e.value.body.substring(0, 50)}…'
           : e.value.body,
   };
+  final sortCullStopwatch = settleProfiler.enabled ? (Stopwatch()..start()) : null;
   // This renderer paints the first feature on top and ignores circleSortKey,
   // so order nearer clusters first — radius grows with depth, so a smaller
   // radius means nearer. Nearer, tighter clusters then occlude farther ones.
   var clusters = ref.watch(clustersProvider).toList()
     ..sort((a, b) => a.radiusMetres.compareTo(b.radiusMetres));
+  final clustersBeforeCull = clusters.length;
   // Only while a drill is active — a stale ghost stack left over after the
   // drill closed must not leak back onto the scene.
   var ghostClusters = director.drillScope != null
@@ -83,6 +86,13 @@ final mapSceneProvider = Provider<MapScene>((ref) {
   if (viewport != null) {
     clusters = cullClustersToBounds(clusters, viewport);
     ghostClusters = cullClustersToBounds(ghostClusters, viewport);
+  }
+  if (sortCullStopwatch != null) {
+    settleProfiler.recordSceneRebuild(
+      sortCullMs: sortCullStopwatch.elapsedMicroseconds / 1000,
+      clustersBeforeCull: clustersBeforeCull,
+      clustersAfterCull: clusters.length,
+    );
   }
   final selectionSlots = ref.watch(previewSelectionProvider).slots;
   final slotImages = ref.watch(clusterPreviewImagesProvider);

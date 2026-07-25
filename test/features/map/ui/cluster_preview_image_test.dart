@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geo_social/core/observability/settle_profile.dart';
 import 'package:geo_social/features/map/ui/cluster_preview_image.dart';
 
 const _tunables = (
@@ -115,6 +116,46 @@ void main() {
       textSnippet: 'The opening line of the post body, cut short.',
       avatarBytes: avatar,
     );
+  });
+
+  group('settle profiling', () {
+    test('records a PNG encode sample when enabled', () async {
+      final original = settleProfiler;
+      settleProfiler = SettleProfiler(enabled: true);
+      addTearDown(() => settleProfiler = original);
+
+      await composeClusterPreviewImage(
+        variant: ClusterPreviewVariant.loading,
+        size: const ui.Size(80, 80),
+        avatarDiameterPx: _tunables.avatarDiameterPx,
+        avatarOverlapFraction: _tunables.avatarOverlapFraction,
+        riserLengthPx: _tunables.riserLengthPx,
+        riserWidthPx: _tunables.riserWidthPx,
+        borderWidthPx: _tunables.borderWidthPx,
+        avatarBorderWidthPx: _tunables.avatarBorderWidthPx,
+      );
+
+      expect(settleProfiler.records.single.pngEncodeMs, hasLength(1));
+    });
+
+    test('records nothing when disabled', () async {
+      final original = settleProfiler;
+      settleProfiler = SettleProfiler(enabled: false);
+      addTearDown(() => settleProfiler = original);
+
+      await composeClusterPreviewImage(
+        variant: ClusterPreviewVariant.loading,
+        size: const ui.Size(80, 80),
+        avatarDiameterPx: _tunables.avatarDiameterPx,
+        avatarOverlapFraction: _tunables.avatarOverlapFraction,
+        riserLengthPx: _tunables.riserLengthPx,
+        riserWidthPx: _tunables.riserWidthPx,
+        borderWidthPx: _tunables.borderWidthPx,
+        avatarBorderWidthPx: _tunables.avatarBorderWidthPx,
+      );
+
+      expect(settleProfiler.records, isEmpty);
+    });
   });
 }
 

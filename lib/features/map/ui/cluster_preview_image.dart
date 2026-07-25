@@ -5,6 +5,8 @@ library;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:geo_social/core/observability/settle_profile.dart';
+
 /// Which content fills a preview's frame: the seed post's photo, the
 /// opening of its body text, or neither yet — a flat placeholder standing
 /// in for whichever form the seed will render as once its bytes arrive.
@@ -208,7 +210,14 @@ Future<Uint8List> composeClusterPreviewImage({
     final picture = recorder.endRecording();
     final image = await picture.toImage(width, height);
     try {
+      if (!settleProfiler.enabled) {
+        final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+        return byteData!.buffer.asUint8List();
+      }
+      final stopwatch = Stopwatch()..start();
       final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+      stopwatch.stop();
+      settleProfiler.recordPngEncode(stopwatch.elapsedMicroseconds / 1000);
       return byteData!.buffer.asUint8List();
     } finally {
       image.dispose();

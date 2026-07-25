@@ -18,6 +18,8 @@ import 'package:geo_social/core/filter/filter_state.dart';
 import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/observability/fault_log.dart';
 import 'package:geo_social/core/observability/instrumentation.dart';
+import 'package:geo_social/core/observability/memory_probe_provider.dart';
+import 'package:geo_social/core/observability/settle_profile.dart';
 import './cluster_bin_provider.dart';
 import './cluster_worker.dart';
 import './cluster_worker_session.dart';
@@ -226,7 +228,12 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
     final cached = _memo.remove(key);
     if (cached != null) {
       _memo[key] = cached; // reinsert refreshes LRU recency on hit too
-      final list = materializeClusters(near, cached.rows, cached.radiusMetres);
+      final list = _materialize(
+        near,
+        cached.rows,
+        cached.radiusMetres,
+        memoHit: true,
+      );
       _lastGood = list;
       // A memo hit dispatches nothing itself, so it's otherwise invisible
       // to the drain — without this kick, a combination that hits the memo
@@ -239,6 +246,36 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
 
     _scheduleRecompute(key, near, drillScope);
     return _lastGood;
+  }
+
+  /// [materializeClusters], optionally timed and RSS-sampled for
+  /// [settleProfiler] — a memo hit and a fresh worker reply both land here so
+  /// the "memo hits re-pay the full O(N) materialize cost" finding shows up
+  /// as two [MaterializeSample]s with the same [memoHit] split rather than
+  /// being invisible to one call site.
+  List<MarkerCluster> _materialize(
+    NearPointColumns near,
+    ClusterRows rows,
+    double radiusMetres, {
+    required bool memoHit,
+  }) {
+    if (!settleProfiler.enabled) {
+      return materializeClusters(near, rows, radiusMetres);
+    }
+    final probe = ref.read(memoryProbeProvider);
+    final stopwatch = Stopwatch()..start();
+    final list = probe.deltaSync(
+      'materializeClusters',
+      () => materializeClusters(near, rows, radiusMetres),
+    );
+    stopwatch.stop();
+    settleProfiler.recordMaterialize(
+      pointsIn: near.lats.length,
+      clustersOut: list.length,
+      durationMs: stopwatch.elapsedMicroseconds / 1000,
+      memoHit: memoHit,
+    );
+    return list;
   }
 
   void _scheduleRecompute(
@@ -408,7 +445,12 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
     }
 
     if (matchesIntent) {
-      final list = materializeClusters(requestNear, reply.rows, radiusMetres);
+      final list = _materialize(
+        requestNear,
+        reply.rows,
+        radiusMetres,
+        memoHit: false,
+      );
       _lastGood = list;
       state = list;
     }

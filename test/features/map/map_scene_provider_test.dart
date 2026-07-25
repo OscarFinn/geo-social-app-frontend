@@ -12,6 +12,7 @@ import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/core/engines/map_render/preview_budget.dart';
+import 'package:geo_social/core/observability/settle_profile.dart';
 import 'package:geo_social/features/map/camera_viewport_provider.dart';
 import 'package:geo_social/features/map/cluster_preview_images_provider.dart';
 import 'package:geo_social/features/map/clusters_provider.dart';
@@ -463,6 +464,39 @@ void main() {
       expect(scene.previewImages, {
         0: Uint8List.fromList([9]),
       });
+    });
+  });
+
+  group('mapSceneProvider — settle profiling', () {
+    test(
+      'records a scene-rebuild sample with cluster counts before and after cull',
+      () {
+        final original = settleProfiler;
+        settleProfiler = SettleProfiler(enabled: true);
+        addTearDown(() => settleProfiler = original);
+
+        final (:container, :clusters, map: _) = _setup();
+        clusters.set([_cluster('p1'), _cluster('p2')]);
+
+        container.read(mapSceneProvider);
+
+        final sample = settleProfiler.records.single.sceneRebuildSamples.single;
+        expect(sample.clustersBeforeCull, 2);
+        expect(sample.clustersAfterCull, 2);
+      },
+    );
+
+    test('records nothing when disabled', () {
+      final original = settleProfiler;
+      settleProfiler = SettleProfiler(enabled: false);
+      addTearDown(() => settleProfiler = original);
+
+      final (:container, :clusters, map: _) = _setup();
+      clusters.set([_cluster('p1')]);
+
+      container.read(mapSceneProvider);
+
+      expect(settleProfiler.records, isEmpty);
     });
   });
 
