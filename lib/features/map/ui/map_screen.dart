@@ -54,6 +54,7 @@ import '../top_cluster.dart';
 import './camera_control_glyphs.dart';
 import './cluster_panel.dart';
 import './filter_sheet.dart';
+import './marker_frame_images.dart';
 import './patina_vector_binding.dart';
 import '../../profile/ui/drafts_screen.dart';
 import '../../profile/ui/edit_profile_screen.dart';
@@ -242,6 +243,9 @@ class _MapScreenState extends ConsumerState<MapScreen>
   bool _styleLoaded = false;
   MapSceneRenderer? _renderer;
   PatinaVectorBinding? _patinaVectorBinding;
+  // Composed once and reused across every style (re)load — none of its
+  // inputs change at runtime, only the registration calls need repeating.
+  Future<MarkerFrameImageSet>? _markerFrameImagesFuture;
 
   // ── Predict-and-pad culling ────────────────────────────────────────────────
   // Ring buffer of recent camera samples, trimmed to kVelocityWindowMs on
@@ -777,6 +781,16 @@ class _MapScreenState extends ConsumerState<MapScreen>
     if (c == null) return;
 
     try {
+      // Registration only — no layer references these yet, so this is a
+      // no-op on what's actually drawn.
+      final markerFrameImages = await (_markerFrameImagesFuture ??=
+          composeMarkerFrameImages(
+            scale: MediaQuery.of(context).devicePixelRatio,
+          ));
+      for (final image in markerFrameImageList(markerFrameImages)) {
+        await c.addImage(image.name, image.bytes, image.sdf);
+      }
+
       const empty = <String, dynamic>{
         'type': 'FeatureCollection',
         'features': <Map<String, dynamic>>[],

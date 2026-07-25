@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
@@ -197,16 +198,35 @@ Future<ProviderContainer> _pumpReadyMapScreen(
   // Style-loaded is a separate native event from platform-view creation —
   // fire it explicitly, as the real plugin would once the style JSON
   // finishes loading.
-  platform.onMapStyleLoadedPlatform.call(null);
-  await tester.pumpAndSettle();
+  await _triggerStyleLoaded(tester, platform);
 
   return container;
+}
+
+/// Fires the fake platform's style-loaded event and waits for
+/// `_onStyleLoaded` to finish — it now does real `dart:ui` image composition
+/// (marker frame registration) before touching the controller at all, which
+/// is genuine engine-callback async work the pumped test clock doesn't
+/// drive, so awaiting it needs the real event loop `tester.runAsync`
+/// provides rather than `pumpAndSettle`'s frame-scheduling loop.
+Future<void> _triggerStyleLoaded(
+  WidgetTester tester,
+  FakeMapLibrePlatform platform,
+) async {
+  await tester.runAsync(() async {
+    platform.onMapStyleLoadedPlatform.call(null);
+    for (var i = 0; i < 100 && platform.callsFor('addImage').length < 4; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+  });
+  await tester.pumpAndSettle();
 }
 
 void main() {
   setUpAll(() async {
     await dotenv.load(fileName: '.env');
   });
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
   group('shard publish wiring', () {
     testWidgets('a published shard frame adds its one source and four filtered '
@@ -386,8 +406,7 @@ void main() {
       await tester.pumpAndSettle();
       platform.reset();
 
-      platform.onMapStyleLoadedPlatform.call(null);
-      await tester.pumpAndSettle();
+      await _triggerStyleLoaded(tester, platform);
 
       // A style reload re-adds map_screen's entire style (every source/
       // layer, not only the patina shard) plus the plugin's own annotation

@@ -233,7 +233,7 @@ class FakeMapLibrePlatform extends MapLibrePlatform {
     Uint8List bytes, [
     bool sdf = false,
   ]) async {
-    calls.add(PlatformCall('addImage', [name]));
+    calls.add(PlatformCall('addImage', [name, sdf]));
   }
 
   @override
