@@ -8,6 +8,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 import 'package:geo_social/core/codec/wire_types.dart';
+import 'package:geo_social/core/engines/map_render/map_sources.dart';
 import 'package:geo_social/core/location/location_provider.dart';
 import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/network/health.dart';
@@ -15,7 +16,6 @@ import 'package:geo_social/features/map/map_api.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
 import 'package:geo_social/features/map/patina_vector_overlay_provider.dart';
 import 'package:geo_social/features/map/ui/map_screen.dart';
-import 'package:geo_social/features/map/ui/marker_frame_images.dart';
 
 import '../../../support/fake_maplibre_platform.dart';
 import '../../../support/fake_patina_vector_notifier.dart';
@@ -173,26 +173,82 @@ void main() {
     },
   );
 
-  testWidgets('no symbol layer references the registered images yet', (
-    tester,
-  ) async {
-    final platform = FakeMapLibrePlatform();
-    await _pumpReadyMapScreen(tester, platform: platform);
+  testWidgets(
+    'no symbol layer references the two photo-form images yet — '
+    'photo markers stay composed bitmaps until a later lot',
+    (tester) async {
+      final platform = FakeMapLibrePlatform();
+      await _pumpReadyMapScreen(tester, platform: platform);
 
-    final iconImages = platform
-        .callsFor('addSymbolLayer')
-        .map((c) => (c.positionalArgs[2] as Map)['icon-image'])
-        .where((iconImage) => iconImage != null)
-        .toSet();
+      final iconImages = platform
+          .callsFor('addSymbolLayer')
+          .map((c) => (c.positionalArgs[2] as Map)['icon-image'])
+          .where((iconImage) => iconImage != null)
+          .toSet();
 
-    for (final name in [
-      kMarkerFramePhotoImage,
-      kMarkerFrameTextImage,
-      kMarkerFramePhotoSkeletonImage,
-      kMarkerFrameTextSkeletonImage,
-    ]) {
-      expect(iconImages, isNot(contains(name)));
-    }
+      for (final name in [kMarkerFramePhotoImage, kMarkerFramePhotoSkeletonImage]) {
+        expect(iconImages, isNot(contains(name)));
+      }
+    },
+  );
+
+  group('text marker layer', () {
+    testWidgets(
+      'one symbol layer carries both the icon and the text field, matching '
+      "kPreviewLayer's own overlap/rotation/pitch/zOrder conventions",
+      (tester) async {
+        final platform = FakeMapLibrePlatform();
+        await _pumpReadyMapScreen(tester, platform: platform);
+
+        final call = platform
+            .callsFor('addSymbolLayer')
+            .singleWhere((c) => c.positionalArgs[1] == kTextMarkerLayer);
+        final props = call.positionalArgs[2] as Map;
+
+        expect(props['icon-image'], ['get', 'iconImage']);
+        expect(props['text-field'], ['get', 'text']);
+        expect(props['icon-allow-overlap'], isTrue);
+        expect(props['text-allow-overlap'], isTrue);
+        expect(props['icon-rotation-alignment'], 'viewport');
+        expect(props['icon-pitch-alignment'], 'viewport');
+        expect(props['symbol-z-order'], 'viewport-y');
+      },
+    );
+
+    testWidgets('the frame recolours from a plain SDF image, so icon-color '
+        'is set rather than left at the SDF default black', (tester) async {
+      final platform = FakeMapLibrePlatform();
+      await _pumpReadyMapScreen(tester, platform: platform);
+
+      final call = platform
+          .callsFor('addSymbolLayer')
+          .singleWhere((c) => c.positionalArgs[1] == kTextMarkerLayer);
+      final props = call.positionalArgs[2] as Map;
+
+      expect(props['icon-color'], isNotNull);
+      expect(props['icon-color'], isNot('#000000'));
+    });
+
+    testWidgets(
+      'the text source is registered before the layer referencing it',
+      (tester) async {
+        final platform = FakeMapLibrePlatform();
+        await _pumpReadyMapScreen(tester, platform: platform);
+
+        final sourceIndex = platform.calls.indexWhere(
+          (c) =>
+              c.method == 'addGeoJsonSource' &&
+              c.positionalArgs[0] == kTextMarkerSource,
+        );
+        final layerIndex = platform.calls.indexWhere(
+          (c) =>
+              c.method == 'addSymbolLayer' &&
+              c.positionalArgs[1] == kTextMarkerLayer,
+        );
+        expect(sourceIndex, greaterThanOrEqualTo(0));
+        expect(layerIndex, greaterThan(sourceIndex));
+      },
+    );
   });
 
   testWidgets('a style reload re-registers all four images', (tester) async {

@@ -1,37 +1,37 @@
-/// Generates and names the static images a native cluster marker's frame is
-/// built from: two recolourable SDF frames (photo, text) and their
-/// loading-state skeleton counterparts. Nothing here touches a MapLibre
-/// controller — registering the result via `addImage` is the caller's job —
-/// and nothing here is wired to a symbol layer; producing bytes a later lot
-/// can reference by name is the whole of it.
+/// Generates the static images a native cluster marker's frame is built
+/// from: two recolourable SDF frames (photo, text) and their loading-state
+/// skeleton counterparts. Nothing here touches a MapLibre controller —
+/// registering the result via `addImage` is the caller's job. The
+/// registration names themselves live in `core/engines/map_render/map_sources.dart`
+/// (re-exported below) since feature builders in that engine package need to
+/// reference them too.
 library;
 
 import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:geo_social/core/engines/map_render/map_sources.dart'
+    show
+        kMarkerFramePhotoImage,
+        kMarkerFrameTextImage,
+        kMarkerFramePhotoSkeletonImage,
+        kMarkerFrameTextSkeletonImage;
+export 'package:geo_social/core/engines/map_render/map_sources.dart'
+    show
+        kMarkerFramePhotoImage,
+        kMarkerFrameTextImage,
+        kMarkerFramePhotoSkeletonImage,
+        kMarkerFrameTextSkeletonImage;
+
 import '../cluster_preview_images_provider.dart'
     show kDefaultPhotoPreviewSize, kDefaultTextPreviewSize;
 import 'rounded_rect_sdf.dart';
 
-// ── Registration names ──────────────────────────────────────────────────────
-
-/// `addImage` name for the recolourable photo-form frame.
-const kMarkerFramePhotoImage = 'marker-frame-photo';
-
-/// `addImage` name for the recolourable text-form frame.
-const kMarkerFrameTextImage = 'marker-frame-text';
-
-/// `addImage` name for the photo form's loading-state frame.
-const kMarkerFramePhotoSkeletonImage = 'marker-frame-photo-skeleton';
-
-/// `addImage` name for the text form's loading-state frame.
-const kMarkerFrameTextSkeletonImage = 'marker-frame-text-skeleton';
-
 // ── Tunables ─────────────────────────────────────────────────────────────
 
 /// Corner radius shared by every marker frame form and its skeleton. Tunable.
-const kMarkerFrameCornerRadiusPx = 16.0;
+const kMarkerFrameCornerRadiusPx = 8.0;
 
 /// Photo skeleton panel gradient — top and bottom stops. Tunable.
 const kSkeletonGradientTopColor = ui.Color(0xFFE6E6E6);

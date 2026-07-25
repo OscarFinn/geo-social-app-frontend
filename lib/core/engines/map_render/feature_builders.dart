@@ -1,6 +1,7 @@
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/models/far_cell.dart';
 import 'package:geo_social/core/utils/geo_utils.dart';
+import 'package:geo_social/core/engines/map_render/map_sources.dart';
 import 'package:geo_social/core/engines/map_render/radius_expression.dart';
 
 /// hl values for the clusters/pins layer `circleColor` match expression.
@@ -122,6 +123,31 @@ Map<String, dynamic> previewFeature(MarkerCluster c, int slot) => {
     'coordinates': [c.centroid.lng, c.centroid.lat],
   },
   'properties': {'iconImage': previewSlotName(slot)},
+};
+
+/// The native text-marker feature for a text-only cluster holding a preview
+/// slot this frame — drawn at its centroid, matching [previewFeature].
+/// [resolved] selects the blank frame (with [text] rendered over it via the
+/// layer's own `textField`) versus the loading skeleton frame, whose baked-in
+/// placeholder bars must never have real [text] drawn across them, so the
+/// feature carries an empty string while loading rather than the real body.
+Map<String, dynamic> textMarkerFeature(
+  MarkerCluster c, {
+  required bool resolved,
+  required String text,
+}) => {
+  'type': 'Feature',
+  'id': c.seed.id,
+  'geometry': {
+    'type': 'Point',
+    'coordinates': [c.centroid.lng, c.centroid.lat],
+  },
+  'properties': {
+    'iconImage': resolved
+        ? kMarkerFrameTextImage
+        : kMarkerFrameTextSkeletonImage,
+    'text': resolved ? text : '',
+  },
 };
 
 /// The ground-tie dot at [c]'s seed's real GPS coordinate — shown for every

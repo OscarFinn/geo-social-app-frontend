@@ -5,7 +5,9 @@ import 'package:geo_social/core/engines/clustering/projection.dart';
 import 'package:geo_social/core/engines/map_render/map_scene.dart';
 import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
 import 'package:geo_social/core/models/far_cell.dart';
+import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
+import 'package:geo_social/core/utils/text_layout_utils.dart';
 import './camera_viewport_provider.dart';
 import './cluster_preview_images_provider.dart';
 import './clusters_provider.dart';
@@ -18,6 +20,23 @@ import './preview_selection_provider.dart';
 
 export 'package:geo_social/core/engines/map_render/map_scene.dart'
     show MapScene;
+
+/// Font size (logical px) both [breakMarkerText]'s measurement below and the
+/// text-marker symbol layer's own `text-size` (`ui/map_screen.dart`) must
+/// share — breaking at one size and rendering at another moves every wrap
+/// point computed against it. Tunable.
+const double kMarkerTextFontSizePx = 12.0;
+
+/// Line-height multiple both [breakMarkerText]'s measurement and the
+/// text-marker symbol layer's own `text-line-height` must share, for the
+/// same reason as [kMarkerTextFontSizePx]. Tunable.
+const double kMarkerTextLineHeightMultiple = 1.2;
+
+/// Line budget both [breakMarkerText] and the text-marker symbol layer's
+/// `text-max-width`-driven wrap must agree on — MapLibre draws every line it
+/// wraps to, so a mismatch here either truncates real content or leaves a
+/// wrapped remainder [breakMarkerText] never accounted for. Tunable.
+const int kMarkerTextMaxLines = 2;
 
 /// Far cells whose centroid falls outside the readable disc. Inside it the
 /// clusters already carry the story point-by-point, so the far aggregate
@@ -61,12 +80,24 @@ final mapSceneProvider = Provider<MapScene>((ref) {
           originLng: origin.lng,
           radiusMetres: kNearRadius,
         );
+  final selection = ref.watch(previewSelectionProvider);
+  final textMarkerSeeds = {
+    for (final c in selection.selected)
+      if (c.seed.postType == PostType.textOnly) c.seed.id,
+  };
   final previews = ref.watch(clusterSnippetsProvider).value ?? const {};
-  final snippets = {
-    for (final e in previews.entries)
-      e.key: e.value.body.length > 50
-          ? '${e.value.body.substring(0, 50)}…'
-          : e.value.body,
+  // Only ever computed for a selected text-only seed — a resolved photo
+  // post's body is never needed, and breaking it would be wasted work.
+  final seedSnippets = {
+    for (final id in textMarkerSeeds)
+      if (previews[id] != null)
+        id: breakMarkerText(
+          body: previews[id]!.body,
+          width: kDefaultTextPreviewSize.width,
+          fontSize: kMarkerTextFontSizePx,
+          lineHeightMultiple: kMarkerTextLineHeightMultiple,
+          maxLines: kMarkerTextMaxLines,
+        ),
   };
   final sortCullStopwatch = settleProfiler.enabled ? (Stopwatch()..start()) : null;
   // This renderer paints the first feature on top and ignores circleSortKey,
@@ -94,7 +125,7 @@ final mapSceneProvider = Provider<MapScene>((ref) {
       clustersAfterCull: clusters.length,
     );
   }
-  final selectionSlots = ref.watch(previewSelectionProvider).slots;
+  final selectionSlots = selection.slots;
   final slotImages = ref.watch(clusterPreviewImagesProvider);
   // Provenance gate: a slot whose registered bitmap was composed for a
   // different seed (a reassignment whose recomposition hasn't landed yet)
@@ -113,7 +144,8 @@ final mapSceneProvider = Provider<MapScene>((ref) {
     centerLat: origin?.lat ?? 0.0,
     highlightIds: director.highlightIds,
     primaryId: director.primaryId,
-    seedSnippets: snippets,
+    seedSnippets: seedSnippets,
+    textMarkerSeeds: textMarkerSeeds,
     previewSlots: previewSlots,
     previewImages: previewImages,
   );

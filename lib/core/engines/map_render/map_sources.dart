@@ -20,3 +20,13 @@ const kStemSource = 'stem-source';
 const kStemLayer = 'stem-layer';
 const kPreviewSource = 'preview-source';
 const kPreviewLayer = 'preview-layer';
+const kTextMarkerSource = 'text-marker-source';
+const kTextMarkerLayer = 'text-marker-layer';
+
+// Registered `addImage` names for the marker-frame images (`ui/marker_frame_images.dart`
+// composes the bytes; feature builders/layers here just need the names to
+// reference).
+const kMarkerFramePhotoImage = 'marker-frame-photo';
+const kMarkerFrameTextImage = 'marker-frame-text';
+const kMarkerFramePhotoSkeletonImage = 'marker-frame-photo-skeleton';
+const kMarkerFrameTextSkeletonImage = 'marker-frame-text-skeleton';

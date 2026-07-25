@@ -8,13 +8,16 @@ import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
 import 'package:geo_social/core/models/far_cell.dart';
 import 'package:geo_social/core/models/near_point.dart';
 import 'package:geo_social/core/models/near_point_columns.dart';
+import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/core/engines/map_render/preview_budget.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
+import 'package:geo_social/core/utils/text_layout_utils.dart';
 import 'package:geo_social/features/map/camera_viewport_provider.dart';
 import 'package:geo_social/features/map/cluster_preview_images_provider.dart';
+import 'package:geo_social/features/map/cluster_snippets_provider.dart';
 import 'package:geo_social/features/map/clusters_provider.dart';
 import 'package:geo_social/features/map/drill_ghosts_provider.dart';
 import 'package:geo_social/features/map/map_scene_provider.dart';
@@ -22,6 +25,8 @@ import 'package:geo_social/features/map/preview_selection_provider.dart';
 import 'package:geo_social/features/posts/create_post_provider.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
 import 'package:geolocator/geolocator.dart';
+
+import '../../support/fixtures.dart';
 
 // ── Fakes ─────────────────────────────────────────────────────────────────────
 
@@ -36,6 +41,13 @@ class _FakePreviewImages extends ClusterPreviewImagesNotifier {
   final Map<int, SlotImage> _images;
   @override
   Map<int, SlotImage> build() => _images;
+}
+
+class _FakeClusterSnippets extends ClusterSnippetsNotifier {
+  _FakeClusterSnippets(this._posts);
+  final Map<String, Post> _posts;
+  @override
+  Future<Map<String, Post>> build() async => _posts;
 }
 
 class _FakeMapNotifier extends MapNotifier {
@@ -64,7 +76,7 @@ class _FixedCameraViewport extends CameraViewportNotifier {
 
 // ── Data helpers ──────────────────────────────────────────────────────────────
 
-NearPoint _point(String id) => NearPoint(
+NearPoint _point(String id, {PostType postType = PostType.textOnly}) => NearPoint(
   id: id,
   lat: 51.5,
   lng: -0.1,
@@ -73,14 +85,15 @@ NearPoint _point(String id) => NearPoint(
   visibility: Visibility.public,
   isFriend: false,
   isOwn: false,
-  postType: PostType.textOnly,
+  postType: postType,
 );
 
 MarkerCluster _cluster(
   String id, {
   ({double lat, double lng}) centroid = const (lat: 51.5, lng: -0.1),
+  PostType postType = PostType.textOnly,
 }) => MarkerCluster(
-  seed: _point(id),
+  seed: _point(id, postType: postType),
   count: 1,
   radiusMetres: 100,
   spread: 0,
@@ -465,6 +478,119 @@ void main() {
         0: Uint8List.fromList([9]),
       });
     });
+  });
+
+  group('mapSceneProvider — text markers', () {
+    ({
+      ProviderContainer container,
+      _FakeClusters clusters,
+      _FakePreviewSelection selection,
+    })
+    setupWithPosts(Map<String, Post> posts) {
+      final fakeClusters = _FakeClusters();
+      final fakeMap = _FakeMapNotifier();
+      final fakeSelection = _FakePreviewSelection();
+      final container = ProviderContainer(
+        overrides: [
+          clustersProvider.overrideWith(() => fakeClusters),
+          mapDataProvider.overrideWith(() => fakeMap),
+          previewSelectionProvider.overrideWith(() => fakeSelection),
+          clusterSnippetsProvider.overrideWith(
+            () => _FakeClusterSnippets(posts),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
+      container.listen(mapDataProvider, (_, _) {}, fireImmediately: true);
+      container.listen(
+        previewSelectionProvider,
+        (_, _) {},
+        fireImmediately: true,
+      );
+      return (container: container, clusters: fakeClusters, selection: fakeSelection);
+    }
+
+    test(
+      'a selected text-only cluster with no resolved post yet is in '
+      'textMarkerSeeds but not yet in seedSnippets',
+      () async {
+        final (:container, :clusters, :selection) = setupWithPosts(const {});
+        await container.read(clusterSnippetsProvider.future);
+        final a = _cluster('a', postType: PostType.textOnly);
+        clusters.set([a]);
+        selection.set((selected: [a], slots: const {'a': 0}));
+
+        final scene = container.read(mapSceneProvider);
+        expect(scene.textMarkerSeeds, {'a'});
+        expect(scene.seedSnippets, isEmpty);
+      },
+    );
+
+    test(
+      'a selected text-only cluster with a resolved post carries '
+      "breakMarkerText's own output in seedSnippets, sized to the text frame",
+      () async {
+        final posts = {
+          'a': buildPost(id: 'a', postType: PostType.textOnly, body: 'hello world'),
+        };
+        final (:container, :clusters, :selection) = setupWithPosts(posts);
+        await container.read(clusterSnippetsProvider.future);
+        final a = _cluster('a', postType: PostType.textOnly);
+        clusters.set([a]);
+        selection.set((selected: [a], slots: const {'a': 0}));
+
+        final scene = container.read(mapSceneProvider);
+        expect(scene.textMarkerSeeds, {'a'});
+        expect(
+          scene.seedSnippets['a'],
+          breakMarkerText(
+            body: 'hello world',
+            width: kDefaultTextPreviewSize.width,
+            fontSize: kMarkerTextFontSizePx,
+            lineHeightMultiple: kMarkerTextLineHeightMultiple,
+            maxLines: kMarkerTextMaxLines,
+          ),
+        );
+      },
+    );
+
+    test('a selected photo-form cluster never lands in textMarkerSeeds or '
+        'seedSnippets', () async {
+      final posts = {
+        'a': buildPost(id: 'a', postType: PostType.camera, body: 'hello world'),
+      };
+      final (:container, :clusters, :selection) = setupWithPosts(posts);
+      await container.read(clusterSnippetsProvider.future);
+      final a = _cluster('a', postType: PostType.camera);
+      clusters.set([a]);
+      selection.set((selected: [a], slots: const {'a': 0}));
+
+      final scene = container.read(mapSceneProvider);
+      expect(scene.textMarkerSeeds, isEmpty);
+      expect(scene.seedSnippets, isEmpty);
+    });
+
+    test(
+      'a long body wraps across multiple lines rather than being cut at a '
+      'fixed 50 characters',
+      () async {
+        final longBody = List.filled(40, 'word').join(' ');
+        final posts = {
+          'a': buildPost(id: 'a', postType: PostType.textOnly, body: longBody),
+        };
+        final (:container, :clusters, :selection) = setupWithPosts(posts);
+        await container.read(clusterSnippetsProvider.future);
+        final a = _cluster('a', postType: PostType.textOnly);
+        clusters.set([a]);
+        selection.set((selected: [a], slots: const {'a': 0}));
+
+        final scene = container.read(mapSceneProvider);
+        final snippet = scene.seedSnippets['a']!;
+        expect(snippet, contains('\n'));
+        expect(snippet.split('\n').length, lessThanOrEqualTo(kMarkerTextMaxLines));
+      },
+    );
   });
 
   group('mapSceneProvider — settle profiling', () {

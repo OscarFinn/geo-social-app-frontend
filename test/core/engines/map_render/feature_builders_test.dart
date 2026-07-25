@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/map_render/feature_builders.dart';
+import 'package:geo_social/core/engines/map_render/map_sources.dart';
 import 'package:geo_social/core/models/near_point.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
@@ -164,6 +165,40 @@ void main() {
         'coordinates': [-0.2, 52.0],
       });
       expect(f['properties'], {'iconImage': 'preview-3'});
+    });
+  });
+
+  group('textMarkerFeature', () {
+    test('sits at the centroid, matching previewFeature', () {
+      final c = _cluster('a', centroid: const (lat: 52.0, lng: -0.2));
+      final f = textMarkerFeature(c, resolved: true, text: 'hello');
+
+      expect(f['id'], 'a');
+      expect(f['geometry'], {
+        'type': 'Point',
+        'coordinates': [-0.2, 52.0],
+      });
+    });
+
+    test('resolved carries the real text and the resolved frame image', () {
+      final c = _cluster('a');
+      final f = textMarkerFeature(c, resolved: true, text: 'hello world');
+
+      expect(f['properties'], {
+        'iconImage': kMarkerFrameTextImage,
+        'text': 'hello world',
+      });
+    });
+
+    test('loading carries an empty string and the skeleton frame image, '
+        'ignoring any text passed in', () {
+      final c = _cluster('a');
+      final f = textMarkerFeature(c, resolved: false, text: 'hello world');
+
+      expect(f['properties'], {
+        'iconImage': kMarkerFrameTextSkeletonImage,
+        'text': '',
+      });
     });
   });
 

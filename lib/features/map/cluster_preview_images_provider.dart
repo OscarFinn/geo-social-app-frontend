@@ -38,36 +38,31 @@ typedef _SlotInputs = (
   ClusterPreviewVariant variant,
   Uint8List? imageBytes,
   Uint8List? avatarBytes,
-  String? textSnippet,
-  ui.Size size,
 );
 
-/// Composes the preview bitmap for every slot [previewSelectionProvider]
-/// currently occupies, from [clusterSnippetsProvider] (post metadata —
-/// which form, and the body text a text-form preview shows) and
-/// [clusterThumbnailProvider] (fetched image/avatar bytes). A slot recomposes
-/// only when its inputs actually changed since the last time this ran —
-/// tracked per slot index, not per seed, since a slot's identity is a pooled
-/// `addImage` name a departed seed's successor reuses.
+/// Composes the preview bitmap for every photo-form slot
+/// [previewSelectionProvider] currently occupies, from
+/// [clusterSnippetsProvider] (post metadata — the fetched avatar/image keys)
+/// and [clusterThumbnailProvider] (their bytes). A slot recomposes only when
+/// its inputs actually changed since the last time this ran — tracked per
+/// slot index, not per seed, since a slot's identity is a pooled `addImage`
+/// name a departed seed's successor reuses.
+///
+/// A text-only seed is skipped entirely: it renders as a native MapLibre
+/// symbol (a registered frame image plus the layer's own `textField`)
+/// instead of a composed bitmap, so its slot never recomposes or registers
+/// here even though [previewSelectionProvider] still allocates it one.
 ///
 /// A camera/album seed renders [ClusterPreviewVariant.loading] at
 /// [photoSize] until its image bytes arrive, then swaps to
-/// [ClusterPreviewVariant.photo]; a text-only seed renders
-/// [ClusterPreviewVariant.text] at [textSize] as soon as its post is known
-/// (no fetch needed — the body is already in hand), falling back to
-/// [ClusterPreviewVariant.loading] at that same size only for the brief gap
-/// before [clusterSnippetsProvider] resolves it. The full post body is
-/// passed through untruncated — [composeClusterPreviewImage]'s own
-/// line-based ellipsis clips it to what actually fits the frame.
+/// [ClusterPreviewVariant.photo].
 class ClusterPreviewImagesNotifier extends Notifier<Map<int, SlotImage>> {
   ClusterPreviewImagesNotifier({
     this.photoSize = kDefaultPhotoPreviewSize,
-    this.textSize = kDefaultTextPreviewSize,
     double? bitmapScale,
   }) : _bitmapScaleOverride = bitmapScale;
 
   final ui.Size photoSize;
-  final ui.Size textSize;
 
   /// Pins the composition pixel scale; null resolves to the device pixel
   /// ratio at compose time (see [composeClusterPreviewImage]'s `scale` for
@@ -93,34 +88,26 @@ class ClusterPreviewImagesNotifier extends Notifier<Map<int, SlotImage>> {
       final seedId = cluster.seed.id;
       final slot = selection.slots[seedId];
       if (slot == null) continue;
+      if (cluster.seed.postType == PostType.textOnly) continue;
 
       final post = posts[seedId];
-      final isTextForm = cluster.seed.postType == PostType.textOnly;
-      final size = isTextForm ? textSize : photoSize;
-
       final ClusterPreviewVariant variant;
       Uint8List? imageBytes;
       Uint8List? avatarBytes;
-      String? textSnippet;
       if (post == null) {
         variant = ClusterPreviewVariant.loading;
       } else {
         avatarBytes = post.avatar != null ? thumbnails[post.avatar!.key] : null;
-        if (isTextForm) {
-          variant = ClusterPreviewVariant.text;
-          textSnippet = post.body;
+        final bytes = post.image != null ? thumbnails[post.image!.key] : null;
+        if (bytes != null) {
+          variant = ClusterPreviewVariant.photo;
+          imageBytes = bytes;
         } else {
-          final bytes = post.image != null ? thumbnails[post.image!.key] : null;
-          if (bytes != null) {
-            variant = ClusterPreviewVariant.photo;
-            imageBytes = bytes;
-          } else {
-            variant = ClusterPreviewVariant.loading;
-          }
+          variant = ClusterPreviewVariant.loading;
         }
       }
 
-      final inputs = (seedId, variant, imageBytes, avatarBytes, textSnippet, size);
+      final inputs = (seedId, variant, imageBytes, avatarBytes);
       if (_lastInputs[slot] == inputs) continue;
       _lastInputs[slot] = inputs;
       _pending[slot] = _compose(slot, inputs);
@@ -134,11 +121,10 @@ class ClusterPreviewImagesNotifier extends Notifier<Map<int, SlotImage>> {
     try {
       final bytes = await composeClusterPreviewImage(
         variant: inputs.$2,
-        size: inputs.$6,
+        size: photoSize,
         scale: _bitmapScale,
         imageBytes: inputs.$3,
         avatarBytes: inputs.$4,
-        textSnippet: inputs.$5,
       );
       if (stopwatch != null) {
         settleProfiler.recordComposition(stopwatch.elapsedMicroseconds / 1000);

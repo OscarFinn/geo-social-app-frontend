@@ -71,7 +71,16 @@ void main() {
       'deep inside the shape is near-opaque and deep outside near-transparent',
       () async {
         const size = ui.Size(80, 80);
-        final bytes = await composeMarkerFrameSdfImage(size: size);
+        // Radius and spread are pinned, and chosen so both sample points sit
+        // well clear of the ramp: the corner is ~9.9px outside the shape
+        // against a 4px spread. Left to the defaults, this asserts a hard
+        // threshold on a value those two tunables move — at a radius of 8 the
+        // corner falls inside the ramp and reads mid-scale, not zero.
+        final bytes = await composeMarkerFrameSdfImage(
+          size: size,
+          cornerRadius: 24,
+          spreadPx: 4,
+        );
         final image = await _decodePng(bytes);
         final raw = await _rawRgba(image);
 

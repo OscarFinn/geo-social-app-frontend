@@ -12,6 +12,7 @@ class MapScene {
     this.highlightIds = const {},
     this.primaryId,
     this.seedSnippets = const {},
+    this.textMarkerSeeds = const {},
     this.previewSlots = const {},
     this.previewImages = const {},
     this.pinLat,
@@ -45,8 +46,21 @@ class MapScene {
   /// The single post currently shown in card mode — rendered with hl=2.
   final String? primaryId;
 
-  /// Seed body snippets keyed by seed post id, shown as a label on markers.
+  /// Broken, ellipsised body text ([breakMarkerText]'s output) keyed by seed
+  /// post id — the text-marker layer's `textField` for a resolved text-only
+  /// marker. Only ever carries an entry for a resolved seed in
+  /// [textMarkerSeeds]; a seed present there but absent here is still
+  /// loading (renders the skeleton frame, no text).
   final Map<String, String> seedSnippets;
+
+  /// Seed ids of the text-only clusters holding a preview slot this frame —
+  /// the same [previewSelectionProvider] budget [previewSlots] draws from,
+  /// but carrying no slot index: a native text marker shares one static
+  /// registered frame image rather than a per-marker bitmap pool, so there is
+  /// no pooled slot to reuse or register against. Feature builders
+  /// cross-reference this against [clusters] to place each text marker's
+  /// symbol feature, resolved vs. loading per [seedSnippets].
+  final Set<String> textMarkerSeeds;
 
   /// Seed id → assigned preview image slot, for clusters holding a preview
   /// this frame — a subset of [clusters]' seed ids. Feature builders cross-

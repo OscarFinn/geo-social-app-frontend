@@ -151,7 +151,7 @@ void main() {
       await renderer.apply(MapScene(clusters: [_mc('b')], far: far));
 
       // clustersChanged fans out to every source derived from clusters
-      // (circle/label, hull, dot, preview, stem) — never far.
+      // (circle/label, hull, dot, preview, stem, text marker) — never far.
       expect(
         sink.calls.map((c) => c.$1),
         unorderedEquals([
@@ -160,6 +160,7 @@ void main() {
           kDotSource,
           kPreviewSource,
           kStemSource,
+          kTextMarkerSource,
         ]),
       );
     });
@@ -719,6 +720,131 @@ void main() {
 
         final dotCall = sink.calls.singleWhere((c) => c.$1 == kDotSource);
         expect(dotCall.$2['features'], isEmpty);
+      });
+    });
+
+    group('text marker', () {
+      test(
+        'a cluster outside textMarkerSeeds contributes no text marker feature',
+        () async {
+          final sink = _RecordingGeoJsonSink();
+          final renderer = MapSceneRenderer(sink);
+
+          await renderer.apply(MapScene(clusters: [_mc('a')]));
+
+          final call = sink.calls.singleWhere((c) => c.$1 == kTextMarkerSource);
+          expect(call.$2['features'], isEmpty);
+        },
+      );
+
+      test(
+        'a seed in textMarkerSeeds with no seedSnippets entry renders loading',
+        () async {
+          final sink = _RecordingGeoJsonSink();
+          final renderer = MapSceneRenderer(sink);
+
+          await renderer.apply(
+            MapScene(clusters: [_mc('a')], textMarkerSeeds: const {'a'}),
+          );
+
+          final call = sink.calls.singleWhere((c) => c.$1 == kTextMarkerSource);
+          final features = (call.$2['features'] as List)
+              .cast<Map<String, dynamic>>();
+          expect(features, hasLength(1));
+          expect(
+            features.first,
+            textMarkerFeature(_mc('a'), resolved: false, text: ''),
+          );
+        },
+      );
+
+      test(
+        'a seed in textMarkerSeeds with a seedSnippets entry renders resolved',
+        () async {
+          final sink = _RecordingGeoJsonSink();
+          final renderer = MapSceneRenderer(sink);
+
+          await renderer.apply(
+            MapScene(
+              clusters: [_mc('a')],
+              textMarkerSeeds: const {'a'},
+              seedSnippets: const {'a': 'hello\nworld'},
+            ),
+          );
+
+          final call = sink.calls.singleWhere((c) => c.$1 == kTextMarkerSource);
+          final features = (call.$2['features'] as List)
+              .cast<Map<String, dynamic>>();
+          expect(features, hasLength(1));
+          expect(
+            features.first,
+            textMarkerFeature(_mc('a'), resolved: true, text: 'hello\nworld'),
+          );
+        },
+      );
+
+      test('unchanged clusters/textMarkerSeeds/seedSnippets → no re-send '
+          'on reapply', () async {
+        final sink = _RecordingGeoJsonSink();
+        final renderer = MapSceneRenderer(sink);
+
+        final scene = MapScene(
+          clusters: [_mc('a')],
+          textMarkerSeeds: const {'a'},
+          seedSnippets: const {'a': 'hello'},
+        );
+        await renderer.apply(scene);
+        sink.calls.clear();
+
+        await renderer.apply(scene); // same instance
+        expect(sink.calls, isEmpty);
+      });
+
+      test(
+        'a seed resolving between applies re-sends even though clusters and '
+        'textMarkerSeeds are unchanged',
+        () async {
+          final sink = _RecordingGeoJsonSink();
+          final renderer = MapSceneRenderer(sink);
+
+          await renderer.apply(
+            MapScene(clusters: [_mc('a')], textMarkerSeeds: const {'a'}),
+          );
+          sink.calls.clear();
+
+          await renderer.apply(
+            MapScene(
+              clusters: [_mc('a')],
+              textMarkerSeeds: const {'a'},
+              seedSnippets: const {'a': 'hello'},
+            ),
+          );
+
+          final call = sink.calls.singleWhere(
+            (c) => c.$1 == kTextMarkerSource,
+          );
+          final features = (call.$2['features'] as List)
+              .cast<Map<String, dynamic>>();
+          expect(
+            (features.single as Map)['properties'],
+            {'iconImage': kMarkerFrameTextImage, 'text': 'hello'},
+          );
+        },
+      );
+
+      test('text marker source resets to empty when clusters are cleared', () async {
+        final sink = _RecordingGeoJsonSink();
+        final renderer = MapSceneRenderer(sink);
+
+        await renderer.apply(
+          MapScene(clusters: [_mc('a')], textMarkerSeeds: const {'a'}),
+        );
+        sink.calls.clear();
+
+        await renderer.apply(const MapScene());
+
+        final call = sink.calls.singleWhere((c) => c.$1 == kTextMarkerSource);
+        expect(call.$2['features'], isEmpty);
       });
     });
   });

@@ -51,3 +51,20 @@ bool previewSlotsSame(Map<String, int> a, Map<String, int> b) {
   }
   return true;
 }
+
+/// True if the set of text-marker seed ids is unchanged.
+bool textMarkerSeedsSame(Set<String> a, Set<String> b) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  return a.containsAll(b);
+}
+
+/// True if the seed id → broken body text map is unchanged.
+bool seedSnippetsSame(Map<String, String> a, Map<String, String> b) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (final entry in a.entries) {
+    if (b[entry.key] != entry.value) return false;
+  }
+  return true;
+}

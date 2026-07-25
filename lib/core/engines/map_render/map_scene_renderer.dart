@@ -44,6 +44,8 @@ class MapSceneRenderer {
   double? _appliedPinAnchorLat;
   double? _appliedPinAnchorLng;
   Map<String, int> _appliedPreviewSlots = const {};
+  Set<String> _appliedTextMarkerSeeds = const {};
+  Map<String, String> _appliedSeedSnippets = const {};
 
   // Last bytes actually registered per slot — an addImage call only fires
   // when a slot's bytes differ from this, so a slot whose seed's thumbnail
@@ -179,6 +181,33 @@ class MapSceneRenderer {
       });
 
       _appliedPreviewSlots = scene.previewSlots;
+    }
+
+    // Text-only clusters render no bitmap at all — a shared registered frame
+    // image plus the layer's own `textField`, so unlike the preview source
+    // above there is no per-slot addImage step to gate a republish on.
+    if (clustersChanged ||
+        !textMarkerSeedsSame(scene.textMarkerSeeds, _appliedTextMarkerSeeds) ||
+        !seedSnippetsSame(scene.seedSnippets, _appliedSeedSnippets)) {
+      final textMarkerClusters = [
+        for (final c in scene.clusters)
+          if (scene.textMarkerSeeds.contains(c.seed.id)) c,
+      ];
+      await _publish(
+        kTextMarkerSource,
+        () => textMarkerClusters.isEmpty
+            ? emptyFc()
+            : featureCollection([
+                for (final c in textMarkerClusters)
+                  textMarkerFeature(
+                    c,
+                    resolved: scene.seedSnippets.containsKey(c.seed.id),
+                    text: scene.seedSnippets[c.seed.id] ?? '',
+                  ),
+              ]),
+      );
+      _appliedTextMarkerSeeds = scene.textMarkerSeeds;
+      _appliedSeedSnippets = scene.seedSnippets;
     }
 
     // Ghosts carry no highlight state — they're never in the panel list or

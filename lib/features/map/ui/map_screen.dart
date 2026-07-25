@@ -41,6 +41,7 @@ import '../../posts/ui/post_compose_form.dart';
 import '../../posts/ui/post_detail_panel.dart';
 import '../camera_viewport_provider.dart';
 import '../cluster_bin_provider.dart';
+import '../cluster_preview_images_provider.dart' show kDefaultTextPreviewSize;
 import '../clusters_provider.dart';
 import '../drill_ghosts_provider.dart';
 import '../map_fetch_provider.dart';
@@ -991,6 +992,47 @@ class _MapScreenState extends ConsumerState<MapScreen>
           iconAllowOverlap: true,
           // Under pitch, lower-on-screen (nearer) previews must paint over
           // farther ones; the default draw order ignores screen depth.
+          symbolZOrder: 'viewport-y',
+        ),
+      );
+
+      await c.addGeoJsonSource(kTextMarkerSource, empty);
+      // Text-only clusters render as a native symbol rather than a composed
+      // bitmap: iconImage and textField are both feature properties on this
+      // one layer (loading vs. resolved swaps the frame and supplies the
+      // body), matching kPreviewLayer's own iconAllowOverlap/rotation/pitch/
+      // zOrder conventions. iconAnchor bottom matches kPreviewLayer too, so
+      // textOffsetEms recentres textField vertically inside the frame from
+      // that same anchor — text-offset units are ems of text-size.
+      // iconColor is set because the frame is a plain SDF image (alpha-only,
+      // no colour of its own) and SDF's own default tint is black, not the
+      // white the frame is designed to read as.
+      final textOffsetEms =
+          -(kDefaultTextPreviewSize.height / 2) / kMarkerTextFontSizePx;
+      await c.addSymbolLayer(
+        kTextMarkerSource,
+        kTextMarkerLayer,
+        SymbolLayerProperties(
+          iconImage: [Expressions.get, 'iconImage'],
+          iconSize: 1,
+          iconAnchor: 'bottom',
+          iconColor: '#FFFFFF',
+          iconRotationAlignment: 'viewport',
+          iconPitchAlignment: 'viewport',
+          iconAllowOverlap: true,
+          textField: [Expressions.get, 'text'],
+          textSize: kMarkerTextFontSizePx,
+          textMaxWidth: kDefaultTextPreviewSize.width / kMarkerTextFontSizePx,
+          textLineHeight: kMarkerTextLineHeightMultiple,
+          textAnchor: 'left',
+          textJustify: 'left',
+          textOffset: [
+            (-kDefaultTextPreviewSize.width / 2 + 16) / kMarkerTextFontSizePx,
+            textOffsetEms,
+          ],
+          textRotationAlignment: 'viewport',
+          textPitchAlignment: 'viewport',
+          textAllowOverlap: true,
           symbolZOrder: 'viewport-y',
         ),
       );
