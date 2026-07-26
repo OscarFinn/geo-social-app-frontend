@@ -2,10 +2,13 @@
 /// `test/helpers/fake_platform.dart` (not exported by the package, so not
 /// importable directly) onto this repo's needs: recorded calls carry
 /// `belowLayerId`/`enableInteraction` too (`addFillLayer`/`addLineLayer`
-/// also carry `filter`), and [toLatLng] throws by default so
+/// also carry `filter`), [toLatLng] throws by default so
 /// `PatinaVectorBinding.capturePatinaCornerPairs`'s real-unprojection path
 /// deterministically falls back to `getVisibleRegion`'s own bounds rather
-/// than needing a consistent lat/lng projection model here.
+/// than needing a consistent lat/lng projection model here, and
+/// [toScreenLocationBatch] answers one placeholder point per input rather
+/// than always empty, so a caller zipping its result back against the input
+/// list (`map_screen`'s connector-drift log) doesn't index past the end.
 ///
 /// Registering [MapLibrePlatform.createInstance] to return an instance of
 /// this class before pumping a widget that mounts a real `MapLibreMap` lets
@@ -77,7 +80,12 @@ class FakeMapLibrePlatform extends MapLibrePlatform {
       _viewCreated = true;
       onPlatformViewCreated(0);
     }
-    return const SizedBox.shrink();
+    // Fills its incoming constraints, matching how a real platform view
+    // (AndroidView/UiKitView) sizes itself. map_screen's content Stack has no
+    // other non-positioned child, so a zero-sized placeholder here would
+    // collapse the Stack to (0, 0) and misplace every Positioned overlay it
+    // contains — invisible until a test drives a real gesture against one.
+    return const SizedBox.expand();
   }
 
   @override
@@ -302,8 +310,9 @@ class FakeMapLibrePlatform extends MapLibrePlatform {
   Future<Point> toScreenLocation(LatLng latLng) async => const Point(0, 0);
 
   @override
-  Future<List<Point>> toScreenLocationBatch(Iterable<LatLng> latLngs) async =>
-      [];
+  Future<List<Point>> toScreenLocationBatch(Iterable<LatLng> latLngs) async => [
+    for (final _ in latLngs) const Point(0, 0),
+  ];
 
   /// [toLatLng]'s implementation — throws by default so
   /// `capturePatinaCornerPairs`'s real-unprojection attempt fails and it

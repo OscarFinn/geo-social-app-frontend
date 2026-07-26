@@ -57,6 +57,7 @@ import '../patina_vector_overlay_provider.dart';
 import '../top_cluster.dart';
 import './camera_control_glyphs.dart';
 import './connector_elbow.dart';
+import './connector_publish_sequencer.dart';
 import './cluster_panel.dart';
 import './filter_sheet.dart';
 import './marker_frame_images.dart';
@@ -315,20 +316,56 @@ class _MapScreenState extends ConsumerState<MapScreen>
   // offset by half the panel height.
   EdgeInsets _appliedContentInsets = EdgeInsets.zero;
 
-  // Whether the connector source currently holds anything, so a gesture only
-  // pays for clearing it once.
-  bool _connectorsShown = false;
+  // Routes every connector source write through a sequence number so a
+  // write superseded before it lands (a hide racing a publish, or the
+  // reverse) can't clobber a newer one — see ConnectorPublishSequencer.
+  late final ConnectorPublishSequencer _connectorSequencer;
+
+  // True once the camera has settled from its last move — default true
+  // since nothing has moved it yet, so the style-loaded/selection-ready
+  // publish (see _onStyleLoaded) isn't held hostage to an idle event that
+  // may never come before the user's first gesture.
+  bool _cameraSettled = true;
+
+  // Counts concurrently active camera holds (compass/pitch hold-adjust, and
+  // any future control reporting into the same latch). A hold's own
+  // moveCamera writes each fire a native idle, so raw idle alone can't mean
+  // settled while one is active — see _connectorsSettled.
+  int _activeCameraHolds = 0;
+
+  // Guards the one-time style-loaded + selection-ready publish (see
+  // _onStyleLoaded and the previewSelectionProvider listener in build()) so
+  // it never fires twice — every ordinary publish thereafter goes through
+  // the ongoing idle/selection triggers instead.
+  bool _firstConnectorsPublished = false;
+
+  /// The single settled condition every connector trigger reads: native idle
+  /// alone overcounts while a hold-adjust drag is mid-gesture, since each
+  /// tick's programmatic move fires its own idle.
+  bool get _connectorsSettled => _cameraSettled && _activeCameraHolds == 0;
 
   // ── Map lifecycle ──────────────────────────────────────────────────────────
 
   @override
   void initState() {
     super.initState();
+    _connectorSequencer = ConnectorPublishSequencer(
+      write: _writeConnectorSource,
+    );
     _sheetController.addListener(_onSheetSizeChanged);
     WidgetsBinding.instance.addObserver(this);
     if (settleProfiler.enabled) {
       SchedulerBinding.instance.addTimingsCallback(_recordFrameTimings);
     }
+  }
+
+  /// The sequencer's injected write — a no-op once the controller is gone
+  /// (disposal, or a pending write landing after it), so a coalesced write
+  /// dispatched post-teardown can't reach a dead controller.
+  Future<void> _writeConnectorSource(Map<String, dynamic> source) {
+    final c = _controller;
+    if (c == null) return Future.value();
+    return c.setGeoJsonSource(kConnectorSource, source);
   }
 
   @override
@@ -1174,6 +1211,16 @@ class _MapScreenState extends ConsumerState<MapScreen>
         setState(() => _styleLoaded = true);
         final scene = ref.read(mapSceneProvider);
         _renderer?.apply(scene);
+        // Covers the ordering the previewSelectionProvider listener (in
+        // build()) can't: a selection that resolved before style load
+        // finished never fires a further change for that listener to catch,
+        // so without this the first settle would have no lines until some
+        // later selection change or camera nudge.
+        if (!_firstConnectorsPublished &&
+            _connectorsSettled &&
+            ref.read(previewSelectionProvider).selected.isNotEmpty) {
+          _tryPublishConnectors();
+        }
         // Centre on the user if location arrived before the style finished loading.
         if (!_hasCentredOnUser) {
           final pos = ref.read(locationProvider).value;
@@ -1216,13 +1263,13 @@ class _MapScreenState extends ConsumerState<MapScreen>
   }
 
   /// Rebuilds the connector pieces for every selected marker from the
-  /// settled pose.
+  /// settled pose and hands the result to [_connectorSequencer].
   ///
   /// Positions come from projecting each marker's seed and its centroid, so
   /// they are only valid for the pose that produced them — which is why
   /// [_hideConnectors] clears the source the moment the camera moves rather
   /// than letting stale pieces drift.
-  Future<void> _publishConnectors(CameraPosition pos, Size viewportSize) async {
+  void _publishConnectors(CameraPosition pos, Size viewportSize) {
     final projection = CameraProjection(
       targetLat: pos.target.latitude,
       targetLng: pos.target.longitude,
@@ -1285,13 +1332,12 @@ class _MapScreenState extends ConsumerState<MapScreen>
       );
     }
 
-    _connectorsShown = features.isNotEmpty;
-    await _controller?.setGeoJsonSource(kConnectorSource, {
+    _connectorSequencer.publish({
       'type': 'FeatureCollection',
       'features': _publishConnectorCalibration
           ? _calibrationFeatures(projection, features)
           : features,
-    });
+    }, shown: features.isNotEmpty);
   }
 
   /// Divisor the emitted pointer offset is divided by, so the renderer's own
@@ -1459,13 +1505,36 @@ class _MapScreenState extends ConsumerState<MapScreen>
 
   /// Empties the connector source. Pieces are placed for one pose; carrying
   /// them through a gesture would slide them off both ends.
-  void _hideConnectors() {
-    if (!_connectorsShown) return;
-    _connectorsShown = false;
-    _controller?.setGeoJsonSource(kConnectorSource, const {
-      'type': 'FeatureCollection',
-      'features': <Map<String, dynamic>>[],
-    });
+  void _hideConnectors() => _connectorSequencer.hide();
+
+  /// Republishes against the controller's current pose — the trigger both
+  /// [_onStyleLoaded] and the [previewSelectionProvider] listener share. A
+  /// no-op before the controller has ever reported one (nothing to project
+  /// against yet); marks the first-publish gate satisfied either way so
+  /// [_onStyleLoaded]'s own check never fires the special case twice.
+  void _tryPublishConnectors() {
+    final pos = _controller?.cameraPosition;
+    if (pos == null) return;
+    _firstConnectorsPublished = true;
+    _publishConnectors(pos, MediaQuery.of(context).size);
+  }
+
+  /// Reports a camera hold's start into the latch of concurrently active
+  /// holds. The first hold hides the connectors immediately: each tick's
+  /// moveCamera write fires its own native idle, which would otherwise
+  /// republish mid-gesture hundreds of times over one hold.
+  void _onCameraHoldBegin() {
+    _activeCameraHolds++;
+    if (_activeCameraHolds == 1) _hideConnectors();
+  }
+
+  /// Reports a camera hold's end into the latch. The last hold retries the
+  /// connector publish unconditionally — the sequencer's content guard makes
+  /// a no-op retry free, so a selection change mid-hold needs no separate
+  /// handling; release rebuilds from whatever is current.
+  void _onCameraHoldEnd() {
+    _activeCameraHolds--;
+    if (_activeCameraHolds == 0) _tryPublishConnectors();
   }
 
   Future<void> _onCameraIdle() async {
@@ -1474,9 +1543,13 @@ class _MapScreenState extends ConsumerState<MapScreen>
       debugPrint('connector-callback idle #${++_idleCount} move=$_moveCount');
     }
     settleProfiler.beginSettle();
+    _cameraSettled = true;
     final pos = _controller!.cameraPosition;
     final viewportSize = MediaQuery.of(context).size;
-    if (pos != null) unawaited(_publishConnectors(pos, viewportSize));
+    if (pos != null && _connectorsSettled) {
+      _firstConnectorsPublished = true;
+      _publishConnectors(pos, viewportSize);
+    }
 
     final zoom = pos?.zoom ?? kInitialZoom;
     final latDeg = pos?.target.latitude ?? kClusterBinReferenceLatDeg;
@@ -1545,6 +1618,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
   void _onCameraMove(CameraPosition position) {
     if (_controller == null || !_styleLoaded) return;
     _moveCount++;
+    _cameraSettled = false;
     _hideConnectors();
     // The compass needle and pitch glyph are always on screen, so they track
     // live mid-gesture rather than waiting for camera idle — including during
@@ -2120,6 +2194,17 @@ class _MapScreenState extends ConsumerState<MapScreen>
       _renderer?.apply(scene);
     });
 
+    // The connector is a function of pose and selection alike, but only
+    // camera idle republished it — leaving stale lines once clusters
+    // resolve mid-settle. Skipped while unsettled (camera moving or a
+    // hold-adjust drag active): the settle republish is left idle/release-
+    // driven, and _onCameraMove/_onCameraHoldBegin have already hidden the
+    // source for the duration.
+    ref.listen(previewSelectionProvider, (_, _) {
+      if (!_styleLoaded || !_connectorsSettled) return;
+      _tryPublishConnectors();
+    });
+
     ref.listen(mapDirectorProvider, (prev, director) {
       // Transition: composing → placing (user tapped "Adjust pin"). Restore the
       // placement framing; the pixel overlay resumes on the preserved _pinOffset.
@@ -2412,6 +2497,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
                     config: _compassHoldConfig,
                     getStartValue: () =>
                         _controller?.cameraPosition?.bearing ?? 0.0,
+                    onHoldBegin: _onCameraHoldBegin,
+                    onHoldEnd: _onCameraHoldEnd,
                   ),
                   const SizedBox(height: 12),
                   HoldAdjustControl(
@@ -2424,6 +2511,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
                     showZoneLabel: false,
                     config: _pitchHoldConfig,
                     getStartValue: _pitchHoldStart,
+                    onHoldBegin: _onCameraHoldBegin,
+                    onHoldEnd: _onCameraHoldEnd,
                   ),
                   const SizedBox(height: 12),
                   FloatingActionButton.small(
