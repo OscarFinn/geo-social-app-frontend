@@ -24,6 +24,16 @@ const double kCameraFovRadians = 0.6435011087932844;
 /// Mercator latitude limit — beyond it the projection diverges.
 const double _kMaxMercatorLat = 85.051129;
 
+/// Earth circumference in metres — the same reference `core/utils/geo_utils.dart`
+/// uses for its own ground-plane pixel conversions, kept independent here
+/// rather than imported so this file stays free of `package:flutter/*`.
+const double _kEarthCircumferenceMetres = 40075016.686;
+
+/// Earth radius in metres, consistent with [_kEarthCircumferenceMetres].
+const double _kEarthRadiusMetres = 6378137.0;
+
+const double _kDegToRad = math.pi / 180.0;
+
 class CameraProjection {
   CameraProjection({
     required this.targetLat,
@@ -95,6 +105,107 @@ class CameraProjection {
     final k = _cameraToCentre / depth;
 
     return (sx: _originX + sx * k, sy: _originY + sy * math.cos(_tilt) * k);
+  }
+
+  /// The ground coordinate under [sx]/[sy], or null past the horizon.
+  ///
+  /// The exact inverse of [project] rather than an approximation of it, so a
+  /// position taken through both comes back where it started. That matters for
+  /// anything that has to be drawn at a screen position it computed itself: a
+  /// symbol anchored here and given no offset lands exactly on that position,
+  /// with no large `icon-offset` for the renderer's perspective to distort.
+  ({double lat, double lng})? unproject(double sx, double sy) {
+    final u = sx - _originX;
+    final v = sy - _originY;
+
+    // Recovering the tilted y first is what makes this solvable: the
+    // perspective divide depends on that component alone, so once it is known
+    // the divide is a constant and x follows directly.
+    final denominator = _cameraToCentre * math.cos(_tilt) + v * math.sin(_tilt);
+    if (denominator.abs() < 1e-9) return null;
+    final ty = v * _cameraToCentre / denominator;
+
+    final depth = _cameraToCentre - ty * math.sin(_tilt);
+    if (depth <= _cameraToCentre * 0.01) return null;
+    final tx = u * depth / _cameraToCentre;
+
+    final dx = tx * math.cos(_bearing) - ty * math.sin(_bearing);
+    final dy = tx * math.sin(_bearing) + ty * math.cos(_bearing);
+
+    final worldX = _centre.x + dx;
+    final worldY = _centre.y + dy;
+
+    final mercatorY = (180.0 - 360.0 * worldY / _worldSize) * math.pi / 180.0;
+    return (
+      lat: (math.atan(math.exp(mercatorY)) - math.pi / 4) * 360.0 / math.pi,
+      lng: worldX / _worldSize * 360.0 - 180.0,
+    );
+  }
+
+  /// The screen position of [lat]/[lng] once MapLibre's ground-applied
+  /// `icon-translate-anchor: viewport` has been folded in (measured, connector
+  /// probes 2026-07-26): the renderer treats a viewport translate as a ground
+  /// displacement applied before projection, not a screen-space shift applied
+  /// after it — which is why a translated icon foreshortens under tilt
+  /// instead of reading at the commanded pixel count.
+  ///
+  /// [dxViewportPx]/[dyViewportPx] is the translate exactly as commanded (y
+  /// down, matching `icon-translate`). It is turned from a viewport-relative
+  /// direction into the world's fixed east/north axes by the camera's
+  /// bearing, then converted to ground metres at the *camera target's* own
+  /// Mercator scale — a fixed vector wherever on screen the anchor being
+  /// translated sits — before being added to [lat]/[lng] and reprojected
+  /// through [project].
+  ///
+  /// The metres-per-pixel factor is `cos(targetLat)`-scaled; using the
+  /// anchor's own latitude instead, or dropping the factor altogether, misses
+  /// by the same proportion the renderer's own ground-plane conversion would.
+  ScreenPoint? groundTranslatedProject(
+    double lat,
+    double lng, {
+    required double dxViewportPx,
+    required double dyViewportPx,
+  }) {
+    final cosBearing = math.cos(_bearing);
+    final sinBearing = math.sin(_bearing);
+    final eastPx = dxViewportPx * cosBearing - dyViewportPx * sinBearing;
+    final northPx = -dxViewportPx * sinBearing - dyViewportPx * cosBearing;
+
+    final metresPerPixelAtCentre =
+        _kEarthCircumferenceMetres * math.cos(targetLat * _kDegToRad) /
+        _worldSize;
+    final eastMetres = eastPx * metresPerPixelAtCentre;
+    final northMetres = northPx * metresPerPixelAtCentre;
+
+    final cosLat = math.cos(lat * _kDegToRad);
+    final translatedLat =
+        lat + northMetres / (_kDegToRad * _kEarthRadiusMetres);
+    final translatedLng =
+        lng + eastMetres / (_kDegToRad * _kEarthRadiusMetres * cosLat);
+
+    return project(translatedLat, translatedLng);
+  }
+
+  /// The factor the renderer multiplies a point symbol's drawn size by at
+  /// screen row [sy], from its own perspective ratio.
+  ///
+  /// Point symbols are not drawn at a constant screen size under pitch: the
+  /// symbol shader scales them by `0.5 + 0.5 * (cameraToCentre / depth)`, so a
+  /// symbol near the camera is drawn larger than one far away and only a symbol
+  /// at the camera's centre point is drawn at exactly its own size. The scaling
+  /// applies to any offset on the symbol as well as to its image.
+  ///
+  /// Anything whose drawn size *is* its geometry has to cancel this, or two
+  /// pieces meant to meet are scaled by different amounts and no longer do.
+  /// Feeding the reciprocal to a data-driven `icon-size` does that exactly.
+  double symbolPerspectiveScale(double sy) {
+    final v = sy - _originY;
+    final denominator = _cameraToCentre * math.cos(_tilt) + v * math.sin(_tilt);
+    if (denominator.abs() < 1e-9) return 1.0;
+    final ty = v * _cameraToCentre / denominator;
+    final depth = _cameraToCentre - ty * math.sin(_tilt);
+    if (depth <= _cameraToCentre * 0.01) return 1.0;
+    return (0.5 + 0.5 * _cameraToCentre / depth).clamp(0.5, 4.0);
   }
 
   /// Screen y the ground plane converges on as distance grows — the horizon.

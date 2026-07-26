@@ -10,7 +10,8 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:geo_social/core/codec/wire_types.dart';
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
 import 'package:geo_social/features/map/ui/connector_elbow.dart'
-    show kConnectorCornerImage;
+    show connectorImageNames;
+import 'package:geo_social/features/map/ui/marker_style.dart' show kMarkerStyle;
 import 'package:geo_social/core/location/location_provider.dart';
 import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/network/health.dart';
@@ -277,11 +278,6 @@ void main() {
         call.positionalArgs[0] as String,
     };
     expect(names, containsAll([kMarkerFramePhotoImage, kMarkerFrameTextImage]));
-    expect(names, contains(kConnectorCornerImage));
-    expect(
-      names.where((n) => n.startsWith('connector-run-')),
-      isNotEmpty,
-      reason: 'the strip library has to be re-registered too',
-    );
+    expect(names, containsAll(connectorImageNames(style: kMarkerStyle)));
   });
 }

@@ -806,15 +806,11 @@ class _MapScreenState extends ConsumerState<MapScreen>
       for (final image in markerFrameImageList(markerFrameImages)) {
         await c.addImage(image.name, image.bytes, image.sdf);
       }
-      // The connector's shared library: one corner plus a strip per length
-      // bucket, registered once here rather than composed per marker per
-      // settle. Bounded by kMarkerStyle.connectorMaxRunPx.
+      // The connector's shared library: a corner per turn radius, the pointer,
+      // and a strip per length bucket — registered once here rather than
+      // composed per marker per settle.
       for (final image in await composeConnectorImageSet(
-        maxRunPx: kMarkerStyle.connectorMaxRunPx,
-        bucketPx: kMarkerStyle.connectorRunBucketPx,
-        scale:
-            ui.PlatformDispatcher.instance.implicitView?.devicePixelRatio ??
-            1.0,
+        scale: _connectorImageScale,
       )) {
         await c.addImage(image.name, image.bytes, image.sdf);
       }
@@ -1011,9 +1007,11 @@ class _MapScreenState extends ConsumerState<MapScreen>
         kConnectorLayer,
         SymbolLayerProperties(
           iconImage: [Expressions.get, 'iconImage'],
-          iconSize: 1,
+          // Per feature, cancelling the renderer's perspective scaling of point
+          // symbols; a connector piece's drawn size is its geometry, so being
+          // scaled by its own depth breaks the joins between pieces.
+          iconSize: [Expressions.get, 'iconScale'],
           iconAnchor: 'center',
-          iconOffset: [Expressions.get, 'iconOffset'],
           iconRotate: [Expressions.get, 'iconRotate'],
           iconRotationAlignment: 'viewport',
           iconPitchAlignment: 'viewport',
@@ -1021,6 +1019,42 @@ class _MapScreenState extends ConsumerState<MapScreen>
           iconIgnorePlacement: true,
           symbolSortKey: [Expressions.get, 'sortKey'],
         ),
+        filter: [
+          '!=',
+          [Expressions.get, 'piece'],
+          'pointer',
+        ],
+        enableInteraction: false,
+      );
+
+      // The pointer sits on its own layer so it can carry the card's float as an
+      // unscaled screen-space translate, exactly as the card layers do, while
+      // the pieces below keep their own coordinates and no translate at all.
+      // One source feeds both, split by the feature's own `piece` property.
+      await c.addSymbolLayer(
+        kConnectorSource,
+        kConnectorPointerLayer,
+        SymbolLayerProperties(
+          iconImage: [Expressions.get, 'iconImage'],
+          iconSize: [Expressions.get, 'iconScale'],
+          iconAnchor: 'center',
+          // In the card's composed pixels, so the renderer's depth scaling
+          // carries the pointer with the card's edge rather than away from it.
+          iconOffset: [Expressions.get, 'iconOffset'],
+          iconTranslate: [0, -kMarkerStyle.cardFloatPx],
+          iconTranslateAnchor: 'viewport',
+          iconRotate: [Expressions.get, 'iconRotate'],
+          iconRotationAlignment: 'viewport',
+          iconPitchAlignment: 'viewport',
+          iconAllowOverlap: true,
+          iconIgnorePlacement: true,
+          symbolSortKey: [Expressions.get, 'sortKey'],
+        ),
+        filter: [
+          '==',
+          [Expressions.get, 'piece'],
+          'pointer',
+        ],
         enableInteraction: false,
       );
 
@@ -1041,9 +1075,14 @@ class _MapScreenState extends ConsumerState<MapScreen>
           iconSize: 1,
           iconAnchor: 'bottom',
           // Floats the card off its ground point, leaving room for the
-          // connector to run between them. An offset rather than padding in
-          // the image, which would cost resident memory for the session.
-          iconOffset: [0, -kMarkerStyle.cardFloatPx],
+          // connector to run between them. A translate rather than an offset:
+          // translate lands in screen space after projection, where an offset is
+          // applied before it and so is stretched under pitch — which would move
+          // the frame off the distance above its ground point that the
+          // connector geometry is solved against. Padding the image instead
+          // would cost resident memory for the session.
+          iconTranslate: [0, -kMarkerStyle.cardFloatPx],
+          iconTranslateAnchor: 'viewport',
           iconRotationAlignment: 'viewport',
           iconPitchAlignment: 'viewport',
           iconAllowOverlap: true,
@@ -1073,7 +1112,13 @@ class _MapScreenState extends ConsumerState<MapScreen>
           iconImage: [Expressions.get, 'iconImage'],
           iconSize: 1,
           iconAnchor: 'bottom',
-          iconOffset: [0, -kMarkerStyle.cardFloatPx],
+          // Screen-space, matching kPreviewLayer — and applied to the text as
+          // well, so the body rides with the frame it sits in rather than
+          // staying behind at the ground point.
+          iconTranslate: [0, -kMarkerStyle.cardFloatPx],
+          iconTranslateAnchor: 'viewport',
+          textTranslate: [0, -kMarkerStyle.cardFloatPx],
+          textTranslateAnchor: 'viewport',
           iconColor: markerColorHex(kMarkerStyle.frameColor),
           iconRotationAlignment: 'viewport',
           iconPitchAlignment: 'viewport',
@@ -1192,6 +1237,10 @@ class _MapScreenState extends ConsumerState<MapScreen>
       insetRight: _appliedContentInsets.right,
     );
 
+    if (_logConnectorProjectionDrift) {
+      unawaited(_logProjectionDrift(projection));
+    }
+
     final features = <Map<String, dynamic>>[];
     for (final cluster in ref.read(previewSelectionProvider).selected) {
       final ground = projection.project(cluster.seed.lat, cluster.seed.lng);
@@ -1199,23 +1248,39 @@ class _MapScreenState extends ConsumerState<MapScreen>
         cluster.centroid.lat,
         cluster.centroid.lng,
       );
-      if (ground == null || centroid == null) continue;
+      // The card's float is a ground-applied translate (measured, connector
+      // probes), so its drawn foot is not simply cardFloatPx above the
+      // projected centroid — it foreshortens under tilt exactly as the
+      // renderer's own translated matrix does.
+      final cardScreen = projection.groundTranslatedProject(
+        cluster.centroid.lat,
+        cluster.centroid.lng,
+        dxViewportPx: 0,
+        dyViewportPx: -kMarkerStyle.cardFloatPx,
+      );
+      if (ground == null || centroid == null || cardScreen == null) continue;
+      final cardScale = projection.symbolPerspectiveScale(cardScreen.sy);
       features.addAll(
         connectorFeatures(
           seedId: cluster.seed.id,
-          seedLat: cluster.seed.lat,
-          seedLng: cluster.seed.lng,
           groundScreen: ground,
-          // The card floats above its centroid, so that is where the
-          // connector has to arrive rather than at the centroid itself.
-          cardScreen: (
-            sx: centroid.sx,
-            sy: centroid.sy - kMarkerStyle.cardFloatPx,
-          ),
+          // Each piece is emitted at the ground coordinate under its own screen
+          // position, so none of them needs an icon-offset for the perspective
+          // to distort.
+          // The pointer is emitted at this coordinate rather than at its own,
+          // so its offset is scaled by whatever the card's is.
+          cardAnchorLat: cluster.centroid.lat,
+          cardAnchorLng: cluster.centroid.lng,
+          unproject: projection.unproject,
+          symbolPerspectiveScale: projection.symbolPerspectiveScale,
+          cardScreen: cardScreen,
+          emissionDivisor: _connectorEmissionDivisor(cardScale),
           // Screen depth, shared by every piece so one connector sorts as a
           // unit against other markers.
           sortKey: centroid.sy,
-          bucketPx: kMarkerStyle.connectorRunBucketPx,
+          frameSize: cluster.seed.postType != PostType.textOnly
+              ? kMarkerStyle.photoSize
+              : kMarkerStyle.textSize,
         ),
       );
     }
@@ -1223,8 +1288,173 @@ class _MapScreenState extends ConsumerState<MapScreen>
     _connectorsShown = features.isNotEmpty;
     await _controller?.setGeoJsonSource(kConnectorSource, {
       'type': 'FeatureCollection',
-      'features': features,
+      'features': _publishConnectorCalibration
+          ? _calibrationFeatures(projection, features)
+          : features,
     });
+  }
+
+  /// Divisor the emitted pointer offset is divided by, so the renderer's own
+  /// re-scaling of a symbol's offset lands it back at the screen-pixel vector
+  /// the geometry solved for. iOS scales a symbol's stored offset by the same
+  /// ratio it scales its image ([cardScale], cancelling exactly); Android
+  /// draws the offset 1:1 at every depth regardless (measured, connector
+  /// probes — `marker-native-layers-handoff.md`, "Renderer behaviour").
+  double _connectorEmissionDivisor(double cardScale) =>
+      Platform.isIOS ? cardScale : 1.0;
+
+  /// Pixel scale the connector's strip and corner images compose at.
+  ///
+  /// The device ratio on both platforms. The two plugins take different routes
+  /// to it — iOS tags the bitmap with the screen scale (`UIImage(data:scale:)`)
+  /// and Android strips density outright (`inScaled = false`, `inDensity = 0`)
+  /// — but both land on the composed logical size, so neither needs a special
+  /// case. Composing at 1 renders a screen-scale too small on iOS.
+  double get _connectorImageScale =>
+      ui.PlatformDispatcher.instance.implicitView?.devicePixelRatio ?? 1.0;
+
+  /// Whether to publish a calibration line instead of the real connectors.
+  ///
+  /// Ten 40px strips laid end to end down the middle of the screen, each at the
+  /// ground coordinate under its own centre — the same placement path a real
+  /// connector uses. They should render as one unbroken 400px line from y=200 to
+  /// y=600. Any gap is the amount a strip falls short of its own nominal length,
+  /// and since every segment is the same length every gap is the same size, so
+  /// `gap / 40` is the scale error as a fraction. Isolated from map content so it
+  /// can be measured off a screenshot rather than guessed at.
+  static const bool _publishConnectorCalibration = false;
+
+  /// Counts of the two camera callbacks, so a run shows whether a settle is one
+  /// idle or a stream of them, and whether moves are interleaved with it.
+  int _idleCount = 0;
+  int _moveCount = 0;
+
+  /// Whether to measure [CameraProjection] against the renderer's own
+  /// projection at each settle. Costs a channel round trip per settle, so it
+  /// stays off outside of diagnosing connector placement.
+  static const bool _logConnectorProjectionDrift = true;
+
+  /// The real connectors, plus a short tick placed at the exact coordinate each
+  /// pointer is placed at.
+  ///
+  /// The tick and the pointer go through one placement path and differ only in
+  /// which image they name, so comparing them separates the two things that look
+  /// identical on screen:
+  ///
+  /// - **Tick and arrow coincide, both sitting off the card's edge** — placement
+  ///   is right and the card is not drawn where the geometry believes it is, so
+  ///   the fault is in the card's own size or position.
+  /// - **Tick and arrow diverge** — placement is right and the arrow's own image
+  ///   is at fault: its canvas, its centring, or how `icon-size` scales it.
+  ///
+  /// Either way the answer is read off a screenshot rather than inferred.
+  List<Map<String, dynamic>> _calibrationFeatures(
+    CameraProjection projection,
+    List<Map<String, dynamic>> connectors,
+  ) {
+    final ticks = <Map<String, dynamic>>[];
+
+    void tick(double sx, double sy) {
+      final at = projection.unproject(sx, sy);
+      if (at == null) return;
+      ticks.add({
+        'type': 'Feature',
+        'id': 'tick-${ticks.length}',
+        'geometry': {
+          'type': 'Point',
+          'coordinates': [at.lng, at.lat],
+        },
+        'properties': {
+          'seedId': 'calibration',
+          'iconImage': connectorRunImageName(
+            kMarkerStyle.connectorRunBucketsPx.first,
+          ),
+          'iconScale': 1.0 / projection.symbolPerspectiveScale(sy),
+          'iconRotate': 0,
+          'sortKey': 1e9,
+        },
+      });
+    }
+
+    for (final cluster in ref.read(previewSelectionProvider).selected) {
+      final centroid = projection.project(
+        cluster.centroid.lat,
+        cluster.centroid.lng,
+      );
+      if (centroid == null) continue;
+
+      final frame = cluster.seed.postType != PostType.textOnly
+          ? kMarkerStyle.photoSize
+          : kMarkerStyle.textSize;
+      final scale = projection.symbolPerspectiveScale(centroid.sy);
+      final bottom = centroid.sy - kMarkerStyle.cardFloatPx;
+      final halfWidth = frame.width * scale / 2;
+      final top = bottom - frame.height * scale;
+
+      // The four corners of the rectangle the geometry believes the frame
+      // occupies. They should land exactly on the frame's visible corners; any
+      // daylight between them is the frame being a different size than assumed,
+      // which is what would put the arrow off its edge.
+      for (final x in [centroid.sx - halfWidth, centroid.sx + halfWidth]) {
+        for (final y in [top, bottom]) {
+          tick(x, y);
+        }
+      }
+    }
+    return [...connectors, ...ticks];
+  }
+
+  /// Logs how far [CameraProjection] disagrees with the renderer's own
+  /// projection, per selected marker, for the seed and the centroid separately.
+  ///
+  /// The connector's card end is positioned from the projected centroid and its
+  /// ground end from the projected seed, so a disagreement that differs between
+  /// those two points pulls the line away from the card it is meant to meet.
+  /// Screen position scales with zoom, so a relative error stays invisible when
+  /// zoomed out and becomes pixels when zoomed in.
+  Future<void> _logProjectionDrift(CameraProjection projection) async {
+    final c = _controller;
+    if (c == null) return;
+    final clusters = ref.read(previewSelectionProvider).selected;
+    if (clusters.isEmpty) return;
+
+    final coords = <LatLng>[];
+    for (final cluster in clusters) {
+      coords
+        ..add(LatLng(cluster.seed.lat, cluster.seed.lng))
+        ..add(LatLng(cluster.centroid.lat, cluster.centroid.lng));
+    }
+    final native = await c.toScreenLocationBatch(coords);
+    if (!mounted) return;
+
+    // seam: the Android plugin answers in device pixels where iOS answers in
+    // logical ones, so only one platform needs the ratio divided back out.
+    final ratio = MediaQuery.of(context).devicePixelRatio;
+    final divisor = Platform.isAndroid ? ratio : 1.0;
+
+    for (var i = 0; i < clusters.length; i++) {
+      final cluster = clusters[i];
+      final mine = [
+        projection.project(cluster.seed.lat, cluster.seed.lng),
+        projection.project(cluster.centroid.lat, cluster.centroid.lng),
+      ];
+      for (var end = 0; end < 2; end++) {
+        final ours = mine[end];
+        if (ours == null) continue;
+        final theirs = native[i * 2 + end];
+        final dx = ours.sx - theirs.x / divisor;
+        final dy = ours.sy - theirs.y / divisor;
+        debugPrint(
+          'connector-drift zoom=${projection.zoom.toStringAsFixed(2)} '
+          'tilt=${projection.tiltDegrees.toStringAsFixed(1)} '
+          '${end == 0 ? 'seed    ' : 'centroid'} '
+          'mine=(${ours.sx.toStringAsFixed(1)},${ours.sy.toStringAsFixed(1)}) '
+          'native=(${(theirs.x / divisor).toStringAsFixed(1)},'
+          '${(theirs.y / divisor).toStringAsFixed(1)}) '
+          'delta=(${dx.toStringAsFixed(2)},${dy.toStringAsFixed(2)})',
+        );
+      }
+    }
   }
 
   /// Empties the connector source. Pieces are placed for one pose; carrying
@@ -1240,6 +1470,9 @@ class _MapScreenState extends ConsumerState<MapScreen>
 
   Future<void> _onCameraIdle() async {
     if (_controller == null || !_styleLoaded) return;
+    if (_logConnectorProjectionDrift) {
+      debugPrint('connector-callback idle #${++_idleCount} move=$_moveCount');
+    }
     settleProfiler.beginSettle();
     final pos = _controller!.cameraPosition;
     final viewportSize = MediaQuery.of(context).size;
@@ -1311,6 +1544,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
   /// platform.
   void _onCameraMove(CameraPosition position) {
     if (_controller == null || !_styleLoaded) return;
+    _moveCount++;
     _hideConnectors();
     // The compass needle and pitch glyph are always on screen, so they track
     // live mid-gesture rather than waiting for camera idle — including during

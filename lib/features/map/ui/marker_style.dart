@@ -54,12 +54,18 @@ class MarkerStyle {
     this.skeletonBarHeightPx = 8.0,
     this.skeletonBarGapPx = 6.0,
     this.skeletonBarWidthFractions = const [1.0, 0.6],
-    this.cardFloatPx = 64.0,
+    this.cardFloatPx = 32.0,
     this.connectorStrokeWidthPx = 3.0,
     this.connectorCornerRadiusPx = 6.0,
+    this.connectorTightCornerRadiusPx = 3.0,
     this.connectorColor = const ui.Color(0xFFFFFFFF),
     this.connectorAlignmentEpsilonPx = 2.0,
-    this.connectorRunBucketPx = 8.0,
+    this.connectorCornerClearancePx = 4.0,
+    this.connectorMinRunPx = 4.0,
+    this.connectorPointerWidthPx = 14.0,
+    this.connectorPointerHeightPx = 10.0,
+    this.connectorPointerProtrusionPx = 4.0,
+    this.connectorRunBucketPx = 2.0,
     this.connectorMaxRunPx = 320.0,
   });
 
@@ -127,23 +133,77 @@ class MarkerStyle {
   /// Radius of the connector's turns, independent of its stroke width.
   final double connectorCornerRadiusPx;
 
+  /// Fallback turn radius for the near field, where the legs are too short to
+  /// carry [connectorCornerRadiusPx]. Squaring the turn off instead would read
+  /// as inconsistent against every other corner on screen, so the shape
+  /// tightens rather than changing kind.
+  final double connectorTightCornerRadiusPx;
+
   final ui.Color connectorColor;
 
-  /// Below this horizontal separation the connector's two endpoints count as
-  /// vertically stacked and the step is dropped, rather than drawn as a
-  /// barely-visible near-vertical slant.
+  /// Below this separation across the attachment edge, the ground point counts
+  /// as square on to it and the connector runs straight out, rather than being
+  /// drawn as a barely-visible near-aligned turn.
   final double connectorAlignmentEpsilonPx;
 
-  /// Length granularity of the shared strip library. Runs round up to a
-  /// multiple of this, so a bounded set of images covers every connector
-  /// instead of one bitmap per marker per settle.
+  /// How far past the card's own corner radius an attachment must stay from a
+  /// corner. Feeds [connectorCornerMarginPx].
+  final double connectorCornerClearancePx;
+
+  /// Shortest run, beyond what a turn's radius consumes, that still reads as a
+  /// segment rather than a nub. Sets where the stepped shape gives way to a
+  /// single turn.
+  final double connectorMinRunPx;
+
+  final double connectorPointerWidthPx;
+  final double connectorPointerHeightPx;
+
+  /// How far the pointer's tip stands off the card edge it marks.
+  final double connectorPointerProtrusionPx;
+
+  /// Length granularity of the shared strip library.
+  ///
+  /// A run's image is centred on the run, so the excess from rounding up spills
+  /// half at each end — past the ground point at one and into the corner arc at
+  /// the other. That makes this an accuracy budget rather than a memory dial:
+  /// the visible error is half this value, so it stays small enough to be
+  /// invisible and the library absorbs the cost.
   final double connectorRunBucketPx;
 
-  /// Longest run the library covers. Anything past it has no strip to draw
-  /// with, so it wants setting from the real worst case on device.
+  /// Longest run the strip library covers. A run past it has no strip long
+  /// enough and falls short, so it wants setting from the real worst case on
+  /// device rather than guessed.
   final double connectorMaxRunPx;
 
   // ── Derived ──────────────────────────────────────────────────────────────
+
+  /// The strip library's lengths, ascending. Runs round up onto an entry, so a
+  /// bounded set of images covers every connector instead of one bitmap per
+  /// marker per settle.
+  ///
+  /// Derived rather than listed, so the granularity and the bound are each set
+  /// in one place and the images that have to satisfy them cannot disagree.
+  List<double> get connectorRunBucketsPx => [
+    for (
+      var length = connectorRunBucketPx;
+      length <= connectorMaxRunPx;
+      length += connectorRunBucketPx
+    )
+      length,
+  ];
+
+  /// How far along an edge from either of its corners a connector may attach.
+  /// Deliberately not its own field: the attachment exists to clear the card's
+  /// rounded corner, so it has to move when [cornerRadiusPx] does.
+  double get connectorCornerMarginPx =>
+      cornerRadiusPx + connectorCornerClearancePx;
+
+  /// The turn radii the corner image library carries, widest first — the order
+  /// the shape ladder tries them in.
+  List<double> get connectorCornerRadiiPx => [
+    connectorCornerRadiusPx,
+    connectorTightCornerRadiusPx,
+  ];
 
   /// `text-max-width`, which the style spec takes in ems of `text-size`
   /// rather than in pixels.
@@ -153,9 +213,16 @@ class MarkerStyle {
   /// centre out to [textInsetPx], since `text-anchor: left` still centres the
   /// block horizontally; the y component lifts the text half the frame's
   /// height, since `icon-anchor: bottom` puts the origin at the frame's foot.
+  ///
+  /// [cardFloatPx] is deliberately not folded in here. An offset is applied
+  /// ahead of the perspective divide, so under pitch it is stretched in
+  /// proportion to its own length and the frame stops being the distance above
+  /// its ground point that everything downstream assumes. The float is a
+  /// screen-space translate on the icon and the text alike instead, which lands
+  /// after projection and so cannot be distorted.
   ui.Offset get textOffsetEms => ui.Offset(
     (-textSize.width / 2 + textInsetPx) / textFontSizePx,
-    -(textSize.height / 2 + cardFloatPx) / textFontSizePx,
+    -(textSize.height / 2) / textFontSizePx,
   );
 
   /// Left inset of the skeleton's placeholder bars. Deliberately not its own

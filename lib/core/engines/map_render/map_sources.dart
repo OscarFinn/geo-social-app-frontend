@@ -25,6 +25,10 @@ const kTextMarkerLayer = 'text-marker-layer';
 const kConnectorSource = 'connector-source';
 const kConnectorLayer = 'connector-layer';
 
+/// The connector's pointer, on a layer of its own so it can carry the card's
+/// float as an unscaled screen-space translate the way the card layers do.
+const kConnectorPointerLayer = 'connector-pointer-layer';
+
 // Registered `addImage` names for the marker-frame images (`ui/marker_frame_images.dart`
 // composes the bytes; feature builders/layers here just need the names to
 // reference).

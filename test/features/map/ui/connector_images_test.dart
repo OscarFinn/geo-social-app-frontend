@@ -64,7 +64,7 @@ void main() {
   group('composeConnectorCornerImage', () {
     test('is square, sized to the radius plus the stroke', () async {
       final image = await _decodePng(
-        await composeConnectorCornerImage(style: style),
+        await composeConnectorCornerImage(radiusPx: 10, style: style),
       );
       expect(image.width, 24);
       expect(image.height, image.width);
@@ -77,7 +77,7 @@ void main() {
         // three turn orientations exactly; that only holds if the vertex the
         // arc turns around is the centre.
         final image = await _decodePng(
-          await composeConnectorCornerImage(style: style),
+          await composeConnectorCornerImage(radiusPx: 10, style: style),
         );
         final raw = await _rawRgba(image);
         final centre = image.width ~/ 2;
@@ -108,7 +108,7 @@ void main() {
 
     test('the three unused quadrants are empty', () async {
       final image = await _decodePng(
-        await composeConnectorCornerImage(style: style),
+        await composeConnectorCornerImage(radiusPx: 10, style: style),
       );
       final raw = await _rawRgba(image);
       final centre = image.width ~/ 2;

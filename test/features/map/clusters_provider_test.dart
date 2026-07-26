@@ -1186,7 +1186,10 @@ void main() {
           .update(_dEffForBin(kMinZoomBin));
       points.set(
         _state(
-          points: [_point(id: 'p1'), _point(id: 'p2')],
+          points: [
+            _point(id: 'p1'),
+            _point(id: 'p2'),
+          ],
           sweepPosition: _centre,
         ),
       );
@@ -1201,49 +1204,46 @@ void main() {
       expect(sample.memoHit, isFalse);
     });
 
-    test(
-      'a memo hit records its own sample, distinct from the fresh replies '
-      'that filled the memo',
-      () async {
-        final original = settleProfiler;
-        settleProfiler = SettleProfiler(enabled: true);
-        addTearDown(() => settleProfiler = original);
+    test('a memo hit records its own sample, distinct from the fresh replies '
+        'that filled the memo', () async {
+      final original = settleProfiler;
+      settleProfiler = SettleProfiler(enabled: true);
+      addTearDown(() => settleProfiler = original);
 
-        final (:container, :points, :compute) = _setup();
-        points.set(
-          _state(
-            points: [
-              _point(id: 'p1'),
-              _point(id: 'p2', lat: 51.5009),
-            ],
-            sweepPosition: _centre,
-          ),
-        );
+      final (:container, :points, :compute) = _setup();
+      points.set(
+        _state(
+          points: [
+            _point(id: 'p1'),
+            _point(id: 'p2', lat: 51.5009),
+          ],
+          sweepPosition: _centre,
+        ),
+      );
 
-        container
-            .read(clusterBinProvider.notifier)
-            .update(_dEffForBin(kMinZoomBin));
-        container.read(clustersProvider);
-        compute.releaseLatest();
-        await container.read(clustersProvider.notifier).whenSettled();
+      container
+          .read(clusterBinProvider.notifier)
+          .update(_dEffForBin(kMinZoomBin));
+      container.read(clustersProvider);
+      compute.releaseLatest();
+      await container.read(clustersProvider.notifier).whenSettled();
 
-        container
-            .read(clusterBinProvider.notifier)
-            .update(_dEffForBin(kMaxZoomBin));
-        container.read(clustersProvider);
-        compute.releaseLatest();
-        await container.read(clustersProvider.notifier).whenSettled();
+      container
+          .read(clusterBinProvider.notifier)
+          .update(_dEffForBin(kMaxZoomBin));
+      container.read(clustersProvider);
+      compute.releaseLatest();
+      await container.read(clustersProvider.notifier).whenSettled();
 
-        container
-            .read(clusterBinProvider.notifier)
-            .update(_dEffForBin(kMinZoomBin));
-        container.read(clustersProvider); // memo hit, no dispatch
+      container
+          .read(clusterBinProvider.notifier)
+          .update(_dEffForBin(kMinZoomBin));
+      container.read(clustersProvider); // memo hit, no dispatch
 
-        final samples = settleProfiler.records.single.materializeSamples;
-        expect(samples.where((s) => !s.memoHit).length, 2);
-        expect(samples.where((s) => s.memoHit).length, 1);
-      },
-    );
+      final samples = settleProfiler.records.single.materializeSamples;
+      expect(samples.where((s) => !s.memoHit).length, 2);
+      expect(samples.where((s) => s.memoHit).length, 1);
+    });
 
     test('records nothing when disabled', () async {
       final original = settleProfiler;
@@ -1254,7 +1254,12 @@ void main() {
       container
           .read(clusterBinProvider.notifier)
           .update(_dEffForBin(kMinZoomBin));
-      points.set(_state(points: [_point(id: 'p1')], sweepPosition: _centre));
+      points.set(
+        _state(
+          points: [_point(id: 'p1')],
+          sweepPosition: _centre,
+        ),
+      );
       container.read(clustersProvider);
       compute.releaseLatest();
       await container.read(clustersProvider.notifier).whenSettled();

@@ -32,19 +32,20 @@ void main() {
 
     test('vertical text offset lifts the block from the bottom anchor', () {
       // icon-anchor is bottom, so the text comes up half the frame to sit
-      // centred within it — plus the card's float, since the frame is
-      // lifted off its ground point by the same amount and the text has to
-      // ride with it.
-      expect(style.textOffsetEms.dy, -(60 / 2 + 40) / 10);
+      // centred within it. The card's float is deliberately absent: an offset
+      // is applied before the perspective and gets distorted under pitch, so
+      // the float is a screen-space translate on both the icon and the text
+      // instead, and the two ride together without either being stretched.
+      expect(style.textOffsetEms.dy, -(60 / 2) / 10);
     });
 
-    test('the text offset tracks a changed card float', () {
+    test('the text offset is independent of the card float', () {
       const higher = MarkerStyle(
         textSize: ui.Size(200, 60),
         textFontSizePx: 10,
         cardFloatPx: 90,
       );
-      expect(higher.textOffsetEms.dy, -(60 / 2 + 90) / 10);
+      expect(higher.textOffsetEms.dy, style.textOffsetEms.dy);
     });
   });
 

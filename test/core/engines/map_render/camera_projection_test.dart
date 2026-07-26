@@ -1,7 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/map_render/camera_projection.dart';
 
+import 'connector_probe_translate_fixtures.dart';
+
 void main() {
+  _unprojectRoundTrip();
+  _groundTranslatedProjectMatchesProbes();
   CameraProjection projectionAt({
     double bearing = 0,
     double tilt = 0,
@@ -191,5 +195,106 @@ void main() {
         isFalse,
       );
     });
+  });
+}
+
+void _unprojectRoundTrip() {
+  group('unproject', () {
+    // Anything drawn at a screen position it computed itself has to be able to
+    // name the ground coordinate under that position exactly, or it needs a
+    // large icon-offset to make up the difference — and a large offset is what
+    // the renderer's perspective distorts under pitch.
+    for (final tilt in [0.0, 20.0, 45.0, 60.0]) {
+      for (final bearing in [0.0, 37.0, 180.0, 305.0]) {
+        test(
+          'is the exact inverse of project at tilt $tilt bearing $bearing',
+          () {
+            final projection = CameraProjection(
+              targetLat: 51.5074,
+              targetLng: -0.1278,
+              zoom: 17,
+              bearingDegrees: bearing,
+              tiltDegrees: tilt,
+              viewportWidth: 390,
+              viewportHeight: 844,
+            );
+            for (final point in [
+              const (sx: 195.0, sy: 422.0),
+              const (sx: 20.0, sy: 60.0),
+              const (sx: 370.0, sy: 800.0),
+              const (sx: 40.0, sy: 780.0),
+              const (sx: 350.0, sy: 90.0),
+            ]) {
+              final ground = projection.unproject(point.sx, point.sy);
+              expect(ground, isNotNull, reason: 'no ground under $point');
+              final back = projection.project(ground!.lat, ground.lng);
+              expect(back, isNotNull);
+              expect(back!.sx, closeTo(point.sx, 0.01), reason: 'x for $point');
+              expect(back.sy, closeTo(point.sy, 0.01), reason: 'y for $point');
+            }
+          },
+        );
+      }
+    }
+  });
+}
+
+void _groundTranslatedProjectMatchesProbes() {
+  group('groundTranslatedProject', () {
+    // Reproduces the measured on-device "translate" probe
+    // (connector-arrow-offset-spec.md §1): a viewport-anchored icon-translate
+    // is applied on the ground before projection, so it foreshortens under
+    // tilt instead of reading at the commanded pixel count. A wrong Mercator
+    // scale factor misses these fixtures by tens of pixels, not fractions of
+    // one, so 0.5px is a tight bound rather than a loose one.
+    for (final entry in {
+      'iOS': kIosTranslateProbe,
+      'Android': kAndroidTranslateProbe,
+    }.entries) {
+      test('matches the ${entry.key} probe within a logical pixel', () {
+        final fixture = entry.value;
+        final pose = fixture.pose;
+        final projection = CameraProjection(
+          targetLat: pose.targetLat,
+          targetLng: pose.targetLng,
+          zoom: pose.zoom,
+          bearingDegrees: pose.bearingDegrees,
+          tiltDegrees: pose.tiltDegrees,
+          viewportWidth: pose.viewportWidth,
+          viewportHeight: pose.viewportHeight,
+        );
+
+        for (final anchor in fixture.anchors) {
+          final ratio = fixture.verticalRatioByRow[anchor.row];
+          final displacement = fixture.horizontalDisplacementByRow[anchor.row];
+          final signedDisplacement = switch (anchor.col) {
+            0 => displacement,
+            2 => -displacement,
+            _ => 0.0,
+          };
+          final expectedSx = anchor.sx + signedDisplacement;
+          final expectedSy = anchor.sy - ratio * 120;
+
+          final drawn = projection.groundTranslatedProject(
+            anchor.lat,
+            anchor.lng,
+            dxViewportPx: 0,
+            dyViewportPx: -120,
+          );
+
+          expect(drawn, isNotNull, reason: 'anchor ${anchor.index}');
+          expect(
+            drawn!.sx,
+            closeTo(expectedSx, 0.5),
+            reason: 'anchor ${anchor.index} x',
+          );
+          expect(
+            drawn.sy,
+            closeTo(expectedSy, 0.5),
+            reason: 'anchor ${anchor.index} y',
+          );
+        }
+      });
+    }
   });
 }
