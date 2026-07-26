@@ -71,7 +71,11 @@ void main() {
     );
     addTearDown(container.dispose);
     container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
-    container.listen(previewSelectionProvider, (_, _) {}, fireImmediately: true);
+    container.listen(
+      previewSelectionProvider,
+      (_, _) {},
+      fireImmediately: true,
+    );
 
     fakeClusters.set([_cluster('a'), _cluster('b')]);
 
@@ -96,7 +100,11 @@ void main() {
     );
     addTearDown(container.dispose);
     container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
-    container.listen(previewSelectionProvider, (_, _) {}, fireImmediately: true);
+    container.listen(
+      previewSelectionProvider,
+      (_, _) {},
+      fireImmediately: true,
+    );
 
     fakeClusters.set([
       _cluster('in', centroid: const (lat: 5, lng: 5)),
@@ -125,7 +133,11 @@ void main() {
     );
     addTearDown(container.dispose);
     container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
-    container.listen(previewSelectionProvider, (_, _) {}, fireImmediately: true);
+    container.listen(
+      previewSelectionProvider,
+      (_, _) {},
+      fireImmediately: true,
+    );
 
     // Both clusters are inside the padded candidate area; only 'vis' is on
     // the actual screen.
@@ -150,7 +162,11 @@ void main() {
     );
     addTearDown(container.dispose);
     container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
-    container.listen(previewSelectionProvider, (_, _) {}, fireImmediately: true);
+    container.listen(
+      previewSelectionProvider,
+      (_, _) {},
+      fireImmediately: true,
+    );
 
     fakeClusters.set([_cluster('incumbent', count: 5)]);
     final first = container.read(previewSelectionProvider);

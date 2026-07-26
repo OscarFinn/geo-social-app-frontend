@@ -28,8 +28,9 @@ MarkerCluster _cluster(String id, {required int count, int score = 0}) =>
       centroid: (lat: 0, lng: 0),
     );
 
-List<String> _ids(List<MarkerCluster> clusters) =>
-    [for (final c in clusters) c.seed.id];
+List<String> _ids(List<MarkerCluster> clusters) => [
+  for (final c in clusters) c.seed.id,
+];
 
 void main() {
   test('under-budget returns all clusters', () {
@@ -109,17 +110,20 @@ void main() {
     },
   );
 
-  test('a priority seed takes a slot before a higher-count non-priority seed', () {
-    final result = selectPreviewSlots(
-      clusters: [_cluster('pad', count: 9), _cluster('vis', count: 2)],
-      previousSlots: const {},
-      priorityIds: const {'vis'},
-      budget: 1,
-      stickinessMargin: 1,
-    );
+  test(
+    'a priority seed takes a slot before a higher-count non-priority seed',
+    () {
+      final result = selectPreviewSlots(
+        clusters: [_cluster('pad', count: 9), _cluster('vis', count: 2)],
+        previousSlots: const {},
+        priorityIds: const {'vis'},
+        budget: 1,
+        stickinessMargin: 1,
+      );
 
-    expect(_ids(result.selected), ['vis']);
-  });
+      expect(_ids(result.selected), ['vis']);
+    },
+  );
 
   test('non-priority seeds fill the slots priority seeds leave', () {
     final result = selectPreviewSlots(

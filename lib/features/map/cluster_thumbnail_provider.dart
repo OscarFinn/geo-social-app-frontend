@@ -53,7 +53,8 @@ class _HttpClusterThumbnailApi implements ClusterThumbnailApi {
 }
 
 final clusterThumbnailApiProvider = Provider<ClusterThumbnailApi>(
-  (ref) => _HttpClusterThumbnailApi(ref.watch(activePlaceholderResolverProvider)),
+  (ref) =>
+      _HttpClusterThumbnailApi(ref.watch(activePlaceholderResolverProvider)),
   name: 'clusterThumbnailApi',
 );
 

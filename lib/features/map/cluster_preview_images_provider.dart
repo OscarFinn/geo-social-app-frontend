@@ -18,21 +18,22 @@ import './preview_selection_provider.dart';
 typedef SlotImage = ({String seedId, Uint8List bytes});
 
 /// One slot's composed-bitmap inputs — value-equal, so an unchanged tuple
-/// across a rebuild skips recomposition. [imageBytes]/[avatarBytes] compare
-/// by reference (as `Uint8List` has no value `==`), which matches
-/// [ClusterThumbnailNotifier]'s stable-reference additive cache: the same
-/// key's bytes are always the same object once fetched.
+/// across a rebuild skips recomposition. Holds exactly what the composition
+/// reads: an input the bitmap does not depend on would bust the cache and buy
+/// a byte-identical recompose. [imageBytes] compares by reference (as
+/// `Uint8List` has no value `==`), which matches [ClusterThumbnailNotifier]'s
+/// stable-reference additive cache: the same key's bytes are always the same
+/// object once fetched.
 typedef _SlotInputs = (
   String seedId,
   ClusterPreviewVariant variant,
   Uint8List? imageBytes,
-  Uint8List? avatarBytes,
 );
 
 /// Composes the preview bitmap for every photo-form slot
 /// [previewSelectionProvider] currently occupies, from
-/// [clusterSnippetsProvider] (post metadata — the fetched avatar/image keys)
-/// and [clusterThumbnailProvider] (their bytes). A slot recomposes only when
+/// [clusterSnippetsProvider] (post metadata — the fetched image keys) and
+/// [clusterThumbnailProvider] (their bytes). A slot recomposes only when
 /// its inputs actually changed since the last time this ran — tracked per
 /// slot index, not per seed, since a slot's identity is a pooled `addImage`
 /// name a departed seed's successor reuses.
@@ -80,11 +81,9 @@ class ClusterPreviewImagesNotifier extends Notifier<Map<int, SlotImage>> {
       final post = posts[seedId];
       final ClusterPreviewVariant variant;
       Uint8List? imageBytes;
-      Uint8List? avatarBytes;
       if (post == null) {
         variant = ClusterPreviewVariant.loading;
       } else {
-        avatarBytes = post.avatar != null ? thumbnails[post.avatar!.key] : null;
         final bytes = post.image != null ? thumbnails[post.image!.key] : null;
         if (bytes != null) {
           variant = ClusterPreviewVariant.photo;
@@ -94,7 +93,7 @@ class ClusterPreviewImagesNotifier extends Notifier<Map<int, SlotImage>> {
         }
       }
 
-      final inputs = (seedId, variant, imageBytes, avatarBytes);
+      final inputs = (seedId, variant, imageBytes);
       if (_lastInputs[slot] == inputs) continue;
       _lastInputs[slot] = inputs;
       _pending[slot] = _compose(slot, inputs);
@@ -111,7 +110,6 @@ class ClusterPreviewImagesNotifier extends Notifier<Map<int, SlotImage>> {
         size: style.photoSize,
         scale: _bitmapScale,
         imageBytes: inputs.$3,
-        avatarBytes: inputs.$4,
       );
       if (stopwatch != null) {
         settleProfiler.recordComposition(stopwatch.elapsedMicroseconds / 1000);

@@ -170,16 +170,16 @@ void main() {
         ),
       };
       final fakeApi = _FakeThumbnailApi()..failKeys.add('posts/a.webp');
-      final (:container, :selection, :api) = _setup(
-        posts: posts,
-        api: fakeApi,
-      );
+      final (:container, :selection, :api) = _setup(posts: posts, api: fakeApi);
       await container.read(clusterSnippetsProvider.future);
 
       selection.set(_selectionOf(['a']));
       await container.read(clusterThumbnailProvider.notifier).whenIdle();
 
-      expect(container.read(clusterThumbnailProvider), isNot(contains('posts/a.webp')));
+      expect(
+        container.read(clusterThumbnailProvider),
+        isNot(contains('posts/a.webp')),
+      );
       expect(api.calls, hasLength(1));
 
       // Reactive rebuild with the same (still-failed) selection — no retry.
@@ -187,7 +187,10 @@ void main() {
       await container.read(clusterThumbnailProvider.notifier).whenIdle();
 
       expect(api.calls, hasLength(1));
-      expect(container.read(clusterThumbnailProvider), isNot(contains('posts/a.webp')));
+      expect(
+        container.read(clusterThumbnailProvider),
+        isNot(contains('posts/a.webp')),
+      );
     },
   );
 
@@ -295,27 +298,33 @@ void main() {
       expect(settleProfiler.records, isEmpty);
     });
 
-    test('registers a gauge on memoryProbeProvider reporting total cache bytes', () async {
-      final original = settleProfiler;
-      settleProfiler = SettleProfiler(enabled: true);
-      addTearDown(() => settleProfiler = original);
+    test(
+      'registers a gauge on memoryProbeProvider reporting total cache bytes',
+      () async {
+        final original = settleProfiler;
+        settleProfiler = SettleProfiler(enabled: true);
+        addTearDown(() => settleProfiler = original);
 
-      final posts = {
-        'a': buildPost(
-          id: 'a',
-          image: const SignedMedia(key: 'posts/a.webp', token: 't'),
-        ),
-      };
-      final fakeApi = _FakeThumbnailApi()
-        ..bytesByKey['posts/a.webp'] = Uint8List(1000);
-      final (:container, :selection, :api) = _setup(posts: posts, api: fakeApi);
-      await container.read(clusterSnippetsProvider.future);
+        final posts = {
+          'a': buildPost(
+            id: 'a',
+            image: const SignedMedia(key: 'posts/a.webp', token: 't'),
+          ),
+        };
+        final fakeApi = _FakeThumbnailApi()
+          ..bytesByKey['posts/a.webp'] = Uint8List(1000);
+        final (:container, :selection, :api) = _setup(
+          posts: posts,
+          api: fakeApi,
+        );
+        await container.read(clusterSnippetsProvider.future);
 
-      selection.set(_selectionOf(['a']));
-      await container.read(clusterThumbnailProvider.notifier).whenIdle();
+        selection.set(_selectionOf(['a']));
+        await container.read(clusterThumbnailProvider.notifier).whenIdle();
 
-      final gauges = container.read(memoryProbeProvider).snapshot().gauges;
-      expect(gauges['clusterThumbnailCacheBytes'], 1000);
-    });
+        final gauges = container.read(memoryProbeProvider).snapshot().gauges;
+        expect(gauges['clusterThumbnailCacheBytes'], 1000);
+      },
+    );
   });
 }
