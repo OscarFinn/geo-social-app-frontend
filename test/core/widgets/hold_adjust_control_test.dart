@@ -40,6 +40,8 @@ Widget _harness({
   bool showReadout = false,
   bool showZoneLabel = false,
   Duration holdThreshold = _testHoldThreshold,
+  VoidCallback? onHoldBegin,
+  VoidCallback? onHoldEnd,
 }) => MaterialApp(
   home: Scaffold(
     body: Align(
@@ -58,6 +60,8 @@ Widget _harness({
         railWidth: railWidth,
         railLength: railLength,
         side: side,
+        onHoldBegin: onHoldBegin,
+        onHoldEnd: onHoldEnd,
       ),
     ),
   ),
@@ -1226,5 +1230,88 @@ void main() {
       await gesture.up();
       await tester.pump();
     });
+  });
+
+  group('HoldAdjustControl hold lifecycle callbacks', () {
+    testWidgets(
+      'when held past the threshold, then onHoldBegin fires exactly once',
+      (tester) async {
+        var beginCount = 0;
+        await tester.pumpWidget(
+          _harness(
+            onTap: () {},
+            onValueChanged: (_) {},
+            onHoldBegin: () => beginCount++,
+          ),
+        );
+
+        final gesture = await tester.startGesture(
+          tester.getCenter(find.byType(HoldAdjustControl)),
+        );
+        addTearDown(() async {
+          if (tester.binding.hasScheduledFrame) await gesture.up();
+        });
+        await tester.pump(
+          _testHoldThreshold + const Duration(milliseconds: 20),
+        );
+
+        expect(beginCount, 1);
+
+        await gesture.up();
+        await tester.pump();
+      },
+    );
+
+    testWidgets(
+      'when released after a hold, then onHoldEnd fires exactly once, '
+      'paired with the one onHoldBegin call',
+      (tester) async {
+        var beginCount = 0;
+        var endCount = 0;
+        await tester.pumpWidget(
+          _harness(
+            onTap: () {},
+            onValueChanged: (_) {},
+            onHoldBegin: () => beginCount++,
+            onHoldEnd: () => endCount++,
+          ),
+        );
+
+        final gesture = await tester.startGesture(
+          tester.getCenter(find.byType(HoldAdjustControl)),
+        );
+        await tester.pump(
+          _testHoldThreshold + const Duration(milliseconds: 20),
+        );
+
+        await gesture.up();
+        await tester.pump();
+
+        expect(beginCount, 1);
+        expect(endCount, 1);
+      },
+    );
+
+    testWidgets(
+      'when tapped briefly, then neither onHoldBegin nor onHoldEnd fires',
+      (tester) async {
+        var beginCount = 0;
+        var endCount = 0;
+        await tester.pumpWidget(
+          _harness(
+            onTap: () {},
+            onValueChanged: (_) {},
+            onHoldBegin: () => beginCount++,
+            onHoldEnd: () => endCount++,
+          ),
+        );
+
+        await tester.tap(find.byType(HoldAdjustControl));
+        await tester.pump();
+
+        expect(beginCount, 0);
+        expect(endCount, 0);
+      },
+    );
   });
 }

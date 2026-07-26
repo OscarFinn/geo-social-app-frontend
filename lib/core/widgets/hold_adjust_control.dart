@@ -91,6 +91,8 @@ class HoldAdjustControl extends StatefulWidget {
     this.showZoneLabel = false,
     required this.config,
     required this.getStartValue,
+    this.onHoldBegin,
+    this.onHoldEnd,
     this.side = HoldAdjustSide.rightEdge,
     this.holdThreshold = kHoldAdjustDefaultHoldThreshold,
     this.buttonSize = kHoldAdjustDefaultButtonSize,
@@ -134,6 +136,15 @@ class HoldAdjustControl extends StatefulWidget {
   /// Called on every hold-engage to read the live value the drag starts from;
   /// the result is never cached across gestures.
   final double Function() getStartValue;
+
+  /// Called once when the hold engages — finger-down past [holdThreshold] or
+  /// past pan slop — before [onValueChanged] first fires. Null by default, so
+  /// an existing caller that doesn't pass it sees no behaviour change.
+  final VoidCallback? onHoldBegin;
+
+  /// Called once when the hold ends (release or cancel), paired 1:1 with the
+  /// [onHoldBegin] call that preceded it. Null by default.
+  final VoidCallback? onHoldEnd;
 
   /// Which screen edge the button sits on.
   final HoldAdjustSide side;
@@ -216,6 +227,7 @@ class _HoldAdjustControlState extends State<HoldAdjustControl> {
   /// double-engagement is impossible regardless of arena behaviour.
   void _handleEngage() {
     if (_engine != null) return;
+    widget.onHoldBegin?.call();
     final engine = HoldAdjustEngine(
       config: widget.config,
       startValue: widget.getStartValue(),
@@ -281,14 +293,19 @@ class _HoldAdjustControlState extends State<HoldAdjustControl> {
 
   void _handlePanEndDetails(DragEndDetails details) => _handleRelease();
 
-  /// Shared by both engage routes' end/cancel callbacks.
+  /// Shared by both engage routes' end/cancel callbacks. Only fires
+  /// [HoldAdjustControl.onHoldEnd] when a hold was actually engaged, so a
+  /// cancel the arena delivers without a preceding engage can't pair an end
+  /// against a begin that never happened.
   void _handleRelease() {
+    final wasEngaged = _engine != null;
     _panOrigin = null;
     _overlayController.hide();
     setState(() {
       _engine = null;
       _lastEvent = null;
     });
+    if (wasEngaged) widget.onHoldEnd?.call();
   }
 
   @override
