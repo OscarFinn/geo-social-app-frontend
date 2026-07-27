@@ -865,30 +865,6 @@ class _MapScreenState extends ConsumerState<MapScreen>
         ),
       );
 
-      // Ground tie for cluster previews: the dot at every seed's real GPS
-      // coordinate, and the stem tying it back to the preview riser at the
-      // centroid. Added before any hull fill so both paint underneath it.
-      await c.addGeoJsonSource(kStemSource, empty);
-      await c.addLineLayer(
-        kStemSource,
-        kStemLayer,
-        const LineLayerProperties(lineColor: '#FFFFFF', lineWidth: 1.5),
-        enableInteraction: false,
-      );
-
-      await c.addGeoJsonSource(kDotSource, empty);
-      await c.addCircleLayer(
-        kDotSource,
-        kDotLayer,
-        const CircleLayerProperties(
-          circleRadius: 3,
-          circleColor: '#FFFFFF',
-          circleStrokeWidth: 1,
-          circleStrokeColor: '#000000',
-        ),
-        enableInteraction: false,
-      );
-
       await c.addGeoJsonSource(kGhostClusterHullSource, empty);
       // Style paint order follows call order, so adding both ghost layers
       // before both live ones keeps the whole ghost stratum underneath. The
@@ -1021,6 +997,19 @@ class _MapScreenState extends ConsumerState<MapScreen>
           '!',
           ['has', 'count'],
         ],
+        enableInteraction: false,
+      );
+
+      await c.addGeoJsonSource(kDotSource, empty);
+      await c.addCircleLayer(
+        kDotSource,
+        kDotLayer,
+        const CircleLayerProperties(
+          circleRadius: 8,
+          circleColor: '#FFFFFF',
+          circlePitchAlignment: 'map',
+          circlePitchScale: 'map',
+        ),
         enableInteraction: false,
       );
 

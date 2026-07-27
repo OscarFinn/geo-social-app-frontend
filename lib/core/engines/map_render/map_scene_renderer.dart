@@ -22,15 +22,9 @@ abstract interface class GeoJsonSink {
 // ── MapSceneRenderer ──────────────────────────────────────────────────────────
 
 class MapSceneRenderer {
-  MapSceneRenderer(
-    this._sink, {
-    this.stemMinSeparationMetres = kDefaultStemMinSeparationMetres,
-  });
+  MapSceneRenderer(this._sink);
 
   final GeoJsonSink _sink;
-
-  /// Forwarded to [stemFeature] for every preview-holding cluster.
-  final double stemMinSeparationMetres;
 
   // Per-source applied state — updated after each successful send so a
   // partial failure leaves the next diff correct for the sources that did land.
@@ -165,20 +159,6 @@ class MapSceneRenderer {
                   previewFeature(c, scene.previewSlots[c.seed.id]!),
               ]),
       );
-
-      await _publish(kStemSource, () {
-        final stemFeatures = <Map<String, dynamic>>[];
-        for (final c in previewClusters) {
-          final feature = stemFeature(
-            c,
-            minSeparationMetres: stemMinSeparationMetres,
-          );
-          if (feature != null) stemFeatures.add(feature);
-        }
-        return stemFeatures.isEmpty
-            ? emptyFc()
-            : featureCollection(stemFeatures);
-      });
 
       _appliedPreviewSlots = scene.previewSlots;
     }

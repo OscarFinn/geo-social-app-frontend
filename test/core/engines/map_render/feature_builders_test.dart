@@ -214,35 +214,4 @@ void main() {
       });
     });
   });
-
-  group('stemFeature', () {
-    test('runs straight from the seed to the centroid once separation '
-        'clears the threshold', () {
-      final c = _cluster('a', centroid: const (lat: 51.6, lng: -0.1));
-      final f = stemFeature(c, minSeparationMetres: 5.0);
-
-      expect(f, isNotNull);
-      expect(f!['id'], 'a');
-      expect(f['geometry'], {
-        'type': 'LineString',
-        'coordinates': [
-          [-0.1, 51.5],
-          [-0.1, 51.6],
-        ],
-      });
-    });
-
-    test('a degenerate stem (seed and centroid coincide) is omitted', () {
-      final c = _cluster('a', centroid: const (lat: 51.5, lng: -0.1));
-
-      expect(stemFeature(c, minSeparationMetres: 5.0), isNull);
-    });
-
-    test('a small but nonzero separation under the threshold is omitted', () {
-      // ~4.4 m north of the seed at this latitude (0.00004deg lat ~ 4.4m).
-      final c = _cluster('a', centroid: const (lat: 51.50004, lng: -0.1));
-
-      expect(stemFeature(c, minSeparationMetres: 10.0), isNull);
-    });
-  });
 }

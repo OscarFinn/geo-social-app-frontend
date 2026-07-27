@@ -151,7 +151,7 @@ void main() {
       await renderer.apply(MapScene(clusters: [_mc('b')], far: far));
 
       // clustersChanged fans out to every source derived from clusters
-      // (circle/label, hull, dot, preview, stem, text marker) — never far.
+      // (circle/label, hull, dot, preview, text marker) — never far.
       expect(
         sink.calls.map((c) => c.$1),
         unorderedEquals([
@@ -159,7 +159,6 @@ void main() {
           kClusterHullSource,
           kDotSource,
           kPreviewSource,
-          kStemSource,
           kTextMarkerSource,
         ]),
       );
@@ -551,41 +550,7 @@ void main() {
         },
       );
 
-      test('a degenerate stem (seed and centroid coincide) is omitted from the '
-          'stem source', () async {
-        final sink = _RecordingGeoJsonSink();
-        final renderer = MapSceneRenderer(sink);
-
-        // _mc's default centroid matches the fixed seed lat/lng (51.5, -0.1).
-        await renderer.apply(
-          MapScene(clusters: [_mc('a')], previewSlots: const {'a': 0}),
-        );
-
-        final stemCall = sink.calls.singleWhere((c) => c.$1 == kStemSource);
-        expect(stemCall.$2['features'], isEmpty);
-      });
-
-      test(
-        'a preview-holding cluster with real separation gets a stem',
-        () async {
-          final sink = _RecordingGeoJsonSink();
-          final renderer = MapSceneRenderer(sink);
-
-          await renderer.apply(
-            MapScene(
-              clusters: [_mc('a', centroid: const (lat: 51.6, lng: -0.1))],
-              previewSlots: const {'a': 0},
-            ),
-          );
-
-          final stemCall = sink.calls.singleWhere((c) => c.$1 == kStemSource);
-          final stemFeatures = (stemCall.$2['features'] as List)
-              .cast<Map<String, dynamic>>();
-          expect(stemFeatures.map((f) => f['id']), ['a']);
-        },
-      );
-
-      test('unchanged clusters/previewSlots/previewImages → no dot, stem, '
+      test('unchanged clusters/previewSlots/previewImages → no dot, '
           'preview or image calls on reapply', () async {
         final sink = _RecordingGeoJsonSink();
         final renderer = MapSceneRenderer(sink);

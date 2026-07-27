@@ -102,11 +102,6 @@ Map<String, dynamic> pinRadiusFeature(double anchorLat, double anchorLng) => {
   },
 };
 
-/// Minimum seed-to-centroid separation, in metres, [stemFeature] draws a leg
-/// for — below it the geometry reads as a stray tick rather than a tie
-/// between two points, so the dot and riser stand alone. Tunable.
-const double kDefaultStemMinSeparationMetres = 5.0;
-
 /// The pooled `addImage` name for preview image [slot] — stable across
 /// reclusters; only the bytes registered under it change (see
 /// `MapSceneRenderer`).
@@ -161,34 +156,6 @@ Map<String, dynamic> dotFeature(MarkerCluster c) => {
   },
   'properties': const {},
 };
-
-/// The straight ground leg from [c]'s seed (its real GPS coordinate) to its
-/// centroid (where the preview's riser lands) — `null` when the two are
-/// closer than [minSeparationMetres], too short to read as a line.
-Map<String, dynamic>? stemFeature(
-  MarkerCluster c, {
-  required double minSeparationMetres,
-}) {
-  final separation = distanceMetres(
-    c.seed.lat,
-    c.seed.lng,
-    c.centroid.lat,
-    c.centroid.lng,
-  );
-  if (separation < minSeparationMetres) return null;
-  return {
-    'type': 'Feature',
-    'id': c.seed.id,
-    'geometry': {
-      'type': 'LineString',
-      'coordinates': [
-        [c.seed.lng, c.seed.lat],
-        [c.centroid.lng, c.centroid.lat],
-      ],
-    },
-    'properties': const {},
-  };
-}
 
 Map<String, dynamic> featureCollection(List<Map<String, dynamic>> features) => {
   'type': 'FeatureCollection',
