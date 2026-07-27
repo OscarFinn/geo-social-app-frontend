@@ -242,6 +242,12 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
   static const _kShardCountGauge = 'patinaVectorShardCount';
   static const _kPublishedBytesGauge = 'patinaVectorPublishedBytes';
 
+  /// Whether to print the `[PATINA-VEC]` build/recolour spans. Off by
+  /// default: `packedBytes` is the [_kPublishedBytesGauge] figure and
+  /// readable from the memory probe, but the millisecond spans exist
+  /// nowhere else, so the timing stays one flag away.
+  static const bool _logSpans = false;
+
   /// Sum of every published frame's own [_packedBytes] — the geometry the
   /// published set alone keeps resident regardless of what the LRU has
   /// evicted (see [PatinaShardFrame]'s own doc).
@@ -412,13 +418,14 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
   /// published frame itself — the single owner of that order, so it cannot
   /// drift from the feature ids `assembleShardGeoJson` stamped — and a
   /// shard not currently published (already removed, or this notifier
-  /// never tracked it) is skipped, no geometry work either way. Prints one `[PATINA-VEC] recolour` span over
-  /// the whole batch (colour resolution is cheap per shard; timing each
-  /// individually would mostly report noise) — `shards=` counts only the
-  /// ones actually recoloured, not [shardIds]' own possibly-stale size, and
-  /// the line is skipped entirely when nothing was.
+  /// never tracked it) is skipped, no geometry work either way. Under
+  /// [_logSpans], prints one `[PATINA-VEC] recolour` span over the whole
+  /// batch (colour resolution is cheap per shard; timing each individually
+  /// would mostly report noise) — `shards=` counts only the ones actually
+  /// recoloured, not [shardIds]' own possibly-stale size, and the line is
+  /// skipped entirely when nothing was.
   void _recolourShards(Set<int> shardIds) {
-    final colourWatch = Stopwatch()..start();
+    final colourWatch = _logSpans ? (Stopwatch()..start()) : null;
     var recoloured = 0;
     for (final shardId in shardIds) {
       final frame = _published[shardId];
@@ -435,11 +442,11 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
       );
       recoloured++;
     }
-    colourWatch.stop();
-    if (recoloured > 0) {
+    colourWatch?.stop();
+    if (_logSpans && recoloured > 0) {
       debugPrint(
         '[PATINA-VEC] recolour shards=$recoloured '
-        'colour=${colourWatch.elapsedMilliseconds}ms',
+        'colour=${colourWatch!.elapsedMilliseconds}ms',
       );
     }
   }
@@ -449,10 +456,11 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
     final fetcher = ref.read(patinaTileFetcherProvider);
     // buildWatch spans fetch/decode through the isolate geometry build;
     // publishWatch spans everything after (colour resolution, pending-
-    // command drain, the publish gate) — see the `[PATINA-VEC]` print at
-    // the bottom of the try block, which fires only on an actual publish (a
-    // build superseded before the gate reports nothing).
-    final buildWatch = Stopwatch()..start();
+    // command drain, the publish gate). Both are null unless [_logSpans] —
+    // the print at the bottom of the try block is their only reader, and it
+    // fires only on an actual publish (a build superseded before the gate
+    // reports nothing).
+    final buildWatch = _logSpans ? (Stopwatch()..start()) : null;
     try {
       final inputs = <_ShardBuildCellInput>[];
       for (final cell in cells) {
@@ -513,8 +521,8 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
       final result = await Isolate.run(
         () => _buildShardGeometry(inputs, buildTileZoom),
       );
-      buildWatch.stop();
-      final publishWatch = Stopwatch()..start();
+      buildWatch?.stop();
+      final publishWatch = _logSpans ? (Stopwatch()..start()) : null;
 
       for (final entry in result.built.entries) {
         _cache.put(
@@ -552,14 +560,15 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
           paintVersion: 0,
         ),
       );
-      publishWatch.stop();
-      final packedBytes = _packedBytes(result.members);
-      debugPrint(
-        '[PATINA-VEC] shard=$shardId cells=${cells.length} '
-        'build=${buildWatch.elapsedMilliseconds}ms '
-        'publish=${publishWatch.elapsedMilliseconds}ms '
-        'packedBytes=${packedBytes ~/ 1024}KB',
-      );
+      publishWatch?.stop();
+      if (_logSpans) {
+        debugPrint(
+          '[PATINA-VEC] shard=$shardId cells=${cells.length} '
+          'build=${buildWatch!.elapsedMilliseconds}ms '
+          'publish=${publishWatch!.elapsedMilliseconds}ms '
+          'packedBytes=${_packedBytes(result.members) ~/ 1024}KB',
+        );
+      }
       _scheduler.onShardBuilt(shardId);
     } catch (e, st) {
       faultLog.report(e, st, context: 'patinaVectorOverlay');

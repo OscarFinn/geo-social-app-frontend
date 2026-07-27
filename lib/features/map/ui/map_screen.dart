@@ -1697,7 +1697,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
   /// Whether to measure [CameraProjection] against the renderer's own
   /// projection at each settle. Costs a channel round trip per settle, so it
   /// stays off outside of diagnosing connector placement.
-  static const bool _logConnectorProjectionDrift = true;
+  static const bool _logConnectorProjectionDrift = false;
 
   /// The real connectors, plus a short tick placed at the exact coordinate each
   /// pointer is placed at.
