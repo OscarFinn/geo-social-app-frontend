@@ -22,14 +22,15 @@ class MapLayerStyle {
     this.clusterInListColor = const ui.Color(0xFF666666),
     this.clusterPrimaryColor = const ui.Color(0xFFE05C5C),
     this.clusterHullFillColor = const ui.Color.fromARGB(255, 8, 58, 104),
-    this.clusterHullFillOpacity = 0.5,
+    this.clusterHullFillOpacity = 0.25,
     this.clusterHullOutlineWidthPx = 3.0,
+    this.clusterHullOutlineOpacity = 0.4,
     this.clusterHullRingStepFraction = kDefaultHullRingStepFraction,
     this.clusterHullRingWidthPx = 3.0,
-    this.clusterHullRingOpacity = 0.30,
+    this.clusterHullRingOpacity = 0.15,
     this.clusterHullRingMaxBlurPx = 3.0,
-    this.clusterHullRingOuterColor = const ui.Color.fromARGB(255, 30, 59, 156),
-    this.clusterHullRingInnerColor = const ui.Color.fromARGB(255, 22, 192, 150),
+    this.clusterHullRingOuterColor = const ui.Color.fromARGB(255, 90, 58, 217),
+    this.clusterHullRingInnerColor = const ui.Color.fromARGB(255, 139, 226, 57),
     this.clusterHullRingSpanBands = kDefaultHullRingSpanBands,
     this.clusterHullRingCircleBands = 3,
     this.clusterLabelColor = const ui.Color(0xFFFFFFFF),
@@ -65,6 +66,7 @@ class MapLayerStyle {
   final ui.Color clusterHullFillColor;
   final double clusterHullFillOpacity;
   final double clusterHullOutlineWidthPx;
+  final double clusterHullOutlineOpacity;
 
   /// Concentric rings growing inward from the hull edge, one per power of ten
   /// members (see `hull_rings.dart`). [clusterHullRingStepFraction] is how

@@ -969,6 +969,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
         LineLayerProperties(
           lineWidth: kMapLayerStyle.clusterHullOutlineWidthPx,
           lineColor: [Expressions.get, 'ringColor'],
+          lineOpacity: kMapLayerStyle.clusterHullOutlineOpacity,
         ),
         filter: cellOnly,
         enableInteraction: false,
@@ -999,7 +1000,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
             0,
             kMapLayerStyle.clusterHullFillOpacity,
             1,
-            0.1,
+            0.04,
           ],
         ),
         filter: ['has', 'ring'],
