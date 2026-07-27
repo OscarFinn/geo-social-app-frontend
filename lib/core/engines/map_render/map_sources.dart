@@ -5,6 +5,15 @@ const kGhostClustersLayer = 'ghost-clusters-layer';
 const kClusterHullSource = 'cluster-hull-source';
 const kClusterHullLayer = 'cluster-hull-layer';
 const kClusterHullOutlineLayer = 'cluster-hull-outline-layer';
+
+/// Paints every banded ring feature in [kClusterHullSource]; the inset is in
+/// the geometry, so one layer covers all bands.
+const kClusterHullRingLayer = 'cluster-hull-ring-layer';
+const kClusterHullRingOutlineLayer = 'cluster-hull-ring-line-layer';
+
+/// One layer per band for the hull-less cells' rings — a circle layer holds a
+/// single radius, so the bands can't share one the way the hull's do.
+String clusterCircleRingLayer(int band) => 'cluster-circle-ring-$band-layer';
 const kGhostClusterHullSource = 'ghost-cluster-hull-source';
 const kGhostClusterHullLayer = 'ghost-cluster-hull-layer';
 const kGhostClusterHullOutlineLayer = 'ghost-cluster-hull-outline-layer';

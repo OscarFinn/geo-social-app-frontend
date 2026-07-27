@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/map_render/feature_builders.dart';
+import 'package:geo_social/core/engines/map_render/hull_rings.dart';
 import 'package:geo_social/core/engines/map_render/map_scene.dart';
 import 'package:geo_social/core/engines/map_render/map_scene_renderer.dart';
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
@@ -338,7 +339,21 @@ void main() {
         );
         final features = (call.$2['features'] as List)
             .cast<Map<String, dynamic>>();
-        expect(features, [clusterHullFeature(c)]);
+        expect(features, [
+          clusterHullFeature(
+            c,
+            outerColor: renderer.hullRingOuterColor,
+            innerColor: renderer.hullRingInnerColor,
+            spanBands: renderer.hullRingSpanBands,
+          ),
+          ...clusterHullRingFeatures(
+            c,
+            stepFraction: kDefaultHullRingStepFraction,
+            outerColor: renderer.hullRingOuterColor,
+            innerColor: renderer.hullRingInnerColor,
+            spanBands: renderer.hullRingSpanBands,
+          ),
+        ]);
       });
 
       test(
@@ -373,7 +388,14 @@ void main() {
           );
           final features = (call.$2['features'] as List)
               .cast<Map<String, dynamic>>();
-          expect(features, [clusterHullFeature(g)]);
+          expect(features, [
+            clusterHullFeature(
+              g,
+              outerColor: renderer.hullRingOuterColor,
+              innerColor: renderer.hullRingInnerColor,
+              spanBands: renderer.hullRingSpanBands,
+            ),
+          ]);
         },
       );
     });

@@ -38,6 +38,37 @@ void main() {
     });
   });
 
+  group('clusterRingRadiusExpression', () {
+    test('keeps zoom as the top-level interpolate input', () {
+      // iOS rejects a "zoom" expression nested inside anything else at style
+      // load ("may only be used as input to a top-level step or interpolate"),
+      // and Android accepts it — so a regression here only breaks one platform.
+      final expr = clusterRingRadiusExpression('ringScale1');
+      expect(expr.first, 'interpolate');
+      expect(expr[2], ['zoom']);
+      expect(
+        expr.sublist(3).toString(),
+        isNot(contains('zoom')),
+        reason: 'zoom must appear once, as the interpolate input',
+      );
+    });
+
+    test('scales each stop by the named property', () {
+      final expr = clusterRingRadiusExpression('ringScale2');
+      for (final stop in [expr[4], expr[6]]) {
+        expect((stop as List).first, '*');
+        expect(stop.last, ['get', 'ringScale2']);
+      }
+    });
+
+    test('scales outside the minimum-radius floor, not inside it', () {
+      // Inside the floor every ring on a small marker would clamp to the same
+      // radius and stack on the edge.
+      final stop = clusterRingRadiusExpression('ringScale1')[4] as List;
+      expect((stop[1] as List).first, 'max');
+    });
+  });
+
   group('stop formula matches ground-truth catchment sizing', () {
     // A few catchment radii spanning singleton-ish to large clusters.
     for (final radiusMetres in [50.0, 200.0, 800.0]) {

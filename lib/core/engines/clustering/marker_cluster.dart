@@ -1,3 +1,6 @@
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
 import 'package:geo_social/core/models/near_point.dart';
 
 /// One rendered cluster marker emitted by the greedy pass.
@@ -50,4 +53,6 @@ class MarkerCluster {
   /// hull is too small to read at its real size; `1.0` when unscaled or
   /// [hull] is empty. [hull] itself always stays at real coordinates.
   final double hullScale;
+
+  double get density => count / (pi * radiusMetres * radiusMetres);
 }

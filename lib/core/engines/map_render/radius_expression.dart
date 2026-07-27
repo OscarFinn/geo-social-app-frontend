@@ -10,7 +10,7 @@ const double kSpreadNormZoom = kMinZoom;
 /// (R/2) adjacent surviving seeds — always ≥ R apart — produce discs that at
 /// most touch, tiling the map without overlap. Raise toward 1.0 for blanket,
 /// overlapping coverage. Tunable.
-const double kClusterCoverFactor = 0.5;
+const double kClusterCoverFactor = 0.95;
 
 /// Normalise a cluster's catchment radius (metres) to [kSpreadNormZoom] pixels
 /// at the cluster's actual latitude. Shipping this in the GeoJSON feature means
@@ -64,6 +64,33 @@ List<dynamic> clusterRadiusExpression() => [
   _stop(kCoverCoeffMin),
   kMaxZoom,
   _stop(kCoverCoeffMax),
+];
+
+/// [clusterRadiusExpression] scaled per feature by [scaleProperty] — the
+/// concentric ring radii for a hull-less cell.
+///
+/// The scale multiplies each zoom stop rather than wrapping the whole
+/// expression: `["zoom"]` may only be the input to a top-level `step` or
+/// `interpolate`, and nesting one inside an arithmetic operator throws at
+/// style load on iOS (Android accepts it, so this only shows on one platform).
+///
+/// The multiply sits outside [kClusterMinRadiusPx]'s floor, so a ring can be
+/// smaller than the tap-target minimum the base circle holds — otherwise every
+/// ring would clamp to the same radius on small markers and stack on the edge.
+List<dynamic> clusterRingRadiusExpression(String scaleProperty) => [
+  'interpolate',
+  ['exponential', 2],
+  ['zoom'],
+  kMinZoom,
+  _scaled(_stop(kCoverCoeffMin), scaleProperty),
+  kMaxZoom,
+  _scaled(_stop(kCoverCoeffMax), scaleProperty),
+];
+
+List<dynamic> _scaled(List<dynamic> stop, String scaleProperty) => [
+  '*',
+  stop,
+  ['get', scaleProperty],
 ];
 
 List<dynamic> _stop(double coeff) => [

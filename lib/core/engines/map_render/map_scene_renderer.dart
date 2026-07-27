@@ -1,8 +1,10 @@
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/models/far_cell.dart';
 import 'package:geo_social/core/engines/map_render/feature_builders.dart';
+import 'package:geo_social/core/engines/map_render/hull_rings.dart';
 import 'package:geo_social/core/engines/map_render/map_scene.dart';
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
 import 'package:geo_social/core/engines/map_render/scene_diff.dart';
@@ -22,9 +24,24 @@ abstract interface class GeoJsonSink {
 // ── MapSceneRenderer ──────────────────────────────────────────────────────────
 
 class MapSceneRenderer {
-  MapSceneRenderer(this._sink);
+  MapSceneRenderer(
+    this._sink, {
+    this.hullRingStepFraction = kDefaultHullRingStepFraction,
+    this.hullRingOuterColor = const ui.Color(0xFF0072A1),
+    this.hullRingInnerColor = const ui.Color(0xFF00A17F),
+    this.hullRingSpanBands = kDefaultHullRingSpanBands,
+  });
 
   final GeoJsonSink _sink;
+
+  /// Forwarded to [clusterHullRingFeatures] for every hulled cell.
+  final double hullRingStepFraction;
+
+  /// Ends of the ring colour ramp, and how many bands it spans before
+  /// saturating — all three forwarded to the feature builders.
+  final ui.Color hullRingOuterColor;
+  final ui.Color hullRingInnerColor;
+  final int hullRingSpanBands;
 
   // Per-source applied state — updated after each successful send so a
   // partial failure leaves the next diff correct for the sources that did land.
@@ -87,6 +104,10 @@ class MapSceneRenderer {
                     scene.centerLat,
                     highlightIds: scene.highlightIds,
                     primaryId: scene.primaryId,
+                    ringStepFraction: hullRingStepFraction,
+                    outerColor: hullRingOuterColor,
+                    innerColor: hullRingInnerColor,
+                    spanBands: hullRingSpanBands,
                   ),
               ]),
       );
@@ -95,12 +116,25 @@ class MapSceneRenderer {
       await _publish(kClusterHullSource, () {
         final hullFeatures = [
           for (final c in scene.clusters)
-            if (c.hull.isNotEmpty)
+            if (c.hull.isNotEmpty) ...[
               clusterHullFeature(
                 c,
                 highlightIds: scene.highlightIds,
                 primaryId: scene.primaryId,
+                outerColor: hullRingOuterColor,
+                innerColor: hullRingInnerColor,
+                spanBands: hullRingSpanBands,
               ),
+              ...clusterHullRingFeatures(
+                c,
+                stepFraction: hullRingStepFraction,
+                outerColor: hullRingOuterColor,
+                innerColor: hullRingInnerColor,
+                spanBands: hullRingSpanBands,
+                highlightIds: scene.highlightIds,
+                primaryId: scene.primaryId,
+              ),
+            ],
         ];
         return hullFeatures.isEmpty
             ? emptyFc()
@@ -199,13 +233,25 @@ class MapSceneRenderer {
             ? emptyFc()
             : featureCollection([
                 for (final c in scene.ghostClusters)
-                  clusterFeature(c, scene.centerLat),
+                  clusterFeature(
+                    c,
+                    scene.centerLat,
+                    outerColor: hullRingOuterColor,
+                    innerColor: hullRingInnerColor,
+                    spanBands: hullRingSpanBands,
+                  ),
               ]),
       );
       await _publish(kGhostClusterHullSource, () {
         final ghostHullFeatures = [
           for (final c in scene.ghostClusters)
-            if (c.hull.isNotEmpty) clusterHullFeature(c),
+            if (c.hull.isNotEmpty)
+              clusterHullFeature(
+                c,
+                outerColor: hullRingOuterColor,
+                innerColor: hullRingInnerColor,
+                spanBands: hullRingSpanBands,
+              ),
         ];
         return ghostHullFeatures.isEmpty
             ? emptyFc()

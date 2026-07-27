@@ -16,6 +16,8 @@ import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
 import 'package:geo_social/core/engines/map_render/map_scene_renderer.dart';
 import 'package:geo_social/core/engines/map_render/radius_expression.dart';
+import 'package:geo_social/core/engines/map_render/feature_builders.dart'
+    show hlInList, hlPrimary;
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
 import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
 import 'package:geo_social/core/models/near_point.dart';
@@ -42,6 +44,7 @@ import '../../posts/ui/post_compose_form.dart';
 import '../../posts/ui/post_detail_panel.dart';
 import '../camera_viewport_provider.dart';
 import '../cluster_bin_provider.dart';
+import './map_layer_style.dart';
 import './marker_style.dart';
 import 'package:geo_social/core/engines/map_render/camera_projection.dart';
 import '../clusters_provider.dart';
@@ -78,10 +81,6 @@ const _pinRingMarginPx = 24.0;
 /// How long the invalid-drop "X" lingers on the map after a release outside
 /// the ring.
 const _invalidDropFlash = Duration(milliseconds: 800);
-
-/// Opacity step for the ghost cluster layer: dim, but not hidden — enough to
-/// read as background rather than another interactive layer. Tunable.
-const _ghostClusterOpacity = 0.35;
 
 /// Breathing room around a drill's extent circle when the camera fits it, so
 /// members at the edge of the spread aren't flush against the band edge.
@@ -573,7 +572,13 @@ class _MapScreenState extends ConsumerState<MapScreen>
 
   void _onMapCreated(MapLibreMapController controller) {
     _controller = controller;
-    _renderer = MapSceneRenderer(_ControllerGeoJsonSink(controller));
+    _renderer = MapSceneRenderer(
+      _ControllerGeoJsonSink(controller),
+      hullRingStepFraction: kMapLayerStyle.clusterHullRingStepFraction,
+      hullRingOuterColor: kMapLayerStyle.clusterHullRingOuterColor,
+      hullRingInnerColor: kMapLayerStyle.clusterHullRingInnerColor,
+      hullRingSpanBands: kMapLayerStyle.clusterHullRingSpanBands,
+    );
     _patinaVectorBinding = PatinaVectorBinding(
       readPublished: () => ref.read(patinaVectorOverlayProvider),
     );
@@ -822,6 +827,31 @@ class _MapScreenState extends ConsumerState<MapScreen>
         .clamp(kMinZoom, kMaxZoom);
   }
 
+  /// The `hl` highlight ramp as a layer-property expression. Shared by the
+  /// hull outline and the hull-less fallback circle so a highlight reads the
+  /// same however a cell happens to be drawn.
+  List<dynamic> _highlightColorMatch() => [
+    Expressions.match,
+    [Expressions.get, 'hl'],
+    hlPrimary,
+    markerColorHex(kMapLayerStyle.clusterPrimaryColor),
+    hlInList,
+    markerColorHex(kMapLayerStyle.clusterInListColor),
+    markerColorHex(kMapLayerStyle.clusterDefaultColor),
+  ];
+
+  /// Crisp at the outermost band, blurred at the innermost, over whichever
+  /// property carries this feature's position in its cell's band run.
+  List<dynamic> _ringBlurExpression(String fracProperty) => [
+    Expressions.interpolate,
+    ['linear'],
+    [Expressions.get, fracProperty],
+    0,
+    0,
+    1,
+    kMapLayerStyle.clusterHullRingMaxBlurPx,
+  ];
+
   Future<void> _onStyleLoaded() async {
     final c = _controller;
     if (c == null) return;
@@ -873,12 +903,18 @@ class _MapScreenState extends ConsumerState<MapScreen>
       await c.addFillLayer(
         kGhostClusterHullSource,
         kGhostClusterHullLayer,
-        const FillLayerProperties(fillColor: '#111111', fillOpacity: 0.10),
+        FillLayerProperties(
+          fillColor: markerColorHex(kMapLayerStyle.ghostHullFillColor),
+          fillOpacity: kMapLayerStyle.ghostHullFillOpacity,
+        ),
       );
       await c.addLineLayer(
         kGhostClusterHullSource,
         kGhostClusterHullOutlineLayer,
-        const LineLayerProperties(lineColor: '#666666', lineWidth: 2.0),
+        LineLayerProperties(
+          lineColor: markerColorHex(kMapLayerStyle.ghostHullOutlineColor),
+          lineWidth: kMapLayerStyle.ghostHullOutlineWidthPx,
+        ),
         enableInteraction: false,
       );
 
@@ -892,8 +928,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
         kGhostClustersLayer,
         CircleLayerProperties(
           circleRadius: clusterRadiusExpression(),
-          circleColor: '#111111',
-          circleOpacity: _ghostClusterOpacity,
+          circleColor: markerColorHex(kMapLayerStyle.ghostCircleColor),
+          circleOpacity: kMapLayerStyle.ghostCircleOpacity,
           circlePitchAlignment: 'map',
           circlePitchScale: 'map',
         ),
@@ -908,28 +944,65 @@ class _MapScreenState extends ConsumerState<MapScreen>
       await c.addGeoJsonSource(kClusterHullSource, empty);
       // Added before kClustersLayer so both hull layers paint below it, with
       // each marker on top of its own hull fill.
-      await c.addFillLayer(
-        kClusterHullSource,
-        kClusterHullLayer,
-        const FillLayerProperties(fillColor: '#111111', fillOpacity: 0.18),
-      );
+      // The source carries the cell's own ring plus a shrunk copy per count
+      // band, so the fill and outline take only the unbanded one — a fill per
+      // ring would stack its own opacity on the same footprint.
+      const cellOnly = [
+        '!',
+        ['has', 'ring'],
+      ];
+      // await c.addFillLayer(
+      //   kClusterHullSource,
+      //   kClusterHullLayer,
+      //   FillLayerProperties(
+      //     fillColor: markerColorHex(kMapLayerStyle.clusterHullFillColor),
+      //     fillOpacity: kMapLayerStyle.clusterHullFillOpacity,
+      //   ),
+      //   filter: cellOnly,
+      // );
+
       // A hard outline over the translucent fill, coloured like the circle so
       // the in-list/primary highlight survives on hulled cells.
       await c.addLineLayer(
         kClusterHullSource,
         kClusterHullOutlineLayer,
         LineLayerProperties(
-          lineWidth: 2.0,
-          lineColor: [
-            Expressions.match,
-            [Expressions.get, 'hl'],
-            2,
-            '#E05C5C',
+          lineWidth: kMapLayerStyle.clusterHullOutlineWidthPx,
+          lineColor: [Expressions.get, 'ringColor'],
+        ),
+        filter: cellOnly,
+        enableInteraction: false,
+      );
+
+      // The inner rings, one per power of ten the cell's count reaches. Their
+      // inset is baked into the geometry, so this layer only paints.
+      await c.addLineLayer(
+        kClusterHullSource,
+        kClusterHullRingOutlineLayer,
+        LineLayerProperties(
+          lineWidth: kMapLayerStyle.clusterHullRingWidthPx,
+          lineColor: ['get', 'ringColor'],
+          lineOpacity: kMapLayerStyle.clusterHullRingOpacity,
+        ),
+        filter: ['has', 'ring'],
+        enableInteraction: false,
+      );
+      await c.addFillLayer(
+        kClusterHullSource,
+        kClusterHullRingLayer,
+        FillLayerProperties(
+          fillColor: ['get', 'ringColor'],
+          fillOpacity: [
+            Expressions.interpolate,
+            ['linear'],
+            [Expressions.get, 'ring_frac'],
+            0,
+            kMapLayerStyle.clusterHullFillOpacity,
             1,
-            '#666666',
-            '#111111',
+            0.1,
           ],
         ),
+        filter: ['has', 'ring'],
         enableInteraction: false,
       );
 
@@ -941,17 +1014,12 @@ class _MapScreenState extends ConsumerState<MapScreen>
         kClustersLayer,
         CircleLayerProperties(
           circleRadius: clusterRadiusExpression(),
-          circleColor: [
-            Expressions.match,
-            [Expressions.get, 'hl'],
-            2,
-            '#E05C5C',
-            1,
-            '#666666',
-            '#111111',
-          ],
+          circleColor: markerColorHex(kMapLayerStyle.clusterHullFillColor),
           circlePitchAlignment: 'map',
           circlePitchScale: 'map',
+          circleStrokeWidth: kMapLayerStyle.clusterHullOutlineWidthPx,
+          circleStrokeColor: _highlightColorMatch(),
+          circleOpacity: kMapLayerStyle.clusterHullFillOpacity,
         ),
         // Fallback-only: a hulled cell's tap target and paint are its hull
         // fill (kClusterHullLayer), not this circle.
@@ -960,13 +1028,40 @@ class _MapScreenState extends ConsumerState<MapScreen>
           ['get', 'hulled'],
         ],
       );
+
+      // The hull's rings as circles. Each band's scale rides on the feature,
+      // so a layer only multiplies the base radius by it; a band the cell
+      // never reached has no property, which is the filter.
+      for (
+        var band = 1;
+        band <= kMapLayerStyle.clusterHullRingCircleBands;
+        band++
+      ) {
+        await c.addCircleLayer(
+          kClustersSource,
+          clusterCircleRingLayer(band),
+          CircleLayerProperties(
+            circleRadius: clusterRingRadiusExpression('ringScale$band'),
+            circleOpacity: 0,
+            circleStrokeWidth: kMapLayerStyle.clusterHullRingWidthPx,
+            circleStrokeColor: [Expressions.get, 'ringColor\$band'],
+            circleStrokeOpacity: kMapLayerStyle.clusterHullRingOpacity,
+            circleBlur: _ringBlurExpression('ringFrac$band'),
+            circlePitchAlignment: 'map',
+            circlePitchScale: 'map',
+          ),
+          filter: ['has', 'ringScale$band'],
+          enableInteraction: false,
+        );
+      }
+
       await c.addSymbolLayer(
         kClustersSource,
         'clusters-count-layer',
-        const SymbolLayerProperties(
+        SymbolLayerProperties(
           textField: [Expressions.get, 'count'],
-          textSize: 12,
-          textColor: '#ffffff',
+          textSize: kMapLayerStyle.clusterLabelSizePx,
+          textColor: markerColorHex(kMapLayerStyle.clusterLabelColor),
           textIgnorePlacement: true,
           textAllowOverlap: true,
         ),
@@ -976,7 +1071,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
       await c.addSymbolLayer(
         kClustersSource,
         'clusters-type-layer',
-        const SymbolLayerProperties(
+        SymbolLayerProperties(
           textField: [
             Expressions.match,
             [Expressions.get, 'postType'],
@@ -988,8 +1083,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
             'A',
             '',
           ],
-          textSize: 12,
-          textColor: '#ffffff',
+          textSize: kMapLayerStyle.clusterLabelSizePx,
+          textColor: markerColorHex(kMapLayerStyle.clusterLabelColor),
           textIgnorePlacement: true,
           textAllowOverlap: true,
         ),
@@ -1004,9 +1099,9 @@ class _MapScreenState extends ConsumerState<MapScreen>
       await c.addCircleLayer(
         kDotSource,
         kDotLayer,
-        const CircleLayerProperties(
-          circleRadius: 8,
-          circleColor: '#FFFFFF',
+        CircleLayerProperties(
+          circleRadius: kMapLayerStyle.groundDotRadiusPx,
+          circleColor: markerColorHex(kMapLayerStyle.groundDotColor),
           circlePitchAlignment: 'map',
           circlePitchScale: 'map',
         ),
@@ -1138,11 +1233,11 @@ class _MapScreenState extends ConsumerState<MapScreen>
         kPinRadiusLayer,
         CircleLayerProperties(
           circleRadius: pinRadiusExpression(),
-          circleColor: '#4A90E2',
-          circleOpacity: 0.15,
-          circleStrokeWidth: 1.5,
-          circleStrokeColor: '#4A90E2',
-          circleStrokeOpacity: 0.6,
+          circleColor: markerColorHex(kMapLayerStyle.pinRadiusColor),
+          circleOpacity: kMapLayerStyle.pinRadiusFillOpacity,
+          circleStrokeWidth: kMapLayerStyle.pinRadiusStrokeWidthPx,
+          circleStrokeColor: markerColorHex(kMapLayerStyle.pinRadiusColor),
+          circleStrokeOpacity: kMapLayerStyle.pinRadiusStrokeOpacity,
         ),
         enableInteraction: false,
       );
@@ -1151,7 +1246,10 @@ class _MapScreenState extends ConsumerState<MapScreen>
       await c.addCircleLayer(
         kPinSource,
         kPinLayer,
-        const CircleLayerProperties(circleRadius: 8, circleColor: '#E05C5C'),
+        CircleLayerProperties(
+          circleRadius: kMapLayerStyle.pinDotRadiusPx,
+          circleColor: markerColorHex(kMapLayerStyle.pinColor),
+        ),
         enableInteraction: false,
       );
 

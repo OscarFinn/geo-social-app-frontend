@@ -1,3 +1,6 @@
+import 'dart:math';
+import 'dart:ui' as ui;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/map_render/feature_builders.dart';
@@ -42,11 +45,20 @@ MarkerCluster _cluster(
   hullScale: hullScale,
 );
 
+const _kRampOuter = ui.Color(0xFF0000FF);
+const _kRampInner = ui.Color(0xFF00FF00);
+
 void main() {
   group('clusterFeature', () {
     test('geometry is the centroid, not the seed', () {
       final c = _cluster('a', centroid: const (lat: 52.0, lng: -0.2));
-      final f = clusterFeature(c, 51.5);
+      final f = clusterFeature(
+        c,
+        51.5,
+        outerColor: _kRampOuter,
+        innerColor: _kRampInner,
+        spanBands: 4,
+      );
       expect(f['geometry'], {
         'type': 'Point',
         'coordinates': [-0.2, 52.0],
@@ -55,19 +67,137 @@ void main() {
 
     test('hulled is true when the cluster carries a hull', () {
       final c = _cluster('a', hull: _kTriangleHull);
-      final f = clusterFeature(c, 51.5);
+      final f = clusterFeature(
+        c,
+        51.5,
+        outerColor: _kRampOuter,
+        innerColor: _kRampInner,
+        spanBands: 4,
+      );
       expect(f['properties']['hulled'], isTrue);
+    });
+
+    List<Map<String, dynamic>> ringsFor(int count, {int spanBands = 4}) =>
+        clusterHullRingFeatures(
+          _cluster('a', hull: _kTriangleHull, count: count),
+          stepFraction: 0.08,
+          outerColor: _kRampOuter,
+          innerColor: _kRampInner,
+          spanBands: spanBands,
+        );
+
+    test('the innermost ring is the inner colour whatever the count', () {
+      for (final count in [4, 90, 1500, 50000]) {
+        expect(
+          ringsFor(count).last['properties']['ringColor'],
+          '#00FF00',
+          reason: 'count $count',
+        );
+      }
+    });
+
+    test('a deeper cell carries its outermost ring further toward the outer '
+        'colour, so hue reads as count before the rings are counted', () {
+      // The ramp is anchored at the inside, so depth widens the span rather
+      // than renormalising it.
+      int blueOf(Map<String, dynamic> f) => int.parse(
+        (f['properties']['ringColor'] as String).substring(5),
+        radix: 16,
+      );
+
+      final shallow = blueOf(ringsFor(90).first); // 2 bands
+      final deep = blueOf(ringsFor(50000).first); // 5 bands
+      expect(deep, greaterThan(shallow));
+    });
+
+    test('a single-band cell is entirely the inner colour', () {
+      expect(ringsFor(4).single['properties']['ringColor'], '#00FF00');
+    });
+
+    test('bands sit one ramp step apart, so a deeper cell reuses the same '
+        'steps and simply starts further out', () {
+      final shallow =
+          ringsFor(1500) // 4 bands
+              .map((f) => f['properties']['ringColor'])
+              .toList();
+      final deep =
+          ringsFor(50000) // 5 bands
+              .map((f) => f['properties']['ringColor'])
+              .toList();
+      expect(
+        deep.sublist(1),
+        shallow,
+        reason: 'the ramp is anchored at the inside, not renormalised',
+      );
+    });
+
+    test('a hull-less cell carries a ring scale per band it reaches', () {
+      final c = _cluster('a', count: 11);
+      final f = clusterFeature(
+        c,
+        51.5,
+        outerColor: _kRampOuter,
+        innerColor: _kRampInner,
+        spanBands: 4,
+      );
+      expect(f['properties']['ringScale1'], isA<double>());
+      expect(f['properties']['ringScale2'], isA<double>());
+      expect(
+        f['properties'].containsKey('ringScale3'),
+        isFalse,
+        reason: '11 members reaches two bands, not three',
+      );
+    });
+
+    test('ring scales shrink inward, matching the hull model', () {
+      final c = _cluster('a', count: 11);
+      final f = clusterFeature(
+        c,
+        51.5,
+        outerColor: _kRampOuter,
+        innerColor: _kRampInner,
+        spanBands: 4,
+      );
+      expect(
+        f['properties']['ringScale2'],
+        lessThan(f['properties']['ringScale1'] as double),
+      );
+    });
+
+    test('a hulled cell carries no ring scales — its rings are polygons', () {
+      final c = _cluster('a', count: 11, hull: _kTriangleHull);
+      final f = clusterFeature(
+        c,
+        51.5,
+        outerColor: _kRampOuter,
+        innerColor: _kRampInner,
+        spanBands: 4,
+      );
+      expect(f['properties'].containsKey('ringScale1'), isFalse);
     });
 
     test('hulled is false for a degenerate/fallback cluster', () {
       final c = _cluster('a');
-      final f = clusterFeature(c, 51.5);
+      final f = clusterFeature(
+        c,
+        51.5,
+        outerColor: _kRampOuter,
+        innerColor: _kRampInner,
+        spanBands: 4,
+      );
       expect(f['properties']['hulled'], isFalse);
     });
 
     test('count, postType, hl and id are preserved unchanged', () {
       final c = _cluster('a', count: 3);
-      final f = clusterFeature(c, 51.5, highlightIds: {'a'});
+      final f = clusterFeature(
+        c,
+        51.5,
+        outerColor: _kRampOuter,
+        innerColor: _kRampInner,
+        spanBands: 4,
+        highlightIds: {'a'},
+      );
       expect(f['id'], 'a');
       expect(f['properties']['count'], '3');
       expect(f['properties']['postType'], 'text_only');
@@ -80,7 +210,12 @@ void main() {
       'emits a closed Polygon ring from the hull, vertex order preserved',
       () {
         final c = _cluster('a', hull: _kTriangleHull);
-        final f = clusterHullFeature(c);
+        final f = clusterHullFeature(
+          c,
+          outerColor: _kRampOuter,
+          innerColor: _kRampInner,
+          spanBands: 4,
+        );
         expect(f['geometry']['type'], 'Polygon');
         final ring = (f['geometry']['coordinates'] as List).first as List;
         expect(ring, [
@@ -94,18 +229,157 @@ void main() {
 
     test('id is the seed id', () {
       final c = _cluster('xyz', hull: _kTriangleHull);
-      expect(clusterHullFeature(c)['id'], 'xyz');
+      expect(
+        clusterHullFeature(
+          c,
+          outerColor: _kRampOuter,
+          innerColor: _kRampInner,
+          spanBands: 4,
+        )['id'],
+        'xyz',
+      );
+    });
+
+    test('a cell under ten members emits its first, still-growing ring', () {
+      final c = _cluster('a', hull: _kTriangleHull, count: 4);
+      expect(
+        clusterHullRingFeatures(
+          c,
+          stepFraction: 0.08,
+          outerColor: _kRampOuter,
+          innerColor: _kRampInner,
+          spanBands: 4,
+        ),
+        hasLength(1),
+      );
+    });
+
+    test('one ring per power of ten reached', () {
+      final c = _cluster('a', hull: _kTriangleHull, count: 1500);
+      expect(
+        clusterHullRingFeatures(
+          c,
+          stepFraction: 0.08,
+          outerColor: _kRampOuter,
+          innerColor: _kRampInner,
+          spanBands: 4,
+        ),
+        hasLength(4),
+      );
+    });
+
+    test('ring features carry their band and shrink inward in order', () {
+      final c = _cluster('a', hull: _kTriangleHull, count: 1500);
+      final rings = clusterHullRingFeatures(
+        c,
+        stepFraction: 0.08,
+        outerColor: _kRampOuter,
+        innerColor: _kRampInner,
+        spanBands: 4,
+      );
+
+      expect(
+        rings.map((f) => f['properties']['ring']),
+        [1, 2, 3, 4],
+        reason: 'the outline is the cell edge; every band is a real ring',
+      );
+
+      double spanOf(Map<String, dynamic> f) {
+        final ring = (f['geometry']['coordinates'] as List).first as List;
+        final lngs = [for (final p in ring) (p as List)[0] as double];
+        return lngs.reduce(max) - lngs.reduce(min);
+      }
+
+      final spans = rings.map(spanOf).toList();
+      expect(
+        spans[1],
+        lessThan(spans[0]),
+        reason: 'each band sits inside the one before it',
+      );
+      expect(spans[2], lessThan(spans[1]));
+    });
+
+    test('ring features share the seed id and highlight of their cell', () {
+      final c = _cluster('a', hull: _kTriangleHull, count: 1500);
+      final rings = clusterHullRingFeatures(
+        c,
+        stepFraction: 0.08,
+        outerColor: _kRampOuter,
+        innerColor: _kRampInner,
+        spanBands: 4,
+        primaryId: 'a',
+      );
+      expect(rings.every((f) => f['id'] == 'a'), isTrue);
+      expect(rings.every((f) => f['properties']['hl'] == hlPrimary), isTrue);
+    });
+
+    test(
+      'the cell own feature carries no band, so a fill can exclude rings',
+      () {
+        final c = _cluster('a', hull: _kTriangleHull, count: 1500);
+        expect(
+          clusterHullFeature(
+            c,
+            outerColor: _kRampOuter,
+            innerColor: _kRampInner,
+            spanBands: 4,
+          )['properties'].containsKey('band'),
+          isFalse,
+        );
+      },
+    );
+
+    test('count is numeric and present for a single-member cell', () {
+      final c = _cluster('a', hull: _kTriangleHull);
+      expect(
+        clusterHullFeature(
+          c,
+          outerColor: _kRampOuter,
+          innerColor: _kRampInner,
+          spanBands: 4,
+        )['properties']['count'],
+        isA<int>(),
+      );
+      expect(
+        clusterHullFeature(
+          c,
+          outerColor: _kRampOuter,
+          innerColor: _kRampInner,
+          spanBands: 4,
+        )['properties']['count'],
+        c.count,
+      );
     });
 
     test('hl reflects primary/highlight state', () {
       final c = _cluster('a', hull: _kTriangleHull);
-      expect(clusterHullFeature(c)['properties']['hl'], hlDefault);
       expect(
-        clusterHullFeature(c, highlightIds: {'a'})['properties']['hl'],
+        clusterHullFeature(
+          c,
+          outerColor: _kRampOuter,
+          innerColor: _kRampInner,
+          spanBands: 4,
+        )['properties']['hl'],
+        hlDefault,
+      );
+      expect(
+        clusterHullFeature(
+          c,
+          outerColor: _kRampOuter,
+          innerColor: _kRampInner,
+          spanBands: 4,
+          highlightIds: {'a'},
+        )['properties']['hl'],
         hlInList,
       );
       expect(
-        clusterHullFeature(c, primaryId: 'a')['properties']['hl'],
+        clusterHullFeature(
+          c,
+          outerColor: _kRampOuter,
+          innerColor: _kRampInner,
+          spanBands: 4,
+          primaryId: 'a',
+        )['properties']['hl'],
         hlPrimary,
       );
     });
@@ -121,7 +395,14 @@ void main() {
       );
 
       final ring =
-          (clusterHullFeature(c)['geometry']['coordinates'] as List).first
+          (clusterHullFeature(
+                        c,
+                        outerColor: _kRampOuter,
+                        innerColor: _kRampInner,
+                        spanBands: 4,
+                      )['geometry']['coordinates']
+                      as List)
+                  .first
               as List;
       for (var i = 0; i < _kTriangleHull.length; i++) {
         final v = _kTriangleHull[i];
@@ -139,7 +420,13 @@ void main() {
       expect(ring.last[0], closeTo(ring.first[0] as double, 1e-9));
       expect(ring.last[1], closeTo(ring.first[1] as double, 1e-9));
 
-      final pointFeature = clusterFeature(c, 51.5);
+      final pointFeature = clusterFeature(
+        c,
+        51.5,
+        outerColor: _kRampOuter,
+        innerColor: _kRampInner,
+        spanBands: 4,
+      );
       expect(pointFeature['geometry'], {
         'type': 'Point',
         'coordinates': [centroid.lng, centroid.lat],
