@@ -15,12 +15,16 @@
 /// source replace re-fades every placed symbol and an identical write would
 /// pay for that flash for nothing.
 class ConnectorPublishSequencer {
-  ConnectorPublishSequencer({required this.write});
+  ConnectorPublishSequencer({required this.write, this.onLanded});
 
   /// Performs one write to the connector source (e.g. the controller's
   /// `setGeoJsonSource`) for whichever request currently owns the in-flight
   /// slot.
   final Future<void> Function(Map<String, dynamic> source) write;
+
+  /// Reports a write that landed, succeeded, and was not superseded — the only
+  /// case where the source holds what was asked for.
+  final void Function(bool shown)? onLanded;
 
   static const _emptySource = {
     'type': 'FeatureCollection',
@@ -118,6 +122,7 @@ class ConnectorPublishSequencer {
     if (seq == _sequence) {
       if (shown != null) {
         _shown = shown;
+        onLanded?.call(shown);
       } else {
         // Nothing has been requested since this one failed, so it was the
         // content guard's comparison baseline — and a failed write leaves the

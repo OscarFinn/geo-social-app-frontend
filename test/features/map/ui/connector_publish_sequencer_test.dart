@@ -305,4 +305,117 @@ void main() {
       },
     );
   });
+
+  group('ConnectorPublishSequencer onLanded', () {
+    test('reports once, and only after the write has landed', () async {
+      final write = _RecordingWrite();
+      final landed = <bool>[];
+      final sequencer = ConnectorPublishSequencer(
+        write: write.call,
+        onLanded: landed.add,
+      );
+
+      sequencer.publish(_source('a'), shown: true);
+      expect(
+        landed,
+        isEmpty,
+        reason: 'a dispatched write has not landed yet',
+      );
+
+      write.land(0);
+      await _flush();
+
+      expect(landed, [true]);
+    });
+
+    test('a landed hide reports not-shown', () async {
+      final write = _RecordingWrite();
+      final landed = <bool>[];
+      final sequencer = ConnectorPublishSequencer(
+        write: write.call,
+        onLanded: landed.add,
+      );
+
+      sequencer.publish(_source('a'), shown: true);
+      write.land(0);
+      await _flush();
+
+      sequencer.hide();
+      write.land(1);
+      await _flush();
+
+      expect(landed, [true, false]);
+    });
+
+    test('a request the content guard skips reports nothing', () async {
+      final write = _RecordingWrite();
+      final landed = <bool>[];
+      final sequencer = ConnectorPublishSequencer(
+        write: write.call,
+        onLanded: landed.add,
+      );
+
+      sequencer.publish(_source('a'), shown: true);
+      write.land(0);
+      await _flush();
+
+      sequencer.publish(_source('a'), shown: true); // identical, skipped
+
+      expect(
+        landed,
+        [true],
+        reason: 'a skipped request performs no write, so nothing lands',
+      );
+    });
+
+    test(
+      'a superseded write reports nothing; only the winner reports',
+      () async {
+        final write = _RecordingWrite();
+        final landed = <bool>[];
+        final sequencer = ConnectorPublishSequencer(
+          write: write.call,
+          onLanded: landed.add,
+        );
+
+        sequencer.publish(_source('a'), shown: true);
+        sequencer.hide(); // supersedes the still-in-flight publish
+
+        write.land(0);
+        await _flush();
+
+        expect(
+          landed,
+          isEmpty,
+          reason:
+              'the superseded publish must not report content that is '
+              'already on its way to being replaced',
+        );
+
+        write.land(1);
+        await _flush();
+
+        expect(landed, [false]);
+      },
+    );
+
+    test('a failed write reports nothing', () async {
+      final write = _RecordingWrite();
+      final landed = <bool>[];
+      final sequencer = ConnectorPublishSequencer(
+        write: write.call,
+        onLanded: landed.add,
+      );
+
+      sequencer.publish(_source('a'), shown: true);
+      write.fail(0);
+      await _flush();
+
+      expect(
+        landed,
+        isEmpty,
+        reason: "a failed write leaves the source's real content unknown",
+      );
+    });
+  });
 }
