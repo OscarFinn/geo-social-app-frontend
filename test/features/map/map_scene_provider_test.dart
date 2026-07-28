@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
+import 'package:geo_social/core/engines/map_render/scene_marker.dart';
 import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
 import 'package:geo_social/core/models/far_cell.dart';
 import 'package:geo_social/core/models/near_point.dart';
@@ -431,12 +432,21 @@ void main() {
           fireImmediately: true,
         );
 
-        final a = _cluster('a');
+        final a = _cluster('a', postType: PostType.camera);
         fakeClusters.set([a]);
         fakeSelection.set((selected: [a], slots: const {'a': 0}));
 
         final scene = container.read(mapSceneProvider);
-        expect(scene.previewSlots, {'a': 0});
+        expect(scene.markers, [
+          SceneMarker(
+            id: 'a',
+            centroidLat: 51.5,
+            centroidLng: -0.1,
+            seedLat: 51.5,
+            seedLng: -0.1,
+            form: const PhotoMarker(0),
+          ),
+        ]);
         expect(scene.previewImages, {
           0: Uint8List.fromList([1, 2, 3]),
         });
@@ -444,7 +454,7 @@ void main() {
     );
 
     test("a slot still holding another seed's bitmap is dropped from "
-        'previewSlots but its bytes still register', () {
+        'the marker list but its bytes still register', () {
       final fakeClusters = _FakeClusters();
       final fakeMap = _FakeMapNotifier();
       final fakeSelection = _FakePreviewSelection();
@@ -469,12 +479,12 @@ void main() {
         fireImmediately: true,
       );
 
-      final a = _cluster('a');
+      final a = _cluster('a', postType: PostType.camera);
       fakeClusters.set([a]);
       fakeSelection.set((selected: [a], slots: const {'a': 0}));
 
       final scene = container.read(mapSceneProvider);
-      expect(scene.previewSlots, isEmpty);
+      expect(scene.markers, isEmpty);
       expect(scene.previewImages, {
         0: Uint8List.fromList([9]),
       });
@@ -516,8 +526,8 @@ void main() {
       );
     }
 
-    test('a selected text-only cluster with no resolved post yet is in '
-        'textMarkerSeeds but not yet in seedSnippets', () async {
+    test('a selected text-only cluster with no resolved post yet gets a '
+        'text-form marker carrying a null (loading) snippet', () async {
       final (:container, :clusters, :selection) = setupWithPosts(const {});
       await container.read(clusterSnippetsProvider.future);
       final a = _cluster('a', postType: PostType.textOnly);
@@ -525,12 +535,20 @@ void main() {
       selection.set((selected: [a], slots: const {'a': 0}));
 
       final scene = container.read(mapSceneProvider);
-      expect(scene.textMarkerSeeds, {'a'});
-      expect(scene.seedSnippets, isEmpty);
+      expect(scene.markers, [
+        SceneMarker(
+          id: 'a',
+          centroidLat: 51.5,
+          centroidLng: -0.1,
+          seedLat: 51.5,
+          seedLng: -0.1,
+          form: const TextMarker(null),
+        ),
+      ]);
     });
 
     test('a selected text-only cluster with a resolved post carries '
-        'the marker style\'s own broken text in seedSnippets', () async {
+        "the marker style's own broken text as its marker's snippet", () async {
       final posts = {
         'a': buildPost(
           id: 'a',
@@ -545,25 +563,34 @@ void main() {
       selection.set((selected: [a], slots: const {'a': 0}));
 
       final scene = container.read(mapSceneProvider);
-      expect(scene.textMarkerSeeds, {'a'});
-      expect(scene.seedSnippets['a'], kMarkerStyle.breakBody('hello world'));
+      final marker = scene.markers.single;
+      expect(marker.form, isA<TextMarker>());
+      expect(
+        (marker.form as TextMarker).snippet,
+        kMarkerStyle.breakBody('hello world'),
+      );
     });
 
-    test('a selected photo-form cluster never lands in textMarkerSeeds or '
-        'seedSnippets', () async {
-      final posts = {
-        'a': buildPost(id: 'a', postType: PostType.camera, body: 'hello world'),
-      };
-      final (:container, :clusters, :selection) = setupWithPosts(posts);
-      await container.read(clusterSnippetsProvider.future);
-      final a = _cluster('a', postType: PostType.camera);
-      clusters.set([a]);
-      selection.set((selected: [a], slots: const {'a': 0}));
+    test(
+      'a selected photo-form cluster never lands as a text-form marker',
+      () async {
+        final posts = {
+          'a': buildPost(
+            id: 'a',
+            postType: PostType.camera,
+            body: 'hello world',
+          ),
+        };
+        final (:container, :clusters, :selection) = setupWithPosts(posts);
+        await container.read(clusterSnippetsProvider.future);
+        final a = _cluster('a', postType: PostType.camera);
+        clusters.set([a]);
+        selection.set((selected: [a], slots: const {'a': 0}));
 
-      final scene = container.read(mapSceneProvider);
-      expect(scene.textMarkerSeeds, isEmpty);
-      expect(scene.seedSnippets, isEmpty);
-    });
+        final scene = container.read(mapSceneProvider);
+        expect(scene.markers, isEmpty);
+      },
+    );
 
     test('a long body wraps across multiple lines rather than being cut at a '
         'fixed 50 characters', () async {
@@ -578,7 +605,7 @@ void main() {
       selection.set((selected: [a], slots: const {'a': 0}));
 
       final scene = container.read(mapSceneProvider);
-      final snippet = scene.seedSnippets['a']!;
+      final snippet = (scene.markers.single.form as TextMarker).snippet!;
       expect(snippet, contains('\n'));
       expect(
         snippet.split('\n').length,

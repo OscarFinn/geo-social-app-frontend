@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/map_render/feature_builders.dart';
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
+import 'package:geo_social/core/engines/map_render/scene_marker.dart';
 import 'package:geo_social/core/engines/mercator.dart';
 import 'package:geo_social/core/models/near_point.dart';
 import 'package:geo_social/core/models/post_type.dart';
@@ -48,6 +49,22 @@ MarkerCluster _cluster(
 
 const _kRampOuter = ui.Color(0xFF0000FF);
 const _kRampInner = ui.Color(0xFF00FF00);
+
+SceneMarker _marker(
+  String id, {
+  ({double lat, double lng}) centroid = const (lat: 51.5, lng: -0.1),
+  ({double lat, double lng}) seed = const (lat: 51.5, lng: -0.1),
+  required MarkerForm form,
+  bool offscreen = false,
+}) => SceneMarker(
+  id: id,
+  centroidLat: centroid.lat,
+  centroidLng: centroid.lng,
+  seedLat: seed.lat,
+  seedLng: seed.lng,
+  form: form,
+  offscreen: offscreen,
+);
 
 void main() {
   group('clusterFeature', () {
@@ -444,8 +461,12 @@ void main() {
 
   group('previewFeature', () {
     test('sits at the centroid and carries its slot name as iconImage', () {
-      final c = _cluster('a', centroid: const (lat: 52.0, lng: -0.2));
-      final f = previewFeature(c, 3);
+      final m = _marker(
+        'a',
+        centroid: const (lat: 52.0, lng: -0.2),
+        form: const PhotoMarker(3),
+      );
+      final f = previewFeature(m);
 
       expect(f['id'], 'a');
       expect(f['geometry'], {
@@ -456,7 +477,8 @@ void main() {
     });
 
     test('carries the offscreen flag it is given', () {
-      final f = previewFeature(_cluster('a'), 3, offscreen: true);
+      final m = _marker('a', form: const PhotoMarker(3), offscreen: true);
+      final f = previewFeature(m);
 
       expect(f['properties']['offscreen'], isTrue);
     });
@@ -464,8 +486,12 @@ void main() {
 
   group('textMarkerFeature', () {
     test('sits at the centroid, matching previewFeature', () {
-      final c = _cluster('a', centroid: const (lat: 52.0, lng: -0.2));
-      final f = textMarkerFeature(c, resolved: true, text: 'hello');
+      final m = _marker(
+        'a',
+        centroid: const (lat: 52.0, lng: -0.2),
+        form: const TextMarker('hello'),
+      );
+      final f = textMarkerFeature(m);
 
       expect(f['id'], 'a');
       expect(f['geometry'], {
@@ -475,8 +501,8 @@ void main() {
     });
 
     test('resolved carries the real text and the resolved frame image', () {
-      final c = _cluster('a');
-      final f = textMarkerFeature(c, resolved: true, text: 'hello world');
+      final m = _marker('a', form: const TextMarker('hello world'));
+      final f = textMarkerFeature(m);
 
       expect(f['properties'], {
         'iconImage': kMarkerFrameTextImage,
@@ -485,10 +511,10 @@ void main() {
       });
     });
 
-    test('loading carries an empty string and the skeleton frame image, '
-        'ignoring any text passed in', () {
-      final c = _cluster('a');
-      final f = textMarkerFeature(c, resolved: false, text: 'hello world');
+    test('loading (null snippet) carries an empty string and the skeleton '
+        'frame image', () {
+      final m = _marker('a', form: const TextMarker(null));
+      final f = textMarkerFeature(m);
 
       expect(f['properties'], {
         'iconImage': kMarkerFrameTextSkeletonImage,
@@ -498,12 +524,8 @@ void main() {
     });
 
     test('carries the offscreen flag it is given', () {
-      final f = textMarkerFeature(
-        _cluster('a'),
-        resolved: true,
-        text: 'hello',
-        offscreen: true,
-      );
+      final m = _marker('a', form: const TextMarker('hello'), offscreen: true);
+      final f = textMarkerFeature(m);
 
       expect(f['properties']['offscreen'], isTrue);
     });

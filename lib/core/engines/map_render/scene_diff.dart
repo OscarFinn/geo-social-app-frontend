@@ -1,4 +1,5 @@
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
+import 'package:geo_social/core/engines/map_render/scene_marker.dart';
 import 'package:geo_social/core/models/far_cell.dart';
 
 bool clustersSame(List<MarkerCluster> a, List<MarkerCluster>? b) {
@@ -42,30 +43,13 @@ bool highlightSame(
   return hlA.containsAll(hlB);
 }
 
-/// True if the seed id → slot map is unchanged (same seeds, same slots).
-bool previewSlotsSame(Map<String, int> a, Map<String, int> b) {
+/// True if a marker list is unchanged, element-wise — same markers, same
+/// order (order is draw-order-relevant, so a reorder counts as a change).
+bool markersSame(List<SceneMarker> a, List<SceneMarker> b) {
   if (identical(a, b)) return true;
   if (a.length != b.length) return false;
-  for (final entry in a.entries) {
-    if (b[entry.key] != entry.value) return false;
-  }
-  return true;
-}
-
-/// True if a set of seed ids is unchanged — the text-marker set, the
-/// offscreen set, or any other per-seed flag a source republish gates on.
-bool seedSetSame(Set<String> a, Set<String> b) {
-  if (identical(a, b)) return true;
-  if (a.length != b.length) return false;
-  return a.containsAll(b);
-}
-
-/// True if the seed id → broken body text map is unchanged.
-bool seedSnippetsSame(Map<String, String> a, Map<String, String> b) {
-  if (identical(a, b)) return true;
-  if (a.length != b.length) return false;
-  for (final entry in a.entries) {
-    if (b[entry.key] != entry.value) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
   }
   return true;
 }

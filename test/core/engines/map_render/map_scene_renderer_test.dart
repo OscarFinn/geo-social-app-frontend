@@ -7,6 +7,7 @@ import 'package:geo_social/core/engines/map_render/hull_rings.dart';
 import 'package:geo_social/core/engines/map_render/map_scene.dart';
 import 'package:geo_social/core/engines/map_render/map_scene_renderer.dart';
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
+import 'package:geo_social/core/engines/map_render/scene_marker.dart';
 import 'package:geo_social/core/models/far_cell.dart';
 import 'package:geo_social/core/models/near_point.dart';
 import 'package:geo_social/core/models/post_type.dart';
@@ -91,6 +92,22 @@ final _kFixtureBoundary = Float64List.fromList(const [
   51.55,
   -0.18,
 ]);
+
+SceneMarker _marker(
+  String id, {
+  ({double lat, double lng}) centroid = const (lat: 51.5, lng: -0.1),
+  ({double lat, double lng}) seed = const (lat: 51.5, lng: -0.1),
+  required MarkerForm form,
+  bool offscreen = false,
+}) => SceneMarker(
+  id: id,
+  centroidLat: centroid.lat,
+  centroidLng: centroid.lng,
+  seedLat: seed.lat,
+  seedLng: seed.lng,
+  form: form,
+  offscreen: offscreen,
+);
 
 FarCell _dc(String cellId) => FarCell(
   cellId: cellId,
@@ -528,7 +545,7 @@ void main() {
       );
     });
 
-    group('preview / stem / dot', () {
+    group('preview / dot', () {
       test(
         'a cluster without a preview contributes a dot but no preview feature',
         () async {
@@ -556,7 +573,10 @@ void main() {
           final renderer = MapSceneRenderer(sink);
 
           await renderer.apply(
-            MapScene(clusters: [_mc('a')], previewSlots: const {'a': 2}),
+            MapScene(
+              clusters: [_mc('a')],
+              markers: [_marker('a', form: const PhotoMarker(2))],
+            ),
           );
 
           final previewCall = sink.calls.singleWhere(
@@ -572,7 +592,7 @@ void main() {
         },
       );
 
-      test('unchanged clusters/previewSlots/previewImages → no dot, '
+      test('unchanged clusters/markers/previewImages → no dot, '
           'preview or image calls on reapply', () async {
         final sink = _RecordingGeoJsonSink();
         final renderer = MapSceneRenderer(sink);
@@ -580,7 +600,13 @@ void main() {
 
         final scene = MapScene(
           clusters: [_mc('a', centroid: const (lat: 51.6, lng: -0.1))],
-          previewSlots: const {'a': 0},
+          markers: [
+            _marker(
+              'a',
+              centroid: const (lat: 51.6, lng: -0.1),
+              form: const PhotoMarker(0),
+            ),
+          ],
           previewImages: {0: bytes},
         );
         await renderer.apply(scene);
@@ -601,7 +627,7 @@ void main() {
         await renderer.apply(
           MapScene(
             clusters: [_mc('a')],
-            previewSlots: const {'a': 0},
+            markers: [_marker('a', form: const PhotoMarker(0))],
             previewImages: {0: bytes},
           ),
         );
@@ -621,7 +647,7 @@ void main() {
         await renderer.apply(
           MapScene(
             clusters: [_mc('a')],
-            previewSlots: const {'a': 0},
+            markers: [_marker('a', form: const PhotoMarker(0))],
             previewImages: {0: bytes},
           ),
         );
@@ -631,7 +657,7 @@ void main() {
         await renderer.apply(
           MapScene(
             clusters: [_mc('a', count: 2)],
-            previewSlots: const {'a': 0},
+            markers: [_marker('a', form: const PhotoMarker(0))],
             previewImages: {0: bytes},
           ),
         );
@@ -650,7 +676,7 @@ void main() {
           await renderer.apply(
             MapScene(
               clusters: [_mc('a')],
-              previewSlots: const {'a': 0},
+              markers: [_marker('a', form: const PhotoMarker(0))],
               previewImages: {0: first},
             ),
           );
@@ -659,7 +685,7 @@ void main() {
           await renderer.apply(
             MapScene(
               clusters: [_mc('a')],
-              previewSlots: const {'a': 0},
+              markers: [_marker('a', form: const PhotoMarker(0))],
               previewImages: {0: second},
             ),
           );
@@ -678,17 +704,17 @@ void main() {
         await renderer.apply(
           MapScene(
             clusters: [_mc('a')],
-            previewSlots: const {'a': 0},
+            markers: [_marker('a', form: const PhotoMarker(0))],
             previewImages: {0: first},
           ),
         );
         sink.calls.clear();
 
-        // Same clusters, same slots — only the registered bytes change.
+        // Same clusters, same markers — only the registered bytes change.
         await renderer.apply(
           MapScene(
             clusters: [_mc('a')],
-            previewSlots: const {'a': 0},
+            markers: [_marker('a', form: const PhotoMarker(0))],
             previewImages: {0: second},
           ),
         );
@@ -724,29 +750,29 @@ void main() {
         },
       );
 
+      test('a text-form marker with a null snippet renders loading', () async {
+        final sink = _RecordingGeoJsonSink();
+        final renderer = MapSceneRenderer(sink);
+
+        await renderer.apply(
+          MapScene(
+            clusters: [_mc('a')],
+            markers: [_marker('a', form: const TextMarker(null))],
+          ),
+        );
+
+        final call = sink.calls.singleWhere((c) => c.$1 == kTextMarkerSource);
+        final features = (call.$2['features'] as List)
+            .cast<Map<String, dynamic>>();
+        expect(features, hasLength(1));
+        expect(
+          features.first,
+          textMarkerFeature(_marker('a', form: const TextMarker(null))),
+        );
+      });
+
       test(
-        'a seed in textMarkerSeeds with no seedSnippets entry renders loading',
-        () async {
-          final sink = _RecordingGeoJsonSink();
-          final renderer = MapSceneRenderer(sink);
-
-          await renderer.apply(
-            MapScene(clusters: [_mc('a')], textMarkerSeeds: const {'a'}),
-          );
-
-          final call = sink.calls.singleWhere((c) => c.$1 == kTextMarkerSource);
-          final features = (call.$2['features'] as List)
-              .cast<Map<String, dynamic>>();
-          expect(features, hasLength(1));
-          expect(
-            features.first,
-            textMarkerFeature(_mc('a'), resolved: false, text: ''),
-          );
-        },
-      );
-
-      test(
-        'a seed in textMarkerSeeds with a seedSnippets entry renders resolved',
+        'a text-form marker with a resolved snippet renders resolved',
         () async {
           final sink = _RecordingGeoJsonSink();
           final renderer = MapSceneRenderer(sink);
@@ -754,8 +780,7 @@ void main() {
           await renderer.apply(
             MapScene(
               clusters: [_mc('a')],
-              textMarkerSeeds: const {'a'},
-              seedSnippets: const {'a': 'hello\nworld'},
+              markers: [_marker('a', form: const TextMarker('hello\nworld'))],
             ),
           );
 
@@ -765,20 +790,20 @@ void main() {
           expect(features, hasLength(1));
           expect(
             features.first,
-            textMarkerFeature(_mc('a'), resolved: true, text: 'hello\nworld'),
+            textMarkerFeature(
+              _marker('a', form: const TextMarker('hello\nworld')),
+            ),
           );
         },
       );
 
-      test('unchanged clusters/textMarkerSeeds/seedSnippets → no re-send '
-          'on reapply', () async {
+      test('unchanged clusters/markers → no re-send on reapply', () async {
         final sink = _RecordingGeoJsonSink();
         final renderer = MapSceneRenderer(sink);
 
         final scene = MapScene(
           clusters: [_mc('a')],
-          textMarkerSeeds: const {'a'},
-          seedSnippets: const {'a': 'hello'},
+          markers: [_marker('a', form: const TextMarker('hello'))],
         );
         await renderer.apply(scene);
         sink.calls.clear();
@@ -797,8 +822,7 @@ void main() {
         await renderer.apply(
           MapScene(
             clusters: clusters,
-            textMarkerSeeds: const {'a'},
-            seedSnippets: const {'a': 'hello'},
+            markers: [_marker('a', form: const TextMarker('hello'))],
           ),
         );
         sink.calls.clear();
@@ -806,9 +830,9 @@ void main() {
         await renderer.apply(
           MapScene(
             clusters: clusters,
-            textMarkerSeeds: const {'a'},
-            seedSnippets: const {'a': 'hello'},
-            offscreenSeeds: const {'a'},
+            markers: [
+              _marker('a', form: const TextMarker('hello'), offscreen: true),
+            ],
           ),
         );
 
@@ -818,21 +842,23 @@ void main() {
         expect(features.single['properties']['offscreen'], isTrue);
       });
 
-      test('a seed resolving between applies re-sends even though clusters and '
-          'textMarkerSeeds are unchanged', () async {
+      test('a seed resolving between applies re-sends even though clusters '
+          'are unchanged', () async {
         final sink = _RecordingGeoJsonSink();
         final renderer = MapSceneRenderer(sink);
 
         await renderer.apply(
-          MapScene(clusters: [_mc('a')], textMarkerSeeds: const {'a'}),
+          MapScene(
+            clusters: [_mc('a')],
+            markers: [_marker('a', form: const TextMarker(null))],
+          ),
         );
         sink.calls.clear();
 
         await renderer.apply(
           MapScene(
             clusters: [_mc('a')],
-            textMarkerSeeds: const {'a'},
-            seedSnippets: const {'a': 'hello'},
+            markers: [_marker('a', form: const TextMarker('hello'))],
           ),
         );
 
@@ -853,7 +879,10 @@ void main() {
           final renderer = MapSceneRenderer(sink);
 
           await renderer.apply(
-            MapScene(clusters: [_mc('a')], textMarkerSeeds: const {'a'}),
+            MapScene(
+              clusters: [_mc('a')],
+              markers: [_marker('a', form: const TextMarker('hello'))],
+            ),
           );
           sink.calls.clear();
 

@@ -8,6 +8,7 @@ import 'package:geo_social/core/engines/map_render/hull_rings.dart';
 import 'package:geo_social/core/engines/map_render/map_scene.dart';
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
 import 'package:geo_social/core/engines/map_render/scene_diff.dart';
+import 'package:geo_social/core/engines/map_render/scene_marker.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
 
 // ── GeoJsonSink ───────────────────────────────────────────────────────────────
@@ -54,10 +55,7 @@ class MapSceneRenderer {
   double? _appliedPinLng;
   double? _appliedPinAnchorLat;
   double? _appliedPinAnchorLng;
-  Map<String, int> _appliedPreviewSlots = const {};
-  Set<String> _appliedTextMarkerSeeds = const {};
-  Map<String, String> _appliedSeedSnippets = const {};
-  Set<String> _appliedOffscreenSeeds = const {};
+  List<SceneMarker> _appliedMarkers = const [];
 
   // Last bytes actually registered per slot — an addImage call only fires
   // when a slot's bytes differ from this, so a slot whose seed's thumbnail
@@ -172,72 +170,51 @@ class MapSceneRenderer {
     }
     _registeredPreviewImages = scene.previewImages;
 
-    final previewSlotsChanged = !previewSlotsSame(
-      scene.previewSlots,
-      _appliedPreviewSlots,
-    );
-    // registeredNew forces the source through even when slots are unchanged:
-    // a symbol laid out against a then-missing or since-replaced image name
-    // doesn't re-resolve on its own, so without a fresh source set the
-    // preview stays blank (or stale) until the next recluster.
-    final offscreenChanged = !seedSetSame(
-      scene.offscreenSeeds,
-      _appliedOffscreenSeeds,
-    );
-    if (clustersChanged ||
-        previewSlotsChanged ||
-        registeredNew ||
-        offscreenChanged) {
-      final previewClusters = [
-        for (final c in scene.clusters)
-          if (scene.previewSlots.containsKey(c.seed.id)) c,
-      ];
+    final previewMarkers = [
+      for (final m in scene.markers)
+        if (m.form is PhotoMarker) m,
+    ];
+    final previewMarkersChanged = !markersSame(previewMarkers, [
+      for (final m in _appliedMarkers)
+        if (m.form is PhotoMarker) m,
+    ]);
+    // registeredNew forces the source through even when markers are
+    // unchanged: a symbol laid out against a then-missing or since-replaced
+    // image name doesn't re-resolve on its own, so without a fresh source
+    // set the preview stays blank (or stale) until the next recluster.
+    if (clustersChanged || previewMarkersChanged || registeredNew) {
       await _publish(
         kPreviewSource,
-        () => previewClusters.isEmpty
+        () => previewMarkers.isEmpty
             ? emptyFc()
             : featureCollection([
-                for (final c in previewClusters)
-                  previewFeature(
-                    c,
-                    scene.previewSlots[c.seed.id]!,
-                    offscreen: scene.offscreenSeeds.contains(c.seed.id),
-                  ),
+                for (final m in previewMarkers) previewFeature(m),
               ]),
       );
-
-      _appliedPreviewSlots = scene.previewSlots;
     }
 
-    // Text-only clusters render no bitmap at all — a shared registered frame
+    // Text-only markers render no bitmap at all — a shared registered frame
     // image plus the layer's own `textField`, so unlike the preview source
     // above there is no per-slot addImage step to gate a republish on.
-    if (clustersChanged ||
-        offscreenChanged ||
-        !seedSetSame(scene.textMarkerSeeds, _appliedTextMarkerSeeds) ||
-        !seedSnippetsSame(scene.seedSnippets, _appliedSeedSnippets)) {
-      final textMarkerClusters = [
-        for (final c in scene.clusters)
-          if (scene.textMarkerSeeds.contains(c.seed.id)) c,
-      ];
+    final textMarkers = [
+      for (final m in scene.markers)
+        if (m.form is TextMarker) m,
+    ];
+    final textMarkersChanged = !markersSame(textMarkers, [
+      for (final m in _appliedMarkers)
+        if (m.form is TextMarker) m,
+    ]);
+    if (clustersChanged || textMarkersChanged) {
       await _publish(
         kTextMarkerSource,
-        () => textMarkerClusters.isEmpty
+        () => textMarkers.isEmpty
             ? emptyFc()
             : featureCollection([
-                for (final c in textMarkerClusters)
-                  textMarkerFeature(
-                    c,
-                    resolved: scene.seedSnippets.containsKey(c.seed.id),
-                    text: scene.seedSnippets[c.seed.id] ?? '',
-                    offscreen: scene.offscreenSeeds.contains(c.seed.id),
-                  ),
+                for (final m in textMarkers) textMarkerFeature(m),
               ]),
       );
-      _appliedTextMarkerSeeds = scene.textMarkerSeeds;
-      _appliedSeedSnippets = scene.seedSnippets;
     }
-    _appliedOffscreenSeeds = scene.offscreenSeeds;
+    _appliedMarkers = scene.markers;
 
     // Ghosts carry no highlight state — they're never in the panel list or
     // the card, so the plain feature (hl defaults to 0) is always correct.

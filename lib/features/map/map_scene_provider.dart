@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/clustering/projection.dart';
 import 'package:geo_social/core/engines/map_render/map_scene.dart';
+import 'package:geo_social/core/engines/map_render/scene_marker.dart';
 import 'package:geo_social/core/engines/map_render/view_quad.dart';
 import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
 import 'package:geo_social/core/models/far_cell.dart';
@@ -131,6 +132,33 @@ final mapSceneProvider = Provider<MapScene>((ref) {
           ).outside)
             c.seed.id,
         };
+  // A photo-form marker takes precedence over a text-form one on the same
+  // seed — never emitted together, since composition skips text-only seeds
+  // (see ClusterPreviewImagesNotifier), but the if/else keeps that a real
+  // guarantee rather than an assumption a stale/synthetic slot could break.
+  final markers = [
+    for (final c in clusters)
+      if (previewSlots.containsKey(c.seed.id))
+        SceneMarker(
+          id: c.seed.id,
+          centroidLat: c.centroid.lat,
+          centroidLng: c.centroid.lng,
+          seedLat: c.seed.lat,
+          seedLng: c.seed.lng,
+          form: PhotoMarker(previewSlots[c.seed.id]!),
+          offscreen: offscreenSeeds.contains(c.seed.id),
+        )
+      else if (textMarkerSeeds.contains(c.seed.id))
+        SceneMarker(
+          id: c.seed.id,
+          centroidLat: c.centroid.lat,
+          centroidLng: c.centroid.lng,
+          seedLat: c.seed.lat,
+          seedLng: c.seed.lng,
+          form: TextMarker(seedSnippets[c.seed.id]),
+          offscreen: offscreenSeeds.contains(c.seed.id),
+        ),
+  ];
   return MapScene(
     clusters: clusters,
     ghostClusters: ghostClusters,
@@ -138,10 +166,7 @@ final mapSceneProvider = Provider<MapScene>((ref) {
     centerLat: origin?.lat ?? 0.0,
     highlightIds: director.highlightIds,
     primaryId: director.primaryId,
-    seedSnippets: seedSnippets,
-    textMarkerSeeds: textMarkerSeeds,
-    previewSlots: previewSlots,
+    markers: markers,
     previewImages: previewImages,
-    offscreenSeeds: offscreenSeeds,
   );
 }, name: 'mapScene');

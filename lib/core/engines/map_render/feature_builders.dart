@@ -7,6 +7,7 @@ import 'package:geo_social/core/utils/geo_utils.dart';
 import 'package:geo_social/core/engines/map_render/hull_rings.dart';
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
 import 'package:geo_social/core/engines/map_render/radius_expression.dart';
+import 'package:geo_social/core/engines/map_render/scene_marker.dart';
 import 'package:geo_social/core/engines/map_render/view_quad.dart';
 import 'package:geo_social/core/engines/mercator.dart';
 
@@ -248,55 +249,54 @@ Map<String, dynamic> pinRadiusFeature(double anchorLat, double anchorLng) => {
 /// `MapSceneRenderer`).
 String previewSlotName(int slot) => 'preview-$slot';
 
-/// The preview symbol feature for a cluster holding [slot] — drawn at its
+/// The preview symbol feature for a photo-form [marker] — drawn at its
 /// centroid (matching [clusterFeature], not the seed), `iconImage` naming
-/// the pooled bitmap the renderer registered for that slot.
+/// the pooled bitmap the renderer registered for its slot.
 ///
-/// [offscreen] marks a marker the camera cannot see, which the card layers
-/// render translucent. Always emitted, never omitted when false: the layer's
-/// opacity expression branches on it, and a `case` over an absent property
-/// has no boolean to test.
-Map<String, dynamic> previewFeature(
-  MarkerCluster c,
-  int slot, {
-  bool offscreen = false,
-}) => {
-  'type': 'Feature',
-  'id': c.seed.id,
-  'geometry': {
-    'type': 'Point',
-    'coordinates': [c.centroid.lng, c.centroid.lat],
-  },
-  'properties': {'iconImage': previewSlotName(slot), 'offscreen': offscreen},
-};
+/// [SceneMarker.offscreen] marks a marker the camera cannot see, which the
+/// card layers render translucent. Always emitted, never omitted when false:
+/// the layer's opacity expression branches on it, and a `case` over an
+/// absent property has no boolean to test.
+Map<String, dynamic> previewFeature(SceneMarker marker) {
+  final slot = (marker.form as PhotoMarker).slot;
+  return {
+    'type': 'Feature',
+    'id': marker.id,
+    'geometry': {
+      'type': 'Point',
+      'coordinates': [marker.centroidLng, marker.centroidLat],
+    },
+    'properties': {
+      'iconImage': previewSlotName(slot),
+      'offscreen': marker.offscreen,
+    },
+  };
+}
 
-/// The native text-marker feature for a text-only cluster holding a preview
-/// slot this frame — drawn at its centroid, matching [previewFeature].
-/// [resolved] selects the blank frame (with [text] rendered over it via the
-/// layer's own `textField`) versus the loading skeleton frame, whose baked-in
-/// placeholder bars must never have real [text] drawn across them, so the
-/// feature carries an empty string while loading rather than the real body.
-/// [offscreen] carries the same meaning as [previewFeature]'s.
-Map<String, dynamic> textMarkerFeature(
-  MarkerCluster c, {
-  required bool resolved,
-  required String text,
-  bool offscreen = false,
-}) => {
-  'type': 'Feature',
-  'id': c.seed.id,
-  'geometry': {
-    'type': 'Point',
-    'coordinates': [c.centroid.lng, c.centroid.lat],
-  },
-  'properties': {
-    'iconImage': resolved
-        ? kMarkerFrameTextImage
-        : kMarkerFrameTextSkeletonImage,
-    'text': resolved ? text : '',
-    'offscreen': offscreen,
-  },
-};
+/// The native text-marker feature for a text-form [marker] — drawn at its
+/// centroid, matching [previewFeature]. A null [TextMarker.snippet] selects
+/// the loading skeleton frame, whose baked-in placeholder bars must never
+/// have real text drawn across them, so the feature carries an empty string
+/// rather than the real body while loading.
+Map<String, dynamic> textMarkerFeature(SceneMarker marker) {
+  final snippet = (marker.form as TextMarker).snippet;
+  final resolved = snippet != null;
+  return {
+    'type': 'Feature',
+    'id': marker.id,
+    'geometry': {
+      'type': 'Point',
+      'coordinates': [marker.centroidLng, marker.centroidLat],
+    },
+    'properties': {
+      'iconImage': resolved
+          ? kMarkerFrameTextImage
+          : kMarkerFrameTextSkeletonImage,
+      'text': resolved ? snippet : '',
+      'offscreen': marker.offscreen,
+    },
+  };
+}
 
 /// [quad] cut into [bands] ground polygons (see [quadBands]), nearest first,
 /// each carrying its own index and a `bandColor` stepping evenly from
