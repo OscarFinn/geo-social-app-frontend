@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart' hide Visibility;
 import 'package:flutter/scheduler.dart';
@@ -44,8 +43,6 @@ import '../../posts/ui/post_detail_panel.dart';
 import '../camera_viewport_provider.dart';
 import '../cluster_bin_provider.dart';
 import './map_layer_style.dart';
-import './marker/marker_style.dart';
-import 'package:geo_social/core/engines/map_render/camera_projection.dart';
 import '../clusters_provider.dart';
 import '../map_debug.dart';
 import '../map_debug_readout.dart';
@@ -60,10 +57,10 @@ import '../patina_style_palette.dart';
 import '../patina_vector_overlay_provider.dart';
 import './camera_control_glyphs.dart';
 import './marker/connector_elbow.dart';
-import './connector_publish_sequencer.dart';
 import './cluster_panel.dart';
 import './filter_sheet.dart';
 import './map_screen/geojson_sink.dart';
+import './map_screen/marker_group.dart';
 import './map_screen/style_setup.dart';
 import './marker/marker_frame_images.dart';
 import './patina_vector_binding.dart';
@@ -351,10 +348,10 @@ class _MapScreenState extends ConsumerState<MapScreen>
   // offset by half the panel height.
   EdgeInsets _appliedContentInsets = EdgeInsets.zero;
 
-  // Routes every connector source write through a sequence number so a
-  // write superseded before it lands (a hide racing a publish, or the
-  // reverse) can't clobber a newer one — see ConnectorPublishSequencer.
-  late final ConnectorPublishSequencer _connectorSequencer;
+  /// The connector layer's runtime — geometry solving, publish sequencing
+  /// and reveal timing all live on this, off the controller/selection/inset
+  /// closures below.
+  late final MarkerGroup _markerGroup;
 
   // True once the camera has settled from its last move — default true
   // since nothing has moved it yet, so the style-loaded/selection-ready
@@ -384,9 +381,11 @@ class _MapScreenState extends ConsumerState<MapScreen>
   @override
   void initState() {
     super.initState();
-    _connectorSequencer = ConnectorPublishSequencer(
-      write: _writeConnectorSource,
-      onLanded: _onLanded,
+    _markerGroup = MarkerGroup(
+      controller: () => _controller,
+      selectedClusters: () => ref.read(previewSelectionProvider).selected,
+      contentInsets: () => _appliedContentInsets,
+      devicePixelRatio: () => MediaQuery.of(context).devicePixelRatio,
     );
     _sheetController.addListener(_onSheetSizeChanged);
     WidgetsBinding.instance.addObserver(this);
@@ -408,7 +407,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
     _pinOffset.dispose();
     _invalidDrop.dispose();
     _invalidDropTimer?.cancel();
-    _connectorTimer?.cancel();
+    _markerGroup.dispose();
     super.dispose();
   }
 
@@ -876,10 +875,10 @@ class _MapScreenState extends ConsumerState<MapScreen>
         c,
         frameImages: markerFrameImageList(markerFrameImages),
         connectorImages: await composeConnectorImageSet(
-          scale: _connectorImageScale,
+          scale: _markerGroup.connectorImageScale,
         ),
-        connectorLayer: _connectorLayerProperties(),
-        connectorPointerLayer: _connectorPointerLayerProperties(),
+        connectorLayer: _markerGroup.connectorLayerProperties(),
+        connectorPointerLayer: _markerGroup.connectorPointerLayerProperties(),
       );
 
       // Style load awaits real image composition before reaching here, so
@@ -957,7 +956,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
   /// republish mid-gesture hundreds of times over one hold.
   void _onCameraHoldBegin() {
     _activeCameraHolds++;
-    if (_activeCameraHolds == 1) _hideConnectors();
+    if (_activeCameraHolds == 1) _markerGroup.hide();
   }
 
   /// Reports a camera hold's end into the latch. The last hold retries the
@@ -1042,7 +1041,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
 
   Future<void> _onCameraIdle() async {
     if (_controller == null || !_styleLoaded) return;
-    if (_logConnectorProjectionDrift) {
+    if (MarkerGroup.logProjectionDrift) {
       debugPrint('connector-callback idle #${++_idleCount} move=$_moveCount');
     }
     settleProfiler.beginSettle();
@@ -1051,7 +1050,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
     final viewportSize = MediaQuery.of(context).size;
     if (pos != null && _connectorsSettled) {
       _firstConnectorsPublished = true;
-      _publishConnectors(pos, viewportSize);
+      _markerGroup.publish(pos, viewportSize);
     }
 
     final zoom = pos?.zoom ?? kInitialZoom;
@@ -1129,7 +1128,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
     if (_controller == null || !_styleLoaded) return;
     _moveCount++;
     _cameraSettled = false;
-    _hideConnectors();
+    _markerGroup.hide();
     // The compass needle and pitch glyph are always on screen, so they track
     // live mid-gesture rather than waiting for camera idle — including during
     // a hold-drag's own moveCamera writes, which fire this callback.
@@ -1300,340 +1299,6 @@ class _MapScreenState extends ConsumerState<MapScreen>
 
   // ── Connectors ─────────────────────────────────────────────────────────────
 
-  /// The sequencer's injected write — a no-op once the controller is gone
-  /// (disposal, or a pending write landing after it), so a coalesced write
-  /// dispatched post-teardown can't reach a dead controller.
-  Future<void> _writeConnectorSource(Map<String, dynamic> source) {
-    final c = _controller;
-    if (c == null) return Future.value();
-    _connectorTimer?.cancel();
-    _setConnectorDisplay(0.0, "none");
-    return c.setGeoJsonSource(kConnectorSource, source);
-  }
-
-  /// Delays the reveal until the renderer has finished placing the last write.
-  Timer? _connectorTimer;
-
-  /// Schedules the reveal for a landed publish; a landed hide only stops one.
-  void _onLanded(bool shown) {
-    if (shown) {
-      _setConnectorDisplay(0.0, "visible");
-      _connectorTimer?.cancel();
-      // Maplibre was causing connectors to flicker in and out before fading in.
-      // Wait out this flickering period before fading in connectors.
-      _connectorTimer = Timer(
-        const Duration(milliseconds: 800),
-        () => _setConnectorDisplay(1.0, 'visible'),
-      );
-    } else {
-      _connectorTimer?.cancel();
-    }
-  }
-
-  Future<void> _setConnectorDisplay(double opacity, String? visibility) async {
-    final c = _controller;
-    if (c == null) return;
-    await Future.wait([
-      c.setLayerProperties(
-        kConnectorLayer,
-        _connectorLayerProperties(opacity: opacity, visibility: visibility),
-      ),
-      c.setLayerProperties(
-        kConnectorPointerLayer,
-        _connectorPointerLayerProperties(
-          opacity: opacity,
-          visibility: visibility,
-        ),
-      ),
-    ]);
-  }
-
-  SymbolLayerProperties _connectorLayerProperties({
-    double opacity = 0,
-    dynamic visibility = "none",
-  }) {
-    return SymbolLayerProperties(
-      iconImage: [Expressions.get, 'iconImage'],
-      // Per feature, cancelling the renderer's perspective scaling of point
-      // symbols; a connector piece's drawn size is its geometry, so being
-      // scaled by its own depth breaks the joins between pieces.
-      iconSize: [Expressions.get, 'iconScale'],
-      iconAnchor: 'center',
-      iconRotate: [Expressions.get, 'iconRotate'],
-      iconRotationAlignment: 'viewport',
-      iconPitchAlignment: 'viewport',
-      iconAllowOverlap: true,
-      iconIgnorePlacement: true,
-      symbolSortKey: [Expressions.get, 'sortKey'],
-      iconOpacity: opacity,
-      visibility: visibility,
-    );
-  }
-
-  SymbolLayerProperties _connectorPointerLayerProperties({
-    double opacity = 0,
-    dynamic visibility = "none",
-  }) {
-    return SymbolLayerProperties(
-      iconImage: [Expressions.get, 'iconImage'],
-      iconSize: [Expressions.get, 'iconScale'],
-      iconAnchor: 'center',
-      // In the card's composed pixels, so the renderer's depth scaling
-      // carries the pointer with the card's edge rather than away from it.
-      iconOffset: [Expressions.get, 'iconOffset'],
-      iconTranslate: [0, -kMarkerStyle.cardFloatPx],
-      iconTranslateAnchor: 'viewport',
-      iconRotate: [Expressions.get, 'iconRotate'],
-      iconRotationAlignment: 'viewport',
-      iconPitchAlignment: 'viewport',
-      iconAllowOverlap: true,
-      iconIgnorePlacement: true,
-      symbolSortKey: [Expressions.get, 'sortKey'],
-      iconOpacity: opacity,
-      visibility: visibility,
-    );
-  }
-
-  /// Rebuilds the connector pieces for every selected marker from the
-  /// settled pose and hands the result to [_connectorSequencer].
-  ///
-  /// Positions come from projecting each marker's seed and its centroid, so
-  /// they are only valid for the pose that produced them — which is why
-  /// [_hideConnectors] clears the source the moment the camera moves rather
-  /// than letting stale pieces drift.
-  void _publishConnectors(CameraPosition pos, Size viewportSize) {
-    final projection = CameraProjection(
-      targetLat: pos.target.latitude,
-      targetLng: pos.target.longitude,
-      zoom: pos.zoom,
-      bearingDegrees: pos.bearing,
-      tiltDegrees: pos.tilt,
-      viewportWidth: viewportSize.width,
-      viewportHeight: viewportSize.height,
-      insetTop: _appliedContentInsets.top,
-      insetBottom: _appliedContentInsets.bottom,
-      insetLeft: _appliedContentInsets.left,
-      insetRight: _appliedContentInsets.right,
-    );
-
-    if (_logConnectorProjectionDrift) {
-      unawaited(_logProjectionDrift(projection));
-    }
-
-    final features = <Map<String, dynamic>>[];
-    for (final cluster in ref.read(previewSelectionProvider).selected) {
-      final ground = projection.project(cluster.seed.lat, cluster.seed.lng);
-      final centroid = projection.project(
-        cluster.centroid.lat,
-        cluster.centroid.lng,
-      );
-      // The card's float is a ground-applied translate (measured, connector
-      // probes), so its drawn foot is not simply cardFloatPx above the
-      // projected centroid — it foreshortens under tilt exactly as the
-      // renderer's own translated matrix does.
-      final cardScreen = projection.groundTranslatedProject(
-        cluster.centroid.lat,
-        cluster.centroid.lng,
-        dxViewportPx: 0,
-        dyViewportPx: -kMarkerStyle.cardFloatPx,
-      );
-      if (ground == null || centroid == null || cardScreen == null) continue;
-      final cardScale = projection.symbolPerspectiveScale(cardScreen.sy);
-      features.addAll(
-        connectorFeatures(
-          seedId: cluster.seed.id,
-          groundScreen: ground,
-          // Each piece is emitted at the ground coordinate under its own screen
-          // position, so none of them needs an icon-offset for the perspective
-          // to distort.
-          // The pointer is emitted at this coordinate rather than at its own,
-          // so its offset is scaled by whatever the card's is.
-          cardAnchorLat: cluster.centroid.lat,
-          cardAnchorLng: cluster.centroid.lng,
-          unproject: projection.unproject,
-          symbolPerspectiveScale: projection.symbolPerspectiveScale,
-          cardScreen: cardScreen,
-          emissionDivisor: _connectorEmissionDivisor(cardScale),
-          // Screen depth, shared by every piece so one connector sorts as a
-          // unit against other markers.
-          sortKey: centroid.sy,
-          frameSize: cluster.seed.postType != PostType.textOnly
-              ? kMarkerStyle.photoSize
-              : kMarkerStyle.textSize,
-        ),
-      );
-    }
-
-    _connectorSequencer.publish({
-      'type': 'FeatureCollection',
-      'features': _publishConnectorCalibration
-          ? _calibrationFeatures(projection, features)
-          : features,
-    }, shown: features.isNotEmpty);
-  }
-
-  /// Divisor the emitted pointer offset is divided by, so the renderer's own
-  /// re-scaling of a symbol's offset lands it back at the screen-pixel vector
-  /// the geometry solved for. iOS scales a symbol's stored offset by the same
-  /// ratio it scales its image ([cardScale], cancelling exactly); Android
-  /// draws the offset 1:1 at every depth regardless (measured, connector
-  /// probes — `marker-native-layers-handoff.md`, "Renderer behaviour").
-  double _connectorEmissionDivisor(double cardScale) =>
-      Platform.isIOS ? cardScale : 1.0;
-
-  /// Pixel scale the connector's strip and corner images compose at.
-  ///
-  /// The device ratio on both platforms. The two plugins take different routes
-  /// to it — iOS tags the bitmap with the screen scale (`UIImage(data:scale:)`)
-  /// and Android strips density outright (`inScaled = false`, `inDensity = 0`)
-  /// — but both land on the composed logical size, so neither needs a special
-  /// case. Composing at 1 renders a screen-scale too small on iOS.
-  double get _connectorImageScale =>
-      ui.PlatformDispatcher.instance.implicitView?.devicePixelRatio ?? 1.0;
-
-  /// Whether to publish a calibration line instead of the real connectors.
-  ///
-  /// Ten 40px strips laid end to end down the middle of the screen, each at the
-  /// ground coordinate under its own centre — the same placement path a real
-  /// connector uses. They should render as one unbroken 400px line from y=200 to
-  /// y=600. Any gap is the amount a strip falls short of its own nominal length,
-  /// and since every segment is the same length every gap is the same size, so
-  /// `gap / 40` is the scale error as a fraction. Isolated from map content so it
-  /// can be measured off a screenshot rather than guessed at.
-  static const bool _publishConnectorCalibration = false;
-
-  /// Whether to measure [CameraProjection] against the renderer's own
-  /// projection at each settle. Costs a channel round trip per settle, so it
-  /// stays off outside of diagnosing connector placement.
-  static const bool _logConnectorProjectionDrift = false;
-
-  /// The real connectors, plus a short tick placed at the exact coordinate each
-  /// pointer is placed at.
-  ///
-  /// The tick and the pointer go through one placement path and differ only in
-  /// which image they name, so comparing them separates the two things that look
-  /// identical on screen:
-  ///
-  /// - **Tick and arrow coincide, both sitting off the card's edge** — placement
-  ///   is right and the card is not drawn where the geometry believes it is, so
-  ///   the fault is in the card's own size or position.
-  /// - **Tick and arrow diverge** — placement is right and the arrow's own image
-  ///   is at fault: its canvas, its centring, or how `icon-size` scales it.
-  ///
-  /// Either way the answer is read off a screenshot rather than inferred.
-  List<Map<String, dynamic>> _calibrationFeatures(
-    CameraProjection projection,
-    List<Map<String, dynamic>> connectors,
-  ) {
-    final ticks = <Map<String, dynamic>>[];
-
-    void tick(double sx, double sy) {
-      final at = projection.unproject(sx, sy);
-      if (at == null) return;
-      ticks.add({
-        'type': 'Feature',
-        'id': 'tick-${ticks.length}',
-        'geometry': {
-          'type': 'Point',
-          'coordinates': [at.lng, at.lat],
-        },
-        'properties': {
-          'seedId': 'calibration',
-          'iconImage': connectorRunImageName(
-            kMarkerStyle.connectorRunBucketsPx.first,
-          ),
-          'iconScale': 1.0 / projection.symbolPerspectiveScale(sy),
-          'iconRotate': 0,
-          'sortKey': 1e9,
-        },
-      });
-    }
-
-    for (final cluster in ref.read(previewSelectionProvider).selected) {
-      final centroid = projection.project(
-        cluster.centroid.lat,
-        cluster.centroid.lng,
-      );
-      if (centroid == null) continue;
-
-      final frame = cluster.seed.postType != PostType.textOnly
-          ? kMarkerStyle.photoSize
-          : kMarkerStyle.textSize;
-      final scale = projection.symbolPerspectiveScale(centroid.sy);
-      final bottom = centroid.sy - kMarkerStyle.cardFloatPx;
-      final halfWidth = frame.width * scale / 2;
-      final top = bottom - frame.height * scale;
-
-      // The four corners of the rectangle the geometry believes the frame
-      // occupies. They should land exactly on the frame's visible corners; any
-      // daylight between them is the frame being a different size than assumed,
-      // which is what would put the arrow off its edge.
-      for (final x in [centroid.sx - halfWidth, centroid.sx + halfWidth]) {
-        for (final y in [top, bottom]) {
-          tick(x, y);
-        }
-      }
-    }
-    return [...connectors, ...ticks];
-  }
-
-  /// Logs how far [CameraProjection] disagrees with the renderer's own
-  /// projection, per selected marker, for the seed and the centroid separately.
-  ///
-  /// The connector's card end is positioned from the projected centroid and its
-  /// ground end from the projected seed, so a disagreement that differs between
-  /// those two points pulls the line away from the card it is meant to meet.
-  /// Screen position scales with zoom, so a relative error stays invisible when
-  /// zoomed out and becomes pixels when zoomed in.
-  Future<void> _logProjectionDrift(CameraProjection projection) async {
-    final c = _controller;
-    if (c == null) return;
-    final clusters = ref.read(previewSelectionProvider).selected;
-    if (clusters.isEmpty) return;
-
-    final coords = <LatLng>[];
-    for (final cluster in clusters) {
-      coords
-        ..add(LatLng(cluster.seed.lat, cluster.seed.lng))
-        ..add(LatLng(cluster.centroid.lat, cluster.centroid.lng));
-    }
-    final native = await c.toScreenLocationBatch(coords);
-    if (!mounted) return;
-
-    // seam: the Android plugin answers in device pixels where iOS answers in
-    // logical ones, so only one platform needs the ratio divided back out.
-    final ratio = MediaQuery.of(context).devicePixelRatio;
-    final divisor = Platform.isAndroid ? ratio : 1.0;
-
-    for (var i = 0; i < clusters.length; i++) {
-      final cluster = clusters[i];
-      final mine = [
-        projection.project(cluster.seed.lat, cluster.seed.lng),
-        projection.project(cluster.centroid.lat, cluster.centroid.lng),
-      ];
-      for (var end = 0; end < 2; end++) {
-        final ours = mine[end];
-        if (ours == null) continue;
-        final theirs = native[i * 2 + end];
-        final dx = ours.sx - theirs.x / divisor;
-        final dy = ours.sy - theirs.y / divisor;
-        debugPrint(
-          'connector-drift zoom=${projection.zoom.toStringAsFixed(2)} '
-          'tilt=${projection.tiltDegrees.toStringAsFixed(1)} '
-          '${end == 0 ? 'seed    ' : 'centroid'} '
-          'mine=(${ours.sx.toStringAsFixed(1)},${ours.sy.toStringAsFixed(1)}) '
-          'native=(${(theirs.x / divisor).toStringAsFixed(1)},'
-          '${(theirs.y / divisor).toStringAsFixed(1)}) '
-          'delta=(${dx.toStringAsFixed(2)},${dy.toStringAsFixed(2)})',
-        );
-      }
-    }
-  }
-
-  /// Empties the connector source. Pieces are placed for one pose; carrying
-  /// them through a gesture would slide them off both ends.
-  void _hideConnectors() => _connectorSequencer.hide();
-
   /// Republishes against the controller's current pose — the trigger both
   /// [_onStyleLoaded] and the [previewSelectionProvider] listener share. A
   /// no-op before the controller has ever reported one (nothing to project
@@ -1643,7 +1308,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
     final pos = _controller?.cameraPosition;
     if (pos == null) return;
     _firstConnectorsPublished = true;
-    _publishConnectors(pos, MediaQuery.of(context).size);
+    _markerGroup.publish(pos, MediaQuery.of(context).size);
   }
 
   // ── Pin placement ────────────────────────────────────────────────────────────
