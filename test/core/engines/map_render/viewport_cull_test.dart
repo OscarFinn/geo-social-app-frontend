@@ -1,5 +1,9 @@
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
+import 'package:geo_social/core/engines/mercator.dart';
+import 'package:geo_social/core/engines/map_render/view_quad.dart';
 import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
 import 'package:geo_social/core/models/near_point.dart';
 import 'package:geo_social/core/models/post_type.dart';
@@ -268,4 +272,82 @@ void main() {
       expect(boundsContains(outer, exceedsMaxLng), isFalse);
     });
   });
+
+  group('partitionClustersByQuad', () {
+    final quad = _quadForLatLngBox(
+      minLat: 0,
+      maxLat: 10,
+      minLng: 0,
+      maxLng: 10,
+    );
+
+    test('splits on the centroid, keeping input order within each side', () {
+      final result = partitionClustersByQuad([
+        _cluster('in-1', centroid: (lat: 1.0, lng: 1.0)),
+        _cluster('out-1', centroid: (lat: 50.0, lng: 50.0)),
+        _cluster('in-2', centroid: (lat: 9.0, lng: 9.0)),
+        _cluster('out-2', centroid: (lat: -5.0, lng: 5.0)),
+      ], quad);
+
+      expect([for (final c in result.inside) c.seed.id], ['in-1', 'in-2']);
+      expect([for (final c in result.outside) c.seed.id], ['out-1', 'out-2']);
+    });
+
+    test('an empty input yields two empty sides', () {
+      final result = partitionClustersByQuad(const [], quad);
+
+      expect(result.inside, isEmpty);
+      expect(result.outside, isEmpty);
+    });
+
+    test('a rotated quad rejects a centroid its bounding box would keep', () {
+      // The measurement the debug readout exists to take: the box admits
+      // ground the camera cannot see, and the quad does not.
+      final rotated = _rotatedQuad(quad, radians: pi / 4);
+      final boxCorner = (
+        lat: latDegFromMercatorYFraction(
+          rotated.map((p) => p.my).reduce(max),
+        ),
+        lng: lngDegFromMercatorXFraction(
+          rotated.map((p) => p.mx).reduce(min),
+        ),
+      );
+
+      final result = partitionClustersByQuad([
+        _cluster('corner', centroid: boxCorner),
+      ], rotated);
+
+      expect(result.inside, isEmpty);
+      expect([for (final c in result.outside) c.seed.id], ['corner']);
+    });
+  });
+}
+
+/// The four mercator corners of a lat/lng box, perimeter order (NW, NE, SE,
+/// SW) — Mercator y increases southward, so the box's maxLat is its smallest
+/// `my`.
+List<GroundPoint> _quadForLatLngBox({
+  required double minLat,
+  required double maxLat,
+  required double minLng,
+  required double maxLng,
+}) => [
+  (mx: mercatorXFraction(minLng), my: mercatorYFraction(maxLat)),
+  (mx: mercatorXFraction(maxLng), my: mercatorYFraction(maxLat)),
+  (mx: mercatorXFraction(maxLng), my: mercatorYFraction(minLat)),
+  (mx: mercatorXFraction(minLng), my: mercatorYFraction(minLat)),
+];
+
+/// [quad] turned about its own centre, so its bounding box grows past it —
+/// the bearing case, without needing a camera to produce it.
+List<GroundPoint> _rotatedQuad(List<GroundPoint> quad, {required double radians}) {
+  final cx = quad.map((p) => p.mx).reduce((a, b) => a + b) / quad.length;
+  final cy = quad.map((p) => p.my).reduce((a, b) => a + b) / quad.length;
+  return [
+    for (final p in quad)
+      (
+        mx: cx + (p.mx - cx) * cos(radians) - (p.my - cy) * sin(radians),
+        my: cy + (p.mx - cx) * sin(radians) + (p.my - cy) * cos(radians),
+      ),
+  ];
 }

@@ -221,14 +221,7 @@ class CellScheduler {
     required ({double lat, double lng}) cameraTarget,
   }) {
     final movement = _movementSince(cameraTarget);
-    // Z order (TL, TR, BL, BR) swapped to the perimeter cycle (TL, TR, BR,
-    // BL) for Sutherland-Hodgman clipping.
-    final quad = [
-      cornerPairs[0].ground,
-      cornerPairs[1].ground,
-      cornerPairs[3].ground,
-      cornerPairs[2].ground,
-    ];
+    final quad = quadFromCornerPairs(cornerPairs);
     _lastSettle = _SettleContext(
       quad: quad,
       fit: GroundToScreen.fromPairs(cornerPairs),

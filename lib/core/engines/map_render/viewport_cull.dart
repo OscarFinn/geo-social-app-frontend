@@ -1,6 +1,8 @@
 import 'dart:math';
 
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
+import 'package:geo_social/core/engines/map_render/view_quad.dart';
+import 'package:geo_social/core/engines/mercator.dart';
 
 /// A lat/lng bounding box in plain degrees — no maplibre types, so the cull
 /// stays testable without native plugins (per architecture rules).
@@ -141,6 +143,41 @@ ViewportBounds padBounds(ViewportBounds b, double fraction) {
     minLng: b.minLng - lngPad,
     maxLng: b.maxLng + lngPad,
   );
+}
+
+/// Clusters split by whether their centroid is on screen, each side in input
+/// order — see [partitionClustersByQuad].
+typedef QuadPartition = ({
+  List<MarkerCluster> inside,
+  List<MarkerCluster> outside,
+});
+
+/// Splits [clusters] on whether each centroid falls inside the view [quad]
+/// (mercator fractions, perimeter order — build it with
+/// [quadFromCornerPairs]), boundary counting as inside.
+///
+/// Unlike [cullClustersToBounds] this is the true visible shape rather than a
+/// box around it, so under bearing or pitch it rejects the ground a box
+/// admits but the camera cannot see. Both sides are returned because the
+/// rejected count is the measurement — how much of the marker budget a box
+/// cull spends off screen.
+///
+/// Centroids only, matching [cullClustersToBounds]: a cell straddling the
+/// edge is a pad concern, not a geometry one.
+QuadPartition partitionClustersByQuad(
+  List<MarkerCluster> clusters,
+  List<GroundPoint> quad,
+) {
+  final inside = <MarkerCluster>[];
+  final outside = <MarkerCluster>[];
+  for (final c in clusters) {
+    final ground = (
+      mx: mercatorXFraction(c.centroid.lng),
+      my: mercatorYFraction(c.centroid.lat),
+    );
+    (pointInConvex(ground, quad) ? inside : outside).add(c);
+  }
+  return (inside: inside, outside: outside);
 }
 
 /// Keeps clusters whose centroid falls inside [b] (inclusive); order

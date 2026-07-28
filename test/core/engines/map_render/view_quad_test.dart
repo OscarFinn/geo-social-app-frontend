@@ -275,6 +275,106 @@ void main() {
       _expectExactCover(cover, _groundSamples(cam), zoom: 16);
     });
   });
+
+  group('quadFromCornerPairs', () {
+    test('reorders the Z-ordered pairs into the perimeter cycle', () {
+      final pairs = _camera(bearingDeg: 30, pitchDeg: 45).cornerPairs();
+
+      expect(quadFromCornerPairs(pairs), [
+        pairs[0].ground,
+        pairs[1].ground,
+        pairs[3].ground,
+        pairs[2].ground,
+      ]);
+    });
+
+    test('a pair count other than 4 is a caller bug: throws', () {
+      final pairs = _camera().cornerPairs();
+
+      expect(() => quadFromCornerPairs(pairs.sublist(0, 3)), throwsArgumentError);
+    });
+  });
+
+  group('pointInConvex', () {
+    test('pitch 0: on-screen ground is inside, beyond the view is not', () {
+      final cam = _camera();
+      final quad = _viewQuadOf(cam);
+
+      for (final g in _groundSamples(cam)) {
+        expect(pointInConvex(g, quad), isTrue, reason: '(${g.mx}, ${g.my})');
+      }
+      expect(pointInConvex(_farOutside(quad), quad), isFalse);
+    });
+
+    test('pitched and rotated: on-screen ground is inside, beyond the view '
+        'is not', () {
+      final cam = _camera(pitchDeg: 55, bearingDeg: 200);
+      final quad = _viewQuadOf(cam);
+
+      for (final g in _groundSamples(cam)) {
+        expect(pointInConvex(g, quad), isTrue, reason: '(${g.mx}, ${g.my})');
+      }
+      expect(pointInConvex(_farOutside(quad), quad), isFalse);
+    });
+
+    test('rejects a point inside the quad bounding box but outside the quad '
+        'itself', () {
+      // The whole reason the cull moves off a lat/lng box: under bearing the
+      // box admits ground the camera cannot see, and its own corner is the
+      // clearest example of it.
+      final quad = _viewQuadOf(_camera(bearingDeg: 45));
+      final boxCorner = (
+        mx: quad.map((p) => p.mx).reduce(min),
+        my: quad.map((p) => p.my).reduce(min),
+      );
+
+      expect(pointInConvex(boxCorner, quad), isFalse);
+    });
+
+    test('answers identically whichever way round the vertices run', () {
+      final cam = _camera(pitchDeg: 55, bearingDeg: 200);
+      final quad = _viewQuadOf(cam);
+      final reversed = quad.reversed.toList();
+
+      for (final g in [..._groundSamples(cam), _farOutside(quad)]) {
+        expect(pointInConvex(g, reversed), pointInConvex(g, quad));
+      }
+    });
+
+    test('is boundary inclusive at a vertex and along an edge', () {
+      final quad = _viewQuadOf(_camera(pitchDeg: 55, bearingDeg: 200));
+      final edgeMid = (
+        mx: (quad[0].mx + quad[1].mx) / 2,
+        my: (quad[0].my + quad[1].my) / 2,
+      );
+
+      expect(pointInConvex(quad[0], quad), isTrue);
+      expect(pointInConvex(edgeMid, quad), isTrue);
+    });
+  });
+}
+
+/// A camera over central London at phone-portrait proportions — the pose
+/// every quad test varies from, so a case names only what it changes.
+_SyntheticCamera _camera({double pitchDeg = 0, double bearingDeg = 0}) =>
+    _SyntheticCamera(
+      groundX: 0.499644,
+      groundY: 0.333320,
+      height: 4e-5,
+      pitchDeg: pitchDeg,
+      bearingDeg: bearingDeg,
+      fovDeg: 50,
+      screenW: 393,
+      screenH: 852,
+    );
+
+/// A ground point a full quad-span clear of [quad]'s own bounding box, so it
+/// is outside whatever shape the pose gave the quad.
+GroundPoint _farOutside(List<GroundPoint> quad) {
+  final maxMx = quad.map((p) => p.mx).reduce(max);
+  final minMx = quad.map((p) => p.mx).reduce(min);
+  final maxMy = quad.map((p) => p.my).reduce(max);
+  return (mx: maxMx + (maxMx - minMx), my: maxMy);
 }
 
 /// The view quad as [lodTileCover] receives it: the four screen corners

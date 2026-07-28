@@ -119,6 +119,61 @@ class GroundToScreen {
   }
 }
 
+/// The view quad as every consumer here wants it — four ground corners in
+/// perimeter order — from the Z-ordered [pairs] a settle capture produces
+/// (top-left, top-right, bottom-left, bottom-right, the order the screen
+/// corners are unprojected in).
+///
+/// The reorder is a named step rather than an index swap at each call site
+/// because a quad built in Z order is a bowtie: every half-plane test below
+/// silently returns nonsense for it instead of failing.
+List<GroundPoint> quadFromCornerPairs(List<CornerPair> pairs) {
+  if (pairs.length != 4) {
+    throw ArgumentError.value(
+      pairs.length,
+      'pairs',
+      'a view quad is exactly four corners',
+    );
+  }
+  return [
+    pairs[0].ground,
+    pairs[1].ground,
+    pairs[3].ground,
+    pairs[2].ground,
+  ];
+}
+
+/// True if [p] falls inside convex [convex] (perimeter order, either
+/// winding), boundary inclusive.
+///
+/// Tests [p] against each edge's half-plane, signed by the ring's own
+/// shoelace winding so the caller does not have to promise a direction —
+/// the same convention `clipRingToConvex` clips by, since a point this
+/// answers `true` for must be a point that clipping would keep.
+bool pointInConvex(GroundPoint p, List<GroundPoint> convex) {
+  final sign = _windingSign(convex);
+  for (var i = 0; i < convex.length; i++) {
+    final a = convex[i];
+    final b = convex[(i + 1) % convex.length];
+    final side =
+        sign * ((b.mx - a.mx) * (p.my - a.my) - (b.my - a.my) * (p.mx - a.mx));
+    if (side < 0) return false;
+  }
+  return true;
+}
+
+/// Shoelace winding sign of [ring] — `+1` counter-clockwise, `-1` clockwise
+/// in mercator-fraction axes.
+double _windingSign(List<GroundPoint> ring) {
+  var area2 = 0.0;
+  for (var i = 0; i < ring.length; i++) {
+    final a = ring[i];
+    final b = ring[(i + 1) % ring.length];
+    area2 += a.mx * b.my - b.mx * a.my;
+  }
+  return area2 >= 0 ? 1.0 : -1.0;
+}
+
 /// Every tile at [zoom] with any visible overlap against [quad] (mercator
 /// fractions, perimeter order) — quad-exact via [clipTileToQuad], so a
 /// rotated or pitched quad drops tiles a plain axis-aligned bbox enumeration
