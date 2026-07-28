@@ -76,6 +76,7 @@ import './cluster_panel.dart';
 import './filter_sheet.dart';
 import './marker_frame_images.dart';
 import './patina_vector_binding.dart';
+import './symbol_order_probe.dart';
 import '../../profile/ui/drafts_screen.dart';
 import '../../profile/ui/edit_profile_screen.dart';
 import '../../social/ui/friends_screen.dart';
@@ -305,6 +306,15 @@ class _MapScreenState extends ConsumerState<MapScreen>
   /// Whether the whole marker stack is hidden, so the bands underneath can be
   /// read without cards standing on them.
   bool _markersHidden = false;
+
+  /// Whether the symbol-order tie-break probe (see `symbol_order_probe.dart`)
+  /// is publishing its grid.
+  bool _orderProbeActive = false;
+  // Republished on a timer while active (the rewrite-stability half of the
+  // experiment) and again after any style reload, which wipes custom
+  // sources.
+  Map<String, dynamic>? _orderProbeCollection;
+  Timer? _orderProbeTimer;
   PatinaVectorBinding? _patinaVectorBinding;
   // Composed once and reused across every style (re)load — none of its
   // inputs change at runtime, only the registration calls need repeating.
@@ -431,6 +441,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
     _invalidDrop.dispose();
     _invalidDropTimer?.cancel();
     _connectorTimer?.cancel();
+    _orderProbeTimer?.cancel();
     super.dispose();
   }
 
@@ -1370,6 +1381,28 @@ class _MapScreenState extends ConsumerState<MapScreen>
           belowLayerId: kConnectorLayer,
           enableInteraction: false,
         );
+
+        // No belowLayerId: the probe answers a paint-order question, so it
+        // has to sit on top of everything, not slot into the stack it's
+        // testing.
+        for (final image in await composeOrderProbeImages()) {
+          await c.addImage(image.name, image.bytes, false);
+        }
+        await c.addGeoJsonSource(kOrderProbeSource, empty);
+        await c.addSymbolLayer(
+          kOrderProbeSource,
+          kOrderProbeLayer,
+          SymbolLayerProperties(
+            iconImage: [Expressions.get, 'iconImage'],
+            iconSize: 1,
+            iconAnchor: 'bottom',
+            iconRotationAlignment: 'viewport',
+            iconPitchAlignment: 'viewport',
+            iconAllowOverlap: true,
+            symbolZOrder: 'viewport-y',
+          ),
+          enableInteraction: false,
+        );
       }
 
       // Style load awaits real image composition before reaching here, so
@@ -1385,6 +1418,14 @@ class _MapScreenState extends ConsumerState<MapScreen>
         // A style reload re-adds every layer visible, so a toggle held across
         // one would silently come back on.
         if (kMapDebug && _markersHidden) unawaited(_applyMarkerVisibility());
+        // A style reload wipes kOrderProbeSource along with every other
+        // custom source, so a probe held active across one goes blank
+        // without this.
+        if (kMapDebug && _orderProbeActive && _orderProbeCollection != null) {
+          unawaited(
+            c.setGeoJsonSource(kOrderProbeSource, _orderProbeCollection!),
+          );
+        }
         // Covers the ordering the previewSelectionProvider listener (in
         // build()) can't: a selection that resolved before style load
         // finished never fires a further change for that listener to catch,
@@ -1528,6 +1569,41 @@ class _MapScreenState extends ConsumerState<MapScreen>
           : emptyFc(),
     );
     if (!frozen && mounted) _renderer?.apply(ref.read(mapSceneProvider));
+  }
+
+  /// Starts or stops the symbol-order probe (see [_orderProbeActive]).
+  ///
+  /// The grid is generated once at toggle-on time, not per republish — the
+  /// republish's whole point is testing whether the *same* feature
+  /// collection keeps its tie-break on a rewrite, so regenerating it each
+  /// timer tick would test nothing.
+  Future<void> _toggleOrderProbe() async {
+    final active = !_orderProbeActive;
+    setState(() => _orderProbeActive = active);
+    final c = _controller;
+    if (c == null || !_styleLoaded) return;
+
+    _orderProbeTimer?.cancel();
+    if (!active) {
+      _orderProbeCollection = null;
+      await c.setGeoJsonSource(kOrderProbeSource, emptyFc());
+      return;
+    }
+
+    final target = c.cameraPosition?.target;
+    if (target == null) return;
+    final collection = featureCollection(
+      orderProbeFeatures(
+        centerLat: target.latitude,
+        centerLng: target.longitude,
+      ),
+    );
+    _orderProbeCollection = collection;
+    await c.setGeoJsonSource(kOrderProbeSource, collection);
+    _orderProbeTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      final collection = _orderProbeCollection;
+      if (collection != null) c.setGeoJsonSource(kOrderProbeSource, collection);
+    });
   }
 
   Future<void> _onCameraIdle() async {
@@ -2863,6 +2939,16 @@ class _MapScreenState extends ConsumerState<MapScreen>
                               ? Icons.visibility_off
                               : Icons.visibility,
                         ),
+                      ),
+                      const SizedBox(height: 8),
+                      FloatingActionButton.small(
+                        heroTag: 'orderProbe',
+                        backgroundColor: _orderProbeActive
+                            ? kCaptureQuadColor
+                            : Colors.black54,
+                        foregroundColor: Colors.white,
+                        onPressed: _toggleOrderProbe,
+                        child: const Icon(Icons.grid_on),
                       ),
                     ],
                   ),
