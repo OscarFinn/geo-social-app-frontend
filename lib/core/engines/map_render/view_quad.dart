@@ -135,11 +135,42 @@ List<GroundPoint> quadFromCornerPairs(List<CornerPair> pairs) {
       'a view quad is exactly four corners',
     );
   }
+  return [pairs[0].ground, pairs[1].ground, pairs[3].ground, pairs[2].ground];
+}
+
+/// [quad] (from [quadFromCornerPairs]) cut into [bands] slices running from
+/// its near edge to its far edge, each a four-corner ring in perimeter
+/// order, nearest first. Adjacent slices share an edge exactly, so the set
+/// tiles the quad with no seam.
+///
+/// Equidistant on the **ground**, not on screen: each slice spans the same
+/// fraction of the quad's own depth, so under pitch the near slices cover
+/// most of the screen and the far ones compress into a sliver at the top.
+/// That compression is the thing worth looking at — it is what makes a
+/// priority zone expressed as a fraction of the quad mean something.
+List<List<GroundPoint>> quadBands(List<GroundPoint> quad, int bands) {
+  if (bands < 1) {
+    throw ArgumentError.value(bands, 'bands', 'must be at least one');
+  }
+  // Perimeter order is TL, TR, BR, BL, and screen-top is the far edge under
+  // pitch — so the near edge is BL->BR and depth runs along BL->TL / BR->TR.
+  final (farLeft, farRight, nearRight, nearLeft) = (
+    quad[0],
+    quad[1],
+    quad[2],
+    quad[3],
+  );
+  GroundPoint lerp(GroundPoint a, GroundPoint b, double t) =>
+      (mx: a.mx + (b.mx - a.mx) * t, my: a.my + (b.my - a.my) * t);
+
   return [
-    pairs[0].ground,
-    pairs[1].ground,
-    pairs[3].ground,
-    pairs[2].ground,
+    for (var k = 0; k < bands; k++)
+      [
+        lerp(nearLeft, farLeft, k / bands),
+        lerp(nearRight, farRight, k / bands),
+        lerp(nearRight, farRight, (k + 1) / bands),
+        lerp(nearLeft, farLeft, (k + 1) / bands),
+      ],
   ];
 }
 

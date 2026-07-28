@@ -299,25 +299,56 @@ Map<String, dynamic> textMarkerFeature(
   },
 };
 
+/// [quad] cut into [bands] ground polygons (see [quadBands]), nearest first,
+/// each carrying its own index and a `bandColor` stepping evenly from
+/// [nearColor] to [farColor] along the same OKLCH ramp the hull rings walk.
+///
+/// Colour is baked per feature rather than expressed as a layer expression
+/// because it is a pure function of the band index, and the source is
+/// rewritten whenever the quad moves anyway.
+List<Map<String, dynamic>> viewQuadBandFeatures(
+  List<GroundPoint> quad, {
+  required int bands,
+  required ui.Color nearColor,
+  required ui.Color farColor,
+}) {
+  final rings = quadBands(quad, bands);
+  return [
+    for (var k = 0; k < rings.length; k++)
+      {
+        'type': 'Feature',
+        'geometry': {
+          'type': 'Polygon',
+          'coordinates': [_closedLatLngRing(rings[k])],
+        },
+        'properties': {
+          'band': k,
+          'bandColor': _rampColorHex(nearColor, farColor, k / bands),
+        },
+      },
+  ];
+}
+
+/// [ring]'s mercator-fraction points as a closed GeoJSON `[lng, lat]` ring.
+List<List<double>> _closedLatLngRing(List<GroundPoint> ring) {
+  final coords = [
+    for (final p in ring)
+      [lngDegFromMercatorXFraction(p.mx), latDegFromMercatorYFraction(p.my)],
+  ];
+  return [...coords, coords.first];
+}
+
 /// [quad]'s four ground corners as a closed polygon in lat/lng — the debug
 /// capture's frozen view shape, drawn on the map plane so moving the camera
 /// afterwards shows the bounds the on/off-screen split was taken against.
-Map<String, dynamic> viewQuadFeature(List<GroundPoint> quad) {
-  final ring = [
-    for (final p in quad)
-      [lngDegFromMercatorXFraction(p.mx), latDegFromMercatorYFraction(p.my)],
-  ];
-  return {
-    'type': 'Feature',
-    'geometry': {
-      'type': 'Polygon',
-      'coordinates': [
-        [...ring, ring.first],
-      ],
-    },
-    'properties': const <String, dynamic>{},
-  };
-}
+Map<String, dynamic> viewQuadFeature(List<GroundPoint> quad) => {
+  'type': 'Feature',
+  'geometry': {
+    'type': 'Polygon',
+    'coordinates': [_closedLatLngRing(quad)],
+  },
+  'properties': const <String, dynamic>{},
+};
 
 /// The ground-tie dot at [c]'s seed's real GPS coordinate — shown for every
 /// cluster regardless of whether it holds a preview.

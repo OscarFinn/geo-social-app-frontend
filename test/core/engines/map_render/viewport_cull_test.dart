@@ -305,12 +305,8 @@ void main() {
       // ground the camera cannot see, and the quad does not.
       final rotated = _rotatedQuad(quad, radians: pi / 4);
       final boxCorner = (
-        lat: latDegFromMercatorYFraction(
-          rotated.map((p) => p.my).reduce(max),
-        ),
-        lng: lngDegFromMercatorXFraction(
-          rotated.map((p) => p.mx).reduce(min),
-        ),
+        lat: latDegFromMercatorYFraction(rotated.map((p) => p.my).reduce(max)),
+        lng: lngDegFromMercatorXFraction(rotated.map((p) => p.mx).reduce(min)),
       );
 
       final result = partitionClustersByQuad([
@@ -340,7 +336,10 @@ List<GroundPoint> _quadForLatLngBox({
 
 /// [quad] turned about its own centre, so its bounding box grows past it —
 /// the bearing case, without needing a camera to produce it.
-List<GroundPoint> _rotatedQuad(List<GroundPoint> quad, {required double radians}) {
+List<GroundPoint> _rotatedQuad(
+  List<GroundPoint> quad, {
+  required double radians,
+}) {
   final cx = quad.map((p) => p.mx).reduce((a, b) => a + b) / quad.length;
   final cy = quad.map((p) => p.my).reduce((a, b) => a + b) / quad.length;
   return [

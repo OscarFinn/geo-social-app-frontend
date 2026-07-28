@@ -291,7 +291,79 @@ void main() {
     test('a pair count other than 4 is a caller bug: throws', () {
       final pairs = _camera().cornerPairs();
 
-      expect(() => quadFromCornerPairs(pairs.sublist(0, 3)), throwsArgumentError);
+      expect(
+        () => quadFromCornerPairs(pairs.sublist(0, 3)),
+        throwsArgumentError,
+      );
+    });
+  });
+
+  group('quadBands', () {
+    // quadFromCornerPairs order: TL, TR, BR, BL — screen top is the far edge
+    // under pitch, screen bottom the near one.
+    final quad = _viewQuadOf(_camera(pitchDeg: 55));
+    final nearEdge = [quad[3], quad[2]];
+    final farEdge = [quad[0], quad[1]];
+
+    test('returns the requested count, each a four-corner ring', () {
+      final bands = quadBands(quad, 10);
+
+      expect(bands.length, 10);
+      expect(bands.every((b) => b.length == 4), isTrue);
+    });
+
+    test('band 0 sits on the near edge and the last on the far edge', () {
+      final bands = quadBands(quad, 10);
+
+      // Winding is irrelevant to a fill, so the shared edge is compared as a
+      // set — what matters is which edge of the quad each end band lands on.
+      expect([bands.first[0], bands.first[1]], unorderedEquals(nearEdge));
+      expect([bands.last[2], bands.last[3]], unorderedEquals(farEdge));
+    });
+
+    test('band 0 is the one nearest the camera', () {
+      final cam = _camera(pitchDeg: 55);
+      final bands = quadBands(_viewQuadOf(cam), 10);
+      double distanceFromCamera(List<GroundPoint> band) {
+        final mx = band.map((p) => p.mx).reduce((a, b) => a + b) / band.length;
+        final my = band.map((p) => p.my).reduce((a, b) => a + b) / band.length;
+        return sqrt(
+          pow(mx - cam.groundX, 2).toDouble() +
+              pow(my - cam.groundY, 2).toDouble(),
+        );
+      }
+
+      expect(
+        distanceFromCamera(bands.first),
+        lessThan(distanceFromCamera(bands.last)),
+      );
+    });
+
+    test('bands tile the quad — each one\'s far edge is the next one\'s '
+        'near edge', () {
+      final bands = quadBands(quad, 10);
+
+      for (var k = 0; k < bands.length - 1; k++) {
+        expect([bands[k][3], bands[k][2]], [bands[k + 1][0], bands[k + 1][1]]);
+      }
+    });
+
+    test('successive bands step away from the near edge by an equal share of '
+        'the quad', () {
+      final bands = quadBands(quad, 10);
+      final span = quad[0].my - quad[3].my;
+
+      for (var k = 0; k < bands.length; k++) {
+        expect(
+          bands[k][0].my - quad[3].my,
+          closeTo(span * k / 10, 1e-12),
+          reason: 'band $k near edge',
+        );
+      }
+    });
+
+    test('a band count below one is a caller bug: throws', () {
+      expect(() => quadBands(quad, 0), throwsArgumentError);
     });
   });
 
