@@ -85,12 +85,12 @@ const int kPatinaGroundOnset = 0;
 /// Patina level (u8) at and above which the road stratum starts
 /// transforming. Device-tuning seed, not a contract — see
 /// `docs/patina-far-cells-plan.md`.
-const int kPatinaRoadOnset = 80;
+const int kPatinaRoadOnset = 60;
 
 /// Patina level (u8) at and above which the building stratum starts
 /// transforming. Above [kPatinaRoadOnset] — buildings are the last stratum
 /// to turn.
-const int kPatinaBuildingOnset = 140;
+const int kPatinaBuildingOnset = 110;
 
 // The basemap style's original sRGB colours, converted by hand from the
 // live MapTiler style's hsl() values (see docs/patina-far-cells-plan.md) —
@@ -142,9 +142,9 @@ const Map<String, ui.Color> kDefaultBaseColors = {
 /// deep blue-green, midtones a bright verdigris, light originals a pale
 /// green.
 const LightnessCurve kDefaultHueByLightness = LightnessCurve([
-  (l: 0.73, value: 270.0),
-  (l: 0.79, value: 220.0),
-  (l: 0.84, value: 140.0),
+  (l: 0.73, value: 250.0),
+  (l: 0.79, value: 210.0),
+  (l: 0.84, value: 160.0),
 ]);
 
 /// Production default chroma-by-lightness curve: midtone peak, pale at the
@@ -158,14 +158,14 @@ const LightnessCurve kDefaultChromaByLightness = LightnessCurve([
 /// Production default hue-contrast gain: sits slightly above 1 so hue
 /// distinctions the original map already carries read a touch stronger
 /// once transformed.
-const double kDefaultHueContrastGain = 3.0;
+const double kDefaultHueContrastGain = 0.9;
 
 /// Production default lightness remap: identity — the original's lightness
 /// passes through untouched. Reshape (monotonic stops only, or classes swap
 /// tonal order) to darken the claimed world or stretch its tonal range.
 const LightnessCurve kDefaultLightnessByLightness = LightnessCurve([
   (l: 0.0, value: 0.0),
-  (l: 0.80, value: 1.0),
+  (l: 1.0, value: 1.0),
 ]);
 
 /// The compositor's colour tunables: the hue/chroma-by-lightness curves,
