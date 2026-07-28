@@ -253,8 +253,9 @@ String previewSlotName(int slot) => 'preview-$slot';
 /// pooled-slot pipeline, `previewSlotName`), so they all draw through one
 /// `iconImage` property on one layer and sort against each other by screen
 /// depth — a native SDF/text GPU pass could never be depth-compared against
-/// a raster one. `part: 'card'` is what a later dot-feature addition to the
-/// same source will filter against to tell the two kinds apart.
+/// a raster one. `part: 'card'` is what `kCardLayer`'s filter (and
+/// [dotFeature]'s own `'dot'` tag) use to split the two kinds back out of
+/// the shared source.
 ///
 /// A photo form always names its slot. A text form names its slot once
 /// [TextMarker.slot] is non-null (the composed bitmap has landed); while
@@ -337,16 +338,18 @@ Map<String, dynamic> viewQuadFeature(List<GroundPoint> quad) => {
   'properties': const <String, dynamic>{},
 };
 
-/// The ground-tie dot at [c]'s seed's real GPS coordinate — shown for every
-/// cluster regardless of whether it holds a preview.
-Map<String, dynamic> dotFeature(MarkerCluster c) => {
+/// The ground-tie dot at [marker]'s seed's real GPS coordinate — emitted
+/// alongside its [cardFeature] into the same source, so a cluster without a
+/// marker draws no dot either. `kMarkerDotLayer` filters this feature out of
+/// the shared source by its `part` tag.
+Map<String, dynamic> dotFeature(SceneMarker marker) => {
   'type': 'Feature',
-  'id': c.seed.id,
+  'id': marker.id,
   'geometry': {
     'type': 'Point',
-    'coordinates': [c.seed.lng, c.seed.lat],
+    'coordinates': [marker.seedLng, marker.seedLat],
   },
-  'properties': const {},
+  'properties': const {'part': 'dot'},
 };
 
 Map<String, dynamic> featureCollection(List<Map<String, dynamic>> features) => {

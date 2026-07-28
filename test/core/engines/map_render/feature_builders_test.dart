@@ -622,15 +622,22 @@ void main() {
   });
 
   group('dotFeature', () {
-    test('sits at the seed\'s real GPS coordinate, not the centroid', () {
-      final c = _cluster('a', centroid: const (lat: 52.0, lng: -0.2));
-      final f = dotFeature(c);
+    test('sits at the marker\'s seed coordinate, not the centroid, and '
+        'carries the dot part tag', () {
+      final m = _marker(
+        'a',
+        centroid: const (lat: 52.0, lng: -0.2),
+        seed: const (lat: 51.5, lng: -0.1),
+        form: const PhotoMarker(0),
+      );
+      final f = dotFeature(m);
 
       expect(f['id'], 'a');
       expect(f['geometry'], {
         'type': 'Point',
         'coordinates': [-0.1, 51.5],
       });
+      expect(f['properties'], {'part': 'dot'});
     });
   });
 }

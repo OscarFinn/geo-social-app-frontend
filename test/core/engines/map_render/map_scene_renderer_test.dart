@@ -169,15 +169,10 @@ void main() {
       await renderer.apply(MapScene(clusters: [_mc('b')], far: far));
 
       // clustersChanged fans out to every source derived from clusters
-      // (circle/label, hull, dot, marker cards) — never far.
+      // (circle/label, hull, marker cards + their dots) — never far.
       expect(
         sink.calls.map((c) => c.$1),
-        unorderedEquals([
-          kClustersSource,
-          kClusterHullSource,
-          kDotSource,
-          kMarkerSource,
-        ]),
+        unorderedEquals([kClustersSource, kClusterHullSource, kMarkerSource]),
       );
     });
 
@@ -552,17 +547,12 @@ void main() {
 
     group('marker cards / dot', () {
       test(
-        'a cluster without a card contributes a dot but no card feature',
+        'a cluster with no marker in the scene gets neither dot nor card',
         () async {
           final sink = _RecordingGeoJsonSink();
           final renderer = MapSceneRenderer(sink);
 
           await renderer.apply(MapScene(clusters: [_mc('a')]));
-
-          final dotCall = sink.calls.singleWhere((c) => c.$1 == kDotSource);
-          final dotFeatures = (dotCall.$2['features'] as List)
-              .cast<Map<String, dynamic>>();
-          expect(dotFeatures.map((f) => f['id']), ['a']);
 
           final markerCall = sink.calls.singleWhere(
             (c) => c.$1 == kMarkerSource,
@@ -571,31 +561,27 @@ void main() {
         },
       );
 
-      test(
-        'a cluster holding a preview slot gets a card feature naming its slot',
-        () async {
-          final sink = _RecordingGeoJsonSink();
-          final renderer = MapSceneRenderer(sink);
+      test('a cluster holding a preview slot gets a card feature naming its '
+          'slot, plus its dot', () async {
+        final sink = _RecordingGeoJsonSink();
+        final renderer = MapSceneRenderer(sink);
 
-          await renderer.apply(
-            MapScene(
-              clusters: [_mc('a')],
-              markers: [_marker('a', form: const PhotoMarker(2))],
-            ),
-          );
+        await renderer.apply(
+          MapScene(
+            clusters: [_mc('a')],
+            markers: [_marker('a', form: const PhotoMarker(2))],
+          ),
+        );
 
-          final markerCall = sink.calls.singleWhere(
-            (c) => c.$1 == kMarkerSource,
-          );
-          final markerFeatures = (markerCall.$2['features'] as List)
-              .cast<Map<String, dynamic>>();
-          expect(markerFeatures, hasLength(1));
-          expect(
-            (markerFeatures.first['properties'] as Map)['iconImage'],
-            'preview-2',
-          );
-        },
-      );
+        final markerCall = sink.calls.singleWhere((c) => c.$1 == kMarkerSource);
+        final markerFeatures = (markerCall.$2['features'] as List)
+            .cast<Map<String, dynamic>>();
+        expect(markerFeatures, hasLength(2));
+        expect(markerFeatures[0]['properties']['part'], 'card');
+        expect(markerFeatures[0]['properties']['iconImage'], 'preview-2');
+        expect(markerFeatures[1]['properties']['part'], 'dot');
+        expect(markerFeatures[1]['id'], 'a');
+      });
 
       test('a photo-only marker change (clusters unchanged) republishes only '
           'the marker source', () async {
@@ -640,7 +626,34 @@ void main() {
         final markerCall = sink.calls.singleWhere((c) => c.$1 == kMarkerSource);
         final markerFeatures = (markerCall.$2['features'] as List)
             .cast<Map<String, dynamic>>();
-        expect([for (final f in markerFeatures) f['id']], ['a', 'b', 'c']);
+        final cardFeatures = markerFeatures.where(
+          (f) => f['properties']['part'] == 'card',
+        );
+        expect([for (final f in cardFeatures) f['id']], ['a', 'b', 'c']);
+      });
+
+      test('one card and one dot per marker, card-then-dot in marker-list '
+          'order', () async {
+        final sink = _RecordingGeoJsonSink();
+        final renderer = MapSceneRenderer(sink);
+
+        await renderer.apply(
+          MapScene(
+            clusters: [_mc('a'), _mc('b')],
+            markers: [
+              _marker('a', form: const PhotoMarker(0)),
+              _marker('b', form: const TextMarker(9)),
+            ],
+          ),
+        );
+
+        final markerCall = sink.calls.singleWhere((c) => c.$1 == kMarkerSource);
+        final markerFeatures = (markerCall.$2['features'] as List)
+            .cast<Map<String, dynamic>>();
+        expect(
+          [for (final f in markerFeatures) (f['id'], f['properties']['part'])],
+          [('a', 'card'), ('a', 'dot'), ('b', 'card'), ('b', 'dot')],
+        );
       });
 
       test('unchanged clusters/markers/previewImages → no dot, '
@@ -773,17 +786,23 @@ void main() {
         expect(sink.calls.map((c) => c.$1), contains(kMarkerSource));
       });
 
-      test('dot source resets to empty when clusters are cleared', () async {
+      test('marker source (cards and dots alike) resets to empty when clusters '
+          'are cleared', () async {
         final sink = _RecordingGeoJsonSink();
         final renderer = MapSceneRenderer(sink);
 
-        await renderer.apply(MapScene(clusters: [_mc('a')]));
+        await renderer.apply(
+          MapScene(
+            clusters: [_mc('a')],
+            markers: [_marker('a', form: const PhotoMarker(0))],
+          ),
+        );
         sink.calls.clear();
 
         await renderer.apply(const MapScene());
 
-        final dotCall = sink.calls.singleWhere((c) => c.$1 == kDotSource);
-        expect(dotCall.$2['features'], isEmpty);
+        final markerCall = sink.calls.singleWhere((c) => c.$1 == kMarkerSource);
+        expect(markerCall.$2['features'], isEmpty);
       });
     });
 
@@ -816,11 +835,10 @@ void main() {
         final call = sink.calls.singleWhere((c) => c.$1 == kMarkerSource);
         final features = (call.$2['features'] as List)
             .cast<Map<String, dynamic>>();
-        expect(features, hasLength(1));
-        expect(
-          features.first,
-          cardFeature(_marker('a', form: const TextMarker(null))),
-        );
+        expect(features, hasLength(2));
+        final marker = _marker('a', form: const TextMarker(null));
+        expect(features[0], cardFeature(marker));
+        expect(features[1], dotFeature(marker));
       });
 
       test(
@@ -839,11 +857,10 @@ void main() {
           final call = sink.calls.singleWhere((c) => c.$1 == kMarkerSource);
           final features = (call.$2['features'] as List)
               .cast<Map<String, dynamic>>();
-          expect(features, hasLength(1));
-          expect(
-            features.first,
-            cardFeature(_marker('a', form: const TextMarker(4))),
-          );
+          expect(features, hasLength(2));
+          final marker = _marker('a', form: const TextMarker(4));
+          expect(features[0], cardFeature(marker));
+          expect(features[1], dotFeature(marker));
         },
       );
 
@@ -887,7 +904,10 @@ void main() {
         final call = sink.calls.singleWhere((c) => c.$1 == kMarkerSource);
         final features = (call.$2['features'] as List)
             .cast<Map<String, dynamic>>();
-        expect(features.single['properties']['offscreen'], isTrue);
+        final card = features.singleWhere(
+          (f) => f['properties']['part'] == 'card',
+        );
+        expect(card['properties']['offscreen'], isTrue);
       });
 
       test('a seed resolving between applies re-sends even though clusters '
@@ -913,7 +933,10 @@ void main() {
         final call = sink.calls.singleWhere((c) => c.$1 == kMarkerSource);
         final features = (call.$2['features'] as List)
             .cast<Map<String, dynamic>>();
-        expect((features.single as Map)['properties'], {
+        final card = features.singleWhere(
+          (f) => f['properties']['part'] == 'card',
+        );
+        expect(card['properties'], {
           'iconImage': 'preview-4',
           'part': 'card',
           'offscreen': false,

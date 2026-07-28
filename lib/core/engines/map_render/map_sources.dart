@@ -23,14 +23,17 @@ const kPinSource = 'pin-source';
 const kPinLayer = 'pin-layer';
 const kPinRadiusSource = 'pin-radius-source';
 const kPinRadiusLayer = 'pin-radius-layer';
-const kDotSource = 'dot-source';
-const kDotLayer = 'dot-layer';
 
-/// The one source/layer pair every marker card (photo or text form) draws
-/// through — merged so `symbolZOrder: viewport-y` can depth-sort the two
-/// forms against each other, which two separate layers can never do.
+/// The one source every marker part — the card (photo or text form) and its
+/// ground-tie dot — draws through, merged so `symbolZOrder: viewport-y` can
+/// depth-sort the two card forms against each other, which two separate
+/// layers can never do.
 const kMarkerSource = 'marker-source';
 const kCardLayer = 'card-layer';
+
+/// The ground-tie dot's layer, filtered to `part: 'dot'` out of
+/// [kMarkerSource] — a dot only exists where its marker's card does.
+const kMarkerDotLayer = 'marker-dot-layer';
 const kConnectorSource = 'connector-source';
 const kConnectorLayer = 'connector-layer';
 

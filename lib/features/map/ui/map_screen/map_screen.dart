@@ -85,7 +85,7 @@ const _pinRingMarginPx = 24.0;
 /// marker toggle, since leaving any one of them drawn still obscures the
 /// bands underneath.
 const _kMarkerLayers = [
-  kDotLayer,
+  kMarkerDotLayer,
   kConnectorLayer,
   kConnectorPointerLayer,
   kCardLayer,

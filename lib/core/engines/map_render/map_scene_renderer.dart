@@ -144,20 +144,6 @@ class MapSceneRenderer {
       _appliedHighlightIds = scene.highlightIds;
     }
 
-    // The ground-tie dot, at every cluster's seed regardless of whether it
-    // holds a preview — rides clustersChanged alone, since dots carry no
-    // highlight state.
-    if (clustersChanged) {
-      await _publish(
-        kDotSource,
-        () => scene.clusters.isEmpty
-            ? emptyFc()
-            : featureCollection([
-                for (final c in scene.clusters) dotFeature(c),
-              ]),
-      );
-    }
-
     // Slot registration precedes the card feature referencing it: a slot's
     // bytes only re-register when they actually changed, since the pooled
     // name persists across reclusters (the plugin has no removeImage).
@@ -170,14 +156,16 @@ class MapSceneRenderer {
     }
     _registeredPreviewImages = scene.previewImages;
 
-    // One source for both card forms, in marker-list order: MapLibre's
-    // symbolZOrder sort is scoped to a single layer, so a photo card can
-    // only be depth-compared against a text card when both draw through the
-    // same one. registeredNew forces the source through even when markers
-    // are unchanged: a symbol laid out against a then-missing or
-    // since-replaced image name doesn't re-resolve on its own, so without a
-    // fresh source set the card stays blank (or stale) until the next
-    // recluster.
+    // One source for both card forms and their ground dots, in marker-list
+    // order: MapLibre's symbolZOrder sort is scoped to a single layer, so a
+    // photo card can only be depth-compared against a text card when both
+    // draw through the same one. Each marker's dot rides in right after its
+    // card — `kMarkerDotLayer` filters it back out by its `part` tag — so a
+    // cluster without a marker draws no dot either. registeredNew forces the
+    // source through even when markers are unchanged: a symbol laid out
+    // against a then-missing or since-replaced image name doesn't re-resolve
+    // on its own, so without a fresh source set the card stays blank (or
+    // stale) until the next recluster.
     final cardMarkersChanged = !markersSame(scene.markers, _appliedMarkers);
     if (clustersChanged || cardMarkersChanged || registeredNew) {
       await _publish(
@@ -185,7 +173,10 @@ class MapSceneRenderer {
         () => scene.markers.isEmpty
             ? emptyFc()
             : featureCollection([
-                for (final m in scene.markers) cardFeature(m),
+                for (final m in scene.markers) ...[
+                  cardFeature(m),
+                  dotFeature(m),
+                ],
               ]),
       );
     }

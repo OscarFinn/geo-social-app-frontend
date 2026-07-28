@@ -278,16 +278,25 @@ Future<void> setUpMapStyle(
     );
   }
 
-  await c.addGeoJsonSource(kDotSource, empty);
+  // The marker source is created here, ahead of kCardLayer further down,
+  // purely so this dot layer — which must sit at this point in paint order,
+  // below the connectors — has a source to reference; addGeoJsonSource
+  // itself paints nothing, only the addLayer calls below fix paint order.
+  await c.addGeoJsonSource(kMarkerSource, empty);
   await c.addCircleLayer(
-    kDotSource,
-    kDotLayer,
+    kMarkerSource,
+    kMarkerDotLayer,
     CircleLayerProperties(
       circleRadius: kMapLayerStyle.groundDotRadiusPx,
       circleColor: markerColorHex(kMapLayerStyle.groundDotColor),
       circlePitchAlignment: 'map',
       circlePitchScale: 'map',
     ),
+    filter: [
+      '==',
+      [Expressions.get, 'part'],
+      'dot',
+    ],
     enableInteraction: false,
   );
 
@@ -327,23 +336,24 @@ Future<void> setUpMapStyle(
     enableInteraction: false,
   );
 
-  await c.addGeoJsonSource(kMarkerSource, empty);
   // Above every cluster layer, so a card always wins the paint order over
-  // the plain circle/hull it floats above. Every card — photo and resolved
-  // text-only alike — is a plain raster bitmap in the renderer's pooled
-  // preview-slot pool (`iconImage` names the slot; a still-loading text card
-  // names the shared static skeleton image instead), so all of them draw
-  // through this one property on this one layer and sort against each other
-  // by screen depth (symbolZOrder) — a native SDF/text symbol paints in its
-  // own GPU pass and could never be depth-compared against a raster one.
-  // iconRotationAlignment/iconPitchAlignment are pinned to viewport (rather
-  // than left at auto) so cards billboard toward the camera at any bearing
-  // or pitch; iconSize 1 renders a bitmap at its own pixel size — constant
-  // screen size across top-down zoom. iconAllowOverlap is on: MapLibre's
-  // collision handling would otherwise silently drop overlapping cards,
-  // hiding field density. No iconColor: every card carries its own baked
-  // colour now, so there is no longer an SDF image on this layer for it to
-  // tint.
+  // the plain circle/hull it floats above. The source itself was already
+  // created above, alongside kMarkerDotLayer. Every card — photo and
+  // resolved text-only alike — is a plain raster bitmap in the renderer's
+  // pooled preview-slot pool (`iconImage` names the slot; a still-loading
+  // text card names the shared static skeleton image instead), so all of
+  // them draw through this one property on this one layer and sort against
+  // each other by screen depth (symbolZOrder) — a native SDF/text symbol
+  // paints in its own GPU pass and could never be depth-compared against a
+  // raster one. iconRotationAlignment/iconPitchAlignment are pinned to
+  // viewport (rather than left at auto) so cards billboard toward the
+  // camera at any bearing or pitch; iconSize 1 renders a bitmap at its own
+  // pixel size — constant screen size across top-down zoom. iconAllowOverlap
+  // is on: MapLibre's collision handling would otherwise silently drop
+  // overlapping cards, hiding field density. No iconColor: every card
+  // carries its own baked colour, and the layer holds no SDF image for a
+  // tint to reach. The filter is what keeps this layer from also resolving
+  // the dot features the same source carries.
   await c.addSymbolLayer(
     kMarkerSource,
     kCardLayer,
@@ -368,6 +378,11 @@ Future<void> setUpMapStyle(
       // ones; the default draw order ignores screen depth.
       symbolZOrder: 'viewport-y',
     ),
+    filter: [
+      '==',
+      [Expressions.get, 'part'],
+      'card',
+    ],
   );
 
   await c.addGeoJsonSource(kPinRadiusSource, empty);
