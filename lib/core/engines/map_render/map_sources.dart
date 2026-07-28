@@ -47,14 +47,6 @@ const kCaptureQuadOutlineLayer = 'capture-quad-outline-layer';
 const kViewQuadBandSource = 'view-quad-band-source';
 const kViewQuadBandLayer = 'view-quad-band-layer';
 
-/// The debug tie-break probe: pairs of co-anchored symbols testing whether
-/// `symbolZOrder: 'viewport-y'` breaks equal-anchor ties by source feature
-/// order. Empty except while toggled on.
-const kOrderProbeSource = 'order-probe-source';
-const kOrderProbeLayer = 'order-probe-layer';
-const kOrderProbeUnderImage = 'order-probe-under';
-const kOrderProbeOverImage = 'order-probe-over';
-
 // Registered `addImage` names for the marker-frame images (`ui/marker_frame_images.dart`
 // composes the bytes; feature builders/layers here just need the names to
 // reference).
