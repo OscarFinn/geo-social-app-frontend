@@ -172,15 +172,16 @@ Future<void> setUpMapStyle(
     '!',
     ['has', 'ring'],
   ];
-  // await c.addFillLayer(
-  //   kClusterHullSource,
-  //   kClusterHullLayer,
-  //   FillLayerProperties(
-  //     fillColor: markerColorHex(kMapLayerStyle.clusterHullFillColor),
-  //     fillOpacity: kMapLayerStyle.clusterHullFillOpacity,
-  //   ),
-  //   filter: cellOnly,
-  // );
+  // Invisible on purpose, not dead: the ring fills own the hull's look but
+  // are non-interactive, so this transparent fill is the only thing a tap on
+  // a hulled cell can resolve against — remove it and hulled cells stop
+  // drilling.
+  await c.addFillLayer(
+    kClusterHullSource,
+    kClusterHullLayer,
+    const FillLayerProperties(fillColor: '#000000', fillOpacity: 0.0),
+    filter: cellOnly,
+  );
 
   // A hard outline over the translucent fill, coloured like the circle so
   // the in-list/primary highlight survives on hulled cells.
