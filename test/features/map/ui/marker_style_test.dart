@@ -2,7 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/utils/text_layout_utils.dart';
-import 'package:geo_social/features/map/ui/marker_style.dart';
+import 'package:geo_social/features/map/ui/marker/marker_style.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

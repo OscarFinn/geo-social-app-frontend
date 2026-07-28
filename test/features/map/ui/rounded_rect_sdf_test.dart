@@ -1,7 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geo_social/features/map/ui/rounded_rect_sdf.dart';
+import 'package:geo_social/features/map/ui/marker/rounded_rect_sdf.dart';
 
 void main() {
   group('roundedRectSignedDistance', () {

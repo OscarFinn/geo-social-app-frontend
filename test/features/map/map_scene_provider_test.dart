@@ -14,7 +14,7 @@ import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/core/engines/map_render/preview_budget.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
-import 'package:geo_social/features/map/ui/marker_style.dart';
+import 'package:geo_social/features/map/ui/marker/marker_style.dart';
 import 'package:geo_social/features/map/camera_viewport_provider.dart';
 import 'package:geo_social/features/map/cluster_preview_images_provider.dart';
 import 'package:geo_social/features/map/cluster_snippets_provider.dart';

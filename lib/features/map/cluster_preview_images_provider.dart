@@ -5,8 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
-import 'ui/cluster_preview_image.dart';
-import 'ui/marker_style.dart';
+import 'ui/marker/cluster_preview_image.dart';
+import 'ui/marker/marker_style.dart';
 import './cluster_snippets_provider.dart';
 import './cluster_thumbnail_provider.dart';
 import './preview_selection_provider.dart';

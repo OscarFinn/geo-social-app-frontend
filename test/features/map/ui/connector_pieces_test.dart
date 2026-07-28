@@ -2,8 +2,8 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geo_social/features/map/ui/connector_elbow.dart';
-import 'package:geo_social/features/map/ui/marker_style.dart';
+import 'package:geo_social/features/map/ui/marker/connector_elbow.dart';
+import 'package:geo_social/features/map/ui/marker/marker_style.dart';
 
 /// Every value the assertions below rest on is pinned here, so retuning a
 /// default cannot move a number a test states outright. Round figures are

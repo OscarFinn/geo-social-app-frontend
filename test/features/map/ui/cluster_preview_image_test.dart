@@ -3,7 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
-import 'package:geo_social/features/map/ui/cluster_preview_image.dart';
+import 'package:geo_social/features/map/ui/marker/cluster_preview_image.dart';
 
 const _borderWidthPx = 4.0;
 const _frameBorderColor = ui.Color(0xFFFFFFFF);

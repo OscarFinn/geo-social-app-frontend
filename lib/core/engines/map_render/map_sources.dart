@@ -47,9 +47,9 @@ const kCaptureQuadOutlineLayer = 'capture-quad-outline-layer';
 const kViewQuadBandSource = 'view-quad-band-source';
 const kViewQuadBandLayer = 'view-quad-band-layer';
 
-// Registered `addImage` names for the marker-frame images (`ui/marker_frame_images.dart`
-// composes the bytes; feature builders/layers here just need the names to
-// reference).
+// Registered `addImage` names for the marker-frame images
+// (`ui/marker/marker_frame_images.dart` composes the bytes; feature
+// builders/layers here just need the names to reference).
 const kMarkerFramePhotoImage = 'marker-frame-photo';
 const kMarkerFrameTextImage = 'marker-frame-text';
 const kMarkerFramePhotoSkeletonImage = 'marker-frame-photo-skeleton';

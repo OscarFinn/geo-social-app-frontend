@@ -8,7 +8,7 @@ import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
 import 'package:geo_social/core/models/far_cell.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
-import './ui/marker_style.dart';
+import './ui/marker/marker_style.dart';
 import './camera_viewport_provider.dart';
 import './cluster_preview_images_provider.dart';
 import './clusters_provider.dart';
