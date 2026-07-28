@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/map_render/feature_builders.dart';
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
+import 'package:geo_social/core/engines/mercator.dart';
 import 'package:geo_social/core/models/near_point.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
@@ -451,7 +452,13 @@ void main() {
         'type': 'Point',
         'coordinates': [-0.2, 52.0],
       });
-      expect(f['properties'], {'iconImage': 'preview-3'});
+      expect(f['properties'], {'iconImage': 'preview-3', 'offscreen': false});
+    });
+
+    test('carries the offscreen flag it is given', () {
+      final f = previewFeature(_cluster('a'), 3, offscreen: true);
+
+      expect(f['properties']['offscreen'], isTrue);
     });
   });
 
@@ -474,6 +481,7 @@ void main() {
       expect(f['properties'], {
         'iconImage': kMarkerFrameTextImage,
         'text': 'hello world',
+        'offscreen': false,
       });
     });
 
@@ -485,7 +493,40 @@ void main() {
       expect(f['properties'], {
         'iconImage': kMarkerFrameTextSkeletonImage,
         'text': '',
+        'offscreen': false,
       });
+    });
+
+    test('carries the offscreen flag it is given', () {
+      final f = textMarkerFeature(
+        _cluster('a'),
+        resolved: true,
+        text: 'hello',
+        offscreen: true,
+      );
+
+      expect(f['properties']['offscreen'], isTrue);
+    });
+  });
+
+  group('viewQuadFeature', () {
+    test('closes the ring back to the first corner, in lng/lat order', () {
+      final quad = [
+        (mx: 0.50, my: 0.30),
+        (mx: 0.51, my: 0.30),
+        (mx: 0.51, my: 0.31),
+        (mx: 0.50, my: 0.31),
+      ];
+
+      final ring =
+          (viewQuadFeature(quad)['geometry']
+                  as Map<String, dynamic>)['coordinates']
+              as List<List<List<double>>>;
+
+      expect(ring.single.length, 5);
+      expect(ring.single.first, ring.single.last);
+      expect(ring.single[0][0], closeTo(lngDegFromMercatorXFraction(0.50), 1e-9));
+      expect(ring.single[0][1], closeTo(latDegFromMercatorYFraction(0.30), 1e-9));
     });
   });
 

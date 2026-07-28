@@ -36,6 +36,12 @@ const kConnectorLayer = 'connector-layer';
 /// float as an unscaled screen-space translate the way the card layers do.
 const kConnectorPointerLayer = 'connector-pointer-layer';
 
+/// The debug capture's frozen view quad, drawn on the map plane. Empty
+/// except while a capture is held.
+const kCaptureQuadSource = 'capture-quad-source';
+const kCaptureQuadLayer = 'capture-quad-layer';
+const kCaptureQuadOutlineLayer = 'capture-quad-outline-layer';
+
 // Registered `addImage` names for the marker-frame images (`ui/marker_frame_images.dart`
 // composes the bytes; feature builders/layers here just need the names to
 // reference).

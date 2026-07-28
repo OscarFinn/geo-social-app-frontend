@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/clustering/projection.dart';
 import 'package:geo_social/core/engines/map_render/map_scene.dart';
+import 'package:geo_social/core/engines/map_render/view_quad.dart';
 import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
 import 'package:geo_social/core/models/far_cell.dart';
 import 'package:geo_social/core/models/post_type.dart';
@@ -13,10 +14,12 @@ import './cluster_preview_images_provider.dart';
 import './clusters_provider.dart';
 import './drill_ghosts_provider.dart';
 import './last_known_position_provider.dart';
+import './map_debug.dart' show kMapDebug;
 import './map_director_provider.dart';
 import './map_fetch_provider.dart';
 import './cluster_snippets_provider.dart';
 import './preview_selection_provider.dart';
+import './view_quad_provider.dart';
 
 export 'package:geo_social/core/engines/map_render/map_scene.dart'
     show MapScene;
@@ -115,6 +118,19 @@ final mapSceneProvider = Provider<MapScene>((ref) {
   final previewImages = {
     for (final e in slotImages.entries) e.key: e.value.bytes,
   };
+  // Observational only — the selection above still culls to a lat/lng box.
+  // This marks which of the markers that box admitted the camera cannot
+  // actually see, which the debug capture freeze renders translucent.
+  final quadPairs = kMapDebug ? ref.watch(viewQuadProvider) : null;
+  final offscreenSeeds = quadPairs == null
+      ? const <String>{}
+      : {
+          for (final c in partitionClustersByQuad(
+            selection.selected,
+            quadFromCornerPairs(quadPairs),
+          ).outside)
+            c.seed.id,
+        };
   return MapScene(
     clusters: clusters,
     ghostClusters: ghostClusters,
@@ -126,5 +142,6 @@ final mapSceneProvider = Provider<MapScene>((ref) {
     textMarkerSeeds: textMarkerSeeds,
     previewSlots: previewSlots,
     previewImages: previewImages,
+    offscreenSeeds: offscreenSeeds,
   );
 }, name: 'mapScene');

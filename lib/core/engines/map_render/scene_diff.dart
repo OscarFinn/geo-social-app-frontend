@@ -52,8 +52,9 @@ bool previewSlotsSame(Map<String, int> a, Map<String, int> b) {
   return true;
 }
 
-/// True if the set of text-marker seed ids is unchanged.
-bool textMarkerSeedsSame(Set<String> a, Set<String> b) {
+/// True if a set of seed ids is unchanged — the text-marker set, the
+/// offscreen set, or any other per-seed flag a source republish gates on.
+bool seedSetSame(Set<String> a, Set<String> b) {
   if (identical(a, b)) return true;
   if (a.length != b.length) return false;
   return a.containsAll(b);

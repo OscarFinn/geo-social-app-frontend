@@ -7,6 +7,8 @@ import 'package:geo_social/core/utils/geo_utils.dart';
 import 'package:geo_social/core/engines/map_render/hull_rings.dart';
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
 import 'package:geo_social/core/engines/map_render/radius_expression.dart';
+import 'package:geo_social/core/engines/map_render/view_quad.dart';
+import 'package:geo_social/core/engines/mercator.dart';
 
 /// hl values for the clusters/pins layer `circleColor` match expression.
 /// 0 = default, 1 = in list, 2 = primary (current card).
@@ -250,14 +252,23 @@ String previewSlotName(int slot) => 'preview-$slot';
 /// The preview symbol feature for a cluster holding [slot] — drawn at its
 /// centroid (matching [clusterFeature], not the seed), `iconImage` naming
 /// the pooled bitmap the renderer registered for that slot.
-Map<String, dynamic> previewFeature(MarkerCluster c, int slot) => {
+///
+/// [offscreen] marks a marker the camera cannot see, which the card layers
+/// render translucent. Always emitted, never omitted when false: the layer's
+/// opacity expression branches on it, and a `case` over an absent property
+/// has no boolean to test.
+Map<String, dynamic> previewFeature(
+  MarkerCluster c,
+  int slot, {
+  bool offscreen = false,
+}) => {
   'type': 'Feature',
   'id': c.seed.id,
   'geometry': {
     'type': 'Point',
     'coordinates': [c.centroid.lng, c.centroid.lat],
   },
-  'properties': {'iconImage': previewSlotName(slot)},
+  'properties': {'iconImage': previewSlotName(slot), 'offscreen': offscreen},
 };
 
 /// The native text-marker feature for a text-only cluster holding a preview
@@ -266,10 +277,12 @@ Map<String, dynamic> previewFeature(MarkerCluster c, int slot) => {
 /// layer's own `textField`) versus the loading skeleton frame, whose baked-in
 /// placeholder bars must never have real [text] drawn across them, so the
 /// feature carries an empty string while loading rather than the real body.
+/// [offscreen] carries the same meaning as [previewFeature]'s.
 Map<String, dynamic> textMarkerFeature(
   MarkerCluster c, {
   required bool resolved,
   required String text,
+  bool offscreen = false,
 }) => {
   'type': 'Feature',
   'id': c.seed.id,
@@ -282,8 +295,29 @@ Map<String, dynamic> textMarkerFeature(
         ? kMarkerFrameTextImage
         : kMarkerFrameTextSkeletonImage,
     'text': resolved ? text : '',
+    'offscreen': offscreen,
   },
 };
+
+/// [quad]'s four ground corners as a closed polygon in lat/lng — the debug
+/// capture's frozen view shape, drawn on the map plane so moving the camera
+/// afterwards shows the bounds the on/off-screen split was taken against.
+Map<String, dynamic> viewQuadFeature(List<GroundPoint> quad) {
+  final ring = [
+    for (final p in quad)
+      [lngDegFromMercatorXFraction(p.mx), latDegFromMercatorYFraction(p.my)],
+  ];
+  return {
+    'type': 'Feature',
+    'geometry': {
+      'type': 'Polygon',
+      'coordinates': [
+        [...ring, ring.first],
+      ],
+    },
+    'properties': const <String, dynamic>{},
+  };
+}
 
 /// The ground-tie dot at [c]'s seed's real GPS coordinate — shown for every
 /// cluster regardless of whether it holds a preview.

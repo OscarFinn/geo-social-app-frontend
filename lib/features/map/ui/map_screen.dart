@@ -17,8 +17,10 @@ import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
 import 'package:geo_social/core/engines/map_render/map_scene_renderer.dart';
 import 'package:geo_social/core/engines/map_render/radius_expression.dart';
 import 'package:geo_social/core/engines/map_render/feature_builders.dart'
-    show hlInList, hlPrimary;
+    show emptyFc, featureCollection, hlInList, hlPrimary, viewQuadFeature;
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
+import 'package:geo_social/core/engines/map_render/view_quad.dart'
+    show quadFromCornerPairs;
 import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
 import 'package:geo_social/core/models/near_point.dart';
 import 'package:geo_social/core/models/post.dart';
@@ -48,7 +50,10 @@ import './map_layer_style.dart';
 import './marker_style.dart';
 import 'package:geo_social/core/engines/map_render/camera_projection.dart';
 import '../clusters_provider.dart';
+import '../map_debug.dart';
+import '../map_debug_readout.dart';
 import '../preview_selection_provider.dart';
+import '../view_quad_provider.dart';
 import '../drill_ghosts_provider.dart';
 import '../map_fetch_provider.dart';
 import '../map_scene_provider.dart';
@@ -77,6 +82,19 @@ import 'package:geo_social/core/auth/ui/guest_gate.dart';
 /// Margin between the pin-placement ring and the shorter screen edge, so the
 /// 50 m circle fills most of the view with a little breathing room.
 const _pinRingMarginPx = 24.0;
+
+/// The debug capture's frozen view shape. Fill kept faint — the shape is
+/// read against the markers standing on it, so it must not wash them out.
+/// Tunable.
+const kCaptureQuadColor = ui.Color(0xFF00E5FF);
+const kCaptureQuadFillOpacity = 0.12;
+const kCaptureQuadOutlineWidthPx = 2.0;
+
+/// Opacity of a card whose cluster fell outside the last settle's view quad.
+/// Debug instrumentation for sizing the box cull's over-render — low enough
+/// to read as rejected at a glance, high enough to still be legible when the
+/// capture freeze brings it into view. Tunable.
+const kOffscreenMarkerOpacity = 0.3;
 
 /// How long the invalid-drop "X" lingers on the map after a release outside
 /// the ring.
@@ -247,6 +265,13 @@ class _MapScreenState extends ConsumerState<MapScreen>
   MapLibreMapController? _controller;
   bool _styleLoaded = false;
   MapSceneRenderer? _renderer;
+
+  /// Debug capture. While held, the marker scene stops being applied, so the
+  /// map keeps exactly the markers it had at the moment of capture and the
+  /// frozen view quad can be inspected from any camera position. Clustering,
+  /// selection and fetching all keep running underneath — the freeze is at
+  /// the renderer so nothing debug-only reaches the providers.
+  bool _captureFrozen = false;
   PatinaVectorBinding? _patinaVectorBinding;
   // Composed once and reused across every style (re)load — none of its
   // inputs change at runtime, only the registration calls need repeating.
@@ -852,6 +877,21 @@ class _MapScreenState extends ConsumerState<MapScreen>
     kMapLayerStyle.clusterHullRingMaxBlurPx,
   ];
 
+  /// Fades a card whose cluster the camera cannot see, per the `offscreen`
+  /// property every card feature carries.
+  ///
+  /// Debug instrumentation, and only observable under the capture freeze —
+  /// an off-screen marker is off screen. Set once at layer creation rather
+  /// than written per settle: `setLayerProperties` nulls every property it
+  /// isn't given, so a runtime opacity write would have to restate the whole
+  /// layer.
+  static const List<dynamic> _offscreenOpacityExpression = [
+    'case',
+    [Expressions.get, 'offscreen'],
+    kOffscreenMarkerOpacity,
+    1.0,
+  ];
+
   Future<void> _onStyleLoaded() async {
     final c = _controller;
     if (c == null) return;
@@ -1173,6 +1213,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
           iconRotationAlignment: 'viewport',
           iconPitchAlignment: 'viewport',
           iconAllowOverlap: true,
+          iconOpacity: kMapDebug ? _offscreenOpacityExpression : null,
           // Under pitch, lower-on-screen (nearer) previews must paint over
           // farther ones; the default draw order ignores screen depth.
           symbolZOrder: 'viewport-y',
@@ -1224,6 +1265,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
           textRotationAlignment: 'viewport',
           textPitchAlignment: 'viewport',
           textAllowOverlap: true,
+          iconOpacity: kMapDebug ? _offscreenOpacityExpression : null,
+          textOpacity: kMapDebug ? _offscreenOpacityExpression : null,
           symbolZOrder: 'viewport-y',
         ),
       );
@@ -1253,6 +1296,33 @@ class _MapScreenState extends ConsumerState<MapScreen>
         ),
         enableInteraction: false,
       );
+
+      // Debug capture. Added last but anchored below the ghost stratum, so
+      // it sits over the basemap and the patina without covering any cluster
+      // layer, and a throw here cannot take an earlier layer's add with it.
+      if (kMapDebug) {
+        await c.addGeoJsonSource(kCaptureQuadSource, empty);
+        await c.addFillLayer(
+          kCaptureQuadSource,
+          kCaptureQuadLayer,
+          FillLayerProperties(
+            fillColor: markerColorHex(kCaptureQuadColor),
+            fillOpacity: kCaptureQuadFillOpacity,
+          ),
+          belowLayerId: kGhostClusterHullLayer,
+          enableInteraction: false,
+        );
+        await c.addLineLayer(
+          kCaptureQuadSource,
+          kCaptureQuadOutlineLayer,
+          LineLayerProperties(
+            lineColor: markerColorHex(kCaptureQuadColor),
+            lineWidth: kCaptureQuadOutlineWidthPx,
+          ),
+          belowLayerId: kGhostClusterHullLayer,
+          enableInteraction: false,
+        );
+      }
 
       // Style load awaits real image composition before reaching here, so
       // the screen can be gone by now — and the binding reads providers off
@@ -1338,6 +1408,28 @@ class _MapScreenState extends ConsumerState<MapScreen>
     if (_activeCameraHolds == 0) _tryPublishConnectors();
   }
 
+  /// Freezes or releases the debug capture (see [_captureFrozen]), drawing
+  /// the settle's view quad on the ground while frozen.
+  ///
+  /// Releasing re-applies the live scene by hand: the renderer diffs against
+  /// what it last wrote, which is the frozen state, so without this the map
+  /// would keep the captured markers until some later scene change.
+  Future<void> _toggleCapture() async {
+    final frozen = !_captureFrozen;
+    setState(() => _captureFrozen = frozen);
+    final c = _controller;
+    if (c == null || !_styleLoaded) return;
+
+    final pairs = ref.read(viewQuadProvider);
+    await c.setGeoJsonSource(
+      kCaptureQuadSource,
+      frozen && pairs != null
+          ? featureCollection([viewQuadFeature(quadFromCornerPairs(pairs))])
+          : emptyFc(),
+    );
+    if (!frozen && mounted) _renderer?.apply(ref.read(mapSceneProvider));
+  }
+
   Future<void> _onCameraIdle() async {
     if (_controller == null || !_styleLoaded) return;
     if (_logConnectorProjectionDrift) {
@@ -1380,6 +1472,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
         devicePixelRatio,
       );
       if (!mounted) return;
+      ref.read(viewQuadProvider.notifier).update(pairs);
       final fix = ref.read(locationProvider).value;
       // Bands anchor to the user's location; until a real fix arrives they
       // anchor to the camera target instead, so acquisition can still
@@ -2310,6 +2403,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
     // pitch, cluster count.
     final clusterBin = ref.watch(clusterBinProvider);
     final clusterCount = ref.watch(clustersProvider).length;
+    final quadSplit = ref.watch(viewQuadSplitProvider);
     final createPost = ref.watch(createPostProvider);
     final active = createPost.active;
     final director = ref.watch(mapDirectorProvider);
@@ -2339,7 +2433,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
     });
 
     ref.listen(mapSceneProvider, (_, scene) {
-      if (!_styleLoaded) return;
+      if (!_styleLoaded || _captureFrozen) return;
       _renderer?.apply(scene);
     });
 
@@ -2575,36 +2669,43 @@ class _MapScreenState extends ConsumerState<MapScreen>
             onCameraMove: _onCameraMove,
             onMapClick: _onMapTap,
           ),
-          // TODO: remove before release
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: SafeArea(
-              child: Center(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: Colors.black54,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
+          if (kMapDebug)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: SafeArea(
+                child: Center(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Colors.black54,
+                      borderRadius: BorderRadius.circular(4),
                     ),
-                    child: ListenableBuilder(
-                      listenable: Listenable.merge([
-                        _pitchNotifier,
-                        _distNotifier,
-                      ]),
-                      builder: (_, _) => Text(
-                        'dist ${_distNotifier.value.toStringAsFixed(0)} m  '
-                        'bin $clusterBin  '
-                        'pitch${_pitchNotifier.value.toStringAsFixed(0)}°  '
-                        'clusters$clusterCount',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 12,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      child: ListenableBuilder(
+                        listenable: Listenable.merge([
+                          _pitchNotifier,
+                          _distNotifier,
+                        ]),
+                        builder: (_, _) => Text(
+                          'dist ${_distNotifier.value.toStringAsFixed(0)} m  '
+                          'bin $clusterBin  '
+                          'pitch${_pitchNotifier.value.toStringAsFixed(0)}°  '
+                          'clusters$clusterCount\n'
+                          '${quadSplit == null ? 'quad —' : 'cells '
+                                    '${quadSplit.cellsOn} on '
+                                    '${quadSplit.cellsOff} off   '
+                                    'markers ${quadSplit.markersOn} on '
+                                    '${quadSplit.markersOff} off'}',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                          ),
                         ),
                       ),
                     ),
@@ -2612,7 +2713,27 @@ class _MapScreenState extends ConsumerState<MapScreen>
                 ),
               ),
             ),
-          ),
+          if (kMapDebug)
+            Positioned(
+              top: 0,
+              right: 8,
+              child: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 44),
+                  child: FloatingActionButton.small(
+                    heroTag: 'captureQuad',
+                    backgroundColor: _captureFrozen
+                        ? kCaptureQuadColor
+                        : Colors.black54,
+                    foregroundColor: Colors.white,
+                    onPressed: _toggleCapture,
+                    child: Icon(
+                      _captureFrozen ? Icons.play_arrow : Icons.pause,
+                    ),
+                  ),
+                ),
+              ),
+            ),
           if (!director.locked) ...[
             // Right-handed production default: the column sits on the left
             // screen edge so the precision pull (toward centre) falls under

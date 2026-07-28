@@ -15,6 +15,7 @@ class MapScene {
     this.textMarkerSeeds = const {},
     this.previewSlots = const {},
     this.previewImages = const {},
+    this.offscreenSeeds = const {},
     this.pinLat,
     this.pinLng,
     this.pinAnchorLat,
@@ -73,6 +74,13 @@ class MapScene {
   /// bytes and post metadata. The renderer is the only thing that turns
   /// these into an `addImage` registration.
   final Map<int, Uint8List> previewImages;
+
+  /// Seed ids whose centroid falls outside the last settle's view quad —
+  /// markers holding a slot that the camera cannot actually see. Rendered
+  /// translucent, which is only observable under the debug capture freeze;
+  /// nothing here culls them, so this stays a measurement until the quad
+  /// cull replaces the lat/lng-box selection.
+  final Set<String> offscreenSeeds;
 
   static const empty = MapScene();
 }

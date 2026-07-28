@@ -787,6 +787,37 @@ void main() {
         expect(sink.calls, isEmpty);
       });
 
+      test('a seed going offscreen re-sends even though nothing else moved — '
+          'the flag lives on the feature, so the source is the only way to '
+          'change it', () async {
+        final sink = _RecordingGeoJsonSink();
+        final renderer = MapSceneRenderer(sink);
+
+        final clusters = [_mc('a')];
+        await renderer.apply(
+          MapScene(
+            clusters: clusters,
+            textMarkerSeeds: const {'a'},
+            seedSnippets: const {'a': 'hello'},
+          ),
+        );
+        sink.calls.clear();
+
+        await renderer.apply(
+          MapScene(
+            clusters: clusters,
+            textMarkerSeeds: const {'a'},
+            seedSnippets: const {'a': 'hello'},
+            offscreenSeeds: const {'a'},
+          ),
+        );
+
+        final call = sink.calls.singleWhere((c) => c.$1 == kTextMarkerSource);
+        final features = (call.$2['features'] as List)
+            .cast<Map<String, dynamic>>();
+        expect(features.single['properties']['offscreen'], isTrue);
+      });
+
       test('a seed resolving between applies re-sends even though clusters and '
           'textMarkerSeeds are unchanged', () async {
         final sink = _RecordingGeoJsonSink();
@@ -811,6 +842,7 @@ void main() {
         expect((features.single as Map)['properties'], {
           'iconImage': kMarkerFrameTextImage,
           'text': 'hello',
+          'offscreen': false,
         });
       });
 

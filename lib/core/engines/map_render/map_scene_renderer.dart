@@ -57,6 +57,7 @@ class MapSceneRenderer {
   Map<String, int> _appliedPreviewSlots = const {};
   Set<String> _appliedTextMarkerSeeds = const {};
   Map<String, String> _appliedSeedSnippets = const {};
+  Set<String> _appliedOffscreenSeeds = const {};
 
   // Last bytes actually registered per slot — an addImage call only fires
   // when a slot's bytes differ from this, so a slot whose seed's thumbnail
@@ -179,7 +180,14 @@ class MapSceneRenderer {
     // a symbol laid out against a then-missing or since-replaced image name
     // doesn't re-resolve on its own, so without a fresh source set the
     // preview stays blank (or stale) until the next recluster.
-    if (clustersChanged || previewSlotsChanged || registeredNew) {
+    final offscreenChanged = !seedSetSame(
+      scene.offscreenSeeds,
+      _appliedOffscreenSeeds,
+    );
+    if (clustersChanged ||
+        previewSlotsChanged ||
+        registeredNew ||
+        offscreenChanged) {
       final previewClusters = [
         for (final c in scene.clusters)
           if (scene.previewSlots.containsKey(c.seed.id)) c,
@@ -190,7 +198,11 @@ class MapSceneRenderer {
             ? emptyFc()
             : featureCollection([
                 for (final c in previewClusters)
-                  previewFeature(c, scene.previewSlots[c.seed.id]!),
+                  previewFeature(
+                    c,
+                    scene.previewSlots[c.seed.id]!,
+                    offscreen: scene.offscreenSeeds.contains(c.seed.id),
+                  ),
               ]),
       );
 
@@ -201,7 +213,8 @@ class MapSceneRenderer {
     // image plus the layer's own `textField`, so unlike the preview source
     // above there is no per-slot addImage step to gate a republish on.
     if (clustersChanged ||
-        !textMarkerSeedsSame(scene.textMarkerSeeds, _appliedTextMarkerSeeds) ||
+        offscreenChanged ||
+        !seedSetSame(scene.textMarkerSeeds, _appliedTextMarkerSeeds) ||
         !seedSnippetsSame(scene.seedSnippets, _appliedSeedSnippets)) {
       final textMarkerClusters = [
         for (final c in scene.clusters)
@@ -217,12 +230,14 @@ class MapSceneRenderer {
                     c,
                     resolved: scene.seedSnippets.containsKey(c.seed.id),
                     text: scene.seedSnippets[c.seed.id] ?? '',
+                    offscreen: scene.offscreenSeeds.contains(c.seed.id),
                   ),
               ]),
       );
       _appliedTextMarkerSeeds = scene.textMarkerSeeds;
       _appliedSeedSnippets = scene.seedSnippets;
     }
+    _appliedOffscreenSeeds = scene.offscreenSeeds;
 
     // Ghosts carry no highlight state — they're never in the panel list or
     // the card, so the plain feature (hl defaults to 0) is always correct.
