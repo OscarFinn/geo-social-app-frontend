@@ -173,7 +173,6 @@ List<Map<String, dynamic>> clusterHullRingFeatures(
   final bands = hullRingBandCount(c.count);
   final id = c.seed.id;
   final hl = _hlFor(id, highlightIds, primaryId);
-  final spanBands = 8;
   final List<Ring> rings = [];
   for (var band = 0; band <= bands; band++) {
     rings.add(
