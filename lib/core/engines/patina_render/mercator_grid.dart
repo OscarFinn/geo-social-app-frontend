@@ -1,11 +1,19 @@
-/// Web Mercator grid math, lifted from the repaint spike
-/// (`patina_repaint_spike.dart`) and productionised: fraction conversions,
-/// tile enumeration for a lat/lng box at a fixed tile zoom, and the tile-
-/// local → bitmap-px transform that keeps decoded MVT geometry aligned with
-/// the box a compositor bitmap is anchored to.
+/// Web Mercator grid math built on the shared fraction space: tile
+/// enumeration for a lat/lng box at a fixed tile zoom, and the tile-local →
+/// bitmap-px transform that keeps decoded MVT geometry aligned with the box a
+/// compositor bitmap is anchored to.
+///
+/// The fraction conversions themselves live in `core/engines/mercator.dart`,
+/// shared with `map_render`, and are re-exported here so this file stays the
+/// single import for everything in patina's tile pipeline.
 library;
 
 import 'dart:math';
+
+import 'package:geo_social/core/engines/mercator.dart';
+
+export 'package:geo_social/core/engines/mercator.dart'
+    show latDegFromMercatorYFraction, mercatorXFraction, mercatorYFraction;
 
 /// Web Mercator ground resolution constant: metres per pixel at the
 /// equator, zoom 0, on a 256px tile. Kept as a 256px-tile figure
@@ -23,24 +31,6 @@ const double kMetresPerPixelEquatorZoom0 = 156543.03392;
 const double kMetresPerPixelEquatorZoom0Tile512 = 78271.51696;
 
 const double kEarthRadiusMetres = 6378137.0;
-
-/// Normalised global Web Mercator fraction in `[0, 1]` for a longitude —
-/// linear, no projection needed on this axis.
-double mercatorXFraction(double lngDeg) => (lngDeg + 180) / 360;
-
-/// Normalised global Web Mercator fraction in `[0, 1]` for a latitude —
-/// the standard log-tan projection, monotonic increasing southward so it
-/// composes directly with image-space (y-down) pixel rows.
-double mercatorYFraction(double latDeg) {
-  final latRad = latDeg * pi / 180;
-  return (1 - log(tan(latRad) + 1 / cos(latRad)) / pi) / 2;
-}
-
-/// Inverse of [mercatorYFraction]: a Mercator y-fraction back to latitude.
-double latDegFromMercatorYFraction(double my) {
-  final n = pi - 2 * pi * my;
-  return atan(0.5 * (exp(n) - exp(-n))) * 180 / pi; // atan(sinh(n))
-}
 
 int tileXAt(double lngDeg, int tileZoom) =>
     (mercatorXFraction(lngDeg) * (1 << tileZoom)).floor();
