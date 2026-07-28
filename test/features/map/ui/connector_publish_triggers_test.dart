@@ -21,7 +21,7 @@ import 'package:geo_social/features/map/map_api.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
 import 'package:geo_social/features/map/patina_vector_overlay_provider.dart';
 import 'package:geo_social/features/map/preview_selection_provider.dart';
-import 'package:geo_social/features/map/ui/map_screen.dart';
+import 'package:geo_social/features/map/ui/map_screen/map_screen.dart';
 
 import '../../../support/fake_maplibre_platform.dart';
 import '../../../support/fake_patina_vector_notifier.dart';

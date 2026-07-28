@@ -16,7 +16,7 @@ import '../../clusters_provider.dart';
 import '../../drill_ghosts_provider.dart';
 import '../../map_sort_provider.dart';
 import '../../top_cluster.dart';
-import '../map_screen.dart' show cellFitExtentMetres;
+import './map_screen.dart' show cellFitExtentMetres;
 
 // ── Production GeoJsonSink adapter ────────────────────────────────────────────
 

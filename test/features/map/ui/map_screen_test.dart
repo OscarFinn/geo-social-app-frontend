@@ -31,7 +31,7 @@ import 'package:geo_social/features/map/map_api.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
 import 'package:geo_social/features/map/map_focus_provider.dart';
 import 'package:geo_social/features/map/patina_vector_overlay_provider.dart';
-import 'package:geo_social/features/map/ui/map_screen.dart';
+import 'package:geo_social/features/map/ui/map_screen/map_screen.dart';
 import 'package:geo_social/features/social/friend_graph_provider.dart';
 import 'package:geo_social/features/social/friend_request_view.dart';
 import 'package:geo_social/features/social/relationship.dart';

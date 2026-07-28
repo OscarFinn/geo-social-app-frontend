@@ -5,7 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:geo_social/core/auth/auth_provider.dart';
 import 'package:geo_social/features/auth/ui/login_screen.dart';
 import 'package:geo_social/features/auth/ui/register_screen.dart';
-import 'package:geo_social/features/map/ui/map_screen.dart';
+import 'package:geo_social/features/map/ui/map_screen/map_screen.dart';
 
 class _RouterNotifier extends ChangeNotifier {
   _RouterNotifier(Ref ref) {

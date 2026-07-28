@@ -34,44 +34,47 @@ import 'package:geo_social/core/media/media_paths.dart';
 import 'package:geo_social/core/media/post_image_resolver.dart';
 import 'package:geo_social/core/widgets/hold_adjust_control.dart';
 import 'package:geo_social/core/widgets/hold_adjust_engine.dart';
-import '../../camera/photo_capture.dart';
-import '../../posts/create_post_provider.dart';
-import '../../posts/paged_posts_provider.dart';
-import '../../posts/ui/post_card.dart';
-import '../../posts/ui/post_compose_form.dart';
-import '../../posts/ui/post_detail_panel.dart';
-import '../camera_viewport_provider.dart';
-import '../cluster_bin_provider.dart';
-import './map_layer_style.dart';
-import '../clusters_provider.dart';
-import '../map_debug.dart';
-import '../map_debug_readout.dart';
-import '../preview_selection_provider.dart';
-import '../view_quad_provider.dart';
-import '../drill_ghosts_provider.dart';
-import '../map_fetch_provider.dart';
-import '../map_scene_provider.dart';
-import '../map_director_provider.dart';
-import '../map_focus_provider.dart';
-import '../patina_style_palette.dart';
-import '../patina_vector_overlay_provider.dart';
-import './camera_control_glyphs.dart';
-import './marker/connector_elbow.dart';
-import './cluster_panel.dart';
-import './filter_sheet.dart';
-import './map_screen/geojson_sink.dart';
-import './map_screen/marker_group.dart';
-import './map_screen/style_setup.dart';
-import './marker/marker_frame_images.dart';
-import './patina_vector_binding.dart';
-import '../../profile/ui/drafts_screen.dart';
-import '../../profile/ui/edit_profile_screen.dart';
-import '../../social/ui/friends_screen.dart';
-import '../../profile/ui/recently_deleted_screen.dart';
-import '../../social/ui/user_search_screen.dart';
-import '../../social/ui/user_profile_screen.dart';
+import '../../../camera/photo_capture.dart';
+import '../../../posts/create_post_provider.dart';
+import '../../../posts/paged_posts_provider.dart';
+import '../../../posts/ui/post_card.dart';
+import '../../../posts/ui/post_compose_form.dart';
+import '../../../posts/ui/post_detail_panel.dart';
+import '../../camera_viewport_provider.dart';
+import '../../cluster_bin_provider.dart';
+import '../map_layer_style.dart';
+import '../../clusters_provider.dart';
+import '../../map_debug.dart';
+import '../../map_debug_readout.dart';
+import '../../preview_selection_provider.dart';
+import '../../view_quad_provider.dart';
+import '../../drill_ghosts_provider.dart';
+import '../../map_fetch_provider.dart';
+import '../../map_scene_provider.dart';
+import '../../map_director_provider.dart';
+import '../../map_focus_provider.dart';
+import '../../patina_style_palette.dart';
+import '../../patina_vector_overlay_provider.dart';
+import '../camera_control_glyphs.dart';
+import '../marker/connector_elbow.dart';
+import '../cluster_panel.dart';
+import '../filter_sheet.dart';
+import './geojson_sink.dart';
+import './marker_group.dart';
+import './style_setup.dart';
+import '../marker/marker_frame_images.dart';
+import '../patina_vector_binding.dart';
+import '../../../profile/ui/drafts_screen.dart';
+import '../../../profile/ui/edit_profile_screen.dart';
+import '../../../social/ui/friends_screen.dart';
+import '../../../profile/ui/recently_deleted_screen.dart';
+import '../../../social/ui/user_search_screen.dart';
+import '../../../social/ui/user_profile_screen.dart';
 import 'package:geo_social/core/auth/guest_gate_helper.dart';
 import 'package:geo_social/core/auth/ui/guest_gate.dart';
+
+part 'camera.dart';
+part 'pin_capture.dart';
 
 /// Margin between the pin-placement ring and the shorter screen edge, so the
 /// 50 m circle fills most of the view with a little breathing room.
@@ -375,6 +378,12 @@ class _MapScreenState extends ConsumerState<MapScreen>
   /// alone overcounts while a hold-adjust drag is mid-gesture, since each
   /// tick's programmatic move fires its own idle.
   bool get _connectorsSettled => _cameraSettled && _activeCameraHolds == 0;
+
+  /// Forwards to [setState] for the `camera.dart`/`pin_capture.dart`
+  /// extensions: `setState` is `@protected` on [State], so the analyzer
+  /// rejects a direct call from an extension method even though the receiver
+  /// is this exact state.
+  void _setState(VoidCallback fn) => setState(fn);
 
   // ── Map lifecycle ──────────────────────────────────────────────────────────
 
@@ -923,379 +932,15 @@ class _MapScreenState extends ConsumerState<MapScreen>
     }
   }
 
-  // ── Camera ─────────────────────────────────────────────────────────────────
-
-  /// Evaluates a camera pose against [clusterBinProvider]. Called from both
-  /// [_onCameraMove], so a bin crossing swaps the display mid-gesture, and
-  /// [_onCameraIdle] to confirm the settle, keeping every parameter besides
-  /// zoom/latDeg in one place. The notifier's hysteresis decides whether a
-  /// boundary is actually crossed, so a per-frame call doesn't thrash.
-  ///
-  /// viewportRatio stays 1.0 until a compact/drill-in view feeds a smaller
-  /// window.
-  void _evaluateClusterBin({required double zoom, required double latDeg}) {
-    ref
-        .read(clusterBinProvider.notifier)
-        .update(
-          effectiveDistanceMetres(
-            zoom: zoom,
-            latDeg: latDeg,
-            viewportRatio: 1.0,
-          ),
-        );
-  }
-
   /// Counts of the two camera callbacks, so a run shows whether a settle is one
   /// idle or a stream of them, and whether moves are interleaved with it.
   int _idleCount = 0;
   int _moveCount = 0;
 
-  /// Reports a camera hold's start into the latch of concurrently active
-  /// holds. The first hold hides the connectors immediately: each tick's
-  /// moveCamera write fires its own native idle, which would otherwise
-  /// republish mid-gesture hundreds of times over one hold.
-  void _onCameraHoldBegin() {
-    _activeCameraHolds++;
-    if (_activeCameraHolds == 1) _markerGroup.hide();
-  }
-
-  /// Reports a camera hold's end into the latch. The last hold retries the
-  /// connector publish unconditionally — the sequencer's content guard makes
-  /// a no-op retry free, so a selection change mid-hold needs no separate
-  /// handling; release rebuilds from whatever is current.
-  void _onCameraHoldEnd() {
-    _activeCameraHolds--;
-    if (_activeCameraHolds == 0) _tryPublishConnectors();
-  }
-
-  /// Shows or hides the whole marker stack (see [_markersHidden]).
-  ///
-  /// Uses the plugin's own `setLayerVisibility` rather than a
-  /// `setLayerProperties` write carrying `visibility`: the latter sends
-  /// `toJson(skipNulls: false)`, so every property not restated in the call
-  /// is written as null and reset to its spec default — `iconImage` and
-  /// `iconAllowOverlap` among them. The dedicated call is its own channel
-  /// method and touches nothing else.
-  Future<void> _applyMarkerVisibility() async {
-    final c = _controller;
-    if (c == null || !_styleLoaded) return;
-    for (final layer in _kMarkerLayers) {
-      await c.setLayerVisibility(layer, !_markersHidden);
-    }
-  }
-
-  Future<void> _toggleMarkers() async {
-    setState(() => _markersHidden = !_markersHidden);
-    await _applyMarkerVisibility();
-  }
-
-  /// Writes the view quad's band slices, or clears them when they're toggled
-  /// off or no settle has produced a quad yet. Toggling swaps the source
-  /// rather than the layer's `visibility`, since `setLayerProperties` nulls
-  /// every property it isn't given and would take the fill colour with it.
-  Future<void> _writeViewQuadBands() async {
-    final c = _controller;
-    if (c == null || !_styleLoaded) return;
-    final pairs = ref.read(viewQuadProvider);
-    await c.setGeoJsonSource(
-      kViewQuadBandSource,
-      _bandsShown && pairs != null
-          ? featureCollection(
-              viewQuadBandFeatures(
-                quadFromCornerPairs(pairs),
-                bands: kViewQuadBandCount,
-                nearColor: kMapLayerStyle.clusterHullRingInnerColor,
-                farColor: kMapLayerStyle.clusterHullRingOuterColor,
-              ),
-            )
-          : emptyFc(),
-    );
-  }
-
-  Future<void> _toggleViewQuadBands() async {
-    setState(() => _bandsShown = !_bandsShown);
-    await _writeViewQuadBands();
-  }
-
-  /// Freezes or releases the debug capture (see [_captureFrozen]), drawing
-  /// the settle's view quad on the ground while frozen.
-  ///
-  /// Releasing re-applies the live scene by hand: the renderer diffs against
-  /// what it last wrote, which is the frozen state, so without this the map
-  /// would keep the captured markers until some later scene change.
-  Future<void> _toggleCapture() async {
-    final frozen = !_captureFrozen;
-    setState(() => _captureFrozen = frozen);
-    final c = _controller;
-    if (c == null || !_styleLoaded) return;
-
-    final pairs = ref.read(viewQuadProvider);
-    await c.setGeoJsonSource(
-      kCaptureQuadSource,
-      frozen && pairs != null
-          ? featureCollection([viewQuadFeature(quadFromCornerPairs(pairs))])
-          : emptyFc(),
-    );
-    if (!frozen && mounted) _renderer?.apply(ref.read(mapSceneProvider));
-  }
-
-  Future<void> _onCameraIdle() async {
-    if (_controller == null || !_styleLoaded) return;
-    if (MarkerGroup.logProjectionDrift) {
-      debugPrint('connector-callback idle #${++_idleCount} move=$_moveCount');
-    }
-    settleProfiler.beginSettle();
-    _cameraSettled = true;
-    final pos = _controller!.cameraPosition;
-    final viewportSize = MediaQuery.of(context).size;
-    if (pos != null && _connectorsSettled) {
-      _firstConnectorsPublished = true;
-      _markerGroup.publish(pos, viewportSize);
-    }
-
-    final zoom = pos?.zoom ?? kInitialZoom;
-    final latDeg = pos?.target.latitude ?? kClusterBinReferenceLatDeg;
-    _pitchNotifier.value = pos?.tilt ?? 0.0;
-    _bearingNotifier.value = pos?.bearing ?? 0.0;
-    _distNotifier.value = cameraDistanceMetres(
-      zoom: zoom,
-      latDeg: latDeg,
-      viewportHeightPx: viewportSize.height,
-    );
-    _evaluateClusterBin(zoom: zoom, latDeg: latDeg);
-    // Resumes the ladder drain the gesture paused (see
-    // ClustersNotifier.markCameraBusy).
-    ref.read(clustersProvider.notifier).markCameraIdle();
-
-    final region = await _controller!.getVisibleRegion();
-    if (!mounted) return;
-
-    // Forwarded even while the overlay is disabled — the provider only
-    // remembers the settle then, so enabling composes without a fresh one.
-    if (pos != null) {
-      final devicePixelRatio = MediaQuery.of(context).devicePixelRatio;
-      final pairs = await _patinaVectorBinding!.capturePatinaCornerPairs(
-        _controller!,
-        region,
-        viewportSize,
-        devicePixelRatio,
-      );
-      if (!mounted) return;
-      ref.read(viewQuadProvider.notifier).update(pairs);
-      // Bands follow the quad, so they hold still under a capture freeze for
-      // the same reason the frozen quad outline does.
-      if (kMapDebug && _bandsShown && !_captureFrozen) {
-        await _writeViewQuadBands();
-        if (!mounted) return;
-      }
-      final fix = ref.read(locationProvider).value;
-      // Bands anchor to the user's location; until a real fix arrives they
-      // anchor to the camera target instead, so acquisition can still
-      // start around wherever the camera is looking.
-      final userLocation = fix != null
-          ? (lat: fix.latitude, lng: fix.longitude)
-          : (lat: pos.target.latitude, lng: pos.target.longitude);
-      ref
-          .read(patinaVectorOverlayProvider.notifier)
-          .onCameraIdle(
-            pos,
-            pairs,
-            userLocation: userLocation,
-            devicePixelRatio: devicePixelRatio,
-          );
-    }
-
-    final bounds = (
-      minLat: region.southwest.latitude,
-      maxLat: region.northeast.latitude,
-      minLng: region.southwest.longitude,
-      maxLng: region.northeast.longitude,
-    );
-    _lastRealRegion = bounds;
-    _zoomAtFetch = zoom;
-    final padded = padBounds(bounds, kCullPadFraction);
-    _lastWrittenPad = padded;
-    ref.read(cameraStrictViewportProvider.notifier).update(bounds);
-    ref.read(cameraViewportProvider.notifier).update(padded);
-  }
-
-  /// Fires on every frame of a camera gesture, pushed from native with no
-  /// await. Records a sample and, only when the approximated live view is
-  /// about to outrun the last-written pad, triggers a re-cull that leads the
-  /// pad ahead of travel. The hot path otherwise never round-trips to the
-  /// platform.
-  void _onCameraMove(CameraPosition position) {
-    if (_controller == null || !_styleLoaded) return;
-    _moveCount++;
-    _cameraSettled = false;
-    _markerGroup.hide();
-    // The compass needle and pitch glyph are always on screen, so they track
-    // live mid-gesture rather than waiting for camera idle — including during
-    // a hold-drag's own moveCamera writes, which fire this callback.
-    _bearingNotifier.value = position.bearing;
-    _pitchNotifier.value = position.tilt;
-    // Pauses the ladder drain for the gesture's duration (see
-    // ClustersNotifier.markCameraBusy). Above the early returns below, so a
-    // crossing swaps the display even before the first _onCameraIdle.
-    ref.read(clustersProvider.notifier).markCameraBusy();
-    _evaluateClusterBin(zoom: position.zoom, latDeg: position.target.latitude);
-
-    final lastRegion = _lastRealRegion;
-    if (lastRegion == null) return; // nothing to approximate from yet
-
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-    _cameraSamples.add((
-      lat: position.target.latitude,
-      lng: position.target.longitude,
-      zoom: position.zoom,
-      timestampMs: nowMs,
-    ));
-    _pruneCameraSamples(nowMs);
-
-    final rawMotion = cameraVelocity(_cameraSamples);
-    final panSpeedMetresPerSec = distanceMetres(
-      position.target.latitude,
-      position.target.longitude,
-      position.target.latitude + rawMotion.panLatPerSec,
-      position.target.longitude + rawMotion.panLngPerSec,
-    );
-    // A stopped finger still reports sub-pixel pan noise, discarded below the
-    // floor rather than leading the pad in a spurious direction. Zoom rate is
-    // never floored.
-    final motion = panSpeedMetresPerSec < kMinPanSpeedMetresPerSec
-        ? (
-            panLatPerSec: 0.0,
-            panLngPerSec: 0.0,
-            zoomPerSec: rawMotion.zoomPerSec,
-          )
-        : rawMotion;
-
-    final live = approximateLiveBounds(lastRegion, _zoomAtFetch, (
-      lat: position.target.latitude,
-      lng: position.target.longitude,
-    ), position.zoom);
-
-    final lastPad = _lastWrittenPad;
-    if (lastPad != null) {
-      final safeInner = padBounds(lastPad, -kCullTriggerMarginFraction);
-      if (boundsContains(safeInner, live)) return; // still safely covered
-    }
-
-    _recullForMotion(motion);
-  }
-
-  /// Trims samples older than [kVelocityWindowMs] from the front of the ring
-  /// buffer, always leaving at least two so cameraVelocity has an oldest and
-  /// a newest to difference.
-  void _pruneCameraSamples(int nowMs) {
-    final cutoffMs = nowMs - kVelocityWindowMs;
-    while (_cameraSamples.length > 2 &&
-        _cameraSamples.first.timestampMs < cutoffMs) {
-      _cameraSamples.removeAt(0);
-    }
-  }
-
-  /// Fetches the accurate box, then writes a pad unioning it with where
-  /// [motion] says the camera is heading. The one platform round trip the
-  /// demand-driven gate exists to keep infrequent.
-  Future<void> _recullForMotion(CameraMotion motion) async {
-    if (_recullInFlight || _controller == null) return;
-    _recullInFlight = true;
-    try {
-      final region = await _controller!.getVisibleRegion();
-      if (!mounted) return;
-      final bounds = (
-        minLat: region.southwest.latitude,
-        maxLat: region.northeast.latitude,
-        minLng: region.southwest.longitude,
-        maxLng: region.northeast.longitude,
-      );
-      _lastRealRegion = bounds;
-      _zoomAtFetch = _controller!.cameraPosition?.zoom ?? _zoomAtFetch;
-
-      final extrapolated = extrapolateBounds(
-        bounds,
-        motion,
-        kLookaheadSeconds,
-        kMaxLeadAreaFactor,
-      );
-      final motionPad = padBounds(
-        unionBounds(bounds, extrapolated),
-        kCullPadFraction,
-      );
-      _lastWrittenPad = motionPad;
-      ref.read(cameraStrictViewportProvider.notifier).update(bounds);
-      ref.read(cameraViewportProvider.notifier).update(motionPad);
-    } finally {
-      _recullInFlight = false;
-    }
-  }
-
-  void _recentre() {
-    final position = ref.read(locationProvider).value;
-    if (position == null) return;
-    _controller?.animateCamera(
-      CameraUpdate.newLatLng(LatLng(position.latitude, position.longitude)),
-    );
-  }
-
-  /// Tap-reset for the pitch control — tilt only, bearing untouched.
-  void _resetPitch() {
-    final camera = _controller?.cameraPosition;
-    if (camera == null) return;
-    final newCameraPosition = CameraPosition(
-      bearing: camera.bearing,
-      target: camera.target,
-      tilt: 0.0,
-      zoom: camera.zoom,
-    );
-    _controller?.animateCamera(
-      CameraUpdate.newCameraPosition(newCameraPosition),
-    );
-  }
-
-  /// Tap-reset for the compass control — bearing only, tilt untouched.
-  void _resetCompass() => _controller?.animateCamera(CameraUpdate.bearingTo(0));
-
   // Target and zoom captured when a pitch hold engages, re-asserted on every
   // drag tick — see _onPitchDrag.
   LatLng? _pitchHoldTarget;
   double? _pitchHoldZoom;
-
-  /// Start value for the pitch hold; also anchors the camera's target and
-  /// zoom for the duration of the hold (the control calls this exactly once,
-  /// when the hold engages).
-  double _pitchHoldStart() {
-    final camera = _controller?.cameraPosition;
-    _pitchHoldTarget = camera?.target;
-    _pitchHoldZoom = camera?.zoom;
-    return camera?.tilt ?? 0.0;
-  }
-
-  /// Live camera write during a pitch hold-drag — `moveCamera` for 1:1 feel.
-  /// Sends the full camera position with target and zoom pinned to the
-  /// hold's anchors: iOS's altitude-based camera re-derives its viewing
-  /// distance when a write leaves them unspecified.
-  void _onPitchDrag(double tilt) {
-    final camera = _controller?.cameraPosition;
-    if (camera == null) return;
-    _controller?.moveCamera(
-      CameraUpdate.newCameraPosition(
-        CameraPosition(
-          target: _pitchHoldTarget ?? camera.target,
-          zoom: _pitchHoldZoom ?? camera.zoom,
-          bearing: camera.bearing,
-          tilt: tilt,
-        ),
-      ),
-    );
-  }
-
-  /// Live camera write during a compass hold-drag. [bearing] is the engine's
-  /// unbounded accumulated value (can exceed 0-360 in either direction);
-  /// normalised before it reaches the native camera.
-  void _onCompassDrag(double bearing) =>
-      _controller?.moveCamera(CameraUpdate.bearingTo(wrapDegrees(bearing)));
 
   // ── Connectors ─────────────────────────────────────────────────────────────
 
@@ -1309,368 +954,6 @@ class _MapScreenState extends ConsumerState<MapScreen>
     if (pos == null) return;
     _firstConnectorsPublished = true;
     _markerGroup.publish(pos, MediaQuery.of(context).size);
-  }
-
-  // ── Pin placement ────────────────────────────────────────────────────────────
-
-  Offset get _screenCentre {
-    final size = MediaQuery.of(context).size;
-    return Offset(size.width / 2, size.height / 2);
-  }
-
-  void _beginPlacement(double lat, double lng) {
-    final size = MediaQuery.of(context).size;
-    _ringRadiusPx = min(size.width, size.height) / 2 - _pinRingMarginPx;
-    _placementZoom = zoomForPixelRadius(
-      kMaxPinDistanceMetres,
-      _ringRadiusPx,
-      lat,
-    ).clamp(kMinZoom, kMaxZoom);
-    _preCaptureCamera = _controller?.cameraPosition;
-    _anchorLat = lat;
-    _anchorLng = lng;
-    _pinOffset.value = _screenCentre;
-    _lastValidOffset = _screenCentre;
-    // Zero content insets during placement so the camera centre equals the
-    // geometric _screenCentre that the overlay and _pinLatLng() assume.
-    _lastAppliedInsetBottom = 0;
-    _appliedContentInsets = EdgeInsets.zero;
-    _controller?.updateContentInsets(EdgeInsets.zero);
-    ref.read(createPostProvider.notifier).beginCreate();
-    // Flatten tilt so the ring stays a true radius — a pitched view foreshortens
-    // ground distance, letting the pin land past the intended 50 m circle.
-    _placementBearing = _controller?.cameraPosition?.bearing ?? 0.0;
-    _controller?.animateCamera(
-      CameraUpdate.newCameraPosition(
-        CameraPosition(
-          target: LatLng(lat, lng),
-          zoom: _placementZoom,
-          tilt: 0,
-          bearing: _placementBearing,
-        ),
-      ),
-    );
-  }
-
-  // FAB tap: fetch a fresh one-shot high-accuracy position, fall back to the
-  // last stream value if the plugin call fails or times out.
-  Future<void> _onPinFabTap() async {
-    if (_fabLoading) return;
-    setState(() => _fabLoading = true);
-    try {
-      Position? pos;
-      try {
-        final getFn = ref.read(getCurrentPositionProvider);
-        pos = await getFn().timeout(const Duration(seconds: 5));
-      } catch (_) {
-        pos = ref.read(locationProvider).value;
-      }
-      if (pos == null) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Waiting for your location…')),
-          );
-        }
-        return;
-      }
-      _beginPlacement(pos.latitude, pos.longitude);
-      setState(() => _placed = true);
-    } finally {
-      if (mounted) setState(() => _fabLoading = false);
-    }
-  }
-
-  void _onNudgeStart(DragStartDetails _) {
-    if (!ref.read(createPostProvider).active) return;
-    setState(() => _dragging = true);
-  }
-
-  void _onNudgeUpdate(DragUpdateDetails d) {
-    if (!ref.read(createPostProvider).active) return;
-    _pinOffset.value += d.delta;
-  }
-
-  void _onNudgeEnd(DragEndDetails _) {
-    if (!ref.read(createPostProvider).active) return;
-    setState(() => _dragging = false);
-    final delta = _pinOffset.value - _screenCentre;
-    final inRange = delta.distanceSquared <= _ringRadiusPx * _ringRadiusPx;
-    if (inRange) {
-      _lastValidOffset = _pinOffset.value;
-      setState(() => _placed = true);
-    } else {
-      _flashInvalidDrop(_pinOffset.value);
-      if (_placed) {
-        _pinOffset.value = _lastValidOffset;
-      } else {
-        _cancelCreate();
-      }
-    }
-  }
-
-  void _flashInvalidDrop(Offset at) {
-    _invalidDrop.value = at;
-    _invalidDropTimer?.cancel();
-    _invalidDropTimer = Timer(_invalidDropFlash, () {
-      if (mounted) _invalidDrop.value = null;
-    });
-  }
-
-  /// The dropped coordinate, clamped to the 50 m radius in metres. Derived
-  /// from the camera state placement itself set (anchor/zoom/bearing) rather
-  /// than the plugin's screen→ground projection, whose pixel units differ
-  /// between Android and iOS.
-  ({double lat, double lng}) _pinLatLng() {
-    final ground = latLngForScreenOffset(
-      offset: _pinOffset.value,
-      centre: _screenCentre,
-      anchorLat: _anchorLat,
-      anchorLng: _anchorLng,
-      zoom: _placementZoom,
-      bearingDeg: _placementBearing,
-    );
-    return clampLatLngToRadius(
-      ground.lat,
-      ground.lng,
-      _anchorLat,
-      _anchorLng,
-      kMaxPinDistanceMetres,
-    );
-  }
-
-  // ── Create-post actions ────────────────────────────────────────────────────
-
-  // Options-bar Save-draft: location-only draft at the placed pin.
-  Future<void> _onSaveDraftFromPin() async {
-    if (!_placed) return;
-    final ok = await requireAuth(ref, reason: 'save drafts');
-    if (!ok) return;
-    final ll = _pinLatLng();
-    ref.read(createPostProvider.notifier).commitPin(ll.lat, ll.lng);
-    try {
-      await ref.read(createPostProvider.notifier).saveDraft();
-      if (mounted) {
-        setState(() {
-          _placed = false;
-          _dragging = false;
-        });
-        _invalidDrop.value = null;
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Saved to drafts')));
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Failed to save: $e')));
-      }
-    }
-  }
-
-  // Options-bar Create-post: commit the coordinate, open the compose panel.
-  Future<void> _onOpenComposePanel() async {
-    if (!_placed) return;
-    final ll = _pinLatLng();
-    ref.read(createPostProvider.notifier).commitPin(ll.lat, ll.lng);
-    ref.read(panelStackProvider.notifier).push(const CreatePostEntry());
-  }
-
-  // Form's onSaveDraft callback — flushes body/vis then delegates to provider.
-  Future<void> _onSaveDraftFromCompose(
-    String body,
-    Visibility visibility,
-  ) async {
-    final ok = await requireAuth(ref, reason: 'save drafts');
-    if (!ok) return;
-    final n = ref.read(createPostProvider.notifier);
-    n.setBody(body);
-    n.setVisibility(visibility);
-    try {
-      await n.saveDraft();
-      ref.read(panelStackProvider.notifier).pop();
-      setState(() {
-        _placed = false;
-        _dragging = false;
-      });
-      _invalidDrop.value = null;
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Saved to drafts')));
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Failed to save: $e')));
-      }
-    }
-  }
-
-  // Form's onPublish callback.
-  Future<void> _onPublishFromCompose(String body, Visibility visibility) async {
-    final ok = await requireAuth(ref, reason: 'publish posts');
-    if (!ok) return;
-    final n = ref.read(createPostProvider.notifier);
-    n.setBody(body);
-    n.setVisibility(visibility);
-    // Drop the camera snapshot before awaiting so the director doesn't restore
-    // it on success — the user lands on the post location, not the browse camera.
-    final cp = ref.read(createPostProvider);
-    final isFreshCreate = cp.draftId == null;
-    final lat = cp.lat;
-    final lng = cp.lng;
-    final snapshot = _preCaptureCamera;
-    if (isFreshCreate) _preCaptureCamera = null;
-    try {
-      final id = await n.publish();
-      ref.read(panelStackProvider.notifier).pop();
-      setState(() {
-        _placed = false;
-        _dragging = false;
-      });
-      _invalidDrop.value = null;
-      // Optimistically render the new post on the map (reconciled by the next
-      // delta fetch), then open it — the same panel tapping its marker shows.
-      if (id != null && lat != null && lng != null) {
-        ref
-            .read(mapDataProvider.notifier)
-            .insertOptimistic(
-              NearPoint(
-                id: id,
-                lat: lat,
-                lng: lng,
-                score: 0,
-                publishedAt: DateTime.now().toUtc(),
-                visibility: visibility,
-                isFriend: false,
-                isOwn: true,
-                postType: PostType.textOnly,
-              ),
-            );
-        final pos = ref.read(locationProvider).value;
-        if (pos != null) {
-          _pushDrillEntry(
-            ClusterEntry(
-              seedId: id,
-              memberIds: [id],
-              lat: pos.latitude,
-              lng: pos.longitude,
-              seedLat: lat,
-              seedLng: lng,
-            ),
-          );
-          // The publish landing is a lone post too — same detail-over-list
-          // model as the feature-tap branch above. A fresh compose's photo is
-          // on `cp.photo`; an edited draft's is on the original post (photos
-          // can only be removed during edit, never swapped — see
-          // CreatePostState.photoCleared).
-          ref
-              .read(panelStackProvider.notifier)
-              .push(
-                PostDetailEntry(
-                  postId: id,
-                  siblingIds: [id],
-                  lat: lat,
-                  lng: lng,
-                  hasPhoto:
-                      cp.photo != null ||
-                      (cp.originalDraft?.image != null && !cp.photoCleared),
-                ),
-              );
-        }
-      }
-    } catch (e) {
-      // Restore snapshot so the user can retry and cancel restores the camera.
-      if (isFreshCreate) _preCaptureCamera = snapshot;
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Failed to publish: $e')));
-      }
-    }
-  }
-
-  // Adjust-pin affordance: pop the compose panel without canceling the surface.
-  // Body/vis already flushed to the provider by the form's onDeactivate callback
-  // (called from the button handler before this fires, then again from deactivate
-  // when the panel actually pops — both are no-ops once the first flush runs).
-  void _onAdjustPin() {
-    ref.read(panelStackProvider.notifier).pop();
-  }
-
-  // Cancel / discard: clear provider state and close the whole surface. Used
-  // both by the pre-compose cancel button (stack empty, a no-op collapse) and
-  // by compose's discard (X always clears the whole stack, so an edit-draft
-  // discard lands on browse, not back on Drafts).
-  void _cancelCreate() {
-    ref.read(createPostProvider.notifier).cancel();
-    ref.read(panelStackProvider.notifier).collapse();
-    setState(() {
-      _placed = false;
-      _dragging = false;
-    });
-    _invalidDrop.value = null;
-  }
-
-  Future<void> _openProfile() async {
-    final ok = await requireAuth(ref, reason: 'view your profile');
-    if (ok && mounted)
-      ref.read(panelStackProvider.notifier).push(const ProfileEntry());
-  }
-
-  /// Sets the camera focal point for the entry revealed on top of the stack,
-  /// shared by the panel-stack listener's push and pop branches so the mapping
-  /// can't drift between them.
-  ///
-  /// [preservePrimaryId] carries the outgoing focus's primaryId into a
-  /// revealed [ClusterEntry] instead of clearing it. Only pops set it, and it
-  /// only preserves anything when a [PostDetailEntry] was popped, the sole
-  /// setter of primaryId. It reads [mapFocusProvider] live rather than
-  /// tracking a duplicate field, so a pop preserves whichever sibling paging
-  /// last left on screen (see PostDetailPanel._onCardChanged).
-  void _applyRevealedFocus(PanelEntry entry, {bool preservePrimaryId = false}) {
-    switch (entry) {
-      case ClusterEntry(
-        :final seedLat,
-        :final seedLng,
-        :final centroidLat,
-        :final centroidLng,
-        :final extentMetres,
-      ):
-        final preservedId = preservePrimaryId
-            ? ref.read(mapFocusProvider).primaryId
-            : null;
-        ref
-            .read(mapFocusProvider.notifier)
-            .centreOnPosition(
-              centroidLat ?? seedLat,
-              centroidLng ?? seedLng,
-              extentMetres: extentMetres,
-              postId: preservedId,
-            );
-      case PostDetailEntry(:final lat, :final lng, :final postId):
-        ref
-            .read(mapFocusProvider.notifier)
-            .centreOnPosition(lat, lng, postId: postId);
-      case ProfileEntry() || UserProfileEntry():
-        final pos = ref.read(locationProvider).value;
-        if (pos != null) {
-          ref
-              .read(mapFocusProvider.notifier)
-              .centreOnPosition(pos.latitude, pos.longitude);
-        }
-      case AuthGateEntry() ||
-          FriendsEntry() ||
-          DraftsEntry() ||
-          RecentlyDeletedEntry() ||
-          EditProfileEntry() ||
-          UserSearchEntry():
-        ref.read(mapFocusProvider.notifier).clear();
-      case CreatePostEntry():
-        break; // director drives the pin/compose camera; no focal point here
-    }
   }
 
   // ── Build ──────────────────────────────────────────────────────────────────
@@ -2239,47 +1522,6 @@ class _MapScreenState extends ConsumerState<MapScreen>
               child: _buildDraggablePanel(panelStack.last),
             ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildOptionsBar() {
-    final submitting = ref.watch(
-      createPostProvider.select((s) => s.submitting),
-    );
-    return Material(
-      elevation: 4,
-      borderRadius: BorderRadius.circular(28),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IconButton(
-              key: const Key('pin-cancel'),
-              tooltip: 'Cancel',
-              icon: const Icon(Icons.close),
-              onPressed: _cancelCreate,
-            ),
-            const IconButton(
-              tooltip: 'Add photo',
-              icon: Icon(Icons.add_a_photo_outlined),
-              onPressed: null,
-            ),
-            IconButton(
-              key: const Key('pin-save-draft'),
-              tooltip: 'Save draft',
-              icon: const Icon(Icons.bookmark_add_outlined),
-              onPressed: submitting ? null : _onSaveDraftFromPin,
-            ),
-            const SizedBox(width: 4),
-            FilledButton(
-              key: const Key('pin-create-post'),
-              onPressed: _onOpenComposePanel,
-              child: const Icon(Icons.edit_note),
-            ),
-          ],
-        ),
       ),
     );
   }
