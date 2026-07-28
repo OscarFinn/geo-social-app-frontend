@@ -15,7 +15,6 @@ import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/core/engines/map_render/preview_budget.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
-import 'package:geo_social/features/map/ui/marker/marker_style.dart';
 import 'package:geo_social/features/map/camera_viewport_provider.dart';
 import 'package:geo_social/features/map/cluster_preview_images_provider.dart';
 import 'package:geo_social/features/map/cluster_snippets_provider.dart';
@@ -527,7 +526,7 @@ void main() {
     }
 
     test('a selected text-only cluster with no resolved post yet gets a '
-        'text-form marker carrying a null (loading) snippet', () async {
+        'text-form marker carrying a null (loading) slot', () async {
       final (:container, :clusters, :selection) = setupWithPosts(const {});
       await container.read(clusterSnippetsProvider.future);
       final a = _cluster('a', postType: PostType.textOnly);
@@ -547,8 +546,8 @@ void main() {
       ]);
     });
 
-    test('a selected text-only cluster with a resolved post carries '
-        "the marker style's own broken text as its marker's snippet", () async {
+    test('a selected text-only cluster with a resolved post carries the '
+        "image provider's composed slot once composition lands", () async {
       final posts = {
         'a': buildPost(
           id: 'a',
@@ -561,14 +560,10 @@ void main() {
       final a = _cluster('a', postType: PostType.textOnly);
       clusters.set([a]);
       selection.set((selected: [a], slots: const {'a': 0}));
+      await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
 
       final scene = container.read(mapSceneProvider);
-      final marker = scene.markers.single;
-      expect(marker.form, isA<TextMarker>());
-      expect(
-        (marker.form as TextMarker).snippet,
-        kMarkerStyle.breakBody('hello world'),
-      );
+      expect(scene.markers.single.form, const TextMarker(0));
     });
 
     test(
@@ -591,27 +586,6 @@ void main() {
         expect(scene.markers, isEmpty);
       },
     );
-
-    test('a long body wraps across multiple lines rather than being cut at a '
-        'fixed 50 characters', () async {
-      final longBody = List.filled(40, 'word').join(' ');
-      final posts = {
-        'a': buildPost(id: 'a', postType: PostType.textOnly, body: longBody),
-      };
-      final (:container, :clusters, :selection) = setupWithPosts(posts);
-      await container.read(clusterSnippetsProvider.future);
-      final a = _cluster('a', postType: PostType.textOnly);
-      clusters.set([a]);
-      selection.set((selected: [a], slots: const {'a': 0}));
-
-      final scene = container.read(mapSceneProvider);
-      final snippet = (scene.markers.single.form as TextMarker).snippet!;
-      expect(snippet, contains('\n'));
-      expect(
-        snippet.split('\n').length,
-        lessThanOrEqualTo(kMarkerStyle.textMaxLines),
-      );
-    });
   });
 
   group('mapSceneProvider — settle profiling', () {

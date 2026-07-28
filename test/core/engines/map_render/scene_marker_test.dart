@@ -17,27 +17,24 @@ void main() {
   });
 
   group('TextMarker', () {
-    test('equal when snippet matches', () {
-      expect(const TextMarker('hello'), const TextMarker('hello'));
+    test('equal when slot matches', () {
+      expect(const TextMarker(3), const TextMarker(3));
     });
 
-    test('equal while both loading (null snippet)', () {
+    test('equal while both loading (null slot)', () {
       expect(const TextMarker(null), const TextMarker(null));
     });
 
-    test('unequal on a different snippet', () {
-      expect(const TextMarker('hello'), isNot(const TextMarker('world')));
+    test('unequal on a different slot', () {
+      expect(const TextMarker(3), isNot(const TextMarker(4)));
     });
 
     test('loading is not equal to resolved', () {
-      expect(const TextMarker(null), isNot(const TextMarker('hello')));
+      expect(const TextMarker(null), isNot(const TextMarker(3)));
     });
 
     test('equal hashCodes for equal instances', () {
-      expect(
-        const TextMarker('hello').hashCode,
-        const TextMarker('hello').hashCode,
-      );
+      expect(const TextMarker(3).hashCode, const TextMarker(3).hashCode);
     });
   });
 

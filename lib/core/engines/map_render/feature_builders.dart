@@ -24,9 +24,9 @@ int _hlFor(String id, Set<String> highlightIds, String? primaryId) =>
     ? hlInList
     : hlDefault;
 
-/// The label feature (count + post-type letter, and the fallback circle for
-/// a degenerate/hull-less cell) — drawn at the hull's centroid, not the
-/// seed, so it stays centred over the marker regardless of which member led.
+/// The cluster's circle/hull feature (and the fallback circle for a
+/// degenerate/hull-less cell) — drawn at the hull's centroid, not the seed,
+/// so it stays centred over the marker regardless of which member led.
 Map<String, dynamic> clusterFeature(
   MarkerCluster c,
   double centerLat, {
@@ -53,10 +53,8 @@ Map<String, dynamic> clusterFeature(
       'coordinates': [c.centroid.lng, c.centroid.lat],
     },
     'properties': {
-      if (c.count > 1) 'count': c.count.toString(),
       'coverPx': coverPxFromMetres(c.spread, centerLat),
       'hl': hl,
-      'postType': c.seed.postType.toJson(),
       'hulled': c.hull.isNotEmpty,
       // Ring 0 of the ramp, matching the hulled cells' outline.
       'ringColor': _rampColorHex(
@@ -249,38 +247,30 @@ Map<String, dynamic> pinRadiusFeature(double anchorLat, double anchorLng) => {
 /// `MapSceneRenderer`).
 String previewSlotName(int slot) => 'preview-$slot';
 
-/// The preview symbol feature for a photo-form [marker] — drawn at its
-/// centroid (matching [clusterFeature], not the seed), `iconImage` naming
-/// the pooled bitmap the renderer registered for its slot.
+/// The card symbol feature for [marker] — drawn at its centroid (matching
+/// [clusterFeature], not the seed). Every card form is a plain raster bitmap
+/// now (photo cards and resolved text cards alike composed through the same
+/// pooled-slot pipeline, `previewSlotName`), so they all draw through one
+/// `iconImage` property on one layer and sort against each other by screen
+/// depth — a native SDF/text GPU pass could never be depth-compared against
+/// a raster one. `part: 'card'` is what a later dot-feature addition to the
+/// same source will filter against to tell the two kinds apart.
+///
+/// A photo form always names its slot. A text form names its slot once
+/// [TextMarker.slot] is non-null (the composed bitmap has landed); while
+/// null it falls back to the shared, statically-registered loading skeleton
+/// frame — the one text card state that never occupies a pooled slot.
 ///
 /// [SceneMarker.offscreen] marks a marker the camera cannot see, which the
-/// card layers render translucent. Always emitted, never omitted when false:
+/// card layer renders translucent. Always emitted, never omitted when false:
 /// the layer's opacity expression branches on it, and a `case` over an
 /// absent property has no boolean to test.
-Map<String, dynamic> previewFeature(SceneMarker marker) {
-  final slot = (marker.form as PhotoMarker).slot;
-  return {
-    'type': 'Feature',
-    'id': marker.id,
-    'geometry': {
-      'type': 'Point',
-      'coordinates': [marker.centroidLng, marker.centroidLat],
-    },
-    'properties': {
-      'iconImage': previewSlotName(slot),
-      'offscreen': marker.offscreen,
-    },
+Map<String, dynamic> cardFeature(SceneMarker marker) {
+  final iconImage = switch (marker.form) {
+    PhotoMarker(:final slot) => previewSlotName(slot),
+    TextMarker(:final slot) =>
+      slot != null ? previewSlotName(slot) : kMarkerFrameTextSkeletonImage,
   };
-}
-
-/// The native text-marker feature for a text-form [marker] — drawn at its
-/// centroid, matching [previewFeature]. A null [TextMarker.snippet] selects
-/// the loading skeleton frame, whose baked-in placeholder bars must never
-/// have real text drawn across them, so the feature carries an empty string
-/// rather than the real body while loading.
-Map<String, dynamic> textMarkerFeature(SceneMarker marker) {
-  final snippet = (marker.form as TextMarker).snippet;
-  final resolved = snippet != null;
   return {
     'type': 'Feature',
     'id': marker.id,
@@ -289,10 +279,8 @@ Map<String, dynamic> textMarkerFeature(SceneMarker marker) {
       'coordinates': [marker.centroidLng, marker.centroidLat],
     },
     'properties': {
-      'iconImage': resolved
-          ? kMarkerFrameTextImage
-          : kMarkerFrameTextSkeletonImage,
-      'text': resolved ? snippet : '',
+      'iconImage': iconImage,
+      'part': 'card',
       'offscreen': marker.offscreen,
     },
   };

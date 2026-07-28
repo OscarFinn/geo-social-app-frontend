@@ -206,7 +206,7 @@ void main() {
       expect(f['properties']['hulled'], isFalse);
     });
 
-    test('count, postType, hl and id are preserved unchanged', () {
+    test('hl and id are preserved unchanged', () {
       final c = _cluster('a', count: 3);
       final f = clusterFeature(
         c,
@@ -217,9 +217,21 @@ void main() {
         highlightIds: {'a'},
       );
       expect(f['id'], 'a');
-      expect(f['properties']['count'], '3');
-      expect(f['properties']['postType'], 'text_only');
       expect(f['properties']['hl'], hlInList);
+    });
+
+    test('carries neither count nor postType — the label layers they fed '
+        'are gone', () {
+      final c = _cluster('a', count: 3);
+      final f = clusterFeature(
+        c,
+        51.5,
+        outerColor: _kRampOuter,
+        innerColor: _kRampInner,
+        spanBands: 4,
+      );
+      expect(f['properties'].containsKey('count'), isFalse);
+      expect(f['properties'].containsKey('postType'), isFalse);
     });
   });
 
@@ -459,73 +471,71 @@ void main() {
     });
   });
 
-  group('previewFeature', () {
-    test('sits at the centroid and carries its slot name as iconImage', () {
+  group('cardFeature', () {
+    test('photo form sits at the centroid and carries its slot name as '
+        'iconImage, with the card part tag and no text property', () {
       final m = _marker(
         'a',
         centroid: const (lat: 52.0, lng: -0.2),
         form: const PhotoMarker(3),
       );
-      final f = previewFeature(m);
+      final f = cardFeature(m);
 
       expect(f['id'], 'a');
       expect(f['geometry'], {
         'type': 'Point',
         'coordinates': [-0.2, 52.0],
       });
-      expect(f['properties'], {'iconImage': 'preview-3', 'offscreen': false});
+      expect(f['properties'], {
+        'iconImage': 'preview-3',
+        'part': 'card',
+        'offscreen': false,
+      });
     });
 
-    test('carries the offscreen flag it is given', () {
+    test('photo form carries the offscreen flag it is given', () {
       final m = _marker('a', form: const PhotoMarker(3), offscreen: true);
-      final f = previewFeature(m);
+      final f = cardFeature(m);
 
       expect(f['properties']['offscreen'], isTrue);
     });
-  });
 
-  group('textMarkerFeature', () {
-    test('sits at the centroid, matching previewFeature', () {
+    test('resolved text form (a composed slot) sits at the centroid and '
+        "carries its slot's preview name, like a photo card", () {
       final m = _marker(
         'a',
         centroid: const (lat: 52.0, lng: -0.2),
-        form: const TextMarker('hello'),
+        form: const TextMarker(5),
       );
-      final f = textMarkerFeature(m);
+      final f = cardFeature(m);
 
       expect(f['id'], 'a');
       expect(f['geometry'], {
         'type': 'Point',
         'coordinates': [-0.2, 52.0],
       });
-    });
-
-    test('resolved carries the real text and the resolved frame image', () {
-      final m = _marker('a', form: const TextMarker('hello world'));
-      final f = textMarkerFeature(m);
-
       expect(f['properties'], {
-        'iconImage': kMarkerFrameTextImage,
-        'text': 'hello world',
+        'iconImage': 'preview-5',
+        'part': 'card',
         'offscreen': false,
       });
     });
 
-    test('loading (null snippet) carries an empty string and the skeleton '
-        'frame image', () {
+    test('loading text form (null slot) carries the shared skeleton frame '
+        'image, not a preview slot name', () {
       final m = _marker('a', form: const TextMarker(null));
-      final f = textMarkerFeature(m);
+      final f = cardFeature(m);
 
       expect(f['properties'], {
         'iconImage': kMarkerFrameTextSkeletonImage,
-        'text': '',
+        'part': 'card',
         'offscreen': false,
       });
     });
 
-    test('carries the offscreen flag it is given', () {
-      final m = _marker('a', form: const TextMarker('hello'), offscreen: true);
-      final f = textMarkerFeature(m);
+    test('text form carries the offscreen flag it is given', () {
+      final m = _marker('a', form: const TextMarker(5), offscreen: true);
+      final f = cardFeature(m);
 
       expect(f['properties']['offscreen'], isTrue);
     });

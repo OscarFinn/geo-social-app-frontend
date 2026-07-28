@@ -88,8 +88,7 @@ const _kMarkerLayers = [
   kDotLayer,
   kConnectorLayer,
   kConnectorPointerLayer,
-  kPreviewLayer,
-  kTextMarkerLayer,
+  kCardLayer,
 ];
 
 /// How many slices the debug view quad is cut into, and how strongly they

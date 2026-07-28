@@ -228,8 +228,8 @@ void main() {
     expect(container.read(clusterPreviewImagesProvider)[0]!.seedId, 'b');
   });
 
-  test('text-only clusters are skipped entirely — no bitmap composed or '
-      'registered even though they still hold a slot', () async {
+  test('a resolved text-only seed composes a text-card bitmap under its '
+      'slot, same as a photo seed would', () async {
     final posts = {
       'a': buildPost(
         id: 'a',
@@ -251,7 +251,21 @@ void main() {
 
     final images = container.read(clusterPreviewImagesProvider);
     expect(images.containsKey(0), isTrue);
-    expect(images.containsKey(1), isFalse);
+    expect(images.containsKey(1), isTrue);
+    expect(images[1]!.seedId, 'text-b');
+  });
+
+  test('a text-only seed still loading its post gets no slot at all', () async {
+    final (:container, :selection, :thumbnails) = _setup(posts: const {});
+    await container.read(clusterSnippetsProvider.future);
+
+    selection.set(_selectionOf({'text-a': 0}));
+    await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+
+    expect(
+      container.read(clusterPreviewImagesProvider).containsKey(0),
+      isFalse,
+    );
   });
 
   group('settle profiling', () {
@@ -287,7 +301,8 @@ void main() {
       expect(settleProfiler.records, isEmpty);
     });
 
-    test('a text-only selection records no composition at all', () async {
+    test('a resolved text-only selection records a composition, same as a '
+        'photo seed would', () async {
       final original = settleProfiler;
       settleProfiler = SettleProfiler(enabled: true);
       addTearDown(() => settleProfiler = original);
@@ -305,7 +320,26 @@ void main() {
       selection.set(_selectionOf({'text-a': 0}));
       await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
 
-      expect(settleProfiler.records, isEmpty);
+      final record = settleProfiler.records.single;
+      expect(record.compositionsStarted, 1);
+      expect(record.compositionMs, hasLength(1));
     });
+
+    test(
+      'a still-loading text-only selection records no composition at all',
+      () async {
+        final original = settleProfiler;
+        settleProfiler = SettleProfiler(enabled: true);
+        addTearDown(() => settleProfiler = original);
+
+        final (:container, :selection, :thumbnails) = _setup(posts: const {});
+        await container.read(clusterSnippetsProvider.future);
+
+        selection.set(_selectionOf({'text-a': 0}));
+        await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+
+        expect(settleProfiler.records, isEmpty);
+      },
+    );
   });
 }

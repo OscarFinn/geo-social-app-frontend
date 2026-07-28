@@ -75,6 +75,15 @@ List<ui.Rect> skeletonBarRectsFor(MarkerStyle style, ui.Size size) =>
       widthFractions: style.skeletonBarWidthFractions,
     );
 
+/// The text form's frame shape at [size] — shared by every composer that
+/// paints a plain (non-SDF) fill of it, so a corner-radius retune moves them
+/// identically.
+ui.RRect textFrameRRect(ui.Size size, MarkerStyle style) =>
+    ui.RRect.fromRectAndRadius(
+      ui.Rect.fromLTWH(0, 0, size.width, size.height),
+      ui.Radius.circular(style.cornerRadiusPx),
+    );
+
 // ── Composition ──────────────────────────────────────────────────────────
 
 /// Composes a recolourable rounded-rect frame as an SDF-encoded PNG: white
@@ -171,11 +180,10 @@ Future<Uint8List> composeTextSkeletonImage({
     ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
   )..scale(scale);
 
-  final rrect = ui.RRect.fromRectAndRadius(
-    ui.Rect.fromLTWH(0, 0, size.width, size.height),
-    ui.Radius.circular(style.cornerRadiusPx),
+  canvas.drawRRect(
+    textFrameRRect(size, style),
+    ui.Paint()..color = style.frameColor,
   );
-  canvas.drawRRect(rrect, ui.Paint()..color = style.frameColor);
 
   for (final bar in skeletonBarRectsFor(style, size)) {
     canvas.drawRRect(

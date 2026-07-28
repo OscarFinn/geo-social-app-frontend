@@ -20,20 +20,20 @@ class PhotoMarker extends MarkerForm {
   int get hashCode => slot.hashCode;
 }
 
-/// A text-only card. [snippet] is the pre-broken, ellipsised body a text
-/// marker's `textField` draws; null while the post hasn't resolved yet, which
-/// renders the loading skeleton frame with no text drawn over it.
+/// A text-only card whose composed bitmap (frame plus broken body, baked by
+/// the same pooled-slot pipeline a photo card uses) lives in [slot] — null
+/// while the post hasn't resolved (or its bitmap hasn't landed) yet, which
+/// renders the shared loading skeleton frame instead.
 class TextMarker extends MarkerForm {
-  const TextMarker(this.snippet);
+  const TextMarker(this.slot);
 
-  final String? snippet;
-
-  @override
-  bool operator ==(Object other) =>
-      other is TextMarker && other.snippet == snippet;
+  final int? slot;
 
   @override
-  int get hashCode => snippet.hashCode;
+  bool operator ==(Object other) => other is TextMarker && other.slot == slot;
+
+  @override
+  int get hashCode => slot.hashCode;
 }
 
 /// One marker's full description for a frame — every feature the marker

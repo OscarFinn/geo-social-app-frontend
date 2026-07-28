@@ -149,7 +149,7 @@ Future<void> _triggerStyleLoaded(
     for (var i = 0; i < 400; i++) {
       final layered = platform
           .callsFor('addSymbolLayer')
-          .any((c) => c.positionalArgs[1] == kTextMarkerLayer);
+          .any((c) => c.positionalArgs[1] == kCardLayer);
       if (layered) break;
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
@@ -206,45 +206,46 @@ void main() {
     }
   });
 
-  group('text marker layer', () {
+  group('card layer', () {
     testWidgets(
-      'one symbol layer carries both the icon and the text field, matching '
-      "kPreviewLayer's own overlap/rotation/pitch/zOrder conventions",
+      'one symbol layer carries every card as a plain icon, so a photo '
+      'card and a text card sort against each other by viewport-y',
       (tester) async {
         final platform = FakeMapLibrePlatform();
         await _pumpReadyMapScreen(tester, platform: platform);
 
         final call = platform
             .callsFor('addSymbolLayer')
-            .singleWhere((c) => c.positionalArgs[1] == kTextMarkerLayer);
+            .singleWhere((c) => c.positionalArgs[1] == kCardLayer);
         final props = call.positionalArgs[2] as Map;
 
         expect(props['icon-image'], ['get', 'iconImage']);
-        expect(props['text-field'], ['get', 'text']);
+        expect(props.containsKey('text-field'), isFalse);
         expect(props['icon-allow-overlap'], isTrue);
-        expect(props['text-allow-overlap'], isTrue);
         expect(props['icon-rotation-alignment'], 'viewport');
         expect(props['icon-pitch-alignment'], 'viewport');
         expect(props['symbol-z-order'], 'viewport-y');
       },
     );
 
-    testWidgets('the frame recolours from a plain SDF image, so icon-color '
-        'is set rather than left at the SDF default black', (tester) async {
-      final platform = FakeMapLibrePlatform();
-      await _pumpReadyMapScreen(tester, platform: platform);
+    testWidgets(
+      'carries no icon-color — every card is a plain bitmap with its own '
+      'baked colour, not an SDF frame recoloured at render time',
+      (tester) async {
+        final platform = FakeMapLibrePlatform();
+        await _pumpReadyMapScreen(tester, platform: platform);
 
-      final call = platform
-          .callsFor('addSymbolLayer')
-          .singleWhere((c) => c.positionalArgs[1] == kTextMarkerLayer);
-      final props = call.positionalArgs[2] as Map;
+        final call = platform
+            .callsFor('addSymbolLayer')
+            .singleWhere((c) => c.positionalArgs[1] == kCardLayer);
+        final props = call.positionalArgs[2] as Map;
 
-      expect(props['icon-color'], isNotNull);
-      expect(props['icon-color'], isNot('#000000'));
-    });
+        expect(props.containsKey('icon-color'), isFalse);
+      },
+    );
 
     testWidgets(
-      'the text source is registered before the layer referencing it',
+      'the marker source is registered before the layer referencing it',
       (tester) async {
         final platform = FakeMapLibrePlatform();
         await _pumpReadyMapScreen(tester, platform: platform);
@@ -252,12 +253,11 @@ void main() {
         final sourceIndex = platform.calls.indexWhere(
           (c) =>
               c.method == 'addGeoJsonSource' &&
-              c.positionalArgs[0] == kTextMarkerSource,
+              c.positionalArgs[0] == kMarkerSource,
         );
         final layerIndex = platform.calls.indexWhere(
           (c) =>
-              c.method == 'addSymbolLayer' &&
-              c.positionalArgs[1] == kTextMarkerLayer,
+              c.method == 'addSymbolLayer' && c.positionalArgs[1] == kCardLayer,
         );
         expect(sourceIndex, greaterThanOrEqualTo(0));
         expect(layerIndex, greaterThan(sourceIndex));

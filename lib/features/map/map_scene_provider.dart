@@ -9,7 +9,6 @@ import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
 import 'package:geo_social/core/models/far_cell.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
-import './ui/marker/marker_style.dart';
 import './camera_viewport_provider.dart';
 import './cluster_preview_images_provider.dart';
 import './clusters_provider.dart';
@@ -18,7 +17,6 @@ import './last_known_position_provider.dart';
 import './map_debug.dart' show kMapDebug;
 import './map_director_provider.dart';
 import './map_fetch_provider.dart';
-import './cluster_snippets_provider.dart';
 import './preview_selection_provider.dart';
 import './view_quad_provider.dart';
 
@@ -68,17 +66,6 @@ final mapSceneProvider = Provider<MapScene>((ref) {
           radiusMetres: kNearRadius,
         );
   final selection = ref.watch(previewSelectionProvider);
-  final textMarkerSeeds = {
-    for (final c in selection.selected)
-      if (c.seed.postType == PostType.textOnly) c.seed.id,
-  };
-  final previews = ref.watch(clusterSnippetsProvider).value ?? const {};
-  // Only ever computed for a selected text-only seed — a resolved photo
-  // post's body is never needed, and breaking it would be wasted work.
-  final seedSnippets = {
-    for (final id in textMarkerSeeds)
-      if (previews[id] != null) id: kMarkerStyle.breakBody(previews[id]!.body),
-  };
   final sortCullStopwatch = settleProfiler.enabled
       ? (Stopwatch()..start())
       : null;
@@ -132,13 +119,26 @@ final mapSceneProvider = Provider<MapScene>((ref) {
           ).outside)
             c.seed.id,
         };
-  // A photo-form marker takes precedence over a text-form one on the same
-  // seed — never emitted together, since composition skips text-only seeds
-  // (see ClusterPreviewImagesNotifier), but the if/else keeps that a real
-  // guarantee rather than an assumption a stale/synthetic slot could break.
+  // A text-only seed always renders — with its composed slot once
+  // `ClusterPreviewImagesNotifier` has one, or null (the shared skeleton
+  // frame) until then. A photo seed only renders once its slot is composed
+  // (the previewSlots gate): unlike a text card, a photo has no static
+  // fallback frame to show meanwhile.
   final markers = [
     for (final c in clusters)
-      if (previewSlots.containsKey(c.seed.id))
+      if (c.seed.postType == PostType.textOnly &&
+          selectionSlots.containsKey(c.seed.id))
+        SceneMarker(
+          id: c.seed.id,
+          centroidLat: c.centroid.lat,
+          centroidLng: c.centroid.lng,
+          seedLat: c.seed.lat,
+          seedLng: c.seed.lng,
+          form: TextMarker(previewSlots[c.seed.id]),
+          offscreen: offscreenSeeds.contains(c.seed.id),
+        )
+      else if (c.seed.postType != PostType.textOnly &&
+          previewSlots.containsKey(c.seed.id))
         SceneMarker(
           id: c.seed.id,
           centroidLat: c.centroid.lat,
@@ -146,16 +146,6 @@ final mapSceneProvider = Provider<MapScene>((ref) {
           seedLat: c.seed.lat,
           seedLng: c.seed.lng,
           form: PhotoMarker(previewSlots[c.seed.id]!),
-          offscreen: offscreenSeeds.contains(c.seed.id),
-        )
-      else if (textMarkerSeeds.contains(c.seed.id))
-        SceneMarker(
-          id: c.seed.id,
-          centroidLat: c.centroid.lat,
-          centroidLng: c.centroid.lng,
-          seedLat: c.seed.lat,
-          seedLng: c.seed.lng,
-          form: TextMarker(seedSnippets[c.seed.id]),
           offscreen: offscreenSeeds.contains(c.seed.id),
         ),
   ];

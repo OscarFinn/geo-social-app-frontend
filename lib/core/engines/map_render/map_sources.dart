@@ -25,10 +25,12 @@ const kPinRadiusSource = 'pin-radius-source';
 const kPinRadiusLayer = 'pin-radius-layer';
 const kDotSource = 'dot-source';
 const kDotLayer = 'dot-layer';
-const kPreviewSource = 'preview-source';
-const kPreviewLayer = 'preview-layer';
-const kTextMarkerSource = 'text-marker-source';
-const kTextMarkerLayer = 'text-marker-layer';
+
+/// The one source/layer pair every marker card (photo or text form) draws
+/// through — merged so `symbolZOrder: viewport-y` can depth-sort the two
+/// forms against each other, which two separate layers can never do.
+const kMarkerSource = 'marker-source';
+const kCardLayer = 'card-layer';
 const kConnectorSource = 'connector-source';
 const kConnectorLayer = 'connector-layer';
 

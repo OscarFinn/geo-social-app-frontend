@@ -7,6 +7,7 @@ import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
 import 'ui/marker/cluster_preview_image.dart';
 import 'ui/marker/marker_style.dart';
+import 'ui/marker/text_card_image.dart';
 import './cluster_snippets_provider.dart';
 import './cluster_thumbnail_provider.dart';
 import './preview_selection_provider.dart';
@@ -24,24 +25,33 @@ typedef SlotImage = ({String seedId, Uint8List bytes});
 /// `Uint8List` has no value `==`), which matches [ClusterThumbnailNotifier]'s
 /// stable-reference additive cache: the same key's bytes are always the same
 /// object once fetched.
-typedef _SlotInputs = (
+///
+/// [snippet] is the discriminant between the two composition paths: non-null
+/// means a resolved text card ([composeTextCardImage]), leaving [variant]/
+/// [imageBytes] unused; null means a photo card ([composeClusterPreviewImage]),
+/// which always sets [variant].
+typedef _SlotInputs = ({
   String seedId,
-  ClusterPreviewVariant variant,
+  ClusterPreviewVariant? variant,
   Uint8List? imageBytes,
-);
+  String? snippet,
+});
 
-/// Composes the preview bitmap for every photo-form slot
-/// [previewSelectionProvider] currently occupies, from
-/// [clusterSnippetsProvider] (post metadata — the fetched image keys) and
-/// [clusterThumbnailProvider] (their bytes). A slot recomposes only when
+/// Composes the preview bitmap for every slot [previewSelectionProvider]
+/// currently occupies — photo and resolved text-only seeds alike — from
+/// [clusterSnippetsProvider] (post metadata: fetched image keys, body text)
+/// and [clusterThumbnailProvider] (photo bytes). A slot recomposes only when
 /// its inputs actually changed since the last time this ran — tracked per
 /// slot index, not per seed, since a slot's identity is a pooled `addImage`
 /// name a departed seed's successor reuses.
 ///
-/// A text-only seed is skipped entirely: it renders as a native MapLibre
-/// symbol (a registered frame image plus the layer's own `textField`)
-/// instead of a composed bitmap, so its slot never recomposes or registers
-/// here even though [previewSelectionProvider] still allocates it one.
+/// A text-only seed composes only once its post has resolved — the broken,
+/// ellipsised body ([MarkerStyle.breakBody]'s output) baked into the frame
+/// by [composeTextCardImage]. A still-loading text-only seed never composes at
+/// all: it holds its slot number ([previewSelectionProvider] allocates one
+/// regardless) but registers no bitmap, so it renders the shared static
+/// loading skeleton frame (`kMarkerFrameTextSkeletonImage`) rather than a
+/// per-slot composed one.
 ///
 /// A camera/album seed renders [ClusterPreviewVariant.loading] at
 /// [photoSize] until its image bytes arrive, then swaps to
@@ -76,24 +86,42 @@ class ClusterPreviewImagesNotifier extends Notifier<Map<int, SlotImage>> {
       final seedId = cluster.seed.id;
       final slot = selection.slots[seedId];
       if (slot == null) continue;
-      if (cluster.seed.postType == PostType.textOnly) continue;
 
-      final post = posts[seedId];
-      final ClusterPreviewVariant variant;
-      Uint8List? imageBytes;
-      if (post == null) {
-        variant = ClusterPreviewVariant.loading;
+      final _SlotInputs inputs;
+      if (cluster.seed.postType == PostType.textOnly) {
+        final post = posts[seedId];
+        // Still loading: no bitmap to compose, no slot to occupy — the
+        // shared skeleton frame renders in its place.
+        if (post == null) continue;
+        inputs = (
+          seedId: seedId,
+          variant: null,
+          imageBytes: null,
+          snippet: style.breakBody(post.body),
+        );
       } else {
-        final bytes = post.image != null ? thumbnails[post.image!.key] : null;
-        if (bytes != null) {
-          variant = ClusterPreviewVariant.photo;
-          imageBytes = bytes;
-        } else {
+        final post = posts[seedId];
+        final ClusterPreviewVariant variant;
+        Uint8List? imageBytes;
+        if (post == null) {
           variant = ClusterPreviewVariant.loading;
+        } else {
+          final bytes = post.image != null ? thumbnails[post.image!.key] : null;
+          if (bytes != null) {
+            variant = ClusterPreviewVariant.photo;
+            imageBytes = bytes;
+          } else {
+            variant = ClusterPreviewVariant.loading;
+          }
         }
+        inputs = (
+          seedId: seedId,
+          variant: variant,
+          imageBytes: imageBytes,
+          snippet: null,
+        );
       }
 
-      final inputs = (seedId, variant, imageBytes);
       if (_lastInputs[slot] == inputs) continue;
       _lastInputs[slot] = inputs;
       _pending[slot] = _compose(slot, inputs);
@@ -105,12 +133,19 @@ class ClusterPreviewImagesNotifier extends Notifier<Map<int, SlotImage>> {
     if (settleProfiler.enabled) settleProfiler.recordCompositionStarted();
     final stopwatch = settleProfiler.enabled ? (Stopwatch()..start()) : null;
     try {
-      final bytes = await composeClusterPreviewImage(
-        variant: inputs.$2,
-        size: style.photoSize,
-        scale: _bitmapScale,
-        imageBytes: inputs.$3,
-      );
+      final snippet = inputs.snippet;
+      final bytes = snippet != null
+          ? await composeTextCardImage(
+              snippet: snippet,
+              style: style,
+              scale: _bitmapScale,
+            )
+          : await composeClusterPreviewImage(
+              variant: inputs.variant!,
+              size: style.photoSize,
+              scale: _bitmapScale,
+              imageBytes: inputs.imageBytes,
+            );
       if (stopwatch != null) {
         settleProfiler.recordComposition(stopwatch.elapsedMicroseconds / 1000);
       }
@@ -118,7 +153,7 @@ class ClusterPreviewImagesNotifier extends Notifier<Map<int, SlotImage>> {
       // A rebuild may have reassigned the slot while this composed; a
       // superseded result must never land, whichever future finishes first.
       if (_lastInputs[slot] != inputs) return;
-      _images = {..._images, slot: (seedId: inputs.$1, bytes: bytes)};
+      _images = {..._images, slot: (seedId: inputs.seedId, bytes: bytes)};
       state = _images;
     } catch (_) {
       // Leaves the slot's prior bitmap (or none) in place rather than

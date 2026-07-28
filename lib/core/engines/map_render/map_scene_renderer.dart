@@ -158,9 +158,9 @@ class MapSceneRenderer {
       );
     }
 
-    // Slot registration precedes the preview feature referencing it: a
-    // slot's bytes only re-register when they actually changed, since the
-    // pooled name persists across reclusters (the plugin has no removeImage).
+    // Slot registration precedes the card feature referencing it: a slot's
+    // bytes only re-register when they actually changed, since the pooled
+    // name persists across reclusters (the plugin has no removeImage).
     var registeredNew = false;
     for (final entry in scene.previewImages.entries) {
       if (_registeredPreviewImages[entry.key] != entry.value) {
@@ -170,47 +170,22 @@ class MapSceneRenderer {
     }
     _registeredPreviewImages = scene.previewImages;
 
-    final previewMarkers = [
-      for (final m in scene.markers)
-        if (m.form is PhotoMarker) m,
-    ];
-    final previewMarkersChanged = !markersSame(previewMarkers, [
-      for (final m in _appliedMarkers)
-        if (m.form is PhotoMarker) m,
-    ]);
-    // registeredNew forces the source through even when markers are
-    // unchanged: a symbol laid out against a then-missing or since-replaced
-    // image name doesn't re-resolve on its own, so without a fresh source
-    // set the preview stays blank (or stale) until the next recluster.
-    if (clustersChanged || previewMarkersChanged || registeredNew) {
+    // One source for both card forms, in marker-list order: MapLibre's
+    // symbolZOrder sort is scoped to a single layer, so a photo card can
+    // only be depth-compared against a text card when both draw through the
+    // same one. registeredNew forces the source through even when markers
+    // are unchanged: a symbol laid out against a then-missing or
+    // since-replaced image name doesn't re-resolve on its own, so without a
+    // fresh source set the card stays blank (or stale) until the next
+    // recluster.
+    final cardMarkersChanged = !markersSame(scene.markers, _appliedMarkers);
+    if (clustersChanged || cardMarkersChanged || registeredNew) {
       await _publish(
-        kPreviewSource,
-        () => previewMarkers.isEmpty
+        kMarkerSource,
+        () => scene.markers.isEmpty
             ? emptyFc()
             : featureCollection([
-                for (final m in previewMarkers) previewFeature(m),
-              ]),
-      );
-    }
-
-    // Text-only markers render no bitmap at all — a shared registered frame
-    // image plus the layer's own `textField`, so unlike the preview source
-    // above there is no per-slot addImage step to gate a republish on.
-    final textMarkers = [
-      for (final m in scene.markers)
-        if (m.form is TextMarker) m,
-    ];
-    final textMarkersChanged = !markersSame(textMarkers, [
-      for (final m in _appliedMarkers)
-        if (m.form is TextMarker) m,
-    ]);
-    if (clustersChanged || textMarkersChanged) {
-      await _publish(
-        kTextMarkerSource,
-        () => textMarkers.isEmpty
-            ? emptyFc()
-            : featureCollection([
-                for (final m in textMarkers) textMarkerFeature(m),
+                for (final m in scene.markers) cardFeature(m),
               ]),
       );
     }

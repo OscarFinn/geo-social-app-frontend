@@ -222,7 +222,7 @@ Future<void> _triggerStyleLoaded(
     for (var i = 0; i < 600; i++) {
       final layered = platform
           .callsFor('addSymbolLayer')
-          .any((c) => c.positionalArgs[1] == kTextMarkerLayer);
+          .any((c) => c.positionalArgs[1] == kCardLayer);
       if (layered) break;
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }

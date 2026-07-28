@@ -278,46 +278,6 @@ Future<void> setUpMapStyle(
     );
   }
 
-  await c.addSymbolLayer(
-    kClustersSource,
-    'clusters-count-layer',
-    SymbolLayerProperties(
-      textField: [Expressions.get, 'count'],
-      textSize: kMapLayerStyle.clusterLabelSizePx,
-      textColor: markerColorHex(kMapLayerStyle.clusterLabelColor),
-      textIgnorePlacement: true,
-      textAllowOverlap: true,
-    ),
-    filter: ['has', 'count'],
-    enableInteraction: false,
-  );
-  await c.addSymbolLayer(
-    kClustersSource,
-    'clusters-type-layer',
-    SymbolLayerProperties(
-      textField: [
-        Expressions.match,
-        [Expressions.get, 'postType'],
-        'text_only',
-        'T',
-        'camera',
-        'C',
-        'album',
-        'A',
-        '',
-      ],
-      textSize: kMapLayerStyle.clusterLabelSizePx,
-      textColor: markerColorHex(kMapLayerStyle.clusterLabelColor),
-      textIgnorePlacement: true,
-      textAllowOverlap: true,
-    ),
-    filter: [
-      '!',
-      ['has', 'count'],
-    ],
-    enableInteraction: false,
-  );
-
   await c.addGeoJsonSource(kDotSource, empty);
   await c.addCircleLayer(
     kDotSource,
@@ -367,18 +327,26 @@ Future<void> setUpMapStyle(
     enableInteraction: false,
   );
 
-  await c.addGeoJsonSource(kPreviewSource, empty);
-  // Above every cluster layer, so the composed bitmap always wins the
-  // paint order over the plain circle/hull it floats above.
-  // iconRotationAlignment/iconPitchAlignment are pinned to viewport
-  // (rather than left at auto) so previews billboard toward the camera
-  // at any bearing or pitch; iconSize 1 renders the bitmap at its own
-  // pixel size — constant screen size across top-down zoom.
-  // iconAllowOverlap is on: MapLibre's collision handling would
-  // otherwise silently drop overlapping previews, hiding field density.
+  await c.addGeoJsonSource(kMarkerSource, empty);
+  // Above every cluster layer, so a card always wins the paint order over
+  // the plain circle/hull it floats above. Every card — photo and resolved
+  // text-only alike — is a plain raster bitmap in the renderer's pooled
+  // preview-slot pool (`iconImage` names the slot; a still-loading text card
+  // names the shared static skeleton image instead), so all of them draw
+  // through this one property on this one layer and sort against each other
+  // by screen depth (symbolZOrder) — a native SDF/text symbol paints in its
+  // own GPU pass and could never be depth-compared against a raster one.
+  // iconRotationAlignment/iconPitchAlignment are pinned to viewport (rather
+  // than left at auto) so cards billboard toward the camera at any bearing
+  // or pitch; iconSize 1 renders a bitmap at its own pixel size — constant
+  // screen size across top-down zoom. iconAllowOverlap is on: MapLibre's
+  // collision handling would otherwise silently drop overlapping cards,
+  // hiding field density. No iconColor: every card carries its own baked
+  // colour now, so there is no longer an SDF image on this layer for it to
+  // tint.
   await c.addSymbolLayer(
-    kPreviewSource,
-    kPreviewLayer,
+    kMarkerSource,
+    kCardLayer,
     SymbolLayerProperties(
       iconImage: [Expressions.get, 'iconImage'],
       iconSize: 1,
@@ -396,59 +364,8 @@ Future<void> setUpMapStyle(
       iconPitchAlignment: 'viewport',
       iconAllowOverlap: true,
       iconOpacity: kMapDebug ? offscreenOpacityExpression : null,
-      // Under pitch, lower-on-screen (nearer) previews must paint over
-      // farther ones; the default draw order ignores screen depth.
-      symbolZOrder: 'viewport-y',
-    ),
-  );
-
-  await c.addGeoJsonSource(kTextMarkerSource, empty);
-  // Text-only clusters render as a native symbol rather than a composed
-  // bitmap: iconImage and textField are both feature properties on this
-  // one layer (loading vs. resolved swaps the frame and supplies the
-  // body), matching kPreviewLayer's own iconAllowOverlap/rotation/pitch/
-  // zOrder conventions. iconAnchor bottom matches kPreviewLayer too.
-  // Every size, colour and offset here comes from kMarkerStyle, which the
-  // frame images and the line breaking are built from as well — the text
-  // must render at the size it was broken at, and the frame must be the
-  // width the wrap was measured against.
-  // iconColor is set because the frame is a plain SDF image (alpha-only,
-  // no colour of its own) and SDF's own default tint is black, not the
-  // white the frame is designed to read as.
-  await c.addSymbolLayer(
-    kTextMarkerSource,
-    kTextMarkerLayer,
-    SymbolLayerProperties(
-      iconImage: [Expressions.get, 'iconImage'],
-      iconSize: 1,
-      iconAnchor: 'bottom',
-      // Screen-space, matching kPreviewLayer — and applied to the text as
-      // well, so the body rides with the frame it sits in rather than
-      // staying behind at the ground point.
-      iconTranslate: [0, -kMarkerStyle.cardFloatPx],
-      iconTranslateAnchor: 'viewport',
-      textTranslate: [0, -kMarkerStyle.cardFloatPx],
-      textTranslateAnchor: 'viewport',
-      iconColor: markerColorHex(kMarkerStyle.frameColor),
-      iconRotationAlignment: 'viewport',
-      iconPitchAlignment: 'viewport',
-      iconAllowOverlap: true,
-      textField: [Expressions.get, 'text'],
-      textSize: kMarkerStyle.textFontSizePx,
-      textColor: markerColorHex(kMarkerStyle.textColor),
-      textMaxWidth: kMarkerStyle.textMaxWidthEms,
-      textLineHeight: kMarkerStyle.textLineHeightMultiple,
-      textAnchor: 'left',
-      textJustify: 'left',
-      textOffset: [
-        kMarkerStyle.textOffsetEms.dx,
-        kMarkerStyle.textOffsetEms.dy,
-      ],
-      textRotationAlignment: 'viewport',
-      textPitchAlignment: 'viewport',
-      textAllowOverlap: true,
-      iconOpacity: kMapDebug ? offscreenOpacityExpression : null,
-      textOpacity: kMapDebug ? offscreenOpacityExpression : null,
+      // Under pitch, lower-on-screen (nearer) cards must paint over farther
+      // ones; the default draw order ignores screen depth.
       symbolZOrder: 'viewport-y',
     ),
   );
