@@ -42,6 +42,11 @@ const kCaptureQuadSource = 'capture-quad-source';
 const kCaptureQuadLayer = 'capture-quad-layer';
 const kCaptureQuadOutlineLayer = 'capture-quad-outline-layer';
 
+/// The debug view quad's equidistant bands, for reading where the eyeline
+/// falls at a given pitch. Empty except while toggled on.
+const kViewQuadBandSource = 'view-quad-band-source';
+const kViewQuadBandLayer = 'view-quad-band-layer';
+
 // Registered `addImage` names for the marker-frame images (`ui/marker_frame_images.dart`
 // composes the bytes; feature builders/layers here just need the names to
 // reference).

@@ -17,7 +17,13 @@ import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
 import 'package:geo_social/core/engines/map_render/map_scene_renderer.dart';
 import 'package:geo_social/core/engines/map_render/radius_expression.dart';
 import 'package:geo_social/core/engines/map_render/feature_builders.dart'
-    show emptyFc, featureCollection, hlInList, hlPrimary, viewQuadFeature;
+    show
+        emptyFc,
+        featureCollection,
+        hlInList,
+        hlPrimary,
+        viewQuadBandFeatures,
+        viewQuadFeature;
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
 import 'package:geo_social/core/engines/map_render/view_quad.dart'
     show quadFromCornerPairs;
@@ -89,6 +95,24 @@ const _pinRingMarginPx = 24.0;
 const kCaptureQuadColor = ui.Color(0xFF00E5FF);
 const kCaptureQuadFillOpacity = 0.12;
 const kCaptureQuadOutlineWidthPx = 2.0;
+
+/// Every layer a marker is made of — the card, the connector running to its
+/// ground point, and the dot at that point. Hidden as a set by the debug
+/// marker toggle, since leaving any one of them drawn still obscures the
+/// bands underneath.
+const _kMarkerLayers = [
+  kDotLayer,
+  kConnectorLayer,
+  kConnectorPointerLayer,
+  kPreviewLayer,
+  kTextMarkerLayer,
+];
+
+/// How many slices the debug view quad is cut into, and how strongly they
+/// paint. Ten bands make each one a clean tenth of the quad's depth, so a
+/// priority zone can be read straight off as a fraction. Tunable.
+const kViewQuadBandCount = 10;
+const kViewQuadBandOpacity = 0.45;
 
 /// Opacity of a card whose cluster fell outside the last settle's view quad.
 /// Debug instrumentation for sizing the box cull's over-render — low enough
@@ -272,6 +296,15 @@ class _MapScreenState extends ConsumerState<MapScreen>
   /// selection and fetching all keep running underneath — the freeze is at
   /// the renderer so nothing debug-only reaches the providers.
   bool _captureFrozen = false;
+
+  /// Whether the view quad's band slices are drawn. Off by default — they
+  /// cover the ground the markers stand on, so they're for reading pitch
+  /// against, not for leaving on.
+  bool _bandsShown = false;
+
+  /// Whether the whole marker stack is hidden, so the bands underneath can be
+  /// read without cards standing on them.
+  bool _markersHidden = false;
   PatinaVectorBinding? _patinaVectorBinding;
   // Composed once and reused across every style (re)load — none of its
   // inputs change at runtime, only the registration calls need repeating.
@@ -1322,6 +1355,21 @@ class _MapScreenState extends ConsumerState<MapScreen>
           belowLayerId: kGhostClusterHullLayer,
           enableInteraction: false,
         );
+
+        // Bands sit above every cluster layer but below the connector and
+        // card layers, so a band reads against the markers standing on it
+        // rather than over them.
+        await c.addGeoJsonSource(kViewQuadBandSource, empty);
+        await c.addFillLayer(
+          kViewQuadBandSource,
+          kViewQuadBandLayer,
+          FillLayerProperties(
+            fillColor: [Expressions.get, 'bandColor'],
+            fillOpacity: kViewQuadBandOpacity,
+          ),
+          belowLayerId: kConnectorLayer,
+          enableInteraction: false,
+        );
       }
 
       // Style load awaits real image composition before reaching here, so
@@ -1334,6 +1382,9 @@ class _MapScreenState extends ConsumerState<MapScreen>
         setState(() => _styleLoaded = true);
         final scene = ref.read(mapSceneProvider);
         _renderer?.apply(scene);
+        // A style reload re-adds every layer visible, so a toggle held across
+        // one would silently come back on.
+        if (kMapDebug && _markersHidden) unawaited(_applyMarkerVisibility());
         // Covers the ordering the previewSelectionProvider listener (in
         // build()) can't: a selection that resolved before style load
         // finished never fires a further change for that listener to catch,
@@ -1408,6 +1459,55 @@ class _MapScreenState extends ConsumerState<MapScreen>
     if (_activeCameraHolds == 0) _tryPublishConnectors();
   }
 
+  /// Shows or hides the whole marker stack (see [_markersHidden]).
+  ///
+  /// Uses the plugin's own `setLayerVisibility` rather than a
+  /// `setLayerProperties` write carrying `visibility`: the latter sends
+  /// `toJson(skipNulls: false)`, so every property not restated in the call
+  /// is written as null and reset to its spec default — `iconImage` and
+  /// `iconAllowOverlap` among them. The dedicated call is its own channel
+  /// method and touches nothing else.
+  Future<void> _applyMarkerVisibility() async {
+    final c = _controller;
+    if (c == null || !_styleLoaded) return;
+    for (final layer in _kMarkerLayers) {
+      await c.setLayerVisibility(layer, !_markersHidden);
+    }
+  }
+
+  Future<void> _toggleMarkers() async {
+    setState(() => _markersHidden = !_markersHidden);
+    await _applyMarkerVisibility();
+  }
+
+  /// Writes the view quad's band slices, or clears them when they're toggled
+  /// off or no settle has produced a quad yet. Toggling swaps the source
+  /// rather than the layer's `visibility`, since `setLayerProperties` nulls
+  /// every property it isn't given and would take the fill colour with it.
+  Future<void> _writeViewQuadBands() async {
+    final c = _controller;
+    if (c == null || !_styleLoaded) return;
+    final pairs = ref.read(viewQuadProvider);
+    await c.setGeoJsonSource(
+      kViewQuadBandSource,
+      _bandsShown && pairs != null
+          ? featureCollection(
+              viewQuadBandFeatures(
+                quadFromCornerPairs(pairs),
+                bands: kViewQuadBandCount,
+                nearColor: kMapLayerStyle.clusterHullRingInnerColor,
+                farColor: kMapLayerStyle.clusterHullRingOuterColor,
+              ),
+            )
+          : emptyFc(),
+    );
+  }
+
+  Future<void> _toggleViewQuadBands() async {
+    setState(() => _bandsShown = !_bandsShown);
+    await _writeViewQuadBands();
+  }
+
   /// Freezes or releases the debug capture (see [_captureFrozen]), drawing
   /// the settle's view quad on the ground while frozen.
   ///
@@ -1473,6 +1573,12 @@ class _MapScreenState extends ConsumerState<MapScreen>
       );
       if (!mounted) return;
       ref.read(viewQuadProvider.notifier).update(pairs);
+      // Bands follow the quad, so they hold still under a capture freeze for
+      // the same reason the frozen quad outline does.
+      if (kMapDebug && _bandsShown && !_captureFrozen) {
+        await _writeViewQuadBands();
+        if (!mounted) return;
+      }
       final fix = ref.read(locationProvider).value;
       // Bands anchor to the user's location; until a real fix arrives they
       // anchor to the camera target instead, so acquisition can still
@@ -2720,16 +2826,45 @@ class _MapScreenState extends ConsumerState<MapScreen>
               child: SafeArea(
                 child: Padding(
                   padding: const EdgeInsets.only(top: 44),
-                  child: FloatingActionButton.small(
-                    heroTag: 'captureQuad',
-                    backgroundColor: _captureFrozen
-                        ? kCaptureQuadColor
-                        : Colors.black54,
-                    foregroundColor: Colors.white,
-                    onPressed: _toggleCapture,
-                    child: Icon(
-                      _captureFrozen ? Icons.play_arrow : Icons.pause,
-                    ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      FloatingActionButton.small(
+                        heroTag: 'captureQuad',
+                        backgroundColor: _captureFrozen
+                            ? kCaptureQuadColor
+                            : Colors.black54,
+                        foregroundColor: Colors.white,
+                        onPressed: _toggleCapture,
+                        child: Icon(
+                          _captureFrozen ? Icons.play_arrow : Icons.pause,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      FloatingActionButton.small(
+                        heroTag: 'viewQuadBands',
+                        backgroundColor: _bandsShown
+                            ? kCaptureQuadColor
+                            : Colors.black54,
+                        foregroundColor: Colors.white,
+                        onPressed: _toggleViewQuadBands,
+                        child: const Icon(Icons.density_medium),
+                      ),
+                      const SizedBox(height: 8),
+                      FloatingActionButton.small(
+                        heroTag: 'markerVisibility',
+                        backgroundColor: _markersHidden
+                            ? kCaptureQuadColor
+                            : Colors.black54,
+                        foregroundColor: Colors.white,
+                        onPressed: _toggleMarkers,
+                        child: Icon(
+                          _markersHidden
+                              ? Icons.visibility_off
+                              : Icons.visibility,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
