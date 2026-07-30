@@ -28,3 +28,22 @@ double latDegFromMercatorYFraction(double my) {
 
 /// Inverse of [mercatorXFraction]: a Mercator x-fraction back to longitude.
 double lngDegFromMercatorXFraction(double mx) => mx * 360 - 180;
+
+/// Earth circumference in metres — the equatorial reference the whole
+/// `[0, 1]` fraction space is scaled against.
+const double _kEarthCircumferenceMetres = 40075016.686;
+
+/// A ground radius of [radiusMetres] at [latDeg], converted to mercator
+/// fraction units — isotropic, so it applies equally along the x and y
+/// fraction axes and a circle in ground metres stays a circle here.
+///
+/// The mercator projection is conformal: locally it stretches x and y by the
+/// same factor, `sec(latDeg)`, which is what keeps it angle-preserving and
+/// is exactly why one scalar suffices instead of a per-axis conversion. At
+/// higher latitude the projection has stretched more to compensate for the
+/// ground circles of latitude shrinking, so the same ground radius reaches
+/// further in fraction space — e.g. doubling at 60°, where `cos(60°) = 0.5`.
+double mercatorRadiusFraction(double radiusMetres, double latDeg) {
+  final cosLat = cos(latDeg * pi / 180);
+  return radiusMetres / (_kEarthCircumferenceMetres * cosLat);
+}

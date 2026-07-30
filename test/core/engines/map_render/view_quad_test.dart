@@ -424,6 +424,343 @@ void main() {
       expect(pointInConvex(edgeMid, quad), isTrue);
     });
   });
+
+  group('circleOverlapsConvex', () {
+    // Plain 10x10 square — the same shape paddedCandidacyQuad's rectangle
+    // case uses, so distances below are computed by hand rather than
+    // re-deriving quad geometry here.
+    final square = <GroundPoint>[
+      (mx: 0.0, my: 0.0),
+      (mx: 10.0, my: 0.0),
+      (mx: 10.0, my: 10.0),
+      (mx: 0.0, my: 10.0),
+    ];
+
+    test('a centre inside the quad overlaps at any radius, including zero', () {
+      expect(circleOverlapsConvex((mx: 5.0, my: 5.0), 0.0, square), isTrue);
+    });
+
+    test('centre outside, facing an edge: overlaps once the radius reaches '
+        'the edge, not before', () {
+      // 3 units north of the top edge (my=0), directly above its midpoint —
+      // the nearest point on the quad is (5, 0), distance exactly 3.
+      const centre = (mx: 5.0, my: -3.0);
+
+      expect(circleOverlapsConvex(centre, 2.9, square), isFalse);
+      expect(circleOverlapsConvex(centre, 3.0, square), isTrue);
+      expect(circleOverlapsConvex(centre, 3.1, square), isTrue);
+    });
+
+    test('centre outside, facing a corner: the nearest point is the corner '
+        'itself, not a point on the infinite edge line', () {
+      // (mx: -4, my: -3) is beyond both the left and top edges; the nearest
+      // point on the square is the corner (0, 0), distance 5 (3-4-5
+      // triangle) — a test against the infinite edge lines alone would
+      // underestimate this as 3 (top) or 4 (left).
+      const centre = (mx: -4.0, my: -3.0);
+
+      expect(circleOverlapsConvex(centre, 4.9, square), isFalse);
+      expect(circleOverlapsConvex(centre, 5.0, square), isTrue);
+      expect(circleOverlapsConvex(centre, 5.1, square), isTrue);
+    });
+
+    test('answers identically whichever way round the vertices run', () {
+      final reversed = square.reversed.toList();
+      const centre = (mx: -4.0, my: -3.0);
+
+      for (final r in [4.0, 5.0, 6.0]) {
+        expect(
+          circleOverlapsConvex(centre, r, reversed),
+          circleOverlapsConvex(centre, r, square),
+          reason: 'radius $r',
+        );
+      }
+    });
+  });
+
+  group('paddedCandidacyQuad', () {
+    // quadFromCornerPairs order: TL, TR, BR, BL, so quad[0]/quad[1] are the
+    // far corners and quad[2]/quad[3] (BR, BL) are the near ones.
+    final quad = _viewQuadOf(_camera(pitchDeg: 55, bearingDeg: 45));
+    const maxTilt = 60.0;
+
+    test('factor 1.0 is a no-op at tilt 0, mid-tilt, and max tilt', () {
+      for (final tilt in [0.0, maxTilt / 2, maxTilt]) {
+        final padded = paddedCandidacyQuad(
+          quad,
+          factor: 1.0,
+          tiltDegrees: tilt,
+          maxTiltDegrees: maxTilt,
+        );
+
+        for (var i = 0; i < 4; i++) {
+          expect(padded[i], quad[i], reason: 'corner $i at tilt $tilt');
+        }
+      }
+    });
+
+    test('far corners are untouched at max tilt — bit-identical to the '
+        'previous near-only construction', () {
+      final padded = paddedCandidacyQuad(
+        quad,
+        factor: 2.0,
+        tiltDegrees: maxTilt,
+        maxTiltDegrees: maxTilt,
+      );
+
+      expect(padded[0], quad[0]);
+      expect(padded[1], quad[1]);
+    });
+
+    test('tilt past maxTiltDegrees clamps: far corners still exactly '
+        'pinned', () {
+      final padded = paddedCandidacyQuad(
+        quad,
+        factor: 2.0,
+        tiltDegrees: maxTilt + 30.0,
+        maxTiltDegrees: maxTilt,
+      );
+
+      expect(padded[0], quad[0]);
+      expect(padded[1], quad[1]);
+    });
+
+    test('exact corner positions for a known axis-aligned quad and factor — '
+        'lateral and backward components both apply (near edge, tilt-'
+        'independent)', () {
+      // Plain rectangle: far edge at my=0, near edge at my=10. Perimeter
+      // order matches quadFromCornerPairs: far-left, far-right, near-right,
+      // near-left.
+      final rectangle = <GroundPoint>[
+        (mx: 0.0, my: 0.0),
+        (mx: 10.0, my: 0.0),
+        (mx: 10.0, my: 10.0),
+        (mx: 0.0, my: 10.0),
+      ];
+
+      final padded = paddedCandidacyQuad(
+        rectangle,
+        factor: 2.0,
+        tiltDegrees: 0.0,
+        maxTiltDegrees: maxTilt,
+      );
+
+      // Lateral: near edge (length 10) scaled 2x about its midpoint (5, 10)
+      // moves each corner 5 units sideways. Backward: the same distance (d =
+      // (factor-1)/2 * L = 5) along the outward normal — here straight along
+      // +my, since the near edge runs parallel to the mx axis and the far
+      // edge sits at smaller my.
+      expect(padded[2].mx, closeTo(15.0, 1e-9));
+      expect(padded[2].my, closeTo(15.0, 1e-9));
+      expect(padded[3].mx, closeTo(-5.0, 1e-9));
+      expect(padded[3].my, closeTo(15.0, 1e-9));
+    });
+
+    test('rotated quad: the near edge midpoint shifts by exactly the pad '
+        'distance, perpendicular to the near edge, away from the far edge — '
+        'at every tilt, since the near edge never ramps down', () {
+      const factor = 1.5;
+      final nearLeft = quad[3];
+      final nearRight = quad[2];
+      final edge = (
+        mx: nearRight.mx - nearLeft.mx,
+        my: nearRight.my - nearLeft.my,
+      );
+      final edgeLength = sqrt(edge.mx * edge.mx + edge.my * edge.my);
+      final d = (factor - 1) * edgeLength / 2;
+
+      final farMid = (
+        mx: (quad[0].mx + quad[1].mx) / 2,
+        my: (quad[0].my + quad[1].my) / 2,
+      );
+      final nearMidBefore = (
+        mx: (nearLeft.mx + nearRight.mx) / 2,
+        my: (nearLeft.my + nearRight.my) / 2,
+      );
+      final depthDir = (
+        mx: nearMidBefore.mx - farMid.mx,
+        my: nearMidBefore.my - farMid.my,
+      );
+
+      for (final tilt in [0.0, maxTilt]) {
+        final padded = paddedCandidacyQuad(
+          quad,
+          factor: factor,
+          tiltDegrees: tilt,
+          maxTiltDegrees: maxTilt,
+        );
+        final nearMidAfter = (
+          mx: (padded[3].mx + padded[2].mx) / 2,
+          my: (padded[3].my + padded[2].my) / 2,
+        );
+        // Scaling about the midpoint leaves the midpoint fixed, so any shift
+        // in it is purely the backward translation — an independent read on
+        // that term alone, without re-deriving the lateral scaling here too.
+        final shift = (
+          mx: nearMidAfter.mx - nearMidBefore.mx,
+          my: nearMidAfter.my - nearMidBefore.my,
+        );
+        final shiftLength = sqrt(shift.mx * shift.mx + shift.my * shift.my);
+
+        expect(shiftLength, closeTo(d, 1e-9), reason: 'tilt $tilt');
+        expect(
+          shift.mx * edge.mx + shift.my * edge.my,
+          closeTo(0, 1e-9),
+          reason: 'perpendicular to the near edge, tilt $tilt',
+        );
+        expect(
+          shift.mx * depthDir.mx + shift.my * depthDir.my,
+          greaterThan(0),
+          reason: 'away from the far edge, never toward it, tilt $tilt',
+        );
+      }
+    });
+
+    test('tilt 0: the far edge widens laterally about its own midpoint, '
+        'carrying the full factor, with zero outward-normal component — '
+        'that push is near-edge-only', () {
+      const factor = 1.5;
+      final farLeft = quad[0];
+      final farRight = quad[1];
+      final farMidBefore = (
+        mx: (farLeft.mx + farRight.mx) / 2,
+        my: (farLeft.my + farRight.my) / 2,
+      );
+
+      final padded = paddedCandidacyQuad(
+        quad,
+        factor: factor,
+        tiltDegrees: 0.0,
+        maxTiltDegrees: maxTilt,
+      );
+      final farMidAfter = (
+        mx: (padded[0].mx + padded[1].mx) / 2,
+        my: (padded[0].my + padded[1].my) / 2,
+      );
+
+      // No translation term at all: the far midpoint itself must not move —
+      // scaling about the midpoint leaves it fixed, so any drift here would
+      // mean an outward push has leaked back in.
+      expect(farMidAfter.mx, closeTo(farMidBefore.mx, 1e-9));
+      expect(farMidAfter.my, closeTo(farMidBefore.my, 1e-9));
+
+      // Each corner still carries the full lateral scaling, about that fixed
+      // midpoint.
+      expect(
+        padded[0].mx - farMidAfter.mx,
+        closeTo((farLeft.mx - farMidBefore.mx) * factor, 1e-9),
+      );
+      expect(
+        padded[0].my - farMidAfter.my,
+        closeTo((farLeft.my - farMidBefore.my) * factor, 1e-9),
+      );
+      expect(
+        padded[1].mx - farMidAfter.mx,
+        closeTo((farRight.mx - farMidBefore.mx) * factor, 1e-9),
+      );
+      expect(
+        padded[1].my - farMidAfter.my,
+        closeTo((farRight.my - farMidBefore.my) * factor, 1e-9),
+      );
+    });
+
+    test('half tilt: the far edge\'s lateral spread is the exact linear '
+        'midpoint between factor and 1.0, midpoint still fixed', () {
+      const factor = 1.5;
+      const halfTilt = maxTilt / 2;
+      // farFactor at t=0.5 is exactly the midpoint of factor and 1.0 —
+      // derive the expected far-edge corner spread from that midpoint factor
+      // independently of the implementation's own interpolation.
+      const farFactor = (factor + 1.0) / 2;
+      final farLeft = quad[0];
+      final farRight = quad[1];
+      final farMidBefore = (
+        mx: (farLeft.mx + farRight.mx) / 2,
+        my: (farLeft.my + farRight.my) / 2,
+      );
+
+      final padded = paddedCandidacyQuad(
+        quad,
+        factor: factor,
+        tiltDegrees: halfTilt,
+        maxTiltDegrees: maxTilt,
+      );
+      final farMidAfter = (
+        mx: (padded[0].mx + padded[1].mx) / 2,
+        my: (padded[0].my + padded[1].my) / 2,
+      );
+
+      expect(farMidAfter.mx, closeTo(farMidBefore.mx, 1e-9));
+      expect(farMidAfter.my, closeTo(farMidBefore.my, 1e-9));
+      expect(
+        padded[0].mx - farMidAfter.mx,
+        closeTo((farLeft.mx - farMidBefore.mx) * farFactor, 1e-9),
+      );
+      expect(
+        padded[0].my - farMidAfter.my,
+        closeTo((farLeft.my - farMidBefore.my) * farFactor, 1e-9),
+      );
+    });
+
+    test('admits ground just beyond the raw near edge, up to the padded '
+        'extent, at max tilt', () {
+      final padded = paddedCandidacyQuad(
+        quad,
+        factor: 1.5,
+        tiltDegrees: maxTilt,
+        maxTiltDegrees: maxTilt,
+      );
+      final mid = (
+        mx: (quad[3].mx + quad[2].mx) / 2,
+        my: (quad[3].my + quad[2].my) / 2,
+      );
+      // A point 1.25x out from the midpoint through a near corner: past the
+      // raw quad's own edge (raw padding factor 1.0) but short of the full
+      // 1.5x padded reach.
+      GroundPoint beyond(GroundPoint corner) => (
+        mx: mid.mx + (corner.mx - mid.mx) * 1.25,
+        my: mid.my + (corner.my - mid.my) * 1.25,
+      );
+
+      for (final corner in [quad[2], quad[3]]) {
+        final justBeyond = beyond(corner);
+        expect(
+          pointInConvex(justBeyond, quad),
+          isFalse,
+          reason: 'outside the raw quad',
+        );
+        expect(
+          pointInConvex(justBeyond, padded),
+          isTrue,
+          reason: 'inside the padded quad',
+        );
+      }
+    });
+
+    test('ground well clear of the whole quad stays outside once padded, '
+        'at max tilt', () {
+      final padded = paddedCandidacyQuad(
+        quad,
+        factor: 1.5,
+        tiltDegrees: maxTilt,
+        maxTiltDegrees: maxTilt,
+      );
+
+      expect(pointInConvex(_farOutside(quad), padded), isFalse);
+    });
+
+    test('a corner count other than 4 is a caller bug: throws', () {
+      expect(
+        () => paddedCandidacyQuad(
+          quad.sublist(0, 3),
+          factor: 1.5,
+          tiltDegrees: 0.0,
+          maxTiltDegrees: maxTilt,
+        ),
+        throwsArgumentError,
+      );
+    });
+  });
 }
 
 /// A camera over central London at phone-portrait proportions — the pose

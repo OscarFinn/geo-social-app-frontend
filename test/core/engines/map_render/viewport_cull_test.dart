@@ -24,10 +24,11 @@ NearPoint _seed(String id) => NearPoint(
 MarkerCluster _cluster(
   String id, {
   ({double lat, double lng}) centroid = const (lat: 0.0, lng: 0.0),
+  double radiusMetres = 100,
 }) => MarkerCluster(
   seed: _seed(id),
   count: 1,
-  radiusMetres: 100,
+  radiusMetres: radiusMetres,
   spread: 0,
   memberIds: [id],
   hull: const [],
@@ -315,6 +316,251 @@ void main() {
 
       expect(result.inside, isEmpty);
       expect([for (final c in result.outside) c.seed.id], ['corner']);
+    });
+  });
+
+  group('cullClustersForScene', () {
+    final quad = _quadForLatLngBox(
+      minLat: 0,
+      maxLat: 10,
+      minLng: 0,
+      maxLng: 10,
+    );
+    const bounds = (minLat: 0.0, maxLat: 10.0, minLng: 0.0, maxLng: 10.0);
+    // Tilt pinned at the cap throughout this group: none of these cases are
+    // about the far-edge ramp (that's view_quad_test.dart's job), so max
+    // tilt reproduces the near-only construction these expectations were
+    // written against.
+    const tiltDegrees = 60.0;
+    const maxTiltDegrees = 60.0;
+
+    test('null viewport and null quad: every cluster passes through '
+        '(pre-first-idle startup)', () {
+      final clusters = [
+        _cluster('a', centroid: const (lat: 5.0, lng: 5.0)),
+        _cluster('b', centroid: const (lat: 500.0, lng: 500.0)),
+      ];
+
+      final result = cullClustersForScene(
+        clusters,
+        viewportBounds: null,
+        quad: null,
+        tiltDegrees: tiltDegrees,
+        maxTiltDegrees: maxTiltDegrees,
+      );
+
+      expect(result.map((c) => c.seed.id), ['a', 'b']);
+    });
+
+    test('null quad: behaves exactly like the plain AABB cull — today\'s '
+        'startup behaviour before the first settle publishes a quad', () {
+      final clusters = [
+        _cluster('in', centroid: const (lat: 5.0, lng: 5.0)),
+        _cluster('out', centroid: const (lat: 50.0, lng: 50.0)),
+      ];
+
+      final result = cullClustersForScene(
+        clusters,
+        viewportBounds: bounds,
+        quad: null,
+        tiltDegrees: tiltDegrees,
+        maxTiltDegrees: maxTiltDegrees,
+      );
+
+      expect(result.map((c) => c.seed.id), ['in']);
+    });
+
+    test('a rotated quad rejects a centroid the AABB broad-phase alone '
+        'would keep', () {
+      final rotated = _rotatedQuad(quad, radians: pi / 4);
+      final boxCorner = (
+        lat: latDegFromMercatorYFraction(rotated.map((p) => p.my).reduce(max)),
+        lng: lngDegFromMercatorXFraction(rotated.map((p) => p.mx).reduce(min)),
+      );
+
+      final result = cullClustersForScene(
+        [_cluster('corner', centroid: boxCorner)],
+        viewportBounds: bounds,
+        quad: rotated,
+        paddingFactor: 1.0,
+        tiltDegrees: tiltDegrees,
+        maxTiltDegrees: maxTiltDegrees,
+      );
+
+      expect(result, isEmpty);
+    });
+
+    test('the AABB broad-phase still rejects ground the quad refine would '
+        'admit — a tight viewport bites even when the quad is generous', () {
+      final clusters = [
+        _cluster('farOut', centroid: const (lat: 500.0, lng: 500.0)),
+      ];
+
+      final result = cullClustersForScene(
+        clusters,
+        viewportBounds: bounds,
+        quad: quad,
+        paddingFactor: 100.0,
+        tiltDegrees: tiltDegrees,
+        maxTiltDegrees: maxTiltDegrees,
+      );
+
+      expect(result, isEmpty);
+    });
+
+    test('behind-near-edge ground within the padded quad is admitted once '
+        'the padding factor covers it', () {
+      // The padded quad's own near-edge midpoint at factor 3.0 — a point
+      // guaranteed on the boundary of that padding (so admitted there,
+      // boundary-inclusive) and, since the translation moves it strictly
+      // past the raw near edge, guaranteed outside the unpadded quad.
+      final paddedFar = paddedCandidacyQuad(
+        quad,
+        factor: 3.0,
+        tiltDegrees: tiltDegrees,
+        maxTiltDegrees: maxTiltDegrees,
+      );
+      final behindNear = (
+        mx: (paddedFar[2].mx + paddedFar[3].mx) / 2,
+        my: (paddedFar[2].my + paddedFar[3].my) / 2,
+      );
+      final behindNearLatLng = (
+        lat: latDegFromMercatorYFraction(behindNear.my),
+        lng: lngDegFromMercatorXFraction(behindNear.mx),
+      );
+      // A viewport generous enough that the broad-phase alone doesn't bite —
+      // isolates the padded-quad refine as the thing under test.
+      const generousBounds = (
+        minLat: -50.0,
+        maxLat: 50.0,
+        minLng: -50.0,
+        maxLng: 50.0,
+      );
+
+      final excluded = cullClustersForScene(
+        [_cluster('behind', centroid: behindNearLatLng)],
+        viewportBounds: generousBounds,
+        quad: quad,
+        paddingFactor: 1.0,
+        tiltDegrees: tiltDegrees,
+        maxTiltDegrees: maxTiltDegrees,
+      );
+      final admitted = cullClustersForScene(
+        [_cluster('behind', centroid: behindNearLatLng)],
+        viewportBounds: generousBounds,
+        quad: quad,
+        paddingFactor: 3.0,
+        tiltDegrees: tiltDegrees,
+        maxTiltDegrees: maxTiltDegrees,
+      );
+
+      expect(excluded, isEmpty, reason: 'unpadded: behind the near edge');
+      expect(admitted.map((c) => c.seed.id), [
+        'behind',
+      ], reason: 'padded: within the backward pad');
+    });
+  });
+
+  group('cullClustersForScene — cluster extent (radius), not bare centroid', () {
+    final quad = _quadForLatLngBox(
+      minLat: 0,
+      maxLat: 10,
+      minLng: 0,
+      maxLng: 10,
+    );
+    // Matches the quad exactly — no manual generosity here, so the broad
+    // phase's own radius expansion is what's under test in the last case
+    // below.
+    const tightBounds = (minLat: 0.0, maxLat: 10.0, minLng: 0.0, maxLng: 10.0);
+    const tiltDegrees = 60.0;
+    const maxTiltDegrees = 60.0;
+
+    // A centroid a known mercator-fraction gap south of the quad's south
+    // edge (lat 0), at the edge's own longitude midpoint — so the nearest
+    // point on the quad is on that edge, not a corner, and the point-to-edge
+    // distance equals `gap` exactly.
+    const gap = 2.5e-6; // ~100m at this latitude
+    final southEdgeMy = mercatorYFraction(0);
+    final centroidMx = mercatorXFraction(5.0);
+    final centroidLat = latDegFromMercatorYFraction(southEdgeMy + gap);
+    final centroidLng = lngDegFromMercatorXFraction(centroidMx);
+    final centroid = (lat: centroidLat, lng: centroidLng);
+
+    // Radius metres that convert back to an exact multiple of `gap` at the
+    // centroid's own latitude — the same conversion the refine itself
+    // performs, so the multiple alone (not any unit juggling) decides
+    // admit/exclude.
+    double radiusMetresForGapMultiple(double multiple) {
+      final cosLat = cos(centroidLat * pi / 180);
+      return gap * multiple * 40075016.686 * cosLat;
+    }
+
+    final reachingRadius = radiusMetresForGapMultiple(1.5);
+    final shortRadius = radiusMetresForGapMultiple(0.5);
+
+    // Generous enough that the broad phase never bites — isolates the
+    // refine's circle test as the only thing deciding admit/exclude.
+    const generousBounds = (
+      minLat: -50.0,
+      maxLat: 50.0,
+      minLng: -50.0,
+      maxLng: 50.0,
+    );
+
+    test('a centroid outside the padded quad, whose radius reaches the '
+        'quad, is admitted', () {
+      final result = cullClustersForScene(
+        [
+          _cluster(
+            'reaching',
+            centroid: centroid,
+            radiusMetres: reachingRadius,
+          ),
+        ],
+        viewportBounds: generousBounds,
+        quad: quad,
+        paddingFactor: 1.0,
+        tiltDegrees: tiltDegrees,
+        maxTiltDegrees: maxTiltDegrees,
+      );
+
+      expect(result.map((c) => c.seed.id), ['reaching']);
+    });
+
+    test('a centroid outside the padded quad, whose radius falls short of '
+        'the quad, stays excluded', () {
+      final result = cullClustersForScene(
+        [_cluster('short', centroid: centroid, radiusMetres: shortRadius)],
+        viewportBounds: generousBounds,
+        quad: quad,
+        paddingFactor: 1.0,
+        tiltDegrees: tiltDegrees,
+        maxTiltDegrees: maxTiltDegrees,
+      );
+
+      expect(result, isEmpty);
+    });
+
+    test('the radius-expanded broad phase does not pre-reject the '
+        'admissible cluster, even against a tight viewport matching the '
+        'quad exactly', () {
+      final result = cullClustersForScene(
+        [
+          _cluster(
+            'reaching',
+            centroid: centroid,
+            radiusMetres: reachingRadius,
+          ),
+          _cluster('short', centroid: centroid, radiusMetres: shortRadius),
+        ],
+        viewportBounds: tightBounds,
+        quad: quad,
+        paddingFactor: 1.0,
+        tiltDegrees: tiltDegrees,
+        maxTiltDegrees: maxTiltDegrees,
+      );
+
+      expect(result.map((c) => c.seed.id), ['reaching']);
     });
   });
 }

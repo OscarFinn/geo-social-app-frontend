@@ -1,7 +1,7 @@
 /// Ground-plane -> screen perspective mapping, fitted per camera settle from
 /// the four screen-corner unprojections (`toLatLng` on each corner). First
-/// piece of the view-quad module shared by the patina needed-set and,
-/// later, the cluster viewport cull.
+/// piece of the view-quad module shared by the patina needed-set and the
+/// cluster viewport cull.
 library;
 
 import 'dart:math';
@@ -174,6 +174,148 @@ List<List<GroundPoint>> quadBands(List<GroundPoint> quad, int bands) {
   ];
 }
 
+/// Default candidacy-quad padding factor — [paddedCandidacyQuad]'s `factor`.
+/// Tunable.
+const double kDefaultCandidacyQuadPaddingFactor = 1.8;
+
+/// [quad] (perimeter order from [quadFromCornerPairs]) with both edges
+/// padded by [_paddedEdge]: the near edge (`quad[2]`, `quad[3]`) gets the
+/// full treatment — lateral widening about its own midpoint plus the
+/// outward-normal translation — always at the full [factor]; the far edge
+/// (`quad[0]`, `quad[1]`) gets the lateral widening only, at its own factor,
+/// linearly interpolated in [tiltDegrees] from [factor] at tilt 0 down to an
+/// exact 1.0 (no-op, far corners pinned) once [tiltDegrees] reaches
+/// [maxTiltDegrees]. `t` (the interpolation fraction) is clamped to [0, 1],
+/// so a tilt past the cap holds at the pinned far edge rather than
+/// overshooting into a shrink.
+///
+/// At pitch 0 the view quad is screen-shaped, so a near-only lateral pad is a
+/// lopsided trapezium; the far edge needs the same sideways widening there.
+/// The outward push is different: the far edge already compresses toward the
+/// horizon as pitch rises, so pushing it further out along its own normal
+/// would shove it past ground the camera can plausibly reach — that push
+/// stays near-edge-only, and ramping the far lateral factor back down to a
+/// no-op as pitch climbs avoids compounding the compression with widening
+/// either.
+///
+/// No named max-tilt constant lives anywhere `core/` can reach: the
+/// camera's own hold-adjust clamp is an inline `ClampedRange(0, 60)` in
+/// `features/map/ui/map_screen/map_screen.dart`, and the one named constant
+/// at that value, `kPitchGlyphMaxTiltDegrees`, lives in a UI file. Rather
+/// than mint a duplicate literal here, [maxTiltDegrees] is required with no
+/// default — every caller states its own value.
+List<GroundPoint> paddedCandidacyQuad(
+  List<GroundPoint> quad, {
+  required double factor,
+  required double tiltDegrees,
+  required double maxTiltDegrees,
+}) {
+  if (quad.length != 4) {
+    throw ArgumentError.value(
+      quad.length,
+      'quad',
+      'a view quad is exactly four corners',
+    );
+  }
+  final farLeft = quad[0];
+  final farRight = quad[1];
+  final nearRight = quad[2];
+  final nearLeft = quad[3];
+
+  final nearMid = (
+    mx: (nearLeft.mx + nearRight.mx) / 2,
+    my: (nearLeft.my + nearRight.my) / 2,
+  );
+  final farMid = (
+    mx: (farLeft.mx + farRight.mx) / 2,
+    my: (farLeft.my + farRight.my) / 2,
+  );
+
+  final (paddedNearLeft, paddedNearRight) = _paddedEdge(
+    nearLeft,
+    nearRight,
+    farMid,
+    factor,
+  );
+
+  final t = (tiltDegrees / maxTiltDegrees).clamp(0.0, 1.0);
+  // t == 1.0 goes through the literal rather than the lerp: the far corners
+  // must come back bit-identical to the pin, not whatever the arithmetic
+  // happens to round to.
+  final farFactor = t >= 1.0 ? 1.0 : factor + (1.0 - factor) * t;
+  final (paddedFarLeft, paddedFarRight) = _paddedEdge(
+    farLeft,
+    farRight,
+    nearMid,
+    farFactor,
+    translate: false,
+  );
+
+  return [paddedFarLeft, paddedFarRight, paddedNearRight, paddedNearLeft];
+}
+
+/// Scales the edge `a`-`b` about its own midpoint by [factor] and, when
+/// [translate] is true, also translates the pair, as one rigid step, along
+/// the edge's own outward normal (away from [oppositeMidpoint]) by the same
+/// distance the scaling moved each corner laterally: `d = (factor − 1) / 2 ×
+/// |a − b|`. [factor] exactly 1.0 short-circuits to `(a, b)` unchanged —
+/// every term mathematically vanishes, but computing them anyway risks
+/// rounding an edge that a caller (e.g. the far edge at max tilt) needs
+/// pinned bit-for-bit.
+///
+/// Scaling about the midpoint alone only widens the edge sideways — ground
+/// beyond the frustum plane the edge stands in for sits further along the
+/// normal, not off to either side, so lateral padding alone never reaches
+/// it. The translation covers that ground too, growing at the same rate as
+/// the lateral pad so one [factor] drives both — but only where a caller
+/// asks for it: the far edge widens laterally without it, since compressing
+/// toward the horizon under pitch already does what a further outward push
+/// would only overshoot.
+(GroundPoint, GroundPoint) _paddedEdge(
+  GroundPoint a,
+  GroundPoint b,
+  GroundPoint oppositeMidpoint,
+  double factor, {
+  bool translate = true,
+}) {
+  if (factor == 1.0) return (a, b);
+
+  final mid = (mx: (a.mx + b.mx) / 2, my: (a.my + b.my) / 2);
+  GroundPoint scaleAboutMid(GroundPoint p) => (
+    mx: mid.mx + (p.mx - mid.mx) * factor,
+    my: mid.my + (p.my - mid.my) * factor,
+  );
+
+  if (!translate) return (scaleAboutMid(a), scaleAboutMid(b));
+
+  final edge = (mx: b.mx - a.mx, my: b.my - a.my);
+  final edgeLength = sqrt(edge.mx * edge.mx + edge.my * edge.my);
+  final d = (factor - 1) * edgeLength / 2;
+
+  // Perpendicular to the edge, oriented by which side the opposite edge's
+  // midpoint sits on rather than assumed from vertex order — a reversed
+  // winding must still push away from the opposite edge, never toward it.
+  final towardSelf = (
+    mx: mid.mx - oppositeMidpoint.mx,
+    my: mid.my - oppositeMidpoint.my,
+  );
+  var normal = (mx: -edge.my, my: edge.mx);
+  if (normal.mx * towardSelf.mx + normal.my * towardSelf.my < 0) {
+    normal = (mx: -normal.mx, my: -normal.my);
+  }
+  final normalLength = sqrt(normal.mx * normal.mx + normal.my * normal.my);
+  final normalOffset = normalLength == 0
+      ? (mx: 0.0, my: 0.0)
+      : (mx: normal.mx / normalLength * d, my: normal.my / normalLength * d);
+
+  GroundPoint pad(GroundPoint p) {
+    final scaled = scaleAboutMid(p);
+    return (mx: scaled.mx + normalOffset.mx, my: scaled.my + normalOffset.my);
+  }
+
+  return (pad(a), pad(b));
+}
+
 /// True if [p] falls inside convex [convex] (perimeter order, either
 /// winding), boundary inclusive.
 ///
@@ -191,6 +333,50 @@ bool pointInConvex(GroundPoint p, List<GroundPoint> convex) {
     if (side < 0) return false;
   }
   return true;
+}
+
+/// True if a circle centred at [center] with radius [radiusMx] (both in
+/// mercator fractions) overlaps convex [convex] (perimeter order, either
+/// winding).
+///
+/// A centre inside [convex] overlaps at any radius, including zero —
+/// [pointInConvex] answers that case at the same cost a bare centroid check
+/// already paid, so it stays the short-circuit. Only when the centre falls
+/// outside does this fall through to the 4 edges, each as a segment rather
+/// than an infinite line — a circle facing a corner region is nearest to
+/// that corner, and a line test alone would underestimate the distance
+/// there and reject ground the circle actually reaches.
+bool circleOverlapsConvex(
+  GroundPoint center,
+  double radiusMx,
+  List<GroundPoint> convex,
+) {
+  if (pointInConvex(center, convex)) return true;
+  final radiusSq = radiusMx * radiusMx;
+  for (var i = 0; i < convex.length; i++) {
+    final a = convex[i];
+    final b = convex[(i + 1) % convex.length];
+    if (_squaredDistanceToSegment(center, a, b) <= radiusSq) return true;
+  }
+  return false;
+}
+
+/// Squared distance from [p] to the closest point on segment `a`-`b`
+/// (clamped to the segment, not the infinite line through it). Left squared
+/// since every caller only ever compares it against another squared
+/// distance — no caller needs the actual root.
+double _squaredDistanceToSegment(GroundPoint p, GroundPoint a, GroundPoint b) {
+  final abx = b.mx - a.mx;
+  final aby = b.my - a.my;
+  final apx = p.mx - a.mx;
+  final apy = p.my - a.my;
+  final abLenSq = abx * abx + aby * aby;
+  final t = abLenSq == 0
+      ? 0.0
+      : ((apx * abx + apy * aby) / abLenSq).clamp(0.0, 1.0);
+  final dx = p.mx - (a.mx + abx * t);
+  final dy = p.my - (a.my + aby * t);
+  return dx * dx + dy * dy;
 }
 
 /// Shoelace winding sign of [ring] — `+1` counter-clockwise, `-1` clockwise
