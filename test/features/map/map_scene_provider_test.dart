@@ -5,7 +5,9 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/map_render/scene_marker.dart';
+import 'package:geo_social/core/engines/map_render/view_quad.dart';
 import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
+import 'package:geo_social/core/engines/mercator.dart';
 import 'package:geo_social/core/models/far_cell.dart';
 import 'package:geo_social/core/models/near_point.dart';
 import 'package:geo_social/core/models/near_point_columns.dart';
@@ -22,6 +24,8 @@ import 'package:geo_social/features/map/clusters_provider.dart';
 import 'package:geo_social/features/map/drill_ghosts_provider.dart';
 import 'package:geo_social/features/map/map_scene_provider.dart';
 import 'package:geo_social/features/map/preview_selection_provider.dart';
+import 'package:geo_social/features/map/settled_camera_pose_provider.dart';
+import 'package:geo_social/features/map/view_quad_provider.dart';
 import 'package:geo_social/features/posts/create_post_provider.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
 import 'package:geolocator/geolocator.dart';
@@ -72,6 +76,24 @@ class _FixedCameraViewport extends CameraViewportNotifier {
   final ViewportBounds? _bounds;
   @override
   ViewportBounds? build() => _bounds;
+}
+
+// Pins viewQuadProvider to a fixed set of corner pairs, rather than the real
+// notifier's null-until-settle build.
+class _FixedViewQuad extends ViewQuadNotifier {
+  _FixedViewQuad(this._pairs);
+  final List<CornerPair>? _pairs;
+  @override
+  List<CornerPair>? build() => _pairs;
+}
+
+// Pins settledCameraPoseProvider to a fixed pose, rather than the real
+// notifier's null-until-settle build.
+class _FixedSettledCameraPose extends SettledCameraPoseNotifier {
+  _FixedSettledCameraPose(this._pose);
+  final SettledCameraPose _pose;
+  @override
+  SettledCameraPose? build() => _pose;
 }
 
 // ── Data helpers ──────────────────────────────────────────────────────────────
@@ -136,6 +158,33 @@ NearPointColumns _nearOne() => NearPointColumns(
   scores: Int32List.fromList([0]),
   publishedAtTimestamps: Int64List.fromList([0]),
   flags: Uint8List.fromList([0]),
+);
+
+CornerPair _cornerFromLatLng(double lat, double lng) => (
+  ground: (mx: mercatorXFraction(lng), my: mercatorYFraction(lat)),
+  screen: (sx: 0.0, sy: 0.0),
+);
+
+// A plain overhead (no bearing, no pitch) view quad over the given lat/lng
+// box, in the Z order a settle capture produces (TL, TR, BL, BR).
+List<CornerPair> _axisAlignedQuad({
+  required double minLat,
+  required double maxLat,
+  required double minLng,
+  required double maxLng,
+}) => [
+  _cornerFromLatLng(maxLat, minLng),
+  _cornerFromLatLng(maxLat, maxLng),
+  _cornerFromLatLng(minLat, minLng),
+  _cornerFromLatLng(minLat, maxLng),
+];
+
+CornerPair _groundCorner(double mx, double my) =>
+    (ground: (mx: mx, my: my), screen: (sx: 0.0, sy: 0.0));
+
+({double lat, double lng}) _latLngAt(double mx, double my) => (
+  lat: latDegFromMercatorYFraction(my),
+  lng: lngDegFromMercatorXFraction(mx),
 );
 
 Position _position(double lat, double lng) => Position(
@@ -400,6 +449,119 @@ void main() {
 
       final scene = container.read(mapSceneProvider);
       expect(scene.clusters.map((c) => c.seed.id), ['a', 'b']);
+    });
+  });
+
+  group('mapSceneProvider — quad cull', () {
+    test('a cluster in the AABB-but-outside-quad side wedge under a rotated '
+        'pose no longer enters the scene', () {
+      final fakeClusters = _FakeClusters();
+      final fakeMap = _FakeMapNotifier();
+      // A diamond stands in for a bearing-rotated camera view: its own
+      // bounding box is much larger than the quad itself, so a naive
+      // lat/lng box cull would admit ground the camera could never
+      // actually see.
+      final pairs = [
+        _groundCorner(0.5, 0.4), // far
+        _groundCorner(0.6, 0.5), // far
+        _groundCorner(0.4, 0.5), // near
+        _groundCorner(0.5, 0.6), // near
+      ];
+      // Pinned at max tilt so the far edge stays unpadded, matching the
+      // near-only construction this case is about — the far-edge ramp
+      // itself is view_quad_test.dart's job.
+      const pose = (
+        targetLat: 0.0,
+        targetLng: 0.0,
+        zoom: 10.0,
+        bearingDegrees: 0.0,
+        tiltDegrees: 60.0,
+        viewportWidth: 400.0,
+        viewportHeight: 800.0,
+        insetTop: 0.0,
+        insetBottom: 0.0,
+        insetLeft: 0.0,
+        insetRight: 0.0,
+      );
+      final container = ProviderContainer(
+        overrides: [
+          clustersProvider.overrideWith(() => fakeClusters),
+          mapDataProvider.overrideWith(() => fakeMap),
+          viewQuadProvider.overrideWith(() => _FixedViewQuad(pairs)),
+          settledCameraPoseProvider.overrideWith(
+            () => _FixedSettledCameraPose(pose),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
+      container.listen(mapDataProvider, (_, _) {}, fireImmediately: true);
+
+      fakeClusters.set([
+        _cluster('centre', centroid: _latLngAt(0.5, 0.5)),
+        // Inside the quad's own bounding box (mx, my both in [0.4, 0.6])
+        // but outside the diamond, near the untouched far corner —
+        // outside the padded quad at max tilt, since the far edge is
+        // pinned there.
+        _cluster('wedge', centroid: _latLngAt(0.55, 0.42)),
+      ]);
+
+      final scene = container.read(mapSceneProvider);
+      expect(scene.clusters.map((c) => c.seed.id), ['centre']);
+    });
+
+    test('a cluster just behind the near edge, within the backward pad, '
+        'does enter the scene', () {
+      final fakeClusters = _FakeClusters();
+      final fakeMap = _FakeMapNotifier();
+      final quad = _axisAlignedQuad(
+        minLat: 0,
+        maxLat: 10,
+        minLng: 0,
+        maxLng: 10,
+      );
+      // The scene's own padded quad's near-edge midpoint — boundary of
+      // the pad, so guaranteed admitted there and, since the translation
+      // moves it strictly past the raw near edge, guaranteed outside the
+      // unpadded quad. Near-edge geometry is tilt-independent, so tilt 0
+      // matches mapSceneProvider's own default (no pose override below).
+      final padded = paddedCandidacyQuad(
+        quadFromCornerPairs(quad),
+        factor: kSceneCullQuadPaddingFactor,
+        tiltDegrees: 0.0,
+        maxTiltDegrees: 60.0,
+      );
+      final behindNearMid = (
+        mx: (padded[2].mx + padded[3].mx) / 2,
+        my: (padded[2].my + padded[3].my) / 2,
+      );
+      final behindNearLatLng = _latLngAt(behindNearMid.mx, behindNearMid.my);
+
+      final container = ProviderContainer(
+        overrides: [
+          clustersProvider.overrideWith(() => fakeClusters),
+          mapDataProvider.overrideWith(() => fakeMap),
+          viewQuadProvider.overrideWith(() => _FixedViewQuad(quad)),
+          // Generous enough that the AABB broad-phase doesn't bite —
+          // isolates the padded-quad refine as the thing under test.
+          cameraViewportProvider.overrideWith(
+            () => _FixedCameraViewport((
+              minLat: -50.0,
+              maxLat: 50.0,
+              minLng: -50.0,
+              maxLng: 50.0,
+            )),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
+      container.listen(mapDataProvider, (_, _) {}, fireImmediately: true);
+
+      fakeClusters.set([_cluster('behind', centroid: behindNearLatLng)]);
+
+      final scene = container.read(mapSceneProvider);
+      expect(scene.clusters.map((c) => c.seed.id), ['behind']);
     });
   });
 

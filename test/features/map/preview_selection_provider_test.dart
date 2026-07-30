@@ -1,13 +1,17 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
+import 'package:geo_social/core/engines/map_render/view_quad.dart';
 import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
+import 'package:geo_social/core/engines/mercator.dart';
 import 'package:geo_social/core/models/near_point.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/features/map/camera_viewport_provider.dart';
 import 'package:geo_social/features/map/clusters_provider.dart';
 import 'package:geo_social/features/map/preview_selection_provider.dart';
+import 'package:geo_social/features/map/settled_camera_pose_provider.dart';
+import 'package:geo_social/features/map/view_quad_provider.dart';
 
 // Extends the real notifier type so overrideWith type-checks, but skips its
 // worker/memo machinery — tests drive clustersProvider's fake value directly.
@@ -26,12 +30,22 @@ class _FixedCameraViewport extends CameraViewportNotifier {
   ViewportBounds? build() => _bounds;
 }
 
-// The strict-viewport counterpart of _FixedCameraViewport.
-class _FixedStrictViewport extends CameraStrictViewportNotifier {
-  _FixedStrictViewport(this._bounds);
-  final ViewportBounds? _bounds;
+// Pins settledCameraPoseProvider to a fixed pose, rather than the real
+// notifier's null-until-settle build.
+class _FixedSettledCameraPose extends SettledCameraPoseNotifier {
+  _FixedSettledCameraPose(this._pose);
+  final SettledCameraPose _pose;
   @override
-  ViewportBounds? build() => _bounds;
+  SettledCameraPose? build() => _pose;
+}
+
+// Pins viewQuadProvider to a fixed set of corner pairs, rather than the real
+// notifier's null-until-settle build.
+class _FixedViewQuad extends ViewQuadNotifier {
+  _FixedViewQuad(this._pairs);
+  final List<CornerPair>? _pairs;
+  @override
+  List<CornerPair>? build() => _pairs;
 }
 
 MarkerCluster _cluster(
@@ -58,6 +72,35 @@ MarkerCluster _cluster(
   centroid: centroid,
 );
 
+CornerPair _cornerFromLatLng(double lat, double lng) => (
+  ground: (mx: mercatorXFraction(lng), my: mercatorYFraction(lat)),
+  screen: (sx: 0.0, sy: 0.0),
+);
+
+// A plain overhead (no bearing, no pitch) view quad over the given lat/lng
+// box, in the Z order a settle capture produces (TL, TR, BL, BR).
+List<CornerPair> _axisAlignedQuad({
+  required double minLat,
+  required double maxLat,
+  required double minLng,
+  required double maxLng,
+}) => [
+  _cornerFromLatLng(maxLat, minLng),
+  _cornerFromLatLng(maxLat, maxLng),
+  _cornerFromLatLng(minLat, minLng),
+  _cornerFromLatLng(minLat, maxLng),
+];
+
+CornerPair _groundCorner(double mx, double my) => (
+  ground: (mx: mx, my: my),
+  screen: (sx: 0.0, sy: 0.0),
+);
+
+({double lat, double lng}) _latLngAt(double mx, double my) => (
+  lat: latDegFromMercatorYFraction(my),
+  lng: lngDegFromMercatorXFraction(mx),
+);
+
 void main() {
   test('reflects clustersProvider when under budget and no viewport yet', () {
     final fakeClusters = _FakeClusters();
@@ -65,7 +108,12 @@ void main() {
       overrides: [
         clustersProvider.overrideWith(() => fakeClusters),
         previewSelectionProvider.overrideWith(
-          () => PreviewSelectionNotifier(budget: 5, stickinessMargin: 1),
+          () => PreviewSelectionNotifier(
+            budget: 5,
+            stickinessMargin: 1,
+            candidacyQuadPaddingFactor: 1.5,
+            candidacyQuadMaxTiltDegrees: 60.0,
+          ),
         ),
       ],
     );
@@ -86,15 +134,25 @@ void main() {
     );
   });
 
-  test('culls to the current viewport before selecting', () {
+  test('culls to the current view quad before selecting', () {
     final fakeClusters = _FakeClusters();
-    const bounds = (minLat: 0.0, maxLat: 10.0, minLng: 0.0, maxLng: 10.0);
+    final quad = _axisAlignedQuad(
+      minLat: 0,
+      maxLat: 10,
+      minLng: 0,
+      maxLng: 10,
+    );
     final container = ProviderContainer(
       overrides: [
         clustersProvider.overrideWith(() => fakeClusters),
-        cameraViewportProvider.overrideWith(() => _FixedCameraViewport(bounds)),
+        viewQuadProvider.overrideWith(() => _FixedViewQuad(quad)),
         previewSelectionProvider.overrideWith(
-          () => PreviewSelectionNotifier(budget: 5, stickinessMargin: 1),
+          () => PreviewSelectionNotifier(
+            budget: 5,
+            stickinessMargin: 1,
+            candidacyQuadPaddingFactor: 1.5,
+            candidacyQuadMaxTiltDegrees: 60.0,
+          ),
         ),
       ],
     );
@@ -115,20 +173,155 @@ void main() {
     expect(selection.selected.map((c) => c.seed.id), ['in']);
   });
 
-  test('without tier wiring, pad-zone and on-screen clusters rank by count '
-      'alone', () {
+  test(
+    'falls back to the padded lat/lng viewport before the first quad settle',
+    () {
+      final fakeClusters = _FakeClusters();
+      const bounds = (minLat: 0.0, maxLat: 10.0, minLng: 0.0, maxLng: 10.0);
+      final container = ProviderContainer(
+        overrides: [
+          clustersProvider.overrideWith(() => fakeClusters),
+          cameraViewportProvider.overrideWith(
+            () => _FixedCameraViewport(bounds),
+          ),
+          previewSelectionProvider.overrideWith(
+            () => PreviewSelectionNotifier(
+              budget: 5,
+              stickinessMargin: 1,
+              candidacyQuadPaddingFactor: 1.5,
+              candidacyQuadMaxTiltDegrees: 60.0,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
+      container.listen(
+        previewSelectionProvider,
+        (_, _) {},
+        fireImmediately: true,
+      );
+
+      // viewQuadProvider is left at its real, null-until-settle build — no
+      // override above — so startup falls back to the viewport cull.
+      fakeClusters.set([
+        _cluster('in', centroid: const (lat: 5, lng: 5)),
+        _cluster('out', centroid: const (lat: 50, lng: 50)),
+      ]);
+
+      final selection = container.read(previewSelectionProvider);
+      expect(selection.selected.map((c) => c.seed.id), ['in']);
+    },
+  );
+
+  test(
+    'excludes a cluster in the AABB-but-outside-quad side wedge under a '
+    'rotated pose',
+    () {
+      final fakeClusters = _FakeClusters();
+      // A diamond stands in for a bearing-rotated camera view: its own
+      // bounding box is much larger than the quad itself, so a naive lat/lng
+      // box cull would admit ground the camera could never actually see.
+      final pairs = [
+        _groundCorner(0.5, 0.4), // N — far
+        _groundCorner(0.6, 0.5), // E — far
+        _groundCorner(0.4, 0.5), // W — near
+        _groundCorner(0.5, 0.6), // S — near
+      ];
+      // Pinned at max tilt so the far edge stays unpadded, matching the
+      // near-only construction this case is about — the far-edge ramp
+      // itself is view_quad_test.dart's job.
+      const pose = (
+        targetLat: 0.0,
+        targetLng: 0.0,
+        zoom: 10.0,
+        bearingDegrees: 0.0,
+        tiltDegrees: 60.0,
+        viewportWidth: 400.0,
+        viewportHeight: 800.0,
+        insetTop: 0.0,
+        insetBottom: 0.0,
+        insetLeft: 0.0,
+        insetRight: 0.0,
+      );
+      final container = ProviderContainer(
+        overrides: [
+          clustersProvider.overrideWith(() => fakeClusters),
+          viewQuadProvider.overrideWith(() => _FixedViewQuad(pairs)),
+          settledCameraPoseProvider.overrideWith(
+            () => _FixedSettledCameraPose(pose),
+          ),
+          previewSelectionProvider.overrideWith(
+            () => PreviewSelectionNotifier(
+              budget: 5,
+              stickinessMargin: 1,
+              candidacyQuadPaddingFactor: 1.5,
+              candidacyQuadMaxTiltDegrees: 60.0,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
+      container.listen(
+        previewSelectionProvider,
+        (_, _) {},
+        fireImmediately: true,
+      );
+
+      fakeClusters.set([
+        _cluster('centre', centroid: _latLngAt(0.5, 0.5)),
+        // Inside the quad's own bounding box (mx, my both in [0.4, 0.6]) but
+        // outside the diamond, near the untouched far corner — outside the
+        // padded quad at max tilt, since the far edge is pinned there.
+        _cluster('wedge', centroid: _latLngAt(0.55, 0.42)),
+      ]);
+
+      final selection = container.read(previewSelectionProvider);
+      expect(selection.selected.map((c) => c.seed.id), ['centre']);
+    },
+  );
+
+  test('tiers rank an on-screen cluster above a higher-count pad-zone one', () {
     final fakeClusters = _FakeClusters();
-    const padded = (minLat: 0.0, maxLat: 10.0, minLng: 0.0, maxLng: 10.0);
-    const strict = (minLat: 4.0, maxLat: 6.0, minLng: 4.0, maxLng: 6.0);
+    final quad = _axisAlignedQuad(
+      minLat: 0,
+      maxLat: 10,
+      minLng: 0,
+      maxLng: 10,
+    );
+    // Camera target sits exactly on 'vis', so its frame projects to screen
+    // centre — squarely inside the default priority window. 'pad' sits 4
+    // degrees away, which at zoom 10 projects thousands of pixels off
+    // either edge of a 400x800 viewport, regardless of bearing/tilt being
+    // the identity pose.
+    const pose = (
+      targetLat: 5.0,
+      targetLng: 5.0,
+      zoom: 10.0,
+      bearingDegrees: 0.0,
+      tiltDegrees: 0.0,
+      viewportWidth: 400.0,
+      viewportHeight: 800.0,
+      insetTop: 0.0,
+      insetBottom: 0.0,
+      insetLeft: 0.0,
+      insetRight: 0.0,
+    );
     final container = ProviderContainer(
       overrides: [
         clustersProvider.overrideWith(() => fakeClusters),
-        cameraViewportProvider.overrideWith(() => _FixedCameraViewport(padded)),
-        cameraStrictViewportProvider.overrideWith(
-          () => _FixedStrictViewport(strict),
+        viewQuadProvider.overrideWith(() => _FixedViewQuad(quad)),
+        settledCameraPoseProvider.overrideWith(
+          () => _FixedSettledCameraPose(pose),
         ),
         previewSelectionProvider.overrideWith(
-          () => PreviewSelectionNotifier(budget: 1, stickinessMargin: 1),
+          () => PreviewSelectionNotifier(
+            budget: 1,
+            stickinessMargin: 1,
+            candidacyQuadPaddingFactor: 1.5,
+            candidacyQuadMaxTiltDegrees: 60.0,
+          ),
         ),
       ],
     );
@@ -140,8 +333,48 @@ void main() {
       fireImmediately: true,
     );
 
-    // Only 'vis' sits inside the strict bounds; nothing turns that into a
-    // tier, so the higher count must win.
+    fakeClusters.set([
+      _cluster('pad', count: 9, centroid: const (lat: 1, lng: 1)),
+      _cluster('vis', count: 2, centroid: const (lat: 5, lng: 5)),
+    ]);
+
+    final selection = container.read(previewSelectionProvider);
+    expect(selection.selected.map((c) => c.seed.id), ['vis']);
+  });
+
+  test('a null pose passes no tiers, so a higher-count candidate wins '
+      'regardless of screen position', () {
+    final fakeClusters = _FakeClusters();
+    final quad = _axisAlignedQuad(
+      minLat: 0,
+      maxLat: 10,
+      minLng: 0,
+      maxLng: 10,
+    );
+    final container = ProviderContainer(
+      overrides: [
+        clustersProvider.overrideWith(() => fakeClusters),
+        viewQuadProvider.overrideWith(() => _FixedViewQuad(quad)),
+        previewSelectionProvider.overrideWith(
+          () => PreviewSelectionNotifier(
+            budget: 1,
+            stickinessMargin: 1,
+            candidacyQuadPaddingFactor: 1.5,
+            candidacyQuadMaxTiltDegrees: 60.0,
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
+    container.listen(
+      previewSelectionProvider,
+      (_, _) {},
+      fireImmediately: true,
+    );
+
+    // settledCameraPoseProvider is left at its real, null-until-settle
+    // build — no override above.
     fakeClusters.set([
       _cluster('pad', count: 9, centroid: const (lat: 1, lng: 1)),
       _cluster('vis', count: 2, centroid: const (lat: 5, lng: 5)),
@@ -157,7 +390,12 @@ void main() {
       overrides: [
         clustersProvider.overrideWith(() => fakeClusters),
         previewSelectionProvider.overrideWith(
-          () => PreviewSelectionNotifier(budget: 1, stickinessMargin: 1),
+          () => PreviewSelectionNotifier(
+            budget: 1,
+            stickinessMargin: 1,
+            candidacyQuadPaddingFactor: 1.5,
+            candidacyQuadMaxTiltDegrees: 60.0,
+          ),
         ),
       ],
     );

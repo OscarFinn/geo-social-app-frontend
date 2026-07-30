@@ -1,48 +1,153 @@
+import 'dart:ui' show Size;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
+import 'package:geo_social/core/engines/map_render/camera_projection.dart';
+import 'package:geo_social/core/engines/map_render/frame_solver.dart';
 import 'package:geo_social/core/engines/map_render/preview_budget.dart';
+import 'package:geo_social/core/engines/map_render/priority_window.dart';
+import 'package:geo_social/core/engines/map_render/view_quad.dart';
 import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
+import 'package:geo_social/core/models/post_type.dart';
 import './camera_viewport_provider.dart';
 import './clusters_provider.dart';
+import './settled_camera_pose_provider.dart';
+import './ui/camera_control_glyphs.dart' show kPitchGlyphMaxTiltDegrees;
+import './ui/marker/marker_style.dart';
+import './view_quad_provider.dart';
 
 /// The current preview selection (see [selectPreviewSlots]), re-derived from
-/// [clustersProvider] and [cameraViewportProvider] on every camera move or
-/// recluster. Owns the stickiness memory [selectPreviewSlots] needs across
-/// reselections — each call's slot map feeds the next one — so this is the
-/// one place both the preview symbol layer and the thumbnail fetch provider
-/// read, rather than each keeping its own copy that could drift out of sync.
+/// [clustersProvider], [viewQuadProvider] (candidacy — [cameraViewportProvider]
+/// only until the first settle publishes a quad) and [settledCameraPoseProvider]
+/// on every camera settle or recluster. Owns the stickiness memory
+/// [selectPreviewSlots] needs across reselections — each call's slot map
+/// feeds the next one — so this is the one place both the preview symbol
+/// layer and the thumbnail fetch provider read, rather than each keeping its
+/// own copy that could drift out of sync.
 class PreviewSelectionNotifier extends Notifier<PreviewSlotAssignment> {
   PreviewSelectionNotifier({
     this.budget = kDefaultPreviewBudget,
     this.stickinessMargin = kDefaultStickinessMargin,
+    this.priorityWindow = const PriorityWindow(),
+    this.candidacyQuadPaddingFactor = kDefaultCandidacyQuadPaddingFactor,
+    this.candidacyQuadMaxTiltDegrees = kPitchGlyphMaxTiltDegrees,
   });
 
   final int budget;
   final int stickinessMargin;
+
+  /// The screen-space zone a candidate's drawn frame is classified against
+  /// (see [PriorityWindow]).
+  final PriorityWindow priorityWindow;
+
+  /// How far the view quad's near edge is scaled outward (about its own
+  /// midpoint) before a candidate's centroid is tested against it — see
+  /// [paddedCandidacyQuad].
+  final double candidacyQuadPaddingFactor;
+
+  /// Tilt at which [paddedCandidacyQuad]'s far-edge pad has ramped fully
+  /// back to a no-op — the camera's own hold-adjust pitch cap, so the pad
+  /// finishes dying off exactly when the camera stops climbing.
+  final double candidacyQuadMaxTiltDegrees;
 
   Map<String, int> _previousSlots = const {};
 
   @override
   PreviewSlotAssignment build() {
     final clusters = ref.watch(clustersProvider);
+    final cornerPairs = ref.watch(viewQuadProvider);
     final viewport = ref.watch(cameraViewportProvider);
-    final visible = viewport == null
+    final pose = ref.watch(settledCameraPoseProvider);
+    // No settle has published a view quad yet (startup, before the first
+    // camera idle) — fall back to the padded lat/lng box so startup
+    // candidacy is unchanged.
+    final visible = cornerPairs != null
+        ? partitionClustersByQuad(
+            clusters,
+            paddedCandidacyQuad(
+              quadFromCornerPairs(cornerPairs),
+              factor: candidacyQuadPaddingFactor,
+              // No settle has published a pose yet: no tilt reading exists,
+              // so the far edge pads at the same full factor as the near
+              // edge rather than guessing a ramp with no camera behind it.
+              tiltDegrees: pose?.tiltDegrees ?? 0.0,
+              maxTiltDegrees: candidacyQuadMaxTiltDegrees,
+            ),
+          ).inside
+        : viewport == null
         ? clusters
         : cullClustersToBounds(clusters, viewport);
 
-    // Tier ranking needs each cluster's drawn-frame rect, which takes a
-    // settled camera pose no provider publishes yet; with no tiers passed,
-    // every candidate ranks as inside and selection carries no screen
-    // preference.
+    // No settle has published a pose yet (startup, before the first camera
+    // idle) — every candidate ranks as inside and selection carries no
+    // screen preference.
+    final tiers = pose == null
+        ? const <String, WindowTier>{}
+        : _tiers(visible, pose, priorityWindow);
+
     final result = selectPreviewSlots(
       clusters: visible,
       previousSlots: _previousSlots,
+      tiers: tiers,
       budget: budget,
       stickinessMargin: stickinessMargin,
     );
     _previousSlots = result.slots;
     return result;
   }
+}
+
+/// Classifies every candidate's drawn frame against [window], keyed by seed
+/// id — [selectPreviewSlots]'s ranking input.
+Map<String, WindowTier> _tiers(
+  List<MarkerCluster> clusters,
+  SettledCameraPose pose,
+  PriorityWindow window,
+) {
+  final projection = CameraProjection(
+    targetLat: pose.targetLat,
+    targetLng: pose.targetLng,
+    zoom: pose.zoom,
+    bearingDegrees: pose.bearingDegrees,
+    tiltDegrees: pose.tiltDegrees,
+    viewportWidth: pose.viewportWidth,
+    viewportHeight: pose.viewportHeight,
+    insetTop: pose.insetTop,
+    insetBottom: pose.insetBottom,
+    insetLeft: pose.insetLeft,
+    insetRight: pose.insetRight,
+  );
+  final screenSize = Size(pose.viewportWidth, pose.viewportHeight);
+  return {
+    for (final cluster in clusters)
+      cluster.seed.id: _tierFor(cluster, projection, window, screenSize),
+  };
+}
+
+/// A candidate's frame size is fixed by its post type alone
+/// (`ui/map_screen/marker_group.dart` classifies connectors the same way),
+/// so a tier is known before any thumbnail or composed bitmap resolves.
+WindowTier _tierFor(
+  MarkerCluster cluster,
+  CameraProjection projection,
+  PriorityWindow window,
+  Size screenSize,
+) {
+  final frameSize = cluster.seed.postType != PostType.textOnly
+      ? kMarkerStyle.photoSize
+      : kMarkerStyle.textSize;
+  final frame = solveFrameGeometry(
+    projection: projection,
+    centroidLat: cluster.centroid.lat,
+    centroidLng: cluster.centroid.lng,
+    frameSize: frameSize,
+    cardFloatPx: kMarkerStyle.cardFloatPx,
+  );
+  // Past the horizon has no meaningful screen rect — furthest possible from
+  // earning priority, so it ranks with the fully-outside tier.
+  if (frame == null) return WindowTier.outside;
+  return window.classify(frame.rect, screenSize).tier;
 }
 
 final previewSelectionProvider =

@@ -18,6 +18,8 @@ import './map_debug.dart' show kMapDebug;
 import './map_director_provider.dart';
 import './map_fetch_provider.dart';
 import './preview_selection_provider.dart';
+import './settled_camera_pose_provider.dart';
+import './ui/camera_control_glyphs.dart' show kPitchGlyphMaxTiltDegrees;
 import './view_quad_provider.dart';
 
 export 'package:geo_social/core/engines/map_render/map_scene.dart'
@@ -39,6 +41,13 @@ List<FarCell> farBeyondDisc(
     return p.x * p.x + p.y * p.y >= radiusSq;
   }).toList();
 }
+
+/// Padding factor for this scene's own quad-based candidacy cull —
+/// independent of [PreviewSelectionNotifier.candidacyQuadPaddingFactor] so
+/// the two sites can be retuned apart later. Same numeric default as
+/// [kDefaultCandidacyQuadPaddingFactor] today, but its own named constant
+/// rather than a shared reference.
+const double kSceneCullQuadPaddingFactor = kDefaultCandidacyQuadPaddingFactor;
 
 // ── mapSceneProvider ──────────────────────────────────────────────────────────
 
@@ -83,10 +92,31 @@ final mapSceneProvider = Provider<MapScene>((ref) {
   // Null means pre-first-idle: nothing culled yet, so every cluster passes
   // through rather than the first frame rendering blank.
   final viewport = ref.watch(cameraViewportProvider);
-  if (viewport != null) {
-    clusters = cullClustersToBounds(clusters, viewport);
-    ghostClusters = cullClustersToBounds(ghostClusters, viewport);
-  }
+  // Watched unconditionally (not gated behind kMapDebug) — the cull below
+  // is production machinery, not a debug read; the debug-only offscreen
+  // marking further down reuses this same value.
+  final cornerPairs = ref.watch(viewQuadProvider);
+  final quad = cornerPairs == null ? null : quadFromCornerPairs(cornerPairs);
+  // Same per-settle cadence as viewQuadProvider (both publish from the one
+  // _onCameraIdle), so this watch adds no reactivity the quad watch above
+  // doesn't already carry.
+  final tiltDegrees = ref.watch(settledCameraPoseProvider)?.tiltDegrees ?? 0.0;
+  clusters = cullClustersForScene(
+    clusters,
+    viewportBounds: viewport,
+    quad: quad,
+    paddingFactor: kSceneCullQuadPaddingFactor,
+    tiltDegrees: tiltDegrees,
+    maxTiltDegrees: kPitchGlyphMaxTiltDegrees,
+  );
+  ghostClusters = cullClustersForScene(
+    ghostClusters,
+    viewportBounds: viewport,
+    quad: quad,
+    paddingFactor: kSceneCullQuadPaddingFactor,
+    tiltDegrees: tiltDegrees,
+    maxTiltDegrees: kPitchGlyphMaxTiltDegrees,
+  );
   if (sortCullStopwatch != null) {
     settleProfiler.recordSceneRebuild(
       sortCullMs: sortCullStopwatch.elapsedMicroseconds / 1000,
@@ -106,16 +136,15 @@ final mapSceneProvider = Provider<MapScene>((ref) {
   final previewImages = {
     for (final e in slotImages.entries) e.key: e.value.bytes,
   };
-  // Observational only — the selection above still culls to a lat/lng box.
-  // This marks which of the markers that box admitted the camera cannot
-  // actually see, which the debug capture freeze renders translucent.
-  final quadPairs = kMapDebug ? ref.watch(viewQuadProvider) : null;
-  final offscreenSeeds = quadPairs == null
+  // Debug-only marking of which selected markers the camera can't actually
+  // see (the unpadded quad, not the padded cull above) — the debug capture
+  // freeze renders these translucent.
+  final offscreenSeeds = !kMapDebug || quad == null
       ? const <String>{}
       : {
           for (final c in partitionClustersByQuad(
             selection.selected,
-            quadFromCornerPairs(quadPairs),
+            quad,
           ).outside)
             c.seed.id,
         };
