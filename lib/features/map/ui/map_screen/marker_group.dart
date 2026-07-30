@@ -14,10 +14,10 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/map_render/camera_projection.dart';
+import 'package:geo_social/core/engines/map_render/frame_solver.dart';
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import '../connector_publish_sequencer.dart';
-import '../marker/connector_elbow.dart';
 import '../marker/marker_style.dart';
 
 /// Owns the connector layer's whole lifecycle: solving each selected
@@ -182,66 +182,39 @@ class MarkerGroup {
       unawaited(_logProjectionDrift(projection));
     }
 
-    final features = <Map<String, dynamic>>[];
-    for (final cluster in selectedClusters()) {
-      final ground = projection.project(cluster.seed.lat, cluster.seed.lng);
-      final centroid = projection.project(
-        cluster.centroid.lat,
-        cluster.centroid.lng,
-      );
-      // The card's float is a ground-applied translate (measured, connector
-      // probes), so its drawn foot is not simply cardFloatPx above the
-      // projected centroid — it foreshortens under tilt exactly as the
-      // renderer's own translated matrix does.
-      final cardScreen = projection.groundTranslatedProject(
-        cluster.centroid.lat,
-        cluster.centroid.lng,
-        dxViewportPx: 0,
-        dyViewportPx: -kMarkerStyle.cardFloatPx,
-      );
-      if (ground == null || centroid == null || cardScreen == null) continue;
-      final cardScale = projection.symbolPerspectiveScale(cardScreen.sy);
-      features.addAll(
-        connectorFeatures(
+    final markers = [
+      for (final cluster in selectedClusters())
+        (
           seedId: cluster.seed.id,
-          groundScreen: ground,
-          // Each piece is emitted at the ground coordinate under its own screen
-          // position, so none of them needs an icon-offset for the perspective
-          // to distort.
-          // The pointer is emitted at this coordinate rather than at its own,
-          // so its offset is scaled by whatever the card's is.
-          cardAnchorLat: cluster.centroid.lat,
-          cardAnchorLng: cluster.centroid.lng,
-          unproject: projection.unproject,
-          symbolPerspectiveScale: projection.symbolPerspectiveScale,
-          cardScreen: cardScreen,
-          emissionDivisor: _connectorEmissionDivisor(cardScale),
-          // Screen depth, shared by every piece so one connector sorts as a
-          // unit against other markers.
-          sortKey: centroid.sy,
+          groundLat: cluster.seed.lat,
+          groundLng: cluster.seed.lng,
+          centroidLat: cluster.centroid.lat,
+          centroidLng: cluster.centroid.lng,
           frameSize: cluster.seed.postType != PostType.textOnly
               ? kMarkerStyle.photoSize
               : kMarkerStyle.textSize,
         ),
-      );
-    }
+    ];
+    final features = solveConnectorFeatures(
+      projection: projection,
+      markers: markers,
+      cardFloatPx: kMarkerStyle.cardFloatPx,
+      style: kMarkerStyle.connectorGeometryStyle,
+    );
 
     _sequencer.publish({
       'type': 'FeatureCollection',
       'features': _publishConnectorCalibration
-          ? _calibrationFeatures(projection, features)
+          ? solveCalibrationFeatures(
+              projection: projection,
+              markers: markers,
+              connectors: features,
+              cardFloatPx: kMarkerStyle.cardFloatPx,
+              connectorRunBucketsPx: kMarkerStyle.connectorRunBucketsPx,
+            )
           : features,
     }, shown: features.isNotEmpty);
   }
-
-  /// Divisor the emitted pointer offset is divided by, so the renderer's own
-  /// re-scaling of a symbol's offset lands it back at the screen-pixel vector
-  /// the geometry solved for. iOS scales a symbol's stored offset by the same
-  /// ratio it scales its image ([cardScale], cancelling exactly); Android
-  /// draws the offset 1:1 at every depth regardless (measured, connector
-  /// probes — `marker-native-layers-handoff.md`, "Renderer behaviour").
-  double _connectorEmissionDivisor(double cardScale) =>
-      Platform.isIOS ? cardScale : 1.0;
 
   /// Pixel scale the connector's strip and corner images compose at.
   ///
@@ -269,76 +242,6 @@ class MarkerGroup {
   /// stays off outside of diagnosing connector placement. Public because the
   /// map screen's idle-counter print keys off the same diagnosis session.
   static const bool logProjectionDrift = false;
-
-  /// The real connectors, plus a short tick placed at the exact coordinate each
-  /// pointer is placed at.
-  ///
-  /// The tick and the pointer go through one placement path and differ only in
-  /// which image they name, so comparing them separates the two things that look
-  /// identical on screen:
-  ///
-  /// - **Tick and arrow coincide, both sitting off the card's edge** — placement
-  ///   is right and the card is not drawn where the geometry believes it is, so
-  ///   the fault is in the card's own size or position.
-  /// - **Tick and arrow diverge** — placement is right and the arrow's own image
-  ///   is at fault: its canvas, its centring, or how `icon-size` scales it.
-  ///
-  /// Either way the answer is read off a screenshot rather than inferred.
-  List<Map<String, dynamic>> _calibrationFeatures(
-    CameraProjection projection,
-    List<Map<String, dynamic>> connectors,
-  ) {
-    final ticks = <Map<String, dynamic>>[];
-
-    void tick(double sx, double sy) {
-      final at = projection.unproject(sx, sy);
-      if (at == null) return;
-      ticks.add({
-        'type': 'Feature',
-        'id': 'tick-${ticks.length}',
-        'geometry': {
-          'type': 'Point',
-          'coordinates': [at.lng, at.lat],
-        },
-        'properties': {
-          'seedId': 'calibration',
-          'iconImage': connectorRunImageName(
-            kMarkerStyle.connectorRunBucketsPx.first,
-          ),
-          'iconScale': 1.0 / projection.symbolPerspectiveScale(sy),
-          'iconRotate': 0,
-          'sortKey': 1e9,
-        },
-      });
-    }
-
-    for (final cluster in selectedClusters()) {
-      final centroid = projection.project(
-        cluster.centroid.lat,
-        cluster.centroid.lng,
-      );
-      if (centroid == null) continue;
-
-      final frame = cluster.seed.postType != PostType.textOnly
-          ? kMarkerStyle.photoSize
-          : kMarkerStyle.textSize;
-      final scale = projection.symbolPerspectiveScale(centroid.sy);
-      final bottom = centroid.sy - kMarkerStyle.cardFloatPx;
-      final halfWidth = frame.width * scale / 2;
-      final top = bottom - frame.height * scale;
-
-      // The four corners of the rectangle the geometry believes the frame
-      // occupies. They should land exactly on the frame's visible corners; any
-      // daylight between them is the frame being a different size than assumed,
-      // which is what would put the arrow off its edge.
-      for (final x in [centroid.sx - halfWidth, centroid.sx + halfWidth]) {
-        for (final y in [top, bottom]) {
-          tick(x, y);
-        }
-      }
-    }
-    return [...connectors, ...ticks];
-  }
 
   /// Logs how far [CameraProjection] disagrees with the renderer's own
   /// projection, per selected marker, for the seed and the centroid separately.

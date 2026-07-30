@@ -20,6 +20,7 @@ library;
 
 import 'dart:ui' as ui;
 
+import 'package:geo_social/core/engines/map_render/connector_geometry.dart';
 import 'package:geo_social/core/utils/text_layout_utils.dart';
 
 /// The shipped look. Every consumer takes a [MarkerStyle] defaulting to this,
@@ -243,5 +244,20 @@ class MarkerStyle {
     lineHeightMultiple: textLineHeightMultiple,
     maxLines: textMaxLines,
     widthMarginFraction: textWidthMarginFraction,
+  );
+
+  /// This style's connector-geometry tunables alone, resolved to the plain
+  /// values `core/engines/map_render/connector_geometry.dart`'s engine-side
+  /// solver takes — that file cannot import this one back (`core` must not
+  /// depend on `features/map`), so the adaptation happens here instead.
+  ConnectorGeometryStyle get connectorGeometryStyle => ConnectorGeometryStyle(
+    cornerRadiusPx: cornerRadiusPx,
+    connectorCornerClearancePx: connectorCornerClearancePx,
+    connectorAlignmentEpsilonPx: connectorAlignmentEpsilonPx,
+    connectorTightCornerRadiusPx: connectorTightCornerRadiusPx,
+    connectorMinRunPx: connectorMinRunPx,
+    connectorCornerRadiusPx: connectorCornerRadiusPx,
+    connectorPointerProtrusionPx: connectorPointerProtrusionPx,
+    connectorRunBucketsPx: connectorRunBucketsPx,
   );
 }
