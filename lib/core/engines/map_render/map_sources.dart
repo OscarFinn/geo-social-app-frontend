@@ -52,6 +52,11 @@ const kCaptureQuadOutlineLayer = 'capture-quad-outline-layer';
 const kViewQuadBandSource = 'view-quad-band-source';
 const kViewQuadBandLayer = 'view-quad-band-layer';
 
+/// The debug candidacy quad — the view quad after near-edge padding —
+/// outlined on the map plane. Empty except while the bands are toggled on.
+const kCandidacyQuadSource = 'candidacy-quad-source';
+const kCandidacyQuadOutlineLayer = 'candidacy-quad-outline-layer';
+
 // Registered `addImage` names for the marker-frame images
 // (`ui/marker/marker_frame_images.dart` composes the bytes; feature
 // builders/layers here just need the names to reference).

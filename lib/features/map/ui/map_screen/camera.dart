@@ -83,6 +83,21 @@ extension _CameraSection on _MapScreenState {
             )
           : emptyFc(),
     );
+    await c.setGeoJsonSource(
+      kCandidacyQuadSource,
+      _bandsShown && pairs != null
+          ? featureCollection([
+              viewQuadFeature(
+                paddedCandidacyQuad(
+                  quadFromCornerPairs(pairs),
+                  factor: kDefaultCandidacyQuadPaddingFactor,
+                  tiltDegrees: c.cameraPosition?.tilt ?? 0.0,
+                  maxTiltDegrees: kPitchGlyphMaxTiltDegrees,
+                ),
+              ),
+            ])
+          : emptyFc(),
+    );
   }
 
   Future<void> _toggleViewQuadBands() async {
@@ -124,6 +139,21 @@ extension _CameraSection on _MapScreenState {
     if (pos != null && _connectorsSettled) {
       _firstConnectorsPublished = true;
       _markerGroup.publish(pos, viewportSize);
+    }
+    if (pos != null) {
+      ref.read(settledCameraPoseProvider.notifier).update((
+        targetLat: pos.target.latitude,
+        targetLng: pos.target.longitude,
+        zoom: pos.zoom,
+        bearingDegrees: pos.bearing,
+        tiltDegrees: pos.tilt,
+        viewportWidth: viewportSize.width,
+        viewportHeight: viewportSize.height,
+        insetTop: _appliedContentInsets.top,
+        insetBottom: _appliedContentInsets.bottom,
+        insetLeft: _appliedContentInsets.left,
+        insetRight: _appliedContentInsets.right,
+      ));
     }
 
     final zoom = pos?.zoom ?? kInitialZoom;

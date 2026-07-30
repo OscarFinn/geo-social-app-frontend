@@ -16,7 +16,10 @@ import 'package:geo_social/core/engines/map_render/feature_builders.dart'
     show emptyFc, featureCollection, viewQuadBandFeatures, viewQuadFeature;
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
 import 'package:geo_social/core/engines/map_render/view_quad.dart'
-    show quadFromCornerPairs;
+    show
+        kDefaultCandidacyQuadPaddingFactor,
+        paddedCandidacyQuad,
+        quadFromCornerPairs;
 import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
 import 'package:geo_social/core/models/near_point.dart';
 import 'package:geo_social/core/models/post.dart';
@@ -47,6 +50,7 @@ import '../../clusters_provider.dart';
 import '../../map_debug.dart';
 import '../../map_debug_readout.dart';
 import '../../preview_selection_provider.dart';
+import '../../settled_camera_pose_provider.dart';
 import '../../view_quad_provider.dart';
 import '../../drill_ghosts_provider.dart';
 import '../../map_fetch_provider.dart';

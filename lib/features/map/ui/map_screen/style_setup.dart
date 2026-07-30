@@ -21,6 +21,7 @@ import '../marker/marker_style.dart';
 const kCaptureQuadColor = ui.Color(0xFF00E5FF);
 const kCaptureQuadFillOpacity = 0.12;
 const kCaptureQuadOutlineWidthPx = 2.0;
+const kCandidacyQuadColor = ui.Color(0xFFFF3DF2);
 
 /// How strongly the debug view quad's bands paint. Tunable.
 const kViewQuadBandOpacity = 0.45;
@@ -447,6 +448,18 @@ Future<void> setUpMapStyle(
       FillLayerProperties(
         fillColor: [Expressions.get, 'bandColor'],
         fillOpacity: kViewQuadBandOpacity,
+      ),
+      belowLayerId: kConnectorLayer,
+      enableInteraction: false,
+    );
+
+    await c.addGeoJsonSource(kCandidacyQuadSource, empty);
+    await c.addLineLayer(
+      kCandidacyQuadSource,
+      kCandidacyQuadOutlineLayer,
+      LineLayerProperties(
+        lineColor: markerColorHex(kCandidacyQuadColor),
+        lineWidth: kCaptureQuadOutlineWidthPx,
       ),
       belowLayerId: kConnectorLayer,
       enableInteraction: false,
