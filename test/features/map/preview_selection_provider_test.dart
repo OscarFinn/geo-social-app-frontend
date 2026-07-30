@@ -115,7 +115,8 @@ void main() {
     expect(selection.selected.map((c) => c.seed.id), ['in']);
   });
 
-  test('an on-screen cluster takes the slot before a pad-zone cluster', () {
+  test('without tier wiring, pad-zone and on-screen clusters rank by count '
+      'alone', () {
     final fakeClusters = _FakeClusters();
     const padded = (minLat: 0.0, maxLat: 10.0, minLng: 0.0, maxLng: 10.0);
     const strict = (minLat: 4.0, maxLat: 6.0, minLng: 4.0, maxLng: 6.0);
@@ -139,15 +140,15 @@ void main() {
       fireImmediately: true,
     );
 
-    // Both clusters are inside the padded candidate area; only 'vis' is on
-    // the actual screen.
+    // Only 'vis' sits inside the strict bounds; nothing turns that into a
+    // tier, so the higher count must win.
     fakeClusters.set([
       _cluster('pad', count: 9, centroid: const (lat: 1, lng: 1)),
       _cluster('vis', count: 2, centroid: const (lat: 5, lng: 5)),
     ]);
 
     final selection = container.read(previewSelectionProvider);
-    expect(selection.selected.map((c) => c.seed.id), ['vis']);
+    expect(selection.selected.map((c) => c.seed.id), ['pad']);
   });
 
   test('slot stickiness persists across a reactive reselection', () {
