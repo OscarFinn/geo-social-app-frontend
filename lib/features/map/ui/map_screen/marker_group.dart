@@ -14,11 +14,16 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/map_render/camera_projection.dart';
+import 'package:geo_social/core/engines/map_render/fade_table.dart';
 import 'package:geo_social/core/engines/map_render/frame_solver.dart';
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
+import 'package:geo_social/core/engines/map_render/priority_window.dart';
 import 'package:geo_social/core/models/post_type.dart';
+import '../../map_debug.dart';
 import '../connector_publish_sequencer.dart';
+import '../map_layer_style.dart';
 import '../marker/marker_style.dart';
+import 'style_setup.dart' show offscreenOpacityExpression;
 
 /// Owns the connector layer's whole lifecycle: solving each selected
 /// cluster's connector geometry from a settled camera pose, sequencing the
@@ -32,6 +37,9 @@ class MarkerGroup {
     required this.selectedClusters,
     required this.contentInsets,
     required this.devicePixelRatio,
+    this.priorityWindow = const PriorityWindow(),
+    this.fadeFalloffFraction = kFadeFalloffScreenFraction,
+    this.fadeFloorOpacity = kFadeFloorOpacity,
   }) {
     _sequencer = ConnectorPublishSequencer(
       write: _writeConnectorSource,
@@ -56,6 +64,20 @@ class MarkerGroup {
   /// comparison against.
   final double Function() devicePixelRatio;
 
+  /// Classifies each marker's drawn frame against the screen priority
+  /// window, feeding [publish]'s per-marker fade. The one construction site
+  /// for every fade/window tunable, alongside [fadeFalloffFraction] and
+  /// [fadeFloorOpacity].
+  final PriorityWindow priorityWindow;
+
+  /// The overhang distance, as a fraction of screen height, past which a
+  /// faded marker reaches [fadeFloorOpacity]. See [buildFadeTable].
+  final double fadeFalloffFraction;
+
+  /// The opacity floor a faded marker never drops below. See
+  /// [buildFadeTable].
+  final double fadeFloorOpacity;
+
   // Routes every connector source write through a sequence number so a
   // write superseded before it lands (a hide racing a publish, or the
   // reverse) can't clobber a newer one — see ConnectorPublishSequencer.
@@ -63,6 +85,12 @@ class MarkerGroup {
 
   /// Delays the reveal until the renderer has finished placing the last write.
   Timer? _connectorTimer;
+
+  /// The latest settle's seed id → opacity, read by every layer-property
+  /// write this group makes — the card/dot writes in [_writeMarkerFade] and
+  /// the connector writes in [_setConnectorDisplay] alike, so a retune never
+  /// needs more than one place to land.
+  Map<String, double> _fadeTable = const {};
 
   /// The sequencer's injected write — a no-op once the controller is gone
   /// (disposal, or a pending write landing after it), so a coalesced write
@@ -126,7 +154,7 @@ class MarkerGroup {
       iconAllowOverlap: true,
       iconIgnorePlacement: true,
       symbolSortKey: [Expressions.get, 'sortKey'],
-      iconOpacity: opacity,
+      iconOpacity: _connectorOpacityExpression(opacity),
       visibility: visibility,
     );
   }
@@ -150,9 +178,88 @@ class MarkerGroup {
       iconAllowOverlap: true,
       iconIgnorePlacement: true,
       symbolSortKey: [Expressions.get, 'sortKey'],
-      iconOpacity: opacity,
+      iconOpacity: _connectorOpacityExpression(opacity),
       visibility: visibility,
     );
+  }
+
+  /// The connector's own reveal factor ([opacity] — 0 while hidden or mid
+  /// placement-flicker wait, 1 once revealed) multiplied by the current
+  /// fade table, matched against each feature's own `seedId` property (the
+  /// connector source's id space — unlike the card/dot source, a connector
+  /// feature carries no top-level GeoJSON `id`). The one point either factor
+  /// reaches the connector layers, so a fade retune and the reveal timer can
+  /// never fight over which wrote last.
+  Object _connectorOpacityExpression(double opacity) => [
+    Expressions.multiply,
+    opacity,
+    _fadeMatchExpression([Expressions.get, 'seedId']),
+  ];
+
+  /// A `match` over [matchOn] against [_fadeTable], falling back to full
+  /// opacity for any feature the table carries no entry for — a marker the
+  /// window never classified this settle, or one gone from the source
+  /// entirely by the time this expression is read. Collapses to the bare
+  /// fallback when [_fadeTable] is empty (before any settle, or nothing
+  /// selected): a `match` needs at least one label, and an all-fallback
+  /// expression is just the fallback.
+  Object _fadeMatchExpression(List<Object> matchOn) {
+    if (_fadeTable.isEmpty) return 1.0;
+    final arms = <Object>[];
+    for (final entry in _fadeTable.entries) {
+      arms
+        ..add(entry.key)
+        ..add(entry.value);
+    }
+    return [Expressions.match, matchOn, ...arms, 1.0];
+  }
+
+  /// Writes the current fade table into the card and dot layers — the two
+  /// layers [publish] otherwise never touches, so unlike the connector
+  /// layers' reveal writes above, this is their only runtime property write
+  /// and must restate every property `style_setup.dart` gives them, not
+  /// only opacity (`setLayerProperties` nulls whatever it isn't given).
+  /// Matched against feature `id` — the card/dot source's id space, set from
+  /// `SceneMarker.id` at `cardFeature`/`dotFeature` — never `seedId`, which
+  /// only the connector source's features carry as a property.
+  Future<void> _writeMarkerFade() async {
+    final c = controller();
+    if (c == null) return;
+    final fade = _fadeMatchExpression(const [Expressions.id]);
+    await Future.wait([
+      c.setLayerProperties(
+        kCardLayer,
+        SymbolLayerProperties(
+          iconImage: [Expressions.get, 'iconImage'],
+          iconSize: 1,
+          iconAnchor: 'bottom',
+          iconTranslate: [0, -kMarkerStyle.cardFloatPx],
+          iconTranslateAnchor: 'viewport',
+          iconRotationAlignment: 'viewport',
+          iconPitchAlignment: 'viewport',
+          iconAllowOverlap: true,
+          // The debug offscreen expression is set once at style load
+          // (`style_setup.dart`) since it never used to need a runtime
+          // write; now that fade needs one, it rides along and composes
+          // with it by multiplication rather than the fade write
+          // clobbering it.
+          iconOpacity: kMapDebug
+              ? [Expressions.multiply, fade, offscreenOpacityExpression]
+              : fade,
+          symbolZOrder: 'viewport-y',
+        ),
+      ),
+      c.setLayerProperties(
+        kMarkerDotLayer,
+        CircleLayerProperties(
+          circleRadius: kMapLayerStyle.groundDotRadiusPx,
+          circleColor: markerColorHex(kMapLayerStyle.groundDotColor),
+          circlePitchAlignment: 'map',
+          circlePitchScale: 'map',
+          circleOpacity: fade,
+        ),
+      ),
+    ]);
   }
 
   /// Rebuilds the connector pieces for every selected marker from the
@@ -195,12 +302,30 @@ class MarkerGroup {
               : kMarkerStyle.textSize,
         ),
     ];
+    final classifications = <String, WindowClassification?>{};
     final features = solveConnectorFeatures(
       projection: projection,
       markers: markers,
       cardFloatPx: kMarkerStyle.cardFloatPx,
       style: kMarkerStyle.connectorGeometryStyle,
+      onFrameSolved: (seedId, frame) => classifications[seedId] = priorityWindow
+          .classify(frame.rect, viewportSize),
     );
+
+    // A marker whose frame didn't solve at all (past the horizon) has no
+    // entry here rather than a null one — `buildFadeTable` treats either the
+    // same way (full opacity), but only markers actually being published
+    // belong in the table at all.
+    _fadeTable = buildFadeTable(
+      {
+        for (final marker in markers)
+          marker.seedId: classifications[marker.seedId],
+      },
+      screenHeight: viewportSize.height,
+      falloffFraction: fadeFalloffFraction,
+      floorOpacity: fadeFloorOpacity,
+    );
+    unawaited(_writeMarkerFade());
 
     _sequencer.publish({
       'type': 'FeatureCollection',

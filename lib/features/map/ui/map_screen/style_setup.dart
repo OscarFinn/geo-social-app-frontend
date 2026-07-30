@@ -60,11 +60,12 @@ List<dynamic> ringBlurExpression(String fracProperty) => [
 /// Fades a card whose cluster the camera cannot see, per the `offscreen`
 /// property every card feature carries.
 ///
-/// Debug instrumentation, and only observable under the capture freeze —
-/// an off-screen marker is off screen. Set once at layer creation rather
-/// than written per settle: `setLayerProperties` nulls every property it
-/// isn't given, so a runtime opacity write would have to restate the whole
-/// layer.
+/// Debug instrumentation, observable only under the capture freeze — an
+/// off-screen marker is off screen. Set here as [kCardLayer]'s value before
+/// any settle; `marker_group.dart`'s per-settle fade write multiplies this
+/// back in whenever `kMapDebug` is on, since `setLayerProperties` nulls
+/// every property it isn't given and that write already has to restate the
+/// whole layer for the fade's own sake.
 const List<dynamic> offscreenOpacityExpression = [
   'case',
   [Expressions.get, 'offscreen'],

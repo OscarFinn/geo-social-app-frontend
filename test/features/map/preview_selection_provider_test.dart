@@ -292,9 +292,10 @@ void main() {
     );
     // Camera target sits exactly on 'vis', so its frame projects to screen
     // centre — squarely inside the default priority window. 'pad' sits 4
-    // degrees away, which at zoom 10 projects thousands of pixels off
-    // either edge of a 400x800 viewport, regardless of bearing/tilt being
-    // the identity pose.
+    // degrees south, which at zoom 10 alone projects thousands of pixels
+    // past the window's bottom edge of a 400x800 viewport — the vertical
+    // excursion classification now reads exclusively, regardless of the
+    // matching longitude offset's horizontal push.
     const pose = (
       targetLat: 5.0,
       targetLng: 5.0,

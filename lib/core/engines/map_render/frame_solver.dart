@@ -91,11 +91,18 @@ double _connectorEmissionDivisor(double depthScale) =>
 /// A marker whose ground, centroid or card foot doesn't solve to a screen
 /// position (past the horizon) is skipped rather than drawn with a
 /// meaningless coordinate — the same skip `publish` applied inline.
+///
+/// [onFrameSolved], if given, is called with every marker's [FrameGeometry]
+/// as soon as it solves — the same per-marker frame this loop already
+/// computes for the connector's own placement, handed back so a caller
+/// needing it too (the screen priority window's classification) does not
+/// solve it a second time.
 List<Map<String, dynamic>> solveConnectorFeatures({
   required CameraProjection projection,
   required List<ConnectorMarkerInput> markers,
   required double cardFloatPx,
   required ConnectorGeometryStyle style,
+  void Function(String seedId, FrameGeometry frame)? onFrameSolved,
 }) {
   final features = <Map<String, dynamic>>[];
   for (final marker in markers) {
@@ -108,6 +115,7 @@ List<Map<String, dynamic>> solveConnectorFeatures({
       frameSize: marker.frameSize,
       cardFloatPx: cardFloatPx,
     );
+    if (frame != null) onFrameSolved?.call(marker.seedId, frame);
     if (ground == null || centroid == null || frame == null) continue;
 
     features.addAll(

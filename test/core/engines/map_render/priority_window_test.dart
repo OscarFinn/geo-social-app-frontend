@@ -98,24 +98,39 @@ void main() {
       expect(result.overhang, closeTo(50, 1e-9));
     });
 
-    test('a frame off the left edge of the screen is partial, overhang is '
-        'the amount past the left edge', () {
+    test('a frame past the left edge of the screen, but within the '
+        "window's vertical band, is inside with zero overhang — "
+        'classification is vertical-only', () {
       final result = window.classify(
         const Rect.fromLTRB(-30, 200, 50, 300),
         screen,
       );
-      expect(result.tier, WindowTier.partial);
-      expect(result.overhang, closeTo(30, 1e-9));
+      expect(result.tier, WindowTier.inside);
+      expect(result.overhang, 0.0);
     });
 
-    test('a frame off the right edge of the screen is partial, overhang is '
-        'the amount past the right edge', () {
+    test('a frame past the right edge of the screen, but within the '
+        "window's vertical band, is inside with zero overhang", () {
       final result = window.classify(
         const Rect.fromLTRB(370, 200, 440, 300),
         screen,
       );
+      expect(result.tier, WindowTier.inside);
+      expect(result.overhang, 0.0);
+    });
+
+    test('a frame straddling the top edge and also poking past a side edge '
+        "counts only the vertical excursion — the side overhang doesn't "
+        'inflate it', () {
+      // Same vertical straddle as the top-edge case above (20px overhang),
+      // but shifted 100px past the right edge of a 400-wide screen — a
+      // horizontal excursion five times larger than the vertical one.
+      final result = window.classify(
+        const Rect.fromLTRB(400, 60, 500, 150),
+        screen,
+      );
       expect(result.tier, WindowTier.partial);
-      expect(result.overhang, closeTo(40, 1e-9));
+      expect(result.overhang, closeTo(20, 1e-9));
     });
   });
 

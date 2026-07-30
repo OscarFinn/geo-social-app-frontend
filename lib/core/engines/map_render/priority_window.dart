@@ -15,16 +15,20 @@ import 'dart:ui' show Rect, Size;
 const double kDefaultPriorityWindowBottomInsetFraction = 0.15;
 
 /// Default top inset — [PriorityWindow.topInsetFraction]. Tunable.
-const double kDefaultPriorityWindowTopInsetFraction = 0.05;
+const double kDefaultPriorityWindowTopInsetFraction = 0.1;
 
-/// Where a frame rect sits against the window rect, best first: a marker
-/// drawn fully inside earns full priority, one straddling an edge is next,
-/// one fully outside last.
+/// Where a frame rect's vertical extent sits against the window's top/
+/// bottom band, best first: a marker drawn fully inside earns full
+/// priority, one straddling the top or bottom edge is next, one entirely
+/// above or below last. A frame's horizontal position never enters this —
+/// the window spans full screen width, so only a top/bottom excursion is
+/// ever overhang.
 enum WindowTier { inside, partial, outside }
 
 /// One [PriorityWindow.classify] result: the [tier] a frame falls into, and
-/// how far past the window's own rect it reaches — zero while [tier] is
-/// [WindowTier.inside].
+/// how far past the window's top or bottom edge it reaches vertically —
+/// zero while [tier] is [WindowTier.inside]. A frame poking past the
+/// screen's left or right edge contributes nothing here.
 typedef WindowClassification = ({WindowTier tier, double overhang});
 
 class PriorityWindow {
@@ -50,36 +54,28 @@ class PriorityWindow {
   );
 
   /// Classifies [frameRect] — a marker's drawn frame, in the same screen
-  /// space — against this window's rect for [screenSize].
+  /// space — against this window's rect for [screenSize], by vertical
+  /// interval overlap alone. A frame reaching past the screen's left or
+  /// right edge is neither penalised nor excused by it: only its top and
+  /// bottom against the window's band decide the tier and the overhang.
   WindowClassification classify(Rect frameRect, Size screenSize) {
     final window = rectFor(screenSize);
-    if (_containsRect(window, frameRect)) {
+    if (frameRect.top >= window.top && frameRect.bottom <= window.bottom) {
       return (tier: WindowTier.inside, overhang: 0.0);
     }
-    final overhang = _overhang(frameRect, window);
-    final tier = frameRect.overlaps(window)
+    final overhang = _verticalOverhang(frameRect, window);
+    final tier = frameRect.top < window.bottom && frameRect.bottom > window.top
         ? WindowTier.partial
         : WindowTier.outside;
     return (tier: tier, overhang: overhang);
   }
 }
 
-bool _containsRect(Rect outer, Rect inner) =>
-    inner.left >= outer.left &&
-    inner.top >= outer.top &&
-    inner.right <= outer.right &&
-    inner.bottom <= outer.bottom;
-
 /// How far [frame]'s furthest edge on whichever side it protrudes reaches
-/// past [window] — the single largest excursion across all four sides, so a
-/// frame poking out on one side alone is not diluted by the sides it
-/// doesn't cross.
-double _overhang(Rect frame, Rect window) {
-  final excursions = [
-    window.top - frame.top,
-    frame.bottom - window.bottom,
-    window.left - frame.left,
-    frame.right - window.right,
-  ];
+/// past [window]'s top or bottom — the larger of the two excursions, so a
+/// frame poking out one side alone is not diluted by the side it doesn't
+/// cross. Horizontal excursion never contributes.
+double _verticalOverhang(Rect frame, Rect window) {
+  final excursions = [window.top - frame.top, frame.bottom - window.bottom];
   return excursions.fold(0.0, math.max);
 }
