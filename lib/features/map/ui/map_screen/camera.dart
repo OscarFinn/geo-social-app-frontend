@@ -160,6 +160,7 @@ extension _CameraSection on _MapScreenState {
     final latDeg = pos?.target.latitude ?? kClusterBinReferenceLatDeg;
     _pitchNotifier.value = pos?.tilt ?? 0.0;
     _bearingNotifier.value = pos?.bearing ?? 0.0;
+    _zoomNotifier.value = zoom;
     _distNotifier.value = cameraDistanceMetres(
       zoom: zoom,
       latDeg: latDeg,
@@ -232,11 +233,12 @@ extension _CameraSection on _MapScreenState {
     _moveCount++;
     _cameraSettled = false;
     _markerGroup.hide();
-    // The compass needle and pitch glyph are always on screen, so they track
-    // live mid-gesture rather than waiting for camera idle — including during
-    // a hold-drag's own moveCamera writes, which fire this callback.
+    // The camera glyphs are always on screen, so they track live mid-gesture
+    // rather than waiting for camera idle — including during a hold-drag's own
+    // moveCamera writes, which fire this callback.
     _bearingNotifier.value = position.bearing;
     _pitchNotifier.value = position.tilt;
+    _zoomNotifier.value = position.zoom;
     // Pauses the ladder drain for the gesture's duration (see
     // ClustersNotifier.markCameraBusy). Above the early returns below, so a
     // crossing swaps the display even before the first _onCameraIdle.
@@ -342,20 +344,24 @@ extension _CameraSection on _MapScreenState {
     );
   }
 
-  /// Tap-reset for the pitch control — tilt only, bearing untouched.
-  void _resetPitch() {
+  /// Tap-step for the pitch control — tilt only, bearing untouched.
+  void _cyclePitch() {
     final camera = _controller?.cameraPosition;
     if (camera == null) return;
     final newCameraPosition = CameraPosition(
       bearing: camera.bearing,
       target: camera.target,
-      tilt: 0.0,
+      tilt: nextPitchStop(camera.tilt, stops: _pitchStops),
       zoom: camera.zoom,
     );
     _controller?.animateCamera(
       CameraUpdate.newCameraPosition(newCameraPosition),
     );
   }
+
+  /// Tap-reset for the zoom control — zoom only, target untouched.
+  void _resetZoom() =>
+      _controller?.animateCamera(CameraUpdate.zoomTo(kMinZoom));
 
   /// Tap-reset for the compass control — bearing only, tilt untouched.
   void _resetCompass() => _controller?.animateCamera(CameraUpdate.bearingTo(0));
@@ -384,6 +390,31 @@ extension _CameraSection on _MapScreenState {
           zoom: _pitchHoldZoom ?? camera.zoom,
           bearing: camera.bearing,
           tilt: tilt,
+        ),
+      ),
+    );
+  }
+
+  /// Start value for the zoom hold; also anchors the camera's target for the
+  /// duration of it.
+  double _zoomHoldStart() {
+    final camera = _controller?.cameraPosition;
+    _zoomHoldTarget = camera?.target;
+    return camera?.zoom ?? kMinZoom;
+  }
+
+  /// Live camera write during a zoom hold-drag, with the target pinned for the
+  /// same reason [_onPitchDrag] pins its own.
+  void _onZoomDrag(double zoom) {
+    final camera = _controller?.cameraPosition;
+    if (camera == null) return;
+    _controller?.moveCamera(
+      CameraUpdate.newCameraPosition(
+        CameraPosition(
+          target: _zoomHoldTarget ?? camera.target,
+          zoom: zoom,
+          bearing: camera.bearing,
+          tilt: camera.tilt,
         ),
       ),
     );

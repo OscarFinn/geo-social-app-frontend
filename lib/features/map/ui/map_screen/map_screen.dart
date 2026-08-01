@@ -43,6 +43,7 @@ import '../../../posts/paged_posts_provider.dart';
 import '../../../posts/ui/post_card.dart';
 import '../../../posts/ui/post_compose_form.dart';
 import '../../../posts/ui/post_detail_panel.dart';
+import '../../camera_pitch_stops.dart';
 import '../../camera_viewport_provider.dart';
 import '../../cluster_bin_provider.dart';
 import '../map_layer_style.dart';
@@ -152,13 +153,13 @@ const kMinPanSpeedMetresPerSec = 0.5;
 /// the live-box approximation's error, which ignores bearing/tilt. Tunable.
 const kCullTriggerMarginFraction = 0.1;
 
-// ── Pitch / compass hold-adjust ─────────────────────────────────────────────
-// Feel tunables for the two camera hold-adjust controls (see
+// ── Camera hold-adjust ──────────────────────────────────────────────────────
+// Feel tunables for the pitch, zoom and compass hold-adjust controls (see
 // core/widgets/hold_adjust_control.dart).
 
-/// Shared precision-zone table: 0-120px pull = 1x, 120-220px = 0.5x, beyond =
-/// fine 0.25x, measured from the press point. The 1x zone runs to 120 so it
-/// covers a thumb resting just past the rail, which sits ~52px out. Tunable.
+/// Shared precision-zone table, keyed on pull distance from the press point.
+/// The 1x zone has to outrun the rail, so a thumb resting just past it is
+/// still at full sensitivity. Tunable.
 const _kHoldAdjustZones = [
   HoldAdjustZone(thresholdPx: 0, multiplier: 1.0, label: '1x'),
   HoldAdjustZone(thresholdPx: 90, multiplier: 0.5, label: '0.5x'),
@@ -166,20 +167,36 @@ const _kHoldAdjustZones = [
   HoldAdjustZone(thresholdPx: 270, multiplier: 0.125, label: '0.125x'),
 ];
 
-/// Pitch's full 0-60° range over ~120 logical px of drag at the 1x zone.
-/// Tunable.
+/// Pitch's full range over logical px's of drag. Tunable.
 const _kPitchHoldSensitivity = 60.0 / 120.0;
 
-/// One full turn over ~180 logical px of drag at the 1x zone. Tunable.
+/// Zoom's full range over logical px's of drag. Tunable.
+const _kZoomHoldSensitivity = (kMaxZoom - kMinZoom) / 360.0;
+
+/// One full turn over logical px's of drag. Tunable.
 const _kBearingHoldSensitivity = 360.0 / 180.0;
 
-/// Pitch ticks every 5°, majors every 20°, landing on 0/20/40/60 — the same
-/// points as the hard stops. Tunable.
+/// Number of poses a pitch tap cycles through. Tunable.
+const _kPitchStopCount = 3;
+
+/// Tilt is never shown as a number, so the poses are free to be the
+/// perceptually even ones rather than round degrees.
+final _pitchStops = pitchStopsDegrees(
+  count: _kPitchStopCount,
+  maxTiltDegrees: kPitchGlyphMaxTiltDegrees,
+);
+
+/// An even ruler, deliberately unrelated to [_pitchStops] — the rail is a
+/// continuous control, where the tap's poses are unevenly spaced. Tunable.
 const _kPitchMinorTickValue = 5.0;
 const _kPitchMajorTickValue = 20.0;
 
-/// Bearing ticks every 15°, majors every 45° on the compass points, matching
-/// the cardinal readout. Tunable.
+/// Majors on the whole zoom levels, the grain the tile pyramid steps at.
+/// Tunable.
+const _kZoomMinorTickValue = 0.25;
+const _kZoomMajorTickValue = 1.0;
+
+/// Majors on the compass points, matching the cardinal readout. Tunable.
 const _kBearingMinorTickValue = 15.0;
 const _kBearingMajorTickValue = 45.0;
 
@@ -189,6 +206,14 @@ final _pitchHoldConfig = HoldAdjustConfig(
   range: const ClampedRange(0, 60),
   minorTickValue: _kPitchMinorTickValue,
   majorTickValue: _kPitchMajorTickValue,
+);
+
+final _zoomHoldConfig = HoldAdjustConfig(
+  baseSensitivity: _kZoomHoldSensitivity,
+  zones: _kHoldAdjustZones,
+  range: const ClampedRange(kMinZoom, kMaxZoom),
+  minorTickValue: _kZoomMinorTickValue,
+  majorTickValue: _kZoomMajorTickValue,
 );
 
 final _compassHoldConfig = HoldAdjustConfig(
@@ -313,9 +338,11 @@ class _MapScreenState extends ConsumerState<MapScreen>
   // Debug HUD only — the physical camera distance (cameraDistanceMetres),
   // not the cluster bin model's effectiveDistanceMetres.
   final _distNotifier = ValueNotifier<double>(0.0);
-  // Camera bearing in degrees — CompassGlyph negates it itself (rotating the
-  // needle by -bearing keeps it pointing at true north), so this stays raw.
+  // Camera bearing in degrees, raw — CompassGlyph applies it to the needle's
+  // rotation as-is.
   final _bearingNotifier = ValueNotifier<double>(0.0);
+  // Camera zoom — ZoomGlyph reads this directly.
+  final _zoomNotifier = ValueNotifier<double>(kInitialZoom);
   bool _hasCentredOnUser = false;
 
   // True while the FAB is awaiting a one-shot location fix.
@@ -416,6 +443,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
     _pitchNotifier.dispose();
     _distNotifier.dispose();
     _bearingNotifier.dispose();
+    _zoomNotifier.dispose();
     _pinOffset.dispose();
     _invalidDrop.dispose();
     _invalidDropTimer?.cancel();
@@ -945,6 +973,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
   LatLng? _pitchHoldTarget;
   double? _pitchHoldZoom;
 
+  LatLng? _zoomHoldTarget;
+
   // ── Connectors ─────────────────────────────────────────────────────────────
 
   /// Republishes against the controller's current pose — the trigger both
@@ -1368,10 +1398,28 @@ class _MapScreenState extends ConsumerState<MapScreen>
                   ),
                   const SizedBox(height: 12),
                   HoldAdjustControl(
+                    key: const Key('control-zoom'),
+                    icon: ZoomGlyph(
+                      zoom: _zoomNotifier,
+                      minZoom: kMinZoom,
+                      maxZoom: kMaxZoom,
+                    ),
+                    side: HoldAdjustSide.leftEdge,
+                    onTap: _resetZoom,
+                    onValueChanged: _onZoomDrag,
+                    valueFormatter: (v) => 'z${v.toStringAsFixed(1)}',
+                    showZoneLabel: false,
+                    config: _zoomHoldConfig,
+                    getStartValue: _zoomHoldStart,
+                    onHoldBegin: _onCameraHoldBegin,
+                    onHoldEnd: _onCameraHoldEnd,
+                  ),
+                  const SizedBox(height: 12),
+                  HoldAdjustControl(
                     key: const Key('control-pitch'),
                     icon: PitchGlyph(tiltDegrees: _pitchNotifier),
                     side: HoldAdjustSide.leftEdge,
-                    onTap: _resetPitch,
+                    onTap: _cyclePitch,
                     onValueChanged: _onPitchDrag,
                     valueFormatter: (v) => '${v.round()}°',
                     showZoneLabel: false,

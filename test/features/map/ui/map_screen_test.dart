@@ -415,8 +415,8 @@ void main() {
       });
 
       testWidgets(
-        'when rendered, then the compass, pitch and recentre controls are '
-        'present',
+        'when rendered, then the compass, zoom, pitch and recentre controls '
+        'are present',
         (tester) async {
           await tester.pumpWidget(
             ProviderScope(
@@ -431,14 +431,15 @@ void main() {
           await tester.pump();
 
           expect(find.byKey(const Key('control-compass')), findsOneWidget);
+          expect(find.byKey(const Key('control-zoom')), findsOneWidget);
           expect(find.byKey(const Key('control-pitch')), findsOneWidget);
           expect(find.byKey(const Key('fab-recentre')), findsOneWidget);
         },
       );
 
       testWidgets(
-        'when a panel entry is pushed, then the compass, pitch and recentre '
-        'controls are hidden',
+        'when a panel entry is pushed, then the compass, zoom, pitch and '
+        'recentre controls are hidden',
         (tester) async {
           final container = ProviderContainer(
             overrides: [
@@ -463,17 +464,17 @@ void main() {
           await tester.pump();
 
           expect(find.byKey(const Key('control-compass')), findsNothing);
+          expect(find.byKey(const Key('control-zoom')), findsNothing);
           expect(find.byKey(const Key('control-pitch')), findsNothing);
           expect(find.byKey(const Key('fab-recentre')), findsNothing);
         },
       );
 
       testWidgets(
-        // _resetPitch and _resetCompass each animateCamera through a null-safe
-        // controller; this pins that both no-op safely with no controller
-        // attached.
-        'when the compass or pitch control is tapped, then the split reset '
-        'methods run without a controller attached',
+        // Each tap handler reaches the camera through a null-safe controller;
+        // this pins that all three no-op safely with none attached.
+        'when the compass, zoom or pitch control is tapped, then the split '
+        'camera methods run without a controller attached',
         (tester) async {
           await tester.pumpWidget(
             ProviderScope(
@@ -488,6 +489,8 @@ void main() {
           await tester.pump();
 
           await tester.tap(find.byKey(const Key('control-compass')));
+          await tester.pump();
+          await tester.tap(find.byKey(const Key('control-zoom')));
           await tester.pump();
           await tester.tap(find.byKey(const Key('control-pitch')));
           await tester.pump();
@@ -534,6 +537,51 @@ void main() {
           // HoldAdjustControl.showReadout/showZoneLabel) — the actual value
           // stream is covered exhaustively at the widget-suite level; this
           // just confirms dragging through the real tree doesn't crash.
+          await gesture.moveBy(const Offset(0, -40));
+          await tester.pump();
+
+          await gesture.up();
+          await tester.pump();
+
+          expect(find.byKey(const Key('hold-adjust-rail')), findsNothing);
+        },
+      );
+
+      testWidgets(
+        // Its range is clamped where the compass's is unbounded, so its rail
+        // draws end stops the other two never hit.
+        'when the zoom control is long-pressed past the threshold and '
+        'dragged, then the rail appears at the configured size and drag '
+        'completes cleanly; release hides it',
+        (tester) async {
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [
+                patinaVectorOverlayProvider.overrideWith(
+                  FakePatinaVectorNotifier.new,
+                ),
+              ],
+              child: const MaterialApp(home: MapScreen()),
+            ),
+          );
+          await tester.pump();
+
+          final gesture = await tester.startGesture(
+            tester.getCenter(find.byKey(const Key('control-zoom'))),
+          );
+          await tester.pump(
+            kLongPressTimeout + const Duration(milliseconds: 20),
+          );
+
+          expect(find.byKey(const Key('hold-adjust-rail')), findsOneWidget);
+          expect(
+            tester.getSize(find.byKey(const Key('hold-adjust-rail'))),
+            const Size(
+              kHoldAdjustDefaultRailWidth,
+              kHoldAdjustDefaultRailLength,
+            ),
+          );
+
           await gesture.moveBy(const Offset(0, -40));
           await tester.pump();
 
