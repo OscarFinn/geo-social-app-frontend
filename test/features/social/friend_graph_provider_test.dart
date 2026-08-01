@@ -5,6 +5,9 @@ import 'package:geo_social/features/social/friend_request_view.dart';
 import 'package:geo_social/features/social/relationship.dart';
 import 'package:geo_social/features/social/user_card.dart';
 import 'package:geo_social/features/social/friend_graph_provider.dart';
+import 'package:geo_social/features/map/map_fetch_provider.dart';
+import 'package:geo_social/features/profile/me_profile.dart';
+import 'package:geo_social/features/profile/me_profile_provider.dart';
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -79,6 +82,60 @@ class _FailingFriendsApi extends _FakeFriendsApi {
 
 ProviderContainer _container(_FakeFriendsApi api) =>
     ProviderContainer(overrides: [friendsApiProvider.overrideWithValue(api)]);
+
+// ── Fan-out stand-ins ─────────────────────────────────────────────────────────
+//
+// Both count builds, so a test can assert which downstream providers a
+// friendship change invalidates without standing up the real map fetch stack
+// or a network-backed profile.
+
+class _CountingMapNotifier extends MapNotifier {
+  int builds = 0;
+
+  @override
+  MapState build() {
+    builds++;
+    return MapState.initial();
+  }
+}
+
+class _CountingMeProfileNotifier extends MeProfileNotifier {
+  int builds = 0;
+
+  @override
+  Future<MeProfile> build() async {
+    builds++;
+    return MeProfile(
+      id: 'me',
+      username: 'me',
+      email: 'me@example.com',
+      friendCount: 0,
+      postCount: 0,
+      createdAt: DateTime(2026, 1, 1),
+    );
+  }
+}
+
+({
+  ProviderContainer container,
+  _CountingMapNotifier map,
+  _CountingMeProfileNotifier profile,
+})
+_fanOutContainer(_FakeFriendsApi api) {
+  final map = _CountingMapNotifier();
+  final profile = _CountingMeProfileNotifier();
+  final container = ProviderContainer(
+    overrides: [
+      friendsApiProvider.overrideWithValue(api),
+      mapDataProvider.overrideWith(() => map),
+      meProfileProvider.overrideWith(() => profile),
+    ],
+  );
+  // Both have to stay subscribed for an invalidate to rebuild them at all.
+  container.listen(mapDataProvider, (_, _) {}, fireImmediately: true);
+  container.listen(meProfileProvider, (_, _) {}, fireImmediately: true);
+  return (container: container, map: map, profile: profile);
+}
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
@@ -195,6 +252,63 @@ void main() {
 
         final graph = container.read(friendGraphProvider).value!;
         expect(graph.friends, isEmpty);
+      });
+    });
+
+    // A friendship change alters what the server will send, but the client has
+    // no scoped way to ask for it — only a teardown of the whole map state,
+    // which costs the loaded disc. Both paths leave map data alone until an
+    // endpoint exists to fetch a friend's already-published posts.
+    group('fan-out', () {
+      test('accepting a request leaves map data alone', () async {
+        final bob = _card('b');
+        final req = _request('r1', bob);
+        final (:container, :map, :profile) = _fanOutContainer(
+          _FakeFriendsApi(incoming: [req]),
+        );
+        addTearDown(container.dispose);
+
+        await container.read(friendGraphProvider.future);
+        final buildsBefore = map.builds;
+        await container.read(friendGraphProvider.notifier).acceptRequest(req);
+        await pumpEventQueue();
+
+        expect(map.builds, buildsBefore);
+      });
+
+      test('removing a friend leaves map data alone', () async {
+        final alice = _card('a');
+        final (:container, :map, :profile) = _fanOutContainer(
+          _FakeFriendsApi(friends: [alice]),
+        );
+        addTearDown(container.dispose);
+
+        await container.read(friendGraphProvider.future);
+        final buildsBefore = map.builds;
+        await container.read(friendGraphProvider.notifier).removeFriend('a');
+        await pumpEventQueue();
+
+        expect(map.builds, buildsBefore);
+      });
+
+      test('both paths still refresh the profile', () async {
+        final bob = _card('b');
+        final req = _request('r1', bob);
+        final (:container, :map, :profile) = _fanOutContainer(
+          _FakeFriendsApi(incoming: [req], friends: [_card('a')]),
+        );
+        addTearDown(container.dispose);
+
+        await container.read(friendGraphProvider.future);
+        final buildsBefore = profile.builds;
+
+        await container.read(friendGraphProvider.notifier).acceptRequest(req);
+        await pumpEventQueue();
+        expect(profile.builds, buildsBefore + 1);
+
+        await container.read(friendGraphProvider.notifier).removeFriend('a');
+        await pumpEventQueue();
+        expect(profile.builds, buildsBefore + 2);
       });
     });
 

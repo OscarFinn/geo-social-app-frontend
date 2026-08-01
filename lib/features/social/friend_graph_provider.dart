@@ -6,7 +6,6 @@ import './friend_request_view.dart';
 import './relationship.dart';
 import './user_card.dart';
 import '../profile/me_profile_provider.dart';
-import '../map/map_fetch_provider.dart';
 
 abstract class FriendsApi {
   Future<List<UserCard>> getFriends();
@@ -166,12 +165,15 @@ class FriendGraphNotifier extends AsyncNotifier<FriendGraph> {
     }
   }
 
-  // Accepting/removing a friend changes server-computed visibility for readable
-  // points and cached feeds — newly visible friends-only posts were never sent
-  // to the client and can't be derived locally.
+  // TODO: refresh map data once a scoped "friends' posts in this area" endpoint
+  // exists. A friendship change alters server-computed visibility, but the
+  // newly visible posts are old ones — neither /map/delta nor /map/stats
+  // carries them, and the only tool the client has today is a teardown of the
+  // whole map state, which costs the loaded disc. Until then the change lands
+  // on the next GPS-triggered sweep.
+  // seam: friendship changes fan out to the profile's own counts.
   void _invalidateAfterFriendshipChange() {
     ref.invalidate(meProfileProvider);
-    ref.invalidate(mapDataProvider);
   }
 }
 

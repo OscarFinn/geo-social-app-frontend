@@ -1303,4 +1303,91 @@ void main() {
       expect(after.isLoading, before.isLoading);
     });
   });
+
+  // Riverpod re-runs build() on the *same* notifier instance when the provider
+  // is invalidated, so any field carried across a build has to be reset there.
+  group('rebuild', () {
+    test('reading the provider after an invalidate does not throw', () async {
+      final (:container, :api, :gps) = _setup();
+
+      gps.add(_pos(_baseLat, _baseLng));
+      await pumpEventQueue();
+      await _seedInitialSweep(container, api, baseTime: 1000);
+
+      container.invalidate(mapDataProvider);
+
+      expect(() => container.read(mapDataProvider), returnsNormally);
+    });
+
+    test('a rebuild returns the provider to its initial state', () async {
+      final (:container, :api, :gps) = _setup();
+
+      gps.add(_pos(_baseLat, _baseLng));
+      await pumpEventQueue();
+      await _seedInitialSweep(
+        container,
+        api,
+        baseTime: 1000,
+        near: _near([_P('p1')]),
+        far: [_far('a')],
+      );
+
+      container.invalidate(mapDataProvider);
+
+      final state = container.read(mapDataProvider);
+      expect(state.near.ids, isEmpty);
+      expect(state.far, isEmpty);
+      expect(state.lastFetchPosition, isNull);
+      expect(state.sweepPosition, isNull);
+    });
+
+    test(
+      // The silent one: a stale `_disposed` leaves the rebuilt notifier
+      // accepting no writes at all, with nothing thrown to say so.
+      'a state write after a rebuild still reaches state',
+      () async {
+        final (:container, :api, :gps) = _setup();
+
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+        await _seedInitialSweep(container, api, baseTime: 1000);
+
+        container.invalidate(mapDataProvider);
+        container
+            .read(mapDataProvider.notifier)
+            .insertOptimistic(_nearPoint(id: 'after-rebuild'));
+
+        expect(container.read(mapDataProvider).near.ids, ['after-rebuild']);
+      },
+    );
+
+    test(
+      // Cancellation compares generations by inequality, so a rebuild that
+      // reset the counter would let the next sweep's increment land back on
+      // this band's captured value and let it through.
+      'a band from a sweep opened before a rebuild cannot write after it',
+      () async {
+        final (:container, :api, :gps) = _setup();
+
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+        expect(api.pendingMapCalls, greaterThan(0));
+
+        container.invalidate(mapDataProvider);
+        container.read(mapDataProvider);
+
+        api.completeNextMap(
+          _mapResult(
+            baseTime: 1000,
+            near: _near([_P('stale')]),
+            serverTimeMs: 10000,
+            payloadBytes: 100000,
+          ),
+        );
+        await pumpEventQueue();
+
+        expect(container.read(mapDataProvider).near.ids, isEmpty);
+      },
+    );
+  });
 }

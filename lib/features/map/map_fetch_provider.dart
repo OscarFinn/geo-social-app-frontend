@@ -140,9 +140,11 @@ final bandPlannerProvider = Provider<BandPlanner>(
 
 // ── Notifier ──────────────────────────────────────────────────────────────────
 
+/// Riverpod re-runs [build] on this same instance when the provider is
+/// invalidated, so every field below outlives a build and is reset there.
 class MapNotifier extends Notifier<MapState> {
   bool _disposed = false;
-  late final BandPlanner _planner;
+  late BandPlanner _planner;
 
   /// Delta-sweep cursor: the first call's `baseTime`, committed only once a
   /// sweep completes without being cancelled. `null` means "no committed
@@ -168,6 +170,15 @@ class MapNotifier extends Notifier<MapState> {
 
   @override
   MapState build() {
+    _disposed = false;
+    _since = null;
+    _statsSince = null;
+    _needsFullResync = false;
+    // Bumped rather than reset: the cancellation check compares generations by
+    // inequality, so restarting the count would let the next sweep's increment
+    // land back on an in-flight one's captured value and let its bands through.
+    _generation++;
+
     ref.onDispose(() => _disposed = true);
     _planner = ref.read(bandPlannerProvider);
     ref.listen(locationProvider, (_, next) {
