@@ -35,7 +35,35 @@ class _FakeApi implements PagedPostsApi {
   }
 }
 
-ProviderContainer _container(_FakeApi api) => ProviderContainer(
+/// Returns the requested posts in reverse request order, standing in for a
+/// server that gives no ordering guarantee. Ids in [missing] resolve to no
+/// post at all — deleted, or no longer visible to this viewer.
+class _ReversingApi implements PagedPostsApi {
+  _ReversingApi({required this.posts, this.missing = const {}});
+
+  final List<Post> posts;
+  final Set<String> missing;
+  final List<({List<String> ids, double lat, double lng})> calls = [];
+
+  @override
+  Future<(List<Post>, Map<String, PostStats>)> getPostsByIds(
+    List<String> ids, {
+    required double lat,
+    required double lng,
+  }) async {
+    calls.add((ids: ids, lat: lat, lng: lng));
+    final byId = {for (final p in posts) p.id: p};
+    return (
+      [
+        for (final id in ids.reversed)
+          if (!missing.contains(id)) ?byId[id],
+      ],
+      const <String, PostStats>{},
+    );
+  }
+}
+
+ProviderContainer _container(PagedPostsApi api) => ProviderContainer(
   overrides: [pagedPostsApiProvider.overrideWithValue(api)],
 );
 
@@ -423,6 +451,128 @@ void main() {
         expect(api.calls, hasLength(2));
         // Second call picks up exactly where the forward window left off.
         expect(api.calls[1].ids, otherIds.sublist(kPostsByIdsLimit));
+      },
+    );
+  });
+
+  group('pagedPostsProvider — response ordering', () {
+    test(
+      'load renders posts in requested id order, not response order',
+      () async {
+        final ids = ['p1', 'p2', 'p3'];
+        final api = _ReversingApi(
+          posts: ids.map((id) => buildPost(id: id)).toList(),
+        );
+        final container = _container(api);
+        addTearDown(container.dispose);
+
+        await container.read(pagedPostsProvider.future);
+        await container
+            .read(pagedPostsProvider.notifier)
+            .load(allMemberIds: ids, lat: 51.5, lng: -0.1);
+
+        expect(
+          container.read(pagedPostsProvider).value!.posts.map((p) => p.id),
+          ['p1', 'p2', 'p3'],
+        );
+      },
+    );
+
+    test('loadMore appends its page in requested id order', () async {
+      final allIds = List.generate(55, (i) => 'p$i');
+      final api = _ReversingApi(
+        posts: allIds.map((id) => buildPost(id: id)).toList(),
+      );
+      final container = _container(api);
+      addTearDown(container.dispose);
+
+      await container.read(pagedPostsProvider.future);
+      await container
+          .read(pagedPostsProvider.notifier)
+          .load(allMemberIds: allIds, lat: 51.5, lng: -0.1);
+      await container.read(pagedPostsProvider.notifier).loadMore();
+
+      final state = container.read(pagedPostsProvider).value!;
+      expect(state.posts.map((p) => p.id), allIds);
+    });
+
+    test(
+      'loadWithPinned keeps the pinned post first and orders the rest',
+      () async {
+        final pinned = buildPost(id: 'new');
+        final memberIds = ['m1', 'new', 'm2', 'm3'];
+        final api = _ReversingApi(
+          posts: [
+            for (final id in ['m1', 'm2', 'm3']) buildPost(id: id),
+          ],
+        );
+        final container = _container(api);
+        addTearDown(container.dispose);
+
+        await container.read(pagedPostsProvider.future);
+        await container
+            .read(pagedPostsProvider.notifier)
+            .loadWithPinned(
+              pinned: pinned,
+              allMemberIds: memberIds,
+              lat: 51.5,
+              lng: -0.1,
+            );
+
+        expect(
+          container.read(pagedPostsProvider).value!.posts.map((p) => p.id),
+          ['new', 'm1', 'm2', 'm3'],
+        );
+      },
+    );
+
+    test('ids that resolve to no post drop out of the list', () async {
+      final ids = ['p1', 'p2', 'p3'];
+      final api = _ReversingApi(
+        posts: ids.map((id) => buildPost(id: id)).toList(),
+        missing: {'p2'},
+      );
+      final container = _container(api);
+      addTearDown(container.dispose);
+
+      await container.read(pagedPostsProvider.future);
+      await container
+          .read(pagedPostsProvider.notifier)
+          .load(allMemberIds: ids, lat: 51.5, lng: -0.1);
+
+      expect(container.read(pagedPostsProvider).value!.posts.map((p) => p.id), [
+        'p1',
+        'p3',
+      ]);
+    });
+
+    test(
+      'paging advances past dropped ids instead of re-requesting them',
+      () async {
+        final allIds = List.generate(60, (i) => 'p$i');
+        final api = _ReversingApi(
+          posts: allIds.map((id) => buildPost(id: id)).toList(),
+          missing: {'p0', 'p1'},
+        );
+        final container = _container(api);
+        addTearDown(container.dispose);
+
+        await container.read(pagedPostsProvider.future);
+        await container
+            .read(pagedPostsProvider.notifier)
+            .load(allMemberIds: allIds, lat: 51.5, lng: -0.1);
+
+        // Two of the first window's 50 ids resolved to nothing, so the list is
+        // short — but the window itself was fully consumed.
+        expect(container.read(pagedPostsProvider).value!.posts, hasLength(48));
+        expect(container.read(pagedPostsProvider).value!.hasMore, isTrue);
+
+        await container.read(pagedPostsProvider.notifier).loadMore();
+
+        expect(api.calls[1].ids, allIds.sublist(kPostsByIdsLimit));
+        final state = container.read(pagedPostsProvider).value!;
+        expect(state.posts, hasLength(58));
+        expect(state.hasMore, isFalse);
       },
     );
   });

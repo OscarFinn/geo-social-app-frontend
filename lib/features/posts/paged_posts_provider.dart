@@ -38,6 +38,7 @@ class PagedPostsState {
   const PagedPostsState({
     required this.posts,
     required this.totalCount,
+    this.loadedIdCount = 0,
     this.isLoadingMore = false,
   });
 
@@ -46,18 +47,26 @@ class PagedPostsState {
   /// Total number of members in this cluster (length of the full id list).
   final int totalCount;
 
+  /// How many member ids have been requested so far — the paging cursor.
+  /// Not derivable from [posts]: an id can resolve to no post (deleted, or no
+  /// longer visible to this viewer), and counting posts would re-request that
+  /// id's window forever.
+  final int loadedIdCount;
+
   /// True while a [PagedPostsNotifier.loadMore] request is in flight.
   final bool isLoadingMore;
 
-  bool get hasMore => posts.length < totalCount;
+  bool get hasMore => loadedIdCount < totalCount;
 
   PagedPostsState copyWith({
     List<Post>? posts,
     int? totalCount,
+    int? loadedIdCount,
     bool? isLoadingMore,
   }) => PagedPostsState(
     posts: posts ?? this.posts,
     totalCount: totalCount ?? this.totalCount,
+    loadedIdCount: loadedIdCount ?? this.loadedIdCount,
     isLoadingMore: isLoadingMore ?? this.isLoadingMore,
   );
 }
@@ -96,7 +105,11 @@ class PagedPostsNotifier extends AsyncNotifier<PagedPostsState> {
         .getPostsByIds(batch, lat: lat, lng: lng);
     _seedStats(stats);
     state = AsyncValue.data(
-      PagedPostsState(posts: posts, totalCount: allMemberIds.length),
+      PagedPostsState(
+        posts: _inRequestOrder(batch, posts),
+        totalCount: allMemberIds.length,
+        loadedIdCount: batch.length,
+      ),
     );
   }
 
@@ -109,7 +122,7 @@ class PagedPostsNotifier extends AsyncNotifier<PagedPostsState> {
     state = AsyncValue.data(current.copyWith(isLoadingMore: true));
 
     final nextBatch = _allMemberIds
-        .skip(current.posts.length)
+        .skip(current.loadedIdCount)
         .take(kPostsByIdsLimit)
         .toList();
     final (newPosts, stats) = await ref
@@ -120,8 +133,9 @@ class PagedPostsNotifier extends AsyncNotifier<PagedPostsState> {
     final refreshed = state.value ?? current;
     state = AsyncValue.data(
       PagedPostsState(
-        posts: [...refreshed.posts, ...newPosts],
+        posts: [...refreshed.posts, ..._inRequestOrder(nextBatch, newPosts)],
         totalCount: _allMemberIds.length,
+        loadedIdCount: current.loadedIdCount + nextBatch.length,
       ),
     );
   }
@@ -155,7 +169,11 @@ class PagedPostsNotifier extends AsyncNotifier<PagedPostsState> {
     final window = _allMemberIds.skip(1).take(kPostsByIdsLimit).toList();
     if (window.isEmpty) {
       state = AsyncValue.data(
-        PagedPostsState(posts: [pinned], totalCount: _allMemberIds.length),
+        PagedPostsState(
+          posts: [pinned],
+          totalCount: _allMemberIds.length,
+          loadedIdCount: 1,
+        ),
       );
       return;
     }
@@ -167,10 +185,21 @@ class PagedPostsNotifier extends AsyncNotifier<PagedPostsState> {
     _seedStats(stats);
     state = AsyncValue.data(
       PagedPostsState(
-        posts: [pinned, ...posts],
+        posts: [pinned, ..._inRequestOrder(window, posts)],
         totalCount: _allMemberIds.length,
+        loadedIdCount: 1 + window.length,
       ),
     );
+  }
+
+  /// Restores [requestedIds] order over [fetched]. `/posts/by-ids` gives no
+  /// ordering guarantee, and the requested id list already carries the
+  /// clustering sort's rank order (score then recency, or recency alone), so
+  /// request order is the order the list must render in. An id the server
+  /// returned nothing for simply drops out.
+  List<Post> _inRequestOrder(List<String> requestedIds, List<Post> fetched) {
+    final byId = {for (final post in fetched) post.id: post};
+    return [for (final id in requestedIds) ?byId[id]];
   }
 
   void _seedStats(Map<String, PostStats> stats) {

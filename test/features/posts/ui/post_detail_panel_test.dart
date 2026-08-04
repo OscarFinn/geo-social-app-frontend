@@ -339,6 +339,33 @@ void main() {
       'shows a trailing loading dot when paged to the end of the loaded '
       'set but siblingIds names more',
       (tester) async {
+        // One id beyond the first request window, so a page really is still
+        // unfetched rather than merely unreturned.
+        final loaded = [
+          for (var i = 0; i < kPostsByIdsLimit; i++) buildPost(id: 'p$i'),
+        ];
+        final api = _FakePagedPostsApi(loaded);
+        await _pump(
+          tester,
+          posts: loaded,
+          api: api,
+          entry: PostDetailEntry(
+            hasPhoto: false,
+            postId: 'p${kPostsByIdsLimit - 1}',
+            siblingIds: [for (var i = 0; i <= kPostsByIdsLimit; i++) 'p$i'],
+            lat: 51.5,
+            lng: -0.1,
+          ),
+        );
+
+        expect(find.byKey(const Key('dot-loading')), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'no loading dot for a requested sibling the server returned nothing '
+      'for — it is gone, not pending',
+      (tester) async {
         final api = _FakePagedPostsApi([
           buildPost(id: 'p1'),
           buildPost(id: 'p2'),
@@ -356,7 +383,7 @@ void main() {
           ),
         );
 
-        expect(find.byKey(const Key('dot-loading')), findsOneWidget);
+        expect(find.byKey(const Key('dot-loading')), findsNothing);
       },
     );
 
