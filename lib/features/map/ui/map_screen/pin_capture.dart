@@ -383,11 +383,9 @@ extension _PinCaptureSection on _MapScreenState {
               icon: const Icon(Icons.close),
               onPressed: _cancelCreate,
             ),
-            const IconButton(
-              tooltip: 'Add photo',
-              icon: Icon(Icons.add_a_photo_outlined),
-              onPressed: null,
-            ),
+            // Photo capture is offered once, in the compose panel. Whether pin
+            // placement should get its own entry point is a flow decision, not
+            // a gap to fill in passing.
             IconButton(
               key: const Key('pin-save-draft'),
               tooltip: 'Save draft',
