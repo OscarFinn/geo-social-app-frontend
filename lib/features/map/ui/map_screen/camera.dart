@@ -127,6 +127,10 @@ extension _CameraSection on _MapScreenState {
     if (!frozen && mounted) _renderer?.apply(ref.read(mapSceneProvider));
   }
 
+  // patina-migration: phase 1 (camera) rewires this onto MapPatina's
+  // settledPose listenable — MapPatina's mount has no onCameraIdle callback,
+  // so nothing calls this with the old widget gone.
+  // ignore: unused_element
   Future<void> _onCameraIdle() async {
     if (_controller == null || !_styleLoaded) return;
     if (MarkerGroup.logProjectionDrift) {
@@ -228,6 +232,9 @@ extension _CameraSection on _MapScreenState {
   /// about to outrun the last-written pad, triggers a re-cull that leads the
   /// pad ahead of travel. The hot path otherwise never round-trips to the
   /// platform.
+  // patina-migration: phase 1 (camera) rewires this onto MapPatina's pose
+  // listenable — nothing calls it with the old widget gone.
+  // ignore: unused_element
   void _onCameraMove(CameraPosition position) {
     if (_controller == null || !_styleLoaded) return;
     _moveCount++;

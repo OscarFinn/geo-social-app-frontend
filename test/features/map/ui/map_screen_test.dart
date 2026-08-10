@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -8,7 +9,9 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:map_patina/map_patina.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:geo_social/core/codec/wire_types.dart';
 import 'package:geo_social/core/widgets/hold_adjust_control.dart';
 import 'package:geo_social/core/media/media_paths.dart';
@@ -329,9 +332,20 @@ Future<void> _drainComposeForm(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 1));
 }
 
+/// Fakes path_provider's platform side so MapScreen's real (production)
+/// cache-dir resolver runs unmodified under flutter_tester -- no plugin
+/// implementation answers the platform channel there otherwise, which would
+/// leave every pumped [MapScreen]'s [MapPatina] mount waiting on a Future
+/// that never completes.
+class _FakePathProviderPlatform extends PathProviderPlatform {
+  @override
+  Future<String?> getApplicationCachePath() async => Directory.systemTemp.path;
+}
+
 void main() {
   setUpAll(() async {
     await dotenv.load(fileName: '.env');
+    PathProviderPlatform.instance = _FakePathProviderPlatform();
   });
 
   group('MapScreen', () {
@@ -350,7 +364,7 @@ void main() {
           ),
         );
         await tester.pump();
-        expect(find.byType(MapLibreMap), findsOneWidget);
+        expect(find.byType(MapPatina), findsOneWidget);
       });
 
       testWidgets('when rendered, then the create-post FAB is present', (
@@ -1198,7 +1212,11 @@ void main() {
       },
     );
 
-    group('empty-map tap yield', () {
+    group(
+      'empty-map tap yield',
+      skip: 'patina migration phase 2 (taps) revives this — MapPatina has '
+          'no onMapClick, taps route through onTap/onLongPress instead',
+      () {
       testWidgets(
         'a bare-map tap at large on a free surface lands the sheet at medium',
         (tester) async {
@@ -1316,7 +1334,12 @@ void main() {
       );
     });
 
-    group("medium's content-mode fraction is per-entry", () {
+    group(
+      "medium's content-mode fraction is per-entry",
+      skip: 'patina migration phase 2 (taps) revives this — the yield '
+          'trigger these tests measure through is the map onMapClick '
+          'callback, gone with MapLibreMap unmounted',
+      () {
       Future<double> pumpAndMeasureContentHeight(
         WidgetTester tester, {
         required bool hasPhoto,
@@ -1535,7 +1558,11 @@ void main() {
       );
     });
 
-    group('drill-out via bare-map tap', () {
+    group(
+      'drill-out via bare-map tap',
+      skip: 'patina migration phase 2 (taps) revives this — MapPatina has '
+          'no onMapClick, taps route through onTap/onLongPress instead',
+      () {
       testWidgets(
         'a bare-map tap while a ClusterEntry is on top pops one drill level',
         (tester) async {

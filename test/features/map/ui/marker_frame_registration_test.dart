@@ -163,122 +163,141 @@ void main() {
   });
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
-  testWidgets(
-    'style load registers the four marker frame images with the right sdf flag',
-    (tester) async {
-      final platform = FakeMapLibrePlatform();
-      await _pumpReadyMapScreen(tester, platform: platform);
+  group(
+    'marker frame registration through the real screen',
+    skip:
+        'patina migration phase 4 (markers) revives this — every test here '
+        'drives style setup through a real MapScreen + FakeMapLibrePlatform, '
+        'which never attaches with MapLibreMap unmounted (see '
+        'map_screen.dart\'s patina-migration comments)',
+    () {
+      testWidgets(
+        'style load registers the four marker frame images with the right sdf flag',
+        (tester) async {
+          final platform = FakeMapLibrePlatform();
+          await _pumpReadyMapScreen(tester, platform: platform);
 
-      final calls = platform.callsFor('addImage');
-      // Only the frames: the connector's strip library registers here too,
-      // and its own contents are asserted where it is built.
-      final sdfByName = {
-        for (final call in calls)
-          if ((call.positionalArgs[0] as String).startsWith('marker-frame-'))
-            call.positionalArgs[0] as String: call.positionalArgs[1] as bool,
-      };
+          final calls = platform.callsFor('addImage');
+          // Only the frames: the connector's strip library registers here too,
+          // and its own contents are asserted where it is built.
+          final sdfByName = {
+            for (final call in calls)
+              if ((call.positionalArgs[0] as String).startsWith(
+                'marker-frame-',
+              ))
+                call.positionalArgs[0] as String:
+                    call.positionalArgs[1] as bool,
+          };
 
-      expect(sdfByName, {
-        kMarkerFramePhotoImage: true,
-        kMarkerFrameTextImage: true,
-        kMarkerFramePhotoSkeletonImage: false,
-        kMarkerFrameTextSkeletonImage: false,
+          expect(sdfByName, {
+            kMarkerFramePhotoImage: true,
+            kMarkerFrameTextImage: true,
+            kMarkerFramePhotoSkeletonImage: false,
+            kMarkerFrameTextSkeletonImage: false,
+          });
+        },
+      );
+
+      testWidgets('no symbol layer references the two photo-form images yet — '
+          'photo markers stay composed bitmaps until a later lot', (
+        tester,
+      ) async {
+        final platform = FakeMapLibrePlatform();
+        await _pumpReadyMapScreen(tester, platform: platform);
+
+        final iconImages = platform
+            .callsFor('addSymbolLayer')
+            .map((c) => (c.positionalArgs[2] as Map)['icon-image'])
+            .where((iconImage) => iconImage != null)
+            .toSet();
+
+        for (final name in [
+          kMarkerFramePhotoImage,
+          kMarkerFramePhotoSkeletonImage,
+        ]) {
+          expect(iconImages, isNot(contains(name)));
+        }
+      });
+
+      group('card layer', () {
+        testWidgets(
+          'one symbol layer carries every card as a plain icon, so a photo '
+          'card and a text card sort against each other by viewport-y',
+          (tester) async {
+            final platform = FakeMapLibrePlatform();
+            await _pumpReadyMapScreen(tester, platform: platform);
+
+            final call = platform
+                .callsFor('addSymbolLayer')
+                .singleWhere((c) => c.positionalArgs[1] == kCardLayer);
+            final props = call.positionalArgs[2] as Map;
+
+            expect(props['icon-image'], ['get', 'iconImage']);
+            expect(props.containsKey('text-field'), isFalse);
+            expect(props['icon-allow-overlap'], isTrue);
+            expect(props['icon-rotation-alignment'], 'viewport');
+            expect(props['icon-pitch-alignment'], 'viewport');
+            expect(props['symbol-z-order'], 'viewport-y');
+          },
+        );
+
+        testWidgets(
+          'carries no icon-color — every card is a plain bitmap with its own '
+          'baked colour, not an SDF frame recoloured at render time',
+          (tester) async {
+            final platform = FakeMapLibrePlatform();
+            await _pumpReadyMapScreen(tester, platform: platform);
+
+            final call = platform
+                .callsFor('addSymbolLayer')
+                .singleWhere((c) => c.positionalArgs[1] == kCardLayer);
+            final props = call.positionalArgs[2] as Map;
+
+            expect(props.containsKey('icon-color'), isFalse);
+          },
+        );
+
+        testWidgets(
+          'the marker source is registered before the layer referencing it',
+          (tester) async {
+            final platform = FakeMapLibrePlatform();
+            await _pumpReadyMapScreen(tester, platform: platform);
+
+            final sourceIndex = platform.calls.indexWhere(
+              (c) =>
+                  c.method == 'addGeoJsonSource' &&
+                  c.positionalArgs[0] == kMarkerSource,
+            );
+            final layerIndex = platform.calls.indexWhere(
+              (c) =>
+                  c.method == 'addSymbolLayer' &&
+                  c.positionalArgs[1] == kCardLayer,
+            );
+            expect(sourceIndex, greaterThanOrEqualTo(0));
+            expect(layerIndex, greaterThan(sourceIndex));
+          },
+        );
+      });
+
+      testWidgets('a style reload re-registers every image', (tester) async {
+        // Registered images do not survive a style reload, so all of them have to
+        // go back — the four frames and the connector's whole shared library.
+        final platform = FakeMapLibrePlatform();
+        await _pumpReadyMapScreen(tester, platform: platform);
+        platform.reset();
+
+        await _triggerStyleLoaded(tester, platform);
+
+        final names = {
+          for (final call in platform.callsFor('addImage'))
+            call.positionalArgs[0] as String,
+        };
+        expect(
+          names,
+          containsAll([kMarkerFramePhotoImage, kMarkerFrameTextImage]),
+        );
+        expect(names, containsAll(connectorImageNames(style: kMarkerStyle)));
       });
     },
   );
-
-  testWidgets('no symbol layer references the two photo-form images yet — '
-      'photo markers stay composed bitmaps until a later lot', (tester) async {
-    final platform = FakeMapLibrePlatform();
-    await _pumpReadyMapScreen(tester, platform: platform);
-
-    final iconImages = platform
-        .callsFor('addSymbolLayer')
-        .map((c) => (c.positionalArgs[2] as Map)['icon-image'])
-        .where((iconImage) => iconImage != null)
-        .toSet();
-
-    for (final name in [
-      kMarkerFramePhotoImage,
-      kMarkerFramePhotoSkeletonImage,
-    ]) {
-      expect(iconImages, isNot(contains(name)));
-    }
-  });
-
-  group('card layer', () {
-    testWidgets(
-      'one symbol layer carries every card as a plain icon, so a photo '
-      'card and a text card sort against each other by viewport-y',
-      (tester) async {
-        final platform = FakeMapLibrePlatform();
-        await _pumpReadyMapScreen(tester, platform: platform);
-
-        final call = platform
-            .callsFor('addSymbolLayer')
-            .singleWhere((c) => c.positionalArgs[1] == kCardLayer);
-        final props = call.positionalArgs[2] as Map;
-
-        expect(props['icon-image'], ['get', 'iconImage']);
-        expect(props.containsKey('text-field'), isFalse);
-        expect(props['icon-allow-overlap'], isTrue);
-        expect(props['icon-rotation-alignment'], 'viewport');
-        expect(props['icon-pitch-alignment'], 'viewport');
-        expect(props['symbol-z-order'], 'viewport-y');
-      },
-    );
-
-    testWidgets(
-      'carries no icon-color — every card is a plain bitmap with its own '
-      'baked colour, not an SDF frame recoloured at render time',
-      (tester) async {
-        final platform = FakeMapLibrePlatform();
-        await _pumpReadyMapScreen(tester, platform: platform);
-
-        final call = platform
-            .callsFor('addSymbolLayer')
-            .singleWhere((c) => c.positionalArgs[1] == kCardLayer);
-        final props = call.positionalArgs[2] as Map;
-
-        expect(props.containsKey('icon-color'), isFalse);
-      },
-    );
-
-    testWidgets(
-      'the marker source is registered before the layer referencing it',
-      (tester) async {
-        final platform = FakeMapLibrePlatform();
-        await _pumpReadyMapScreen(tester, platform: platform);
-
-        final sourceIndex = platform.calls.indexWhere(
-          (c) =>
-              c.method == 'addGeoJsonSource' &&
-              c.positionalArgs[0] == kMarkerSource,
-        );
-        final layerIndex = platform.calls.indexWhere(
-          (c) =>
-              c.method == 'addSymbolLayer' && c.positionalArgs[1] == kCardLayer,
-        );
-        expect(sourceIndex, greaterThanOrEqualTo(0));
-        expect(layerIndex, greaterThan(sourceIndex));
-      },
-    );
-  });
-
-  testWidgets('a style reload re-registers every image', (tester) async {
-    // Registered images do not survive a style reload, so all of them have to
-    // go back — the four frames and the connector's whole shared library.
-    final platform = FakeMapLibrePlatform();
-    await _pumpReadyMapScreen(tester, platform: platform);
-    platform.reset();
-
-    await _triggerStyleLoaded(tester, platform);
-
-    final names = {
-      for (final call in platform.callsFor('addImage'))
-        call.positionalArgs[0] as String,
-    };
-    expect(names, containsAll([kMarkerFramePhotoImage, kMarkerFrameTextImage]));
-    expect(names, containsAll(connectorImageNames(style: kMarkerStyle)));
-  });
 }

@@ -73,6 +73,10 @@ dev_dependencies:
   # dependency, pinned explicitly so the plugin interface types are
   # importable from test code.
   maplibre_gl_platform_interface: ^0.26.1
+  # Fakes PathProviderPlatform for map_screen_test.dart's real MapScreen
+  # pumps (path_provider's own transitive dependency, pinned explicitly for
+  # the same reason as maplibre_gl_platform_interface above).
+  path_provider_platform_interface: ^2.1.2
   # flutter_test's own transitive dependency, pinned explicitly so tests can
   # advance a connector reveal timer deterministically without a real delay.
   fake_async: ^1.3.3

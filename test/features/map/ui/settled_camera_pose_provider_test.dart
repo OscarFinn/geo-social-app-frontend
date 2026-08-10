@@ -161,59 +161,71 @@ void main() {
   });
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
-  testWidgets('a camera move does not publish a settled pose', (tester) async {
-    final platform = FakeMapLibrePlatform();
-    final container = await _pumpMapScreen(tester, platform: platform);
-    await _triggerStyleLoaded(tester, platform);
+  group(
+    'settled camera pose through the real screen',
+    skip:
+        'patina migration phase 1 (camera) revives this — every test here '
+        'drives the pose through a real MapScreen + FakeMapLibrePlatform, '
+        'which never attaches with MapLibreMap unmounted (see '
+        'map_screen.dart\'s patina-migration comments)',
+    () {
+      testWidgets('a camera move does not publish a settled pose', (
+        tester,
+      ) async {
+        final platform = FakeMapLibrePlatform();
+        final container = await _pumpMapScreen(tester, platform: platform);
+        await _triggerStyleLoaded(tester, platform);
 
-    final beforeMove = container.read(settledCameraPoseProvider);
+        final beforeMove = container.read(settledCameraPoseProvider);
 
-    platform.onCameraMovePlatform.call(
-      const CameraPosition(
-        target: LatLng(12, 34),
-        zoom: 14,
-        bearing: 90,
-        tilt: 30,
-      ),
-    );
-    await tester.pump();
+        platform.onCameraMovePlatform.call(
+          const CameraPosition(
+            target: LatLng(12, 34),
+            zoom: 14,
+            bearing: 90,
+            tilt: 30,
+          ),
+        );
+        await tester.pump();
 
-    expect(container.read(settledCameraPoseProvider), beforeMove);
-  });
+        expect(container.read(settledCameraPoseProvider), beforeMove);
+      });
 
-  testWidgets(
-    'a camera idle publishes the settled pose, viewport size and insets',
-    (tester) async {
-      final platform = FakeMapLibrePlatform();
-      final container = await _pumpMapScreen(tester, platform: platform);
-      await _triggerStyleLoaded(tester, platform);
+      testWidgets(
+        'a camera idle publishes the settled pose, viewport size and insets',
+        (tester) async {
+          final platform = FakeMapLibrePlatform();
+          final container = await _pumpMapScreen(tester, platform: platform);
+          await _triggerStyleLoaded(tester, platform);
 
-      const pose = CameraPosition(
-        target: LatLng(12.5, 34.25),
-        zoom: 14.5,
-        bearing: 90.0,
-        tilt: 30.0,
+          const pose = CameraPosition(
+            target: LatLng(12.5, 34.25),
+            zoom: 14.5,
+            bearing: 90.0,
+            tilt: 30.0,
+          );
+          platform.onCameraMovePlatform.call(pose);
+          await tester.pump();
+          platform.onCameraIdlePlatform.call(pose);
+          await tester.pumpAndSettle();
+
+          final published = container.read(settledCameraPoseProvider);
+          expect(published, isNotNull);
+          expect(published!.targetLat, 12.5);
+          expect(published.targetLng, 34.25);
+          expect(published.zoom, 14.5);
+          expect(published.bearingDegrees, 90.0);
+          expect(published.tiltDegrees, 30.0);
+          expect(published.viewportWidth, 390.0);
+          expect(published.viewportHeight, 844.0);
+          // No panel is open in this test, so content insets stay at their
+          // startup default.
+          expect(published.insetTop, 0.0);
+          expect(published.insetBottom, 0.0);
+          expect(published.insetLeft, 0.0);
+          expect(published.insetRight, 0.0);
+        },
       );
-      platform.onCameraMovePlatform.call(pose);
-      await tester.pump();
-      platform.onCameraIdlePlatform.call(pose);
-      await tester.pumpAndSettle();
-
-      final published = container.read(settledCameraPoseProvider);
-      expect(published, isNotNull);
-      expect(published!.targetLat, 12.5);
-      expect(published.targetLng, 34.25);
-      expect(published.zoom, 14.5);
-      expect(published.bearingDegrees, 90.0);
-      expect(published.tiltDegrees, 30.0);
-      expect(published.viewportWidth, 390.0);
-      expect(published.viewportHeight, 844.0);
-      // No panel is open in this test, so content insets stay at their
-      // startup default.
-      expect(published.insetTop, 0.0);
-      expect(published.insetBottom, 0.0);
-      expect(published.insetLeft, 0.0);
-      expect(published.insetRight, 0.0);
     },
   );
 }

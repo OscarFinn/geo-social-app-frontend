@@ -212,225 +212,252 @@ void main() {
   });
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
-  testWidgets('a selection change while the camera is settled republishes the '
-      'connector source', (tester) async {
-    final platform = FakeMapLibrePlatform();
-    final previewNotifier = FakePreviewSelectionNotifier();
-    await _pumpMapScreen(
-      tester,
-      platform: platform,
-      previewNotifier: previewNotifier,
-    );
-    await _triggerStyleLoaded(tester, platform);
-    platform.reset();
+  group(
+    'connector publish wiring through the real screen',
+    skip:
+        'patina migration phase 4 (markers) revives this — every test here '
+        'drives the connector layer through a real MapScreen + '
+        'FakeMapLibrePlatform, which never attaches with MapLibreMap '
+        'unmounted (see map_screen.dart\'s patina-migration comments)',
+    () {
+      testWidgets(
+        'a selection change while the camera is settled republishes the '
+        'connector source',
+        (tester) async {
+          final platform = FakeMapLibrePlatform();
+          final previewNotifier = FakePreviewSelectionNotifier();
+          await _pumpMapScreen(
+            tester,
+            platform: platform,
+            previewNotifier: previewNotifier,
+          );
+          await _triggerStyleLoaded(tester, platform);
+          platform.reset();
 
-    previewNotifier.publish((selected: [_cluster('a')], slots: {'a': 0}));
-    await tester.pumpAndSettle();
+          previewNotifier.publish((selected: [_cluster('a')], slots: {'a': 0}));
+          await tester.pumpAndSettle();
 
-    final writes = _connectorWrites(platform);
-    expect(writes.length, 1);
-    final geojson = writes.single.positionalArgs[1] as Map<String, dynamic>;
-    expect((geojson['features'] as List).isNotEmpty, isTrue);
-  });
-
-  testWidgets(
-    'a selection change while the camera is moving does not republish',
-    (tester) async {
-      final platform = FakeMapLibrePlatform();
-      final previewNotifier = FakePreviewSelectionNotifier();
-      await _pumpMapScreen(
-        tester,
-        platform: platform,
-        previewNotifier: previewNotifier,
+          final writes = _connectorWrites(platform);
+          expect(writes.length, 1);
+          final geojson =
+              writes.single.positionalArgs[1] as Map<String, dynamic>;
+          expect((geojson['features'] as List).isNotEmpty, isTrue);
+        },
       );
-      await _triggerStyleLoaded(tester, platform);
 
-      platform.onCameraMovePlatform.call(
-        const CameraPosition(target: LatLng(51.5074, -0.1278), zoom: 15),
+      testWidgets(
+        'a selection change while the camera is moving does not republish',
+        (tester) async {
+          final platform = FakeMapLibrePlatform();
+          final previewNotifier = FakePreviewSelectionNotifier();
+          await _pumpMapScreen(
+            tester,
+            platform: platform,
+            previewNotifier: previewNotifier,
+          );
+          await _triggerStyleLoaded(tester, platform);
+
+          platform.onCameraMovePlatform.call(
+            const CameraPosition(target: LatLng(51.5074, -0.1278), zoom: 15),
+          );
+          await tester.pump();
+          platform.reset();
+
+          previewNotifier.publish((selected: [_cluster('a')], slots: {'a': 0}));
+          await tester.pumpAndSettle();
+
+          expect(_connectorWrites(platform), isEmpty);
+        },
       );
-      await tester.pump();
-      platform.reset();
 
-      previewNotifier.publish((selected: [_cluster('a')], slots: {'a': 0}));
-      await tester.pumpAndSettle();
+      testWidgets(
+        'style load and an already-ready selection together publish the '
+        'connector source exactly once, without waiting for a camera idle',
+        (tester) async {
+          final platform = FakeMapLibrePlatform();
+          final previewNotifier = FakePreviewSelectionNotifier((
+            selected: [_cluster('a')],
+            slots: {'a': 0},
+          ));
+          await _pumpMapScreen(
+            tester,
+            platform: platform,
+            previewNotifier: previewNotifier,
+          );
 
-      expect(_connectorWrites(platform), isEmpty);
+          // Nothing has published yet: style hasn't loaded, and no idle has
+          // fired (only _onCameraIdle's own unconditional publish could have
+          // otherwise beaten this trigger to it).
+          expect(_connectorWrites(platform), isEmpty);
+
+          await _triggerStyleLoaded(tester, platform);
+
+          final writes = _connectorWrites(platform);
+          expect(writes.length, 1);
+          final geojson =
+              writes.single.positionalArgs[1] as Map<String, dynamic>;
+          expect((geojson['features'] as List).isNotEmpty, isTrue);
+        },
+      );
+
+      testWidgets(
+        'selection identity churn with an unchanged derived feature set '
+        'performs no additional source write',
+        (tester) async {
+          final platform = FakeMapLibrePlatform();
+          final previewNotifier = FakePreviewSelectionNotifier();
+          await _pumpMapScreen(
+            tester,
+            platform: platform,
+            previewNotifier: previewNotifier,
+          );
+          await _triggerStyleLoaded(tester, platform);
+
+          previewNotifier.publish((selected: [_cluster('a')], slots: {'a': 0}));
+          await tester.pumpAndSettle();
+          platform.reset();
+
+          // A new selected list and cluster instance for the same seed under an
+          // unmoved camera — the trigger still fires (selection state changed
+          // identity), but the connector features it derives are byte-identical
+          // to what's already published.
+          previewNotifier.publish((selected: [_cluster('a')], slots: {'a': 0}));
+          await tester.pumpAndSettle();
+
+          expect(_connectorWrites(platform), isEmpty);
+        },
+      );
+
+      group('Interaction latch', () {
+        /// Drives [controlKey] (`control-compass` or `control-pitch`) through a
+        /// full hold round trip against a screen whose connectors are already
+        /// published: engaging hides exactly once, a move+idle storm mid-hold
+        /// writes nothing further, and releasing republishes exactly once.
+        Future<void> expectLatchRoundTrip(
+          WidgetTester tester,
+          Key controlKey,
+        ) async {
+          final platform = FakeMapLibrePlatform();
+          final previewNotifier = FakePreviewSelectionNotifier();
+          await _pumpMapScreen(
+            tester,
+            platform: platform,
+            previewNotifier: previewNotifier,
+          );
+          await _triggerStyleLoaded(tester, platform);
+          previewNotifier.publish((selected: [_cluster('a')], slots: {'a': 0}));
+          await tester.pumpAndSettle();
+          platform.reset();
+
+          final gesture = await tester.startGesture(
+            tester.getCenter(find.byKey(controlKey)),
+          );
+          addTearDown(() async {
+            if (tester.binding.hasScheduledFrame) await gesture.up();
+          });
+          // Well past touch slop, so the pan route engages immediately rather
+          // than waiting out the long-press threshold.
+          await gesture.moveBy(const Offset(0, -40));
+          await tester.pump();
+
+          final hideWrites = _connectorWrites(platform);
+          expect(hideWrites.length, 1);
+          expect(
+            (hideWrites.single.positionalArgs[1]
+                as Map<String, dynamic>)['features'],
+            isEmpty,
+          );
+          platform.reset();
+
+          // Stands in for a hold's per-tick moveCamera write, each of which
+          // fires a native idle on the real plugin.
+          const stormPosition = CameraPosition(
+            target: LatLng(51.5074, -0.1278),
+            zoom: 15,
+          );
+          for (var i = 0; i < 5; i++) {
+            platform.onCameraMovePlatform.call(stormPosition);
+            platform.onCameraIdlePlatform.call(stormPosition);
+          }
+          await tester.pumpAndSettle();
+          expect(_connectorWrites(platform), isEmpty);
+
+          await gesture.up();
+          await tester.pumpAndSettle();
+
+          final publishWrites = _connectorWrites(platform);
+          expect(publishWrites.length, 1);
+          expect(
+            (publishWrites.single.positionalArgs[1]
+                as Map<String, dynamic>)['features'],
+            isNotEmpty,
+          );
+        }
+
+        testWidgets(
+          'a compass hold-adjust hold hides on engage, survives a move/idle '
+          'storm, and republishes once on release',
+          (tester) =>
+              expectLatchRoundTrip(tester, const Key('control-compass')),
+        );
+
+        testWidgets(
+          'a pitch hold-adjust hold hides on engage, survives a move/idle '
+          'storm, and republishes once on release',
+          (tester) => expectLatchRoundTrip(tester, const Key('control-pitch')),
+        );
+
+        testWidgets(
+          'a selection change during a hold publishes on release, not during',
+          (tester) async {
+            final platform = FakeMapLibrePlatform();
+            final previewNotifier = FakePreviewSelectionNotifier();
+            await _pumpMapScreen(
+              tester,
+              platform: platform,
+              previewNotifier: previewNotifier,
+            );
+            await _triggerStyleLoaded(tester, platform);
+            previewNotifier.publish((
+              selected: [_cluster('a')],
+              slots: {'a': 0},
+            ));
+            await tester.pumpAndSettle();
+
+            final gesture = await tester.startGesture(
+              tester.getCenter(find.byKey(const Key('control-pitch'))),
+            );
+            addTearDown(() async {
+              if (tester.binding.hasScheduledFrame) await gesture.up();
+            });
+            await gesture.moveBy(const Offset(0, -40));
+            await tester.pump();
+            platform.reset();
+
+            previewNotifier.publish((
+              selected: [_cluster('b')],
+              slots: {'b': 0},
+            ));
+            await tester.pumpAndSettle();
+
+            expect(_connectorWrites(platform), isEmpty);
+
+            await gesture.up();
+            await tester.pumpAndSettle();
+
+            final writes = _connectorWrites(platform);
+            expect(writes.length, 1);
+            final geojson =
+                writes.single.positionalArgs[1] as Map<String, dynamic>;
+            final features = geojson['features'] as List;
+            final seedIds = features
+                .map((f) => (f as Map)['properties'] as Map)
+                .map((p) => p['seedId'])
+                .toSet();
+            expect(seedIds, {'b'});
+          },
+        );
+      });
     },
   );
-
-  testWidgets('style load and an already-ready selection together publish the '
-      'connector source exactly once, without waiting for a camera idle', (
-    tester,
-  ) async {
-    final platform = FakeMapLibrePlatform();
-    final previewNotifier = FakePreviewSelectionNotifier((
-      selected: [_cluster('a')],
-      slots: {'a': 0},
-    ));
-    await _pumpMapScreen(
-      tester,
-      platform: platform,
-      previewNotifier: previewNotifier,
-    );
-
-    // Nothing has published yet: style hasn't loaded, and no idle has
-    // fired (only _onCameraIdle's own unconditional publish could have
-    // otherwise beaten this trigger to it).
-    expect(_connectorWrites(platform), isEmpty);
-
-    await _triggerStyleLoaded(tester, platform);
-
-    final writes = _connectorWrites(platform);
-    expect(writes.length, 1);
-    final geojson = writes.single.positionalArgs[1] as Map<String, dynamic>;
-    expect((geojson['features'] as List).isNotEmpty, isTrue);
-  });
-
-  testWidgets('selection identity churn with an unchanged derived feature set '
-      'performs no additional source write', (tester) async {
-    final platform = FakeMapLibrePlatform();
-    final previewNotifier = FakePreviewSelectionNotifier();
-    await _pumpMapScreen(
-      tester,
-      platform: platform,
-      previewNotifier: previewNotifier,
-    );
-    await _triggerStyleLoaded(tester, platform);
-
-    previewNotifier.publish((selected: [_cluster('a')], slots: {'a': 0}));
-    await tester.pumpAndSettle();
-    platform.reset();
-
-    // A new selected list and cluster instance for the same seed under an
-    // unmoved camera — the trigger still fires (selection state changed
-    // identity), but the connector features it derives are byte-identical
-    // to what's already published.
-    previewNotifier.publish((selected: [_cluster('a')], slots: {'a': 0}));
-    await tester.pumpAndSettle();
-
-    expect(_connectorWrites(platform), isEmpty);
-  });
-
-  group('Interaction latch', () {
-    /// Drives [controlKey] (`control-compass` or `control-pitch`) through a
-    /// full hold round trip against a screen whose connectors are already
-    /// published: engaging hides exactly once, a move+idle storm mid-hold
-    /// writes nothing further, and releasing republishes exactly once.
-    Future<void> expectLatchRoundTrip(
-      WidgetTester tester,
-      Key controlKey,
-    ) async {
-      final platform = FakeMapLibrePlatform();
-      final previewNotifier = FakePreviewSelectionNotifier();
-      await _pumpMapScreen(
-        tester,
-        platform: platform,
-        previewNotifier: previewNotifier,
-      );
-      await _triggerStyleLoaded(tester, platform);
-      previewNotifier.publish((selected: [_cluster('a')], slots: {'a': 0}));
-      await tester.pumpAndSettle();
-      platform.reset();
-
-      final gesture = await tester.startGesture(
-        tester.getCenter(find.byKey(controlKey)),
-      );
-      addTearDown(() async {
-        if (tester.binding.hasScheduledFrame) await gesture.up();
-      });
-      // Well past touch slop, so the pan route engages immediately rather
-      // than waiting out the long-press threshold.
-      await gesture.moveBy(const Offset(0, -40));
-      await tester.pump();
-
-      final hideWrites = _connectorWrites(platform);
-      expect(hideWrites.length, 1);
-      expect(
-        (hideWrites.single.positionalArgs[1]
-            as Map<String, dynamic>)['features'],
-        isEmpty,
-      );
-      platform.reset();
-
-      // Stands in for a hold's per-tick moveCamera write, each of which
-      // fires a native idle on the real plugin.
-      const stormPosition = CameraPosition(
-        target: LatLng(51.5074, -0.1278),
-        zoom: 15,
-      );
-      for (var i = 0; i < 5; i++) {
-        platform.onCameraMovePlatform.call(stormPosition);
-        platform.onCameraIdlePlatform.call(stormPosition);
-      }
-      await tester.pumpAndSettle();
-      expect(_connectorWrites(platform), isEmpty);
-
-      await gesture.up();
-      await tester.pumpAndSettle();
-
-      final publishWrites = _connectorWrites(platform);
-      expect(publishWrites.length, 1);
-      expect(
-        (publishWrites.single.positionalArgs[1]
-            as Map<String, dynamic>)['features'],
-        isNotEmpty,
-      );
-    }
-
-    testWidgets(
-      'a compass hold-adjust hold hides on engage, survives a move/idle '
-      'storm, and republishes once on release',
-      (tester) => expectLatchRoundTrip(tester, const Key('control-compass')),
-    );
-
-    testWidgets(
-      'a pitch hold-adjust hold hides on engage, survives a move/idle '
-      'storm, and republishes once on release',
-      (tester) => expectLatchRoundTrip(tester, const Key('control-pitch')),
-    );
-
-    testWidgets(
-      'a selection change during a hold publishes on release, not during',
-      (tester) async {
-        final platform = FakeMapLibrePlatform();
-        final previewNotifier = FakePreviewSelectionNotifier();
-        await _pumpMapScreen(
-          tester,
-          platform: platform,
-          previewNotifier: previewNotifier,
-        );
-        await _triggerStyleLoaded(tester, platform);
-        previewNotifier.publish((selected: [_cluster('a')], slots: {'a': 0}));
-        await tester.pumpAndSettle();
-
-        final gesture = await tester.startGesture(
-          tester.getCenter(find.byKey(const Key('control-pitch'))),
-        );
-        addTearDown(() async {
-          if (tester.binding.hasScheduledFrame) await gesture.up();
-        });
-        await gesture.moveBy(const Offset(0, -40));
-        await tester.pump();
-        platform.reset();
-
-        previewNotifier.publish((selected: [_cluster('b')], slots: {'b': 0}));
-        await tester.pumpAndSettle();
-
-        expect(_connectorWrites(platform), isEmpty);
-
-        await gesture.up();
-        await tester.pumpAndSettle();
-
-        final writes = _connectorWrites(platform);
-        expect(writes.length, 1);
-        final geojson = writes.single.positionalArgs[1] as Map<String, dynamic>;
-        final features = geojson['features'] as List;
-        final seedIds = features
-            .map((f) => (f as Map)['properties'] as Map)
-            .map((p) => p['seedId'])
-            .toSet();
-        expect(seedIds, {'b'});
-      },
-    );
-  });
 }

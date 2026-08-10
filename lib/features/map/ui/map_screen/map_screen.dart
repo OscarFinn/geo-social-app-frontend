@@ -7,7 +7,9 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:map_patina/map_patina.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
@@ -59,7 +61,6 @@ import '../../map_fetch_provider.dart';
 import '../../map_scene_provider.dart';
 import '../../map_director_provider.dart';
 import '../../map_focus_provider.dart';
-import '../../patina_style_palette.dart';
 import '../../patina_vector_overlay_provider.dart';
 import '../camera_control_glyphs.dart';
 import '../marker/connector_elbow.dart';
@@ -259,12 +260,42 @@ final getCurrentPositionProvider = Provider<GetCurrentPositionFn>(
   name: 'getCurrentPosition',
 );
 
+// Injectable seam so tests can supply a fixed cache dir without touching
+// path_provider's platform channel.
+typedef CacheDirResolver = Future<String> Function();
+
+/// Subdirectory name the engine's tile cache lives under, inside the
+/// platform's application-cache directory (OS-clearable, unlike documents).
+const _kMapCacheDirName = 'map_patina_tiles';
+
+/// Default [CacheDirResolver]: the engine's own subdirectory under the
+/// platform cache dir. Doesn't create it -- the native engine's own disk
+/// cache does that itself on open (`std::fs::create_dir_all`), so this is a
+/// pure path computation, no I/O beyond path_provider's own lookup.
+Future<String> _defaultCacheDirResolver() async {
+  final base = await getApplicationCacheDirectory();
+  return '${base.path}/$_kMapCacheDirName';
+}
+
+/// The map's fresh-boot pose — London, matching the old plugin's
+/// [CameraPosition] default this replaces. Only ever applied to a truly
+/// fresh first engine; a recreated engine resumes its own last pose instead
+/// (see [MapPatinaState.initialPose]'s doc).
+const _kInitialMapPose = MapPose(
+  lng: -0.1278,
+  lat: 51.5074,
+  zoom: kInitialZoom,
+  bearing: 0.0,
+  pitch: 0.0,
+);
+
 class MapScreen extends ConsumerStatefulWidget {
   const MapScreen({
     super.key,
     this.onMapReadyForTest,
     this.onTestHooksReady,
     this.showUserLocation = true,
+    this.cacheDirResolver,
   });
 
   /// Test seam: called with the native controller the moment the map is
@@ -287,6 +318,13 @@ class MapScreen extends ConsumerStatefulWidget {
   @visibleForTesting
   final bool showUserLocation;
 
+  /// Test seam: overrides how the engine's tile cache directory is
+  /// resolved, so a widget test never touches path_provider's platform
+  /// channel. Null (production default) falls back to
+  /// [_defaultCacheDirResolver].
+  @visibleForTesting
+  final CacheDirResolver? cacheDirResolver;
+
   @override
   ConsumerState<MapScreen> createState() => _MapScreenState();
 }
@@ -296,6 +334,15 @@ class _MapScreenState extends ConsumerState<MapScreen>
   MapLibreMapController? _controller;
   bool _styleLoaded = false;
   MapSceneRenderer? _renderer;
+
+  /// Reaches the mounted [MapPatina]'s state -- unused until camera
+  /// plumbing (phase 1) needs it; declared now so the mount slot's shape
+  /// doesn't change again when that phase lands.
+  final _mapPatinaKey = GlobalKey<MapPatinaState>();
+
+  /// Resolved once in [initState] -- the engine's tile cache directory,
+  /// gating the [MapPatina] mount until it settles (see build()).
+  late final Future<String> _cacheDirFuture;
 
   /// Debug capture. While held, the marker scene stops being applied, so the
   /// map keeps exactly the markers it had at the moment of capture and the
@@ -421,6 +468,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
   @override
   void initState() {
     super.initState();
+    _cacheDirFuture = (widget.cacheDirResolver ?? _defaultCacheDirResolver)();
     _markerGroup = MarkerGroup(
       controller: () => _controller,
       selectedClusters: () => ref.read(previewSelectionProvider).selected,
@@ -643,6 +691,10 @@ class _MapScreenState extends ConsumerState<MapScreen>
     );
   }
 
+  // patina-migration: phase 1 (camera) rewires this — MapPatina's mount has
+  // no onMapCreated callback, so the controller/renderer/binding it used to
+  // set up here never run; _controller stays null forever until then.
+  // ignore: unused_element
   void _onMapCreated(MapLibreMapController controller) {
     _controller = controller;
     _renderer = MapSceneRenderer(
@@ -795,6 +847,9 @@ class _MapScreenState extends ConsumerState<MapScreen>
   /// returns to pin placement, a surface whose gestures aren't live at this
   /// detent treats it as a yield bid, a drilled cluster drills out one level,
   /// and everything else is a no-op.
+  // patina-migration: phase 2 (taps) rewires this onto MapPatina's onTap —
+  // nothing calls it with the old widget gone.
+  // ignore: unused_element
   void _onMapTap(Point<double> point, LatLng coords) {
     switch (ref.read(mapDirectorProvider).tapPolicy.onEmptyMap) {
       case EmptyMapTap.adjustPin:
@@ -900,6 +955,12 @@ class _MapScreenState extends ConsumerState<MapScreen>
         .clamp(kMinZoom, kMaxZoom);
   }
 
+  // patina-migration: superseded across phases 3 (hulls), 4 (markers) and 5
+  // (patina cells) — MapPatina has no style-load event (no maplibre style
+  // URL, see setStyle/setBaseColor in map_patina's own bindings), so each
+  // phase's own revival replaces a slice of what this used to set up rather
+  // than reviving this callback itself.
+  // ignore: unused_element
   Future<void> _onStyleLoaded() async {
     final c = _controller;
     if (c == null) return;
@@ -992,7 +1053,6 @@ class _MapScreenState extends ConsumerState<MapScreen>
   @override
   Widget build(BuildContext context) {
     final apiKey = dotenv.env['MAPTILER_API_KEY']!;
-    final styleUrl = patinaStyleUrl(apiKey: apiKey);
     final panelStack = ref.watch(panelStackProvider);
     // Debug HUD readout — physical dist, cluster bin (the clustering key),
     // pitch, cluster count.
@@ -1237,32 +1297,26 @@ class _MapScreenState extends ConsumerState<MapScreen>
       key: const Key('map-screen'),
       body: Stack(
         children: [
-          MapLibreMap(
-            styleString: styleUrl,
-            minMaxZoomPreference: const MinMaxZoomPreference(
-              kMinZoom,
-              kMaxZoom,
-            ),
-            initialCameraPosition: const CameraPosition(
-              target: LatLng(51.5074, -0.1278),
-              zoom: kInitialZoom,
-            ),
-            myLocationEnabled: widget.showUserLocation,
-            myLocationTrackingMode: MyLocationTrackingMode.none,
-            trackCameraPosition: true,
-            // Replaced by the compass hold-adjust control — the native
-            // widget also overlaps the status bar on Android.
-            compassEnabled: false,
-            scrollGesturesEnabled: !director.locked,
-            zoomGesturesEnabled: !director.locked,
-            rotateGesturesEnabled: !director.locked,
-            tiltGesturesEnabled: !director.locked,
-            doubleClickZoomEnabled: !director.locked,
-            onMapCreated: _onMapCreated,
-            onStyleLoadedCallback: _onStyleLoaded,
-            onCameraIdle: _onCameraIdle,
-            onCameraMove: _onCameraMove,
-            onMapClick: _onMapTap,
+          // patina-migration: the engine mount itself. cacheDir must be a
+          // resolved filesystem path before MapPatina can construct (it's a
+          // required, non-nullable constructor param) so the slot stays
+          // empty for the one platform-channel round trip path_provider
+          // takes — invisible in practice. Every maplibre-driven callback
+          // the old widget wired here (camera, style, taps) is gone; the
+          // orphaned handlers below are neutralised per their own comments,
+          // revived phase by phase rather than all at once here.
+          FutureBuilder<String>(
+            future: _cacheDirFuture,
+            builder: (context, snapshot) {
+              final cacheDir = snapshot.data;
+              if (cacheDir == null) return const SizedBox.expand();
+              return MapPatina(
+                key: _mapPatinaKey,
+                cacheDir: cacheDir,
+                apiKey: apiKey,
+                initialPose: _kInitialMapPose,
+              );
+            },
           ),
           if (kMapDebug)
             Positioned(
