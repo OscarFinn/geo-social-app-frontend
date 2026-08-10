@@ -72,6 +72,9 @@ class PostComposeForm extends StatefulWidget {
 
 class _PostComposeFormState extends State<PostComposeForm> {
   late final TextEditingController _bodyController;
+  late final FocusNode _bodyFocus;
+  final _bodyKey = GlobalKey();
+  double _keyboardInset = 0;
   late model.Visibility _visibility;
   // Snapshot taken at mount — used by the discard guard to detect photo changes.
   late bool _initialHasPhoto;
@@ -80,8 +83,42 @@ class _PostComposeFormState extends State<PostComposeForm> {
   void initState() {
     super.initState();
     _bodyController = TextEditingController(text: widget.initialBody);
+    _bodyFocus = FocusNode()..addListener(_onFocusChanged);
     _visibility = widget.initialVisibility;
     _initialHasPhoto = widget.initialHasPhoto;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final inset = MediaQuery.viewInsetsOf(context).bottom;
+    if (inset == _keyboardInset) return;
+    // The keyboard arrives a frame or two after focus does, and it changes how
+    // far the field has to travel — so re-run the lift when it lands.
+    _keyboardInset = inset;
+    if (_bodyFocus.hasFocus) _scrollBodyIntoView();
+  }
+
+  void _onFocusChanged() {
+    if (_bodyFocus.hasFocus) _scrollBodyIntoView();
+  }
+
+  // Scrolls the photo off the top so the body field is the first thing under
+  // the panel's chrome while typing.
+  void _scrollBodyIntoView() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final context = _bodyKey.currentContext;
+      if (context == null || !mounted) return;
+      Scrollable.ensureVisible(
+        context,
+        alignment: 0,
+        // Explicit, not "only if off screen": the field can be in view and
+        // still sit under the keyboard with the photo above it.
+        alignmentPolicy: ScrollPositionAlignmentPolicy.explicit,
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOut,
+      );
+    });
   }
 
   @override
@@ -103,6 +140,9 @@ class _PostComposeFormState extends State<PostComposeForm> {
   @override
   void dispose() {
     _bodyController.dispose();
+    _bodyFocus
+      ..removeListener(_onFocusChanged)
+      ..dispose();
     super.dispose();
   }
 
@@ -145,9 +185,16 @@ class _PostComposeFormState extends State<PostComposeForm> {
 
   @override
   Widget build(BuildContext context) {
-    final body = _bodyController.text;
-    final canPublish = body.trim().isNotEmpty;
+    // Translucent so blank space still registers; the gesture arena gives
+    // taps on real controls to those controls.
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: _bodyFocus.unfocus,
+      child: _buildPanel(context),
+    );
+  }
 
+  Widget _buildPanel(BuildContext context) {
     return PanelScaffold(
       scrollController: widget.scrollController,
       // Discard has its own confirm-if-changed guard (below), so it overrides
@@ -196,16 +243,29 @@ class _PostComposeFormState extends State<PostComposeForm> {
                   ),
                 ),
               Padding(
+                key: _bodyKey,
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                 child: TextField(
                   controller: _bodyController,
+                  focusNode: _bodyFocus,
                   maxLength: _maxBodyLength,
                   maxLines: 5,
                   minLines: 3,
                   decoration: const InputDecoration(
                     hintText: "What's happening here?",
                   ),
-                  onChanged: (_) => setState(() {}),
+                ),
+              ),
+              // The body is multi-line, so the return key stays a newline and
+              // dismissal needs a control of its own.
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: _bodyFocus.unfocus,
+                    child: const Text('Done'),
+                  ),
                 ),
               ),
               Padding(
@@ -224,26 +284,46 @@ class _PostComposeFormState extends State<PostComposeForm> {
                     TextButton(
                       onPressed: widget.isSubmitting
                           ? null
-                          : () => widget.onSaveDraft(body, _visibility),
+                          : () => widget.onSaveDraft(
+                              _bodyController.text,
+                              _visibility,
+                            ),
                       child: const Text('Save draft'),
                     ),
                     const SizedBox(width: 8),
-                    ElevatedButton(
-                      onPressed: (canPublish && !widget.isSubmitting)
-                          ? () => widget.onPublish(body, _visibility)
-                          : null,
-                      child: widget.isSubmitting
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Text('Publish'),
+                    // The only thing here that tracks each keystroke — so
+                    // typing doesn't rebuild the form and its photo.
+                    ValueListenableBuilder<TextEditingValue>(
+                      valueListenable: _bodyController,
+                      builder: (context, value, _) {
+                        final canPublish =
+                            value.text.trim().isNotEmpty &&
+                            !widget.isSubmitting;
+                        return ElevatedButton(
+                          onPressed: canPublish
+                              ? () => widget.onPublish(
+                                  _bodyController.text,
+                                  _visibility,
+                                )
+                              : null,
+                          child: widget.isSubmitting
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Text('Publish'),
+                        );
+                      },
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 16),
+              // Keyboard-height tail: without extent past the content there is
+              // nothing to scroll, and the field can't clear the keyboard.
+              SizedBox(height: 16 + _keyboardInset),
             ],
           ),
         ),

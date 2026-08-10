@@ -9,6 +9,9 @@ const _mediaKey = Key('test-media-slot');
 
 Future<void> _pump(
   WidgetTester tester, {
+  // Phone-height surface: the default 800x600 is shorter than the form, so
+  // controls near the bottom fall outside the viewport and taps miss them.
+  Size surface = const Size(400, 900),
   String initialBody = '',
   Visibility initialVisibility = Visibility.public,
   void Function(String body, Visibility visibility)? onSaveDraft,
@@ -18,26 +21,43 @@ Future<void> _pump(
   Future<void> Function()? onCapturePhoto,
   bool hasPhoto = false,
   VoidCallback? onRemovePhoto,
-}) => tester.pumpWidget(
-  ProviderScope(
-    child: MaterialApp(
-      home: Scaffold(
-        body: PostComposeForm(
-          media: const SizedBox(key: _mediaKey, height: 80),
-          initialBody: initialBody,
-          initialVisibility: initialVisibility,
-          onSaveDraft: onSaveDraft ?? (_, _) {},
-          onPublish: onPublish ?? (_, _) {},
-          onDiscard: onDiscard ?? () {},
-          isSubmitting: isSubmitting,
-          onCapturePhoto: onCapturePhoto,
-          hasPhoto: hasPhoto,
-          onRemovePhoto: onRemovePhoto,
+  ScrollController? scrollController,
+  Widget media = const SizedBox(key: _mediaKey, height: 80),
+  double keyboardInset = 0,
+}) {
+  tester.view
+    ..physicalSize = surface
+    ..devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+  return tester.pumpWidget(
+    ProviderScope(
+      child: MaterialApp(
+        home: Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(viewInsets: EdgeInsets.only(bottom: keyboardInset)),
+            child: Scaffold(
+              body: PostComposeForm(
+                media: media,
+                scrollController: scrollController,
+                initialBody: initialBody,
+                initialVisibility: initialVisibility,
+                onSaveDraft: onSaveDraft ?? (_, _) {},
+                onPublish: onPublish ?? (_, _) {},
+                onDiscard: onDiscard ?? () {},
+                isSubmitting: isSubmitting,
+                onCapturePhoto: onCapturePhoto,
+                hasPhoto: hasPhoto,
+                onRemovePhoto: onRemovePhoto,
+              ),
+            ),
+          ),
         ),
       ),
     ),
-  ),
-);
+  );
+}
 
 void main() {
   group('PostComposeForm', () {
@@ -344,5 +364,112 @@ void main() {
         expect(discarded, isFalse);
       },
     );
+
+    // ── Keystroke cost ─────────────────────────────────────────────────────────
+
+    testWidgets('typing does not rebuild the form', (tester) async {
+      await _pump(tester);
+      // Focus first: gaining focus legitimately rebuilds (it reveals Done), so
+      // measuring from an unfocused field would attribute that to the keystroke.
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+      // A rebuild reconstructs every child widget, so a surviving instance
+      // identity proves the keystroke never reached the form's build.
+      final before = tester.widget<VisibilitySelector>(
+        find.byType(VisibilitySelector),
+      );
+
+      await tester.enterText(find.byType(TextField), 'Hello');
+      await tester.pump();
+
+      final after = tester.widget<VisibilitySelector>(
+        find.byType(VisibilitySelector),
+      );
+      expect(identical(before, after), isTrue);
+    });
+
+    testWidgets('Publish still tracks the body as it is typed and cleared', (
+      tester,
+    ) async {
+      await _pump(tester);
+      ElevatedButton publish() => tester.widget<ElevatedButton>(
+        find.widgetWithText(ElevatedButton, 'Publish'),
+      );
+      expect(publish().onPressed, isNull);
+
+      await tester.enterText(find.byType(TextField), 'Hello');
+      await tester.pump();
+      expect(publish().onPressed, isNotNull);
+
+      await tester.enterText(find.byType(TextField), '   ');
+      await tester.pump();
+      expect(publish().onPressed, isNull);
+    });
+
+    // ── Keyboard dismissal ─────────────────────────────────────────────────────
+
+    bool bodyHasFocus(WidgetTester tester) => tester
+        .widget<EditableText>(find.byType(EditableText))
+        .focusNode
+        .hasFocus;
+
+    testWidgets('the return key stays a newline, not a submit action', (
+      tester,
+    ) async {
+      await _pump(tester);
+      final field = tester.widget<TextField>(find.byType(TextField));
+      expect(field.textInputAction, isNot(TextInputAction.done));
+    });
+
+    testWidgets('Done sits below the input, focused or not', (tester) async {
+      await _pump(tester);
+      expect(find.text('Done'), findsOneWidget);
+
+      final field = tester.getRect(find.byType(TextField));
+      expect(tester.getRect(find.text('Done')).top, greaterThan(field.top));
+    });
+
+    testWidgets('tapping Done dismisses the keyboard', (tester) async {
+      await _pump(tester);
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+      expect(bodyHasFocus(tester), isTrue);
+
+      await tester.tap(find.text('Done'));
+      await tester.pump();
+
+      expect(bodyHasFocus(tester), isFalse);
+    });
+
+    testWidgets('tapping blank space dismisses the keyboard', (tester) async {
+      await _pump(tester);
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+      expect(bodyHasFocus(tester), isTrue);
+
+      await tester.tap(find.byKey(_mediaKey));
+      await tester.pump();
+
+      expect(bodyHasFocus(tester), isFalse);
+    });
+
+    testWidgets('a blank-space tap does not reach the photo controls', (
+      tester,
+    ) async {
+      var removed = false;
+      await _pump(
+        tester,
+        onCapturePhoto: () async {},
+        hasPhoto: true,
+        onRemovePhoto: () => removed = true,
+      );
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+
+      await tester.tap(find.byKey(_mediaKey));
+      await tester.pump();
+
+      expect(removed, isFalse);
+    });
   });
 }

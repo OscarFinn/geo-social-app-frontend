@@ -26,6 +26,7 @@ import 'package:geo_social/core/network/health.dart';
 import 'package:geo_social/features/posts/comments_provider.dart';
 import 'package:geo_social/features/posts/create_post_provider.dart';
 import 'package:geo_social/features/posts/paged_posts_provider.dart';
+import 'package:geo_social/features/posts/ui/post_compose_form.dart';
 import 'package:geo_social/features/posts/ui/post_detail_panel.dart';
 import 'package:geo_social/features/map/map_api.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
@@ -689,6 +690,61 @@ void main() {
           await _drainComposeForm(tester);
         },
       );
+
+      testWidgets('the compose Done control is reachable in the real panel and '
+          'dismisses the keyboard', (tester) async {
+        tester.view
+          ..physicalSize = const Size(400, 900)
+          ..devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final container = ProviderContainer(
+          overrides: [
+            patinaVectorOverlayProvider.overrideWith(
+              FakePatinaVectorNotifier.new,
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(home: MapScreen()),
+          ),
+        );
+        await tester.pump();
+
+        container
+            .read(panelStackProvider.notifier)
+            .push(const CreatePostEntry());
+        await tester.pumpAndSettle();
+
+        final body = find.descendant(
+          of: find.byType(PostComposeForm),
+          matching: find.byType(TextField),
+        );
+        await tester.tap(body);
+        await tester.pump();
+
+        // hitTestable proves the control actually receives pointers where it
+        // sits in the real panel, not merely that it exists in the tree.
+        expect(find.text('Done').hitTestable(), findsOneWidget);
+        final rect = tester.getRect(find.text('Done'));
+        expect(rect.top, greaterThanOrEqualTo(0));
+        expect(rect.bottom, lessThanOrEqualTo(900));
+
+        await tester.tap(find.text('Done'));
+        await tester.pump();
+
+        final editable = tester.widget<EditableText>(
+          find.descendant(
+            of: find.byType(PostComposeForm),
+            matching: find.byType(EditableText),
+          ),
+        );
+        expect(editable.focusNode.hasFocus, isFalse);
+        await _drainComposeForm(tester);
+      });
     });
 
     group('create-post pin capture', () {

@@ -40,6 +40,7 @@ import 'package:geo_social/core/widgets/hold_adjust_engine.dart';
 import '../../../camera/photo_capture.dart';
 import '../../../posts/create_post_provider.dart';
 import '../../../posts/paged_posts_provider.dart';
+import '../../../posts/ui/compose_media_preview.dart';
 import '../../../posts/ui/post_card.dart';
 import '../../../posts/ui/post_compose_form.dart';
 import '../../../posts/ui/post_detail_panel.dart';
@@ -617,13 +618,10 @@ class _MapScreenState extends ConsumerState<MapScreen>
       snapSizes: snapSizes,
       builder: (context, scrollController) => LayoutBuilder(
         builder: (context, constraints) {
-          // Below its smallest supported detent the sheet is mid-dismissal, so
-          // content holds that detent's layout and clips rather than shrinking
-          // further, keeping fixed-height rows (comment input, load-more
-          // footer) from overflowing during collapse. A no-op at or above the
-          // floor. The floor is the entry's own smallest detent, not a global
-          // one, since forcing post detail's content detent up to medium would
-          // clip the photo's floating chrome.
+          // Below its smallest detent the sheet is mid-dismissal: content holds
+          // that detent's layout and clips, so fixed-height rows don't overflow
+          // while collapsing. Per-entry, since post detail's content detent
+          // must not be forced up to medium.
           final floorPx = fractionOf(top.supportedDetents.first) * screenHeight;
           final height = max(constraints.maxHeight, floorPx);
           return ClipRect(
@@ -1645,20 +1643,13 @@ class _MapScreenState extends ConsumerState<MapScreen>
 
     Widget media = const SizedBox.shrink();
     if (photo != null) {
-      media = Image.file(
-        File(photo.path),
-        fit: BoxFit.contain,
-        width: double.infinity,
-      );
+      media = ComposeMediaPreview(image: FileImage(File(photo.path)));
     } else if (!photoCleared && existingImage != null) {
-      media = Image(
+      media = ComposeMediaPreview(
         image: ref.watch(postImageResolverProvider)(
           existingImage,
           MediaVariant.postFull,
         ),
-        fit: BoxFit.contain,
-        width: double.infinity,
-        errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
       );
     }
 
