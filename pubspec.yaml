@@ -13,6 +13,9 @@ dependencies:
 
   # Map
   maplibre_gl: ^0.26.1
+  # Patina renderer (replacing maplibre_gl — migration in progress)
+  map_patina:
+    path: ../map-patina/dart
 
   # Environment
   flutter_dotenv: ^6.0.1
