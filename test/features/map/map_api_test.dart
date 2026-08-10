@@ -8,7 +8,6 @@ import 'package:geo_social/core/codec/wire_types.dart';
 import 'package:geo_social/core/models/far_cell.dart';
 import 'package:geo_social/core/network/client.dart';
 import 'package:geo_social/features/map/map_api.dart';
-import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../../support/codec_fixtures.dart';
 
@@ -46,9 +45,9 @@ class _FixtureAdapter implements HttpClientAdapter {
 /// run under `flutter_test`, see report) — derives a distinct lat/lng from
 /// the cell id hex so tests can assert HttpMapApi wired the right id through
 /// without loading the H3 native library.
-LatLng _fakeCellCenter(String cellId) {
+({double lat, double lng}) _fakeCellCenter(String cellId) {
   final n = int.parse(cellId, radix: 16);
-  return LatLng((n % 180).toDouble(), (n % 90).toDouble());
+  return (lat: (n % 180).toDouble(), lng: (n % 90).toDouble());
 }
 
 /// Same rationale as [_fakeCellCenter]: a deterministic stand-in for
@@ -58,8 +57,8 @@ Float64List _fakeCellBoundary(String cellId) {
   final flat = Float64List(12);
   for (var i = 0; i < 6; i++) {
     final angle = i * (2 * math.pi / 6);
-    flat[i * 2] = center.latitude + 0.001 * math.cos(angle);
-    flat[i * 2 + 1] = center.longitude + 0.001 * math.sin(angle);
+    flat[i * 2] = center.lat + 0.001 * math.cos(angle);
+    flat[i * 2 + 1] = center.lng + 0.001 * math.sin(angle);
   }
   return flat;
 }
@@ -83,8 +82,8 @@ void expectFarCellsMatchFixture(
     expect(a.pulse, e.pulse, reason: 'far[$i].pulse');
     expect(a.patina, e.patina, reason: 'far[$i].patina');
     expect(a.friendIds, e.friendIds, reason: 'far[$i].friendIds');
-    expect(a.lat, expectedCenter.latitude, reason: 'far[$i].lat');
-    expect(a.lng, expectedCenter.longitude, reason: 'far[$i].lng');
+    expect(a.lat, expectedCenter.lat, reason: 'far[$i].lat');
+    expect(a.lng, expectedCenter.lng, reason: 'far[$i].lng');
     expect(
       a.boundary,
       _fakeCellBoundary(expectedId),

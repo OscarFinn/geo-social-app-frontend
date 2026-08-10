@@ -18,7 +18,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:maplibre_gl/maplibre_gl.dart' show CameraPosition;
 
 import 'package:geo_social/core/engines/map_render/view_quad.dart'
     show CornerPair, GroundPoint;
@@ -355,7 +354,7 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
   /// forwards to [CellScheduler.onSettle], then drains and executes
   /// whatever commands that produces.
   void onCameraIdle(
-    CameraPosition pose,
+    ({double lat, double lng}) cameraTarget,
     List<CornerPair> pairs, {
     required ({double lat, double lng}) userLocation,
     double devicePixelRatio = 1.0,
@@ -363,7 +362,7 @@ class PatinaVectorOverlayNotifier extends Notifier<Map<int, PatinaShardFrame>> {
     _scheduler.onSettle(
       cornerPairs: pairs,
       userLocation: userLocation,
-      cameraTarget: (lat: pose.target.latitude, lng: pose.target.longitude),
+      cameraTarget: cameraTarget,
     );
     _kickDrain();
   }

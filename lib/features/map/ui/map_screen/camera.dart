@@ -202,7 +202,7 @@ extension _CameraSection on _MapScreenState {
       ref
           .read(patinaVectorOverlayProvider.notifier)
           .onCameraIdle(
-            pos,
+            (lat: pos.target.latitude, lng: pos.target.longitude),
             pairs,
             userLocation: userLocation,
             devicePixelRatio: devicePixelRatio,

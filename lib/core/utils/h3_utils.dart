@@ -1,7 +1,6 @@
 import 'dart:typed_data';
 
 import 'package:h3_flutter/h3_flutter.dart';
-import 'package:maplibre_gl/maplibre_gl.dart';
 
 final _h3 = H3Factory().load();
 
@@ -15,17 +14,17 @@ int resolutionForZoom(double zoom) {
 }
 
 List<String> viewportCells(
-  LatLngBounds bounds,
+  ({double minLat, double maxLat, double minLng, double maxLng}) bounds,
   int resolution, {
   double padding = 0.5,
 }) {
-  final latSpan = bounds.northeast.latitude - bounds.southwest.latitude;
-  final lngSpan = bounds.northeast.longitude - bounds.southwest.longitude;
+  final latSpan = bounds.maxLat - bounds.minLat;
+  final lngSpan = bounds.maxLng - bounds.minLng;
 
-  final south = bounds.southwest.latitude - latSpan * padding;
-  final north = bounds.northeast.latitude + latSpan * padding;
-  final west = bounds.southwest.longitude - lngSpan * padding;
-  final east = bounds.northeast.longitude + lngSpan * padding;
+  final south = bounds.minLat - latSpan * padding;
+  final north = bounds.maxLat + latSpan * padding;
+  final west = bounds.minLng - lngSpan * padding;
+  final east = bounds.maxLng + lngSpan * padding;
 
   final perimeter = [
     GeoCoord(lat: south, lon: west),
@@ -40,9 +39,9 @@ List<String> viewportCells(
       .toList();
 }
 
-LatLng cellCenter(String cellId) {
+({double lat, double lng}) cellCenter(String cellId) {
   final geo = _h3.cellToGeo(BigInt.parse('0x$cellId'));
-  return LatLng(geo.lat, geo.lon);
+  return (lat: geo.lat, lng: geo.lon);
 }
 
 /// Flat `[lat0, lng0, lat1, lng1, ...]` pairs in H3 vertex order — see

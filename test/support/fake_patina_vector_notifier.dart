@@ -8,7 +8,6 @@ library;
 
 import 'package:geo_social/core/engines/map_render/view_quad.dart';
 import 'package:geo_social/features/map/patina_vector_overlay_provider.dart';
-import 'package:maplibre_gl/maplibre_gl.dart' show CameraPosition;
 
 class FakePatinaVectorNotifier extends PatinaVectorOverlayNotifier {
   final onCameraIdleCalls =
@@ -20,7 +19,7 @@ class FakePatinaVectorNotifier extends PatinaVectorOverlayNotifier {
 
   @override
   void onCameraIdle(
-    CameraPosition pose,
+    ({double lat, double lng}) cameraTarget,
     List<CornerPair> pairs, {
     required ({double lat, double lng}) userLocation,
     double devicePixelRatio = 1.0,

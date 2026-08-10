@@ -3,7 +3,6 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:vector_tile/vector_tile.dart' show VectorTileGeomType;
 
 import 'package:geo_social/core/engines/map_render/view_quad.dart';
@@ -160,8 +159,8 @@ FarCell _simpleCell(
   boundary: _squareBoundary(lat, lng, size),
 );
 
-CameraPosition _poseAt(double lat, double lng) =>
-    CameraPosition(target: LatLng(lat, lng), zoom: 10);
+({double lat, double lng}) _poseAt(double lat, double lng) =>
+    (lat: lat, lng: lng);
 
 /// An axis-aligned corner-pair quad centred on ([lat], [lng]) — the
 /// fallback-style TL/TR/BL/BR convention `onSettle` expects.

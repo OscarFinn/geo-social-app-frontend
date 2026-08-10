@@ -8,7 +8,6 @@ import 'dart:typed_data';
 import 'dart:developer' as dev;
 
 import 'package:dio/dio.dart';
-import 'package:maplibre_gl/maplibre_gl.dart';
 
 import 'package:geo_social/core/codec/map_payload_decoder.dart';
 import 'package:geo_social/core/codec/wire_types.dart';
@@ -120,7 +119,7 @@ class HttpMapApi implements MapApi {
     this.cellBoundary = h3_utils.cellBoundary,
   });
 
-  final LatLng Function(String cellId) cellCenter;
+  final ({double lat, double lng}) Function(String cellId) cellCenter;
   final Float64List Function(String cellId) cellBoundary;
 
   @override
@@ -231,8 +230,8 @@ class HttpMapApi implements MapApi {
       pulse: row.pulse,
       patina: row.patina,
       friendIds: row.friendIds,
-      lat: center.latitude,
-      lng: center.longitude,
+      lat: center.lat,
+      lng: center.lng,
       boundary: cellBoundary(id),
     );
   }
