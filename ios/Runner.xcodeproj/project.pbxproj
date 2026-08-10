@@ -12,6 +12,7 @@
 		3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */ = {isa = PBXBuildFile; fileRef = 3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */; };
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
 		7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */; };
+		FE02FE02FE02FE02FE02FE02 /* MapTexture.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE01FE01FE01FE01FE01FE01 /* MapTexture.swift */; };
 		78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */ = {isa = PBXBuildFile; productRef = 78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */; };
 		94B371C02611E8BF21F51FE2 /* Pods_RunnerTests.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 648B98B1996CFA4A34731441 /* Pods_RunnerTests.framework */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
@@ -69,6 +70,7 @@
 		97C147001CF9000F007C117D /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		E279B9B0FC37FD7D90F47BBA /* Pods-Runner.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.profile.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.profile.xcconfig"; sourceTree = "<group>"; };
+		FE01FE01FE01FE01FE01FE01 /* MapTexture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MapTexture.swift; path = "../../map-patina/platform/ios/MapTexture.swift"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -158,8 +160,17 @@
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
+				FE03FE03FE03FE03FE03FE03 /* MapPatina (engine repo) */,
 			);
 			path = Runner;
+			sourceTree = "<group>";
+		};
+		FE03FE03FE03FE03FE03FE03 /* MapPatina (engine repo) */ = {
+			isa = PBXGroup;
+			children = (
+				FE01FE01FE01FE01FE01FE01 /* MapTexture.swift */,
+			);
+			name = "MapPatina (engine repo)";
 			sourceTree = "<group>";
 		};
 		DB409AF9AAAD3B8228AD2389 /* Frameworks */ = {
@@ -392,6 +403,7 @@
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
+				FE02FE02FE02FE02FE02FE02 /* MapTexture.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -488,10 +500,30 @@
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				DEVELOPMENT_TEAM = Z54B6J3XZX;
 				ENABLE_BITCODE = NO;
+				// Forces the classic fully-linked binary: Xcode's newer debug-executor
+				// scheme defers real code to a dylib injected only by Xcode's own debug
+				// launcher, which `xcodebuild build` (what `flutter build` drives) never
+				// produces -- leaving Runner a non-functional stub. map-patina's Rust
+				// symbols must land in the actual running image either way.
+				ENABLE_DEBUG_DYLIB = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/../../map-patina/platform/ios",
+				);
 				INFOPLIST_FILE = Runner/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
+				);
+				"OTHER_LDFLAGS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"-force_load",
+					"$(SRCROOT)/../../map-patina/platform/ios/out/MapFfi.xcframework/ios-arm64/libmap_ffi.a",
+				);
+				"OTHER_LDFLAGS[sdk=iphonesimulator*]" = (
+					"$(inherited)",
+					"-force_load",
+					"$(SRCROOT)/../../map-patina/platform/ios/out/MapFfi.xcframework/ios-arm64-simulator/libmap_ffi.a",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.ofinn.patina;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -675,10 +707,30 @@
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				DEVELOPMENT_TEAM = Z54B6J3XZX;
 				ENABLE_BITCODE = NO;
+				// Forces the classic fully-linked binary: Xcode's newer debug-executor
+				// scheme defers real code to a dylib injected only by Xcode's own debug
+				// launcher, which `xcodebuild build` (what `flutter build` drives) never
+				// produces -- leaving Runner a non-functional stub. map-patina's Rust
+				// symbols must land in the actual running image either way.
+				ENABLE_DEBUG_DYLIB = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/../../map-patina/platform/ios",
+				);
 				INFOPLIST_FILE = Runner/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
+				);
+				"OTHER_LDFLAGS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"-force_load",
+					"$(SRCROOT)/../../map-patina/platform/ios/out/MapFfi.xcframework/ios-arm64/libmap_ffi.a",
+				);
+				"OTHER_LDFLAGS[sdk=iphonesimulator*]" = (
+					"$(inherited)",
+					"-force_load",
+					"$(SRCROOT)/../../map-patina/platform/ios/out/MapFfi.xcframework/ios-arm64-simulator/libmap_ffi.a",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.ofinn.patina;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -698,10 +750,30 @@
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				DEVELOPMENT_TEAM = Z54B6J3XZX;
 				ENABLE_BITCODE = NO;
+				// Forces the classic fully-linked binary: Xcode's newer debug-executor
+				// scheme defers real code to a dylib injected only by Xcode's own debug
+				// launcher, which `xcodebuild build` (what `flutter build` drives) never
+				// produces -- leaving Runner a non-functional stub. map-patina's Rust
+				// symbols must land in the actual running image either way.
+				ENABLE_DEBUG_DYLIB = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/../../map-patina/platform/ios",
+				);
 				INFOPLIST_FILE = Runner/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
+				);
+				"OTHER_LDFLAGS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"-force_load",
+					"$(SRCROOT)/../../map-patina/platform/ios/out/MapFfi.xcframework/ios-arm64/libmap_ffi.a",
+				);
+				"OTHER_LDFLAGS[sdk=iphonesimulator*]" = (
+					"$(inherited)",
+					"-force_load",
+					"$(SRCROOT)/../../map-patina/platform/ios/out/MapFfi.xcframework/ios-arm64-simulator/libmap_ffi.a",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.ofinn.patina;
 				PRODUCT_NAME = "$(TARGET_NAME)";
