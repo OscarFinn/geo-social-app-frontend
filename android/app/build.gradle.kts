@@ -43,3 +43,8 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // Native host (MapTexture/MapJni) for package:map_patina's Android FFI bridge.
+    implementation(project(":map_patina_android"))
+}
