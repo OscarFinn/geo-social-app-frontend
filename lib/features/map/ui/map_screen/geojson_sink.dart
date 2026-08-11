@@ -91,8 +91,8 @@ class MapScreenTestHooks {
   }
 
   /// Drills into the cluster seeded by [seedId] exactly as a real tap on it
-  /// would (mirrors [_MapScreenState._onFeatureTapped]'s [kClustersLayer]
-  /// branch, including the single-member lone-post push), then awaits the
+  /// would (mirrors `map_hit_test.dart`'s `LiveClusterHit` dispatch,
+  /// including the single-member lone-post push), then awaits the
   /// subdivision landing. No-op if no live cluster carries [seedId].
   Future<void> drillIntoCluster(String seedId) async {
     final target = _ref
@@ -139,10 +139,9 @@ class MapScreenTestHooks {
   }
 
   /// Transfers the drill root to the top-level ghost seeded by [seedId],
-  /// exactly as a real ghost tap would (mirrors
-  /// [_MapScreenState._onFeatureTapped]'s [kGhostClustersLayer] branch),
-  /// then awaits the subdivision landing. No-op if [seedId] isn't in the
-  /// current top ghost level.
+  /// exactly as a real ghost tap would (mirrors `map_hit_test.dart`'s
+  /// `GhostClusterHit` dispatch), then awaits the subdivision landing.
+  /// No-op if [seedId] isn't in the current top ghost level.
   Future<void> transferToGhost(String seedId) async {
     final levels = _ref.read(drillGhostsProvider);
     if (levels.isEmpty) return;

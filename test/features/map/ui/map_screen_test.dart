@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -10,7 +9,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:map_patina/map_patina.dart';
-import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:geo_social/core/codec/wire_types.dart';
 import 'package:geo_social/core/widgets/hold_adjust_control.dart';
@@ -45,6 +43,7 @@ import 'package:geo_social/features/social/user_profile_provider.dart';
 
 import '../../../support/fixtures.dart';
 import '../../../support/fake_patina_vector_notifier.dart';
+import '../../../support/pump_map_patina.dart';
 
 /// Resolves every call immediately with an empty payload — the widget tests
 /// below only need the sweep to settle without touching the network.
@@ -1213,84 +1212,76 @@ void main() {
       },
     );
 
-    group(
-      'empty-map tap yield',
-      skip:
-          'patina migration phase 2 (taps) revives this — MapPatina has '
-          'no onMapClick, taps route through onTap/onLongPress instead',
-      () {
-        testWidgets(
-          'a bare-map tap at large on a free surface lands the sheet at medium',
-          (tester) async {
-            final container = _containerWithLocation(51.5, -0.1);
-            await tester.pumpWidget(
-              UncontrolledProviderScope(
-                container: container,
-                child: const MaterialApp(home: MapScreen()),
-              ),
-            );
-            await tester.pump();
+    group('empty-map tap yield', () {
+      testWidgets(
+        'a bare-map tap at large on a free surface lands the sheet at medium',
+        (tester) async {
+          final container = _containerWithLocation(51.5, -0.1);
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const MaterialApp(home: MapScreen()),
+            ),
+          );
+          await tester.pump();
 
-            container
-                .read(panelStackProvider.notifier)
-                .push(const FriendsEntry());
-            await tester.pumpAndSettle();
-            expect(container.read(panelDetentProvider), PanelDetent.large);
+          container
+              .read(panelStackProvider.notifier)
+              .push(const FriendsEntry());
+          await tester.pumpAndSettle();
+          expect(container.read(panelDetentProvider), PanelDetent.large);
 
-            final onMapClick = tester
-                .widget<MapLibreMap>(find.byType(MapLibreMap))
-                .onMapClick;
-            onMapClick!(const Point(0, 0), const LatLng(0, 0));
-            await tester.pumpAndSettle();
+          await attachMapPatinaEngine(tester);
+          final onTap = tester.widget<MapPatina>(find.byType(MapPatina)).onTap;
+          onTap!(Offset.zero);
+          await tester.pumpAndSettle();
 
-            expect(container.read(panelDetentProvider), PanelDetent.medium);
-          },
-        );
+          expect(container.read(panelDetentProvider), PanelDetent.medium);
+        },
+      );
 
-        testWidgets(
-          'a bare-map tap at large on post detail lands at medium, the same '
-          'detent every other entry yields to',
-          (tester) async {
-            _setPortraitViewport(tester);
-            final container = _containerWithLocation(51.5, -0.1);
-            await tester.pumpWidget(
-              UncontrolledProviderScope(
-                container: container,
-                child: const MaterialApp(home: MapScreen()),
-              ),
-            );
-            await tester.pump();
+      testWidgets(
+        'a bare-map tap at large on post detail lands at medium, the same '
+        'detent every other entry yields to',
+        (tester) async {
+          _setPortraitViewport(tester);
+          final container = _containerWithLocation(51.5, -0.1);
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const MaterialApp(home: MapScreen()),
+            ),
+          );
+          await tester.pump();
 
-            container
-                .read(panelStackProvider.notifier)
-                .push(
-                  const PostDetailEntry(
-                    hasPhoto: false,
-                    postId: 'p1',
-                    siblingIds: ['p1'],
-                    lat: 51.5,
-                    lng: -0.1,
-                  ),
-                );
-            // Bounded pumps only: with no matching post loaded, the panel body
-            // is a permanent "not found" spinner that pumpAndSettle can never
-            // settle over. 250ms covers the push's own settle animation.
-            await tester.pump();
-            await tester.pump(const Duration(milliseconds: 250));
-            expect(container.read(panelDetentProvider), PanelDetent.large);
+          container
+              .read(panelStackProvider.notifier)
+              .push(
+                const PostDetailEntry(
+                  hasPhoto: false,
+                  postId: 'p1',
+                  siblingIds: ['p1'],
+                  lat: 51.5,
+                  lng: -0.1,
+                ),
+              );
+          // Bounded pumps only: with no matching post loaded, the panel body
+          // is a permanent "not found" spinner that pumpAndSettle can never
+          // settle over. 250ms covers the push's own settle animation.
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 250));
+          expect(container.read(panelDetentProvider), PanelDetent.large);
 
-            final onMapClick = tester
-                .widget<MapLibreMap>(find.byType(MapLibreMap))
-                .onMapClick;
-            onMapClick!(const Point(0, 0), const LatLng(0, 0));
-            await tester.pump();
-            await tester.pump(const Duration(milliseconds: 250));
+          await attachMapPatinaEngine(tester);
+          final onTap = tester.widget<MapPatina>(find.byType(MapPatina)).onTap;
+          onTap!(Offset.zero);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 250));
 
-            expect(container.read(panelDetentProvider), PanelDetent.medium);
-          },
-        );
-      },
-    );
+          expect(container.read(panelDetentProvider), PanelDetent.medium);
+        },
+      );
+    });
 
     group('swipe below medium collapses the stack', () {
       testWidgets(
@@ -1337,159 +1328,143 @@ void main() {
       );
     });
 
-    group(
-      "medium's content-mode fraction is per-entry",
-      skip:
-          'patina migration phase 2 (taps) revives this — the yield '
-          'trigger these tests measure through is the map onMapClick '
-          'callback, gone with MapLibreMap unmounted',
-      () {
-        Future<double> pumpAndMeasureContentHeight(
-          WidgetTester tester, {
-          required bool hasPhoto,
-        }) async {
-          _setPortraitViewport(tester);
-          final post = buildPost(
-            id: 'p1',
-            body: 'short body',
-            image: hasPhoto ? media('posts/a.jpg') : null,
-          );
-          final container = _containerWithLocation(
-            51.5,
-            -0.1,
-            pagedPostsApi: _FakePagedPostsApi([post]),
-            commentsApi: _FakeCommentsApi(),
-            imageResolver: hasPhoto ? _fakeImage : null,
-          );
-          await tester.pumpWidget(
-            UncontrolledProviderScope(
-              container: container,
-              child: const MaterialApp(home: MapScreen()),
-            ),
-          );
-          await tester.pump();
-
-          container
-              .read(panelStackProvider.notifier)
-              .push(
-                PostDetailEntry(
-                  hasPhoto: hasPhoto,
-                  postId: 'p1',
-                  siblingIds: const ['p1'],
-                  lat: 51.5,
-                  lng: -0.1,
-                ),
-              );
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 250));
-
-          // Same yield mechanism the existing "lands at medium" test above
-          // uses: large has no live map gestures for an anchored surface, so
-          // a bare tap steps the sheet down. Mode defaults to content on a
-          // fresh paging session, so medium's fraction here is the dynamic
-          // content-mode window this group is testing.
-          final onMapClick = tester
-              .widget<MapLibreMap>(find.byType(MapLibreMap))
-              .onMapClick;
-          onMapClick!(const Point(0, 0), const LatLng(0, 0));
-          await tester.pumpAndSettle();
-          expect(container.read(panelDetentProvider), PanelDetent.medium);
-
-          return tester.getSize(find.byType(PostDetailPanel)).height;
-        }
-
-        testWidgets('a photo post opens the width-derived content window', (
-          tester,
-        ) async {
-          final photoHeight = await pumpAndMeasureContentHeight(
-            tester,
-            hasPhoto: true,
-          );
-          // screenWidth(390) * contentAspect(1.0), independent of screenHeight.
-          expect(photoHeight, closeTo(390, 1));
-        });
-
-        testWidgets(
-          'a text post opens a window well short of the photo window',
-          (tester) async {
-            final textHeight = await pumpAndMeasureContentHeight(
-              tester,
-              hasPhoto: false,
-            );
-            // Well below the photo window's ~390px — proves the text branch,
-            // not merely a slightly different photo-window computation.
-            expect(textHeight, lessThan(250));
-          },
+    group("medium's content-mode fraction is per-entry", () {
+      Future<double> pumpAndMeasureContentHeight(
+        WidgetTester tester, {
+        required bool hasPhoto,
+      }) async {
+        _setPortraitViewport(tester);
+        final post = buildPost(
+          id: 'p1',
+          body: 'short body',
+          image: hasPhoto ? media('posts/a.jpg') : null,
         );
+        final container = _containerWithLocation(
+          51.5,
+          -0.1,
+          pagedPostsApi: _FakePagedPostsApi([post]),
+          commentsApi: _FakeCommentsApi(),
+          imageResolver: hasPhoto ? _fakeImage : null,
+        );
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(home: MapScreen()),
+          ),
+        );
+        await tester.pump();
 
-        testWidgets(
-          'paging from a photo post to a text sibling while settled at '
-          'medium (content mode) re-animates the sheet to the new fraction',
-          (tester) async {
-            _setPortraitViewport(tester);
-            final photoPost = buildPost(id: 'p1', image: media('posts/a.jpg'));
-            final textPost = buildPost(id: 'p2', body: 'short body');
-            final container = _containerWithLocation(
-              51.5,
-              -0.1,
-              pagedPostsApi: _FakePagedPostsApi([photoPost, textPost]),
-              commentsApi: _FakeCommentsApi(),
-              imageResolver: _fakeImage,
-            );
-            await tester.pumpWidget(
-              UncontrolledProviderScope(
-                container: container,
-                child: const MaterialApp(home: MapScreen()),
+        container
+            .read(panelStackProvider.notifier)
+            .push(
+              PostDetailEntry(
+                hasPhoto: hasPhoto,
+                postId: 'p1',
+                siblingIds: const ['p1'],
+                lat: 51.5,
+                lng: -0.1,
               ),
             );
-            await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
 
-            container
-                .read(panelStackProvider.notifier)
-                .push(
-                  const PostDetailEntry(
-                    hasPhoto: true,
-                    postId: 'p1',
-                    siblingIds: ['p1', 'p2'],
-                    lat: 51.5,
-                    lng: -0.1,
-                  ),
-                );
-            await tester.pump();
-            await tester.pump(const Duration(milliseconds: 250));
+        // Same yield mechanism the existing "lands at medium" test above
+        // uses: large has no live map gestures for an anchored surface, so
+        // a bare tap steps the sheet down. Mode defaults to content on a
+        // fresh paging session, so medium's fraction here is the dynamic
+        // content-mode window this group is testing.
+        await attachMapPatinaEngine(tester);
+        final onTap = tester.widget<MapPatina>(find.byType(MapPatina)).onTap;
+        onTap!(Offset.zero);
+        await tester.pumpAndSettle();
+        expect(container.read(panelDetentProvider), PanelDetent.medium);
 
-            final onMapClick = tester
-                .widget<MapLibreMap>(find.byType(MapLibreMap))
-                .onMapClick;
-            onMapClick!(const Point(0, 0), const LatLng(0, 0));
-            await tester.pumpAndSettle();
-            expect(container.read(panelDetentProvider), PanelDetent.medium);
+        return tester.getSize(find.byType(PostDetailPanel)).height;
+      }
 
-            final photoHeight = tester
-                .getSize(find.byType(PostDetailPanel))
-                .height;
-
-            // Paging is replaceTop, not push — the length-keyed focus listener
-            // never fires for it, so re-animating the sheet needs its own path.
-            await tester.fling(
-              find.byKey(const Key('content-card-tap-area')),
-              const Offset(-300, 0),
-              1000,
-            );
-            await tester.pumpAndSettle();
-
-            final top =
-                container.read(panelStackProvider).last as PostDetailEntry;
-            expect(top.postId, 'p2');
-
-            final textHeight = tester
-                .getSize(find.byType(PostDetailPanel))
-                .height;
-            expect(textHeight, lessThan(photoHeight));
-          },
+      testWidgets('a photo post opens the width-derived content window', (
+        tester,
+      ) async {
+        final photoHeight = await pumpAndMeasureContentHeight(
+          tester,
+          hasPhoto: true,
         );
-      },
-    );
+        // screenWidth(390) * contentAspect(1.0), independent of screenHeight.
+        expect(photoHeight, closeTo(390, 1));
+      });
+
+      testWidgets('a text post opens a window well short of the photo window', (
+        tester,
+      ) async {
+        final textHeight = await pumpAndMeasureContentHeight(
+          tester,
+          hasPhoto: false,
+        );
+        // Well below the photo window's ~390px — proves the text branch,
+        // not merely a slightly different photo-window computation.
+        expect(textHeight, lessThan(250));
+      });
+
+      testWidgets('paging from a photo post to a text sibling while settled at '
+          'medium (content mode) re-animates the sheet to the new fraction', (
+        tester,
+      ) async {
+        _setPortraitViewport(tester);
+        final photoPost = buildPost(id: 'p1', image: media('posts/a.jpg'));
+        final textPost = buildPost(id: 'p2', body: 'short body');
+        final container = _containerWithLocation(
+          51.5,
+          -0.1,
+          pagedPostsApi: _FakePagedPostsApi([photoPost, textPost]),
+          commentsApi: _FakeCommentsApi(),
+          imageResolver: _fakeImage,
+        );
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(home: MapScreen()),
+          ),
+        );
+        await tester.pump();
+
+        container
+            .read(panelStackProvider.notifier)
+            .push(
+              const PostDetailEntry(
+                hasPhoto: true,
+                postId: 'p1',
+                siblingIds: ['p1', 'p2'],
+                lat: 51.5,
+                lng: -0.1,
+              ),
+            );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+
+        await attachMapPatinaEngine(tester);
+        final onTap = tester.widget<MapPatina>(find.byType(MapPatina)).onTap;
+        onTap!(Offset.zero);
+        await tester.pumpAndSettle();
+        expect(container.read(panelDetentProvider), PanelDetent.medium);
+
+        final photoHeight = tester.getSize(find.byType(PostDetailPanel)).height;
+
+        // Paging is replaceTop, not push — the length-keyed focus listener
+        // never fires for it, so re-animating the sheet needs its own path.
+        await tester.fling(
+          find.byKey(const Key('content-card-tap-area')),
+          const Offset(-300, 0),
+          1000,
+        );
+        await tester.pumpAndSettle();
+
+        final top = container.read(panelStackProvider).last as PostDetailEntry;
+        expect(top.postId, 'p2');
+
+        final textHeight = tester.getSize(find.byType(PostDetailPanel)).height;
+        expect(textHeight, lessThan(photoHeight));
+      });
+    });
 
     group('content-mode action bar requests a detent', () {
       testWidgets(
@@ -1570,49 +1545,48 @@ void main() {
       );
     });
 
-    group(
-      'drill-out via bare-map tap',
-      skip:
-          'patina migration phase 2 (taps) revives this — MapPatina has '
-          'no onMapClick, taps route through onTap/onLongPress instead',
-      () {
-        testWidgets(
-          'a bare-map tap while a ClusterEntry is on top pops one drill level',
-          (tester) async {
-            final container = _containerWithLocation(51.5, -0.1);
-            await tester.pumpWidget(
-              UncontrolledProviderScope(
-                container: container,
-                child: const MaterialApp(home: MapScreen()),
-              ),
-            );
-            await tester.pump();
+    group('drill-out via bare-map tap', () {
+      testWidgets(
+        'a bare-map tap while a ClusterEntry is on top pops one drill level',
+        (tester) async {
+          final container = _containerWithLocation(51.5, -0.1);
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const MaterialApp(home: MapScreen()),
+            ),
+          );
+          await tester.pump();
 
-            container
-                .read(panelStackProvider.notifier)
-                .push(
-                  const ClusterEntry(
-                    seedId: 's1',
-                    memberIds: ['a'],
-                    lat: 51.5,
-                    lng: -0.1,
-                    seedLat: 51.5,
-                    seedLng: -0.1,
-                  ),
-                );
-            await tester.pumpAndSettle();
+          container
+              .read(panelStackProvider.notifier)
+              .push(
+                const ClusterEntry(
+                  seedId: 's1',
+                  memberIds: ['a'],
+                  lat: 51.5,
+                  lng: -0.1,
+                  seedLat: 51.5,
+                  seedLng: -0.1,
+                ),
+              );
+          await tester.pumpAndSettle();
 
-            final onMapClick = tester
-                .widget<MapLibreMap>(find.byType(MapLibreMap))
-                .onMapClick;
-            onMapClick!(const Point(0, 0), const LatLng(0, 0));
-            await tester.pumpAndSettle();
+          // A ClusterEntry is AnchorMode.scene, which locks map gestures at
+          // every detent — director.locked is true here, so in production
+          // this tap reaches _onMapPatinaTap via build()'s outer
+          // GestureDetector rather than MapPatina's own onTap (see that
+          // wrapper's doc). This seam still fires the callback directly:
+          // it exercises the dispatch, not the gesture-delivery path.
+          await attachMapPatinaEngine(tester);
+          final onTap = tester.widget<MapPatina>(find.byType(MapPatina)).onTap;
+          onTap!(Offset.zero);
+          await tester.pumpAndSettle();
 
-            expect(container.read(panelStackProvider), isEmpty);
-          },
-        );
-      },
-    );
+          expect(container.read(panelStackProvider), isEmpty);
+        },
+      );
+    });
 
     group('collapse transit clipping', () {
       testWidgets(

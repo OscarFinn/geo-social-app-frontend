@@ -14,6 +14,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
+import 'package:geo_social/core/engines/map_render/camera_projection.dart';
 import 'package:geo_social/core/engines/map_render/map_scene_renderer.dart';
 import 'package:geo_social/core/engines/map_render/feature_builders.dart'
     show emptyFc, featureCollection, viewQuadBandFeatures, viewQuadFeature;
@@ -61,6 +62,7 @@ import '../../preview_selection_provider.dart';
 import '../../settled_camera_pose_provider.dart';
 import '../../view_quad_provider.dart';
 import '../../drill_ghosts_provider.dart';
+import '../../last_known_position_provider.dart';
 import '../../map_fetch_provider.dart';
 import '../../map_scene_provider.dart';
 import '../../map_director_provider.dart';
@@ -71,6 +73,7 @@ import '../marker/connector_elbow.dart';
 import '../cluster_panel.dart';
 import '../filter_sheet.dart';
 import './geojson_sink.dart';
+import './map_hit_test.dart';
 import './marker_group.dart';
 import './style_setup.dart';
 import '../marker/marker_frame_images.dart';
@@ -708,7 +711,8 @@ class _MapScreenState extends ConsumerState<MapScreen>
     _patinaVectorBinding = PatinaVectorBinding(
       readPublished: () => ref.read(patinaVectorOverlayProvider),
     );
-    controller.onFeatureTapped.add(_onFeatureTapped);
+    // Feature taps route through app-side hit-testing now (map_hit_test.dart)
+    // — no plugin `onFeatureTapped` callback left to wire here.
     widget.onMapReadyForTest?.call(controller);
     widget.onTestHooksReady?.call(
       MapScreenTestHooks(
@@ -736,75 +740,137 @@ class _MapScreenState extends ConsumerState<MapScreen>
     _reframeToFocal(fraction);
   }
 
-  void _onFeatureTapped(
-    Point<double> point,
-    LatLng coords,
-    String id,
-    String layerId,
-    dynamic annotation,
-  ) {
-    if (ref.read(createPostProvider).active) return;
+  /// [build]'s outer gesture-lock GestureDetector's tap entry: a no-op unless
+  /// the map is actually locked, since an unlocked tap already reaches
+  /// [_onMapPatinaTap] through [MapPatina]'s own `onTap` — both firing for
+  /// the same physical tap would dispatch it twice.
+  void _onLockedMapTapUp(TapUpDetails details) {
+    if (!ref.read(mapDirectorProvider).locked) return;
+    _onMapPatinaTap(details.localPosition);
+  }
 
-    if (layerId == kClustersLayer || layerId == kClusterHullLayer) {
-      final cluster = ref
-          .read(clustersProvider)
-          .where((c) => c.seed.id == id)
-          .firstOrNull;
-      final pos = ref.read(locationProvider).value;
-      if (cluster == null || pos == null) return;
-      _pushDrillEntry(
-        ClusterEntry(
-          seedId: cluster.seed.id,
-          memberIds: cluster.memberIds,
-          lat: pos.latitude,
-          lng: pos.longitude,
-          seedLat: cluster.seed.lat,
-          seedLng: cluster.seed.lng,
-          centroidLat: cluster.centroid.lat,
-          centroidLng: cluster.centroid.lng,
-          extentMetres: cellFitExtentMetres(cluster),
-        ),
-      );
-      // A lone post (single-member cluster) opens straight into detail, with
-      // the one-item list beneath it — back lands on the list, X collapses
-      // the whole stack, one consistent model regardless of cluster size.
-      if (cluster.memberIds.length == 1) {
-        ref
-            .read(panelStackProvider.notifier)
-            .push(
-              PostDetailEntry(
-                postId: cluster.memberIds.single,
-                siblingIds: cluster.memberIds,
-                lat: cluster.seed.lat,
-                lng: cluster.seed.lng,
-                // A single-member cluster's seed *is* the lone post.
-                hasPhoto: cluster.seed.imageKey != null,
-              ),
-            );
-      }
-    } else if (layerId == kGhostClustersLayer ||
-        layerId == kGhostClusterHullLayer) {
-      final levels = ref.read(drillGhostsProvider);
-      if (levels.isEmpty) return;
-      final ghost = levels.last.clusters
-          .where((c) => c.seed.id == id)
-          .firstOrNull;
-      final pos = ref.read(locationProvider).value;
-      if (ghost == null || pos == null) return;
-      _transferDrillRoot(
-        ClusterEntry(
-          seedId: ghost.seed.id,
-          memberIds: ghost.memberIds,
-          lat: pos.latitude,
-          lng: pos.longitude,
-          seedLat: ghost.seed.lat,
-          seedLng: ghost.seed.lng,
-          centroidLat: ghost.centroid.lat,
-          centroidLng: ghost.centroid.lng,
-          extentMetres: cellFitExtentMetres(ghost),
-        ),
-      );
+  /// Resolves [localPosition] against the live/ghost cluster sets via
+  /// [hitTestMapTap], then dispatches on the hit kind — the direct successor
+  /// of the old plugin's per-layer `onFeatureTapped`/`onMapClick` pair, now
+  /// one entry point for every tap regardless of source (see [build]'s
+  /// gesture-lock wrapper for why there are two callers). A no-op with no
+  /// live engine or pose yet ([_resolveMapTapHit] returns null) — nothing is
+  /// on screen to have been tapped.
+  void _onMapPatinaTap(Offset localPosition) {
+    final hit = _resolveMapTapHit(localPosition);
+    if (hit == null) return;
+    switch (hit) {
+      case LiveClusterHit(:final cluster):
+        // Content isn't rendered while the create-post surface is active, so
+        // a stale geometric hit against it must still be swallowed here —
+        // mirrors the old callback's guard, which ran before any layer check.
+        if (ref.read(createPostProvider).active) return;
+        _dispatchLiveClusterHit(cluster);
+      case GhostClusterHit(:final cluster):
+        if (ref.read(createPostProvider).active) return;
+        _dispatchGhostClusterHit(cluster);
+      case NoMapHit():
+        // kFarLayer has no hit-test branch — a tap on a far cell falls
+        // through to bare-map, matching today's behaviour (the layer has
+        // never had a dispatch branch). A future far-cell tap-reveal must
+        // apply the same inside-500m mask the scene already renders under
+        // (map_scene_provider.dart's farBeyondDisc/kNearRadius), or a masked
+        // (unrendered) cell would answer a tap nothing was actually drawn at.
+        _onMapTap();
     }
+  }
+
+  /// Unprojects [localPosition] and builds the live [CameraProjection], then
+  /// runs [hitTestMapTap] against the current cluster/ghost state. The
+  /// projection mirrors [_onSettledPoseChanged]'s own construction (same
+  /// pose/size/inset sources) so a circle hit test agrees with what the
+  /// renderer draws at the same instant.
+  MapTapHit? _resolveMapTapHit(Offset localPosition) {
+    final state = _mapPatinaKey.currentState;
+    final pose = state?.pose.value;
+    if (state == null || pose == null) return null;
+    final unprojected = state.unprojectPoints(
+      Float64List.fromList([localPosition.dx, localPosition.dy]),
+    );
+    if (unprojected == null || unprojected.isEmpty) return null;
+
+    final viewportSize = MediaQuery.of(context).size;
+    final projection = CameraProjection(
+      targetLat: pose.lat,
+      targetLng: pose.lng,
+      zoom: pose.zoom,
+      bearingDegrees: pose.bearing,
+      tiltDegrees: pose.pitch,
+      viewportWidth: viewportSize.width,
+      viewportHeight: viewportSize.height,
+      insetTop: _appliedContentInsets.top,
+      insetBottom: _appliedContentInsets.bottom,
+      insetLeft: _appliedContentInsets.left,
+      insetRight: _appliedContentInsets.right,
+    );
+
+    return hitTestMapTap(
+      tapLat: unprojected[1],
+      tapLng: unprojected[0],
+      tapScreen: (sx: localPosition.dx, sy: localPosition.dy),
+      projection: projection,
+      centerLat: ref.read(lastKnownPositionProvider)?.lat ?? 0.0,
+      liveClusters: ref.read(clustersProvider),
+      ghostClusters: ref.read(drillGhostTopLevelProvider),
+    );
+  }
+
+  void _dispatchLiveClusterHit(MarkerCluster cluster) {
+    final pos = ref.read(locationProvider).value;
+    if (pos == null) return;
+    _pushDrillEntry(
+      ClusterEntry(
+        seedId: cluster.seed.id,
+        memberIds: cluster.memberIds,
+        lat: pos.latitude,
+        lng: pos.longitude,
+        seedLat: cluster.seed.lat,
+        seedLng: cluster.seed.lng,
+        centroidLat: cluster.centroid.lat,
+        centroidLng: cluster.centroid.lng,
+        extentMetres: cellFitExtentMetres(cluster),
+      ),
+    );
+    // A lone post (single-member cluster) opens straight into detail, with
+    // the one-item list beneath it — back lands on the list, X collapses
+    // the whole stack, one consistent model regardless of cluster size.
+    if (cluster.memberIds.length == 1) {
+      ref
+          .read(panelStackProvider.notifier)
+          .push(
+            PostDetailEntry(
+              postId: cluster.memberIds.single,
+              siblingIds: cluster.memberIds,
+              lat: cluster.seed.lat,
+              lng: cluster.seed.lng,
+              // A single-member cluster's seed *is* the lone post.
+              hasPhoto: cluster.seed.imageKey != null,
+            ),
+          );
+    }
+  }
+
+  void _dispatchGhostClusterHit(MarkerCluster ghost) {
+    final pos = ref.read(locationProvider).value;
+    if (pos == null) return;
+    _transferDrillRoot(
+      ClusterEntry(
+        seedId: ghost.seed.id,
+        memberIds: ghost.memberIds,
+        lat: pos.latitude,
+        lng: pos.longitude,
+        seedLat: ghost.seed.lat,
+        seedLng: ghost.seed.lng,
+        centroidLat: ghost.centroid.lat,
+        centroidLng: ghost.centroid.lng,
+        extentMetres: cellFitExtentMetres(ghost),
+      ),
+    );
   }
 
   /// Captures the ghost level and pushes [entry] as one unit, capture first —
@@ -848,10 +914,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
   /// returns to pin placement, a surface whose gestures aren't live at this
   /// detent treats it as a yield bid, a drilled cluster drills out one level,
   /// and everything else is a no-op.
-  // patina-migration: phase 2 (taps) rewires this onto MapPatina's onTap —
-  // nothing calls it with the old widget gone.
-  // ignore: unused_element
-  void _onMapTap(Point<double> point, LatLng coords) {
+  void _onMapTap() {
     switch (ref.read(mapDirectorProvider).tapPolicy.onEmptyMap) {
       case EmptyMapTap.adjustPin:
         _onAdjustPin();
@@ -1266,25 +1329,42 @@ class _MapScreenState extends ConsumerState<MapScreen>
           // resolved filesystem path before MapPatina can construct (it's a
           // required, non-nullable constructor param) so the slot stays
           // empty for the one platform-channel round trip path_provider
-          // takes — invisible in practice. Tap/style/marker handlers below
-          // are neutralised per their own comments, revived phase by phase.
+          // takes — invisible in practice. Style/marker handlers below are
+          // neutralised per their own comments, revived phase by phase.
+          //
           // Gesture lock: a blanket IgnorePointer disables every map gesture
           // at once while director.locked is true — no per-gesture
-          // granularity at this layer.
-          IgnorePointer(
-            ignoring: director.locked,
-            child: FutureBuilder<String>(
-              future: _cacheDirFuture,
-              builder: (context, snapshot) {
-                final cacheDir = snapshot.data;
-                if (cacheDir == null) return const SizedBox.expand();
-                return MapPatina(
-                  key: _mapPatinaKey,
-                  cacheDir: cacheDir,
-                  apiKey: apiKey,
-                  initialPose: _kInitialMapPose,
-                );
-              },
+          // granularity at this layer, unlike the old plugin's per-gesture
+          // `*GesturesEnabled` flags (which left `onMapClick` live regardless
+          // of lock state). A locked surface can still expect a tap: a
+          // cluster drill is `AnchorMode.scene`, which locks pan at every
+          // detent by design, yet its own map strip is exactly where a
+          // sub-cluster tap must land, and fresh-create compose locks the
+          // whole surface while still routing a bare-map tap to adjust-pin.
+          // The outer GestureDetector sits above the lock (opaque, so it
+          // claims the hit regardless of whether the ignored child would
+          // have) and is this dispatch's second entry point for exactly that
+          // gap — a no-op whenever unlocked, since MapPatina's own onTap
+          // already owns that case and both firing would double-dispatch.
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapUp: _onLockedMapTapUp,
+            child: IgnorePointer(
+              ignoring: director.locked,
+              child: FutureBuilder<String>(
+                future: _cacheDirFuture,
+                builder: (context, snapshot) {
+                  final cacheDir = snapshot.data;
+                  if (cacheDir == null) return const SizedBox.expand();
+                  return MapPatina(
+                    key: _mapPatinaKey,
+                    cacheDir: cacheDir,
+                    apiKey: apiKey,
+                    initialPose: _kInitialMapPose,
+                    onTap: _onMapPatinaTap,
+                  );
+                },
+              ),
             ),
           ),
           if (kMapDebug)
