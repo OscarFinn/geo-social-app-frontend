@@ -91,58 +91,6 @@ void main() {
     });
   });
 
-  group('cameraVelocity', () {
-    test('derives pan vector and zoom rate from known endpoint deltas', () {
-      final window = [
-        (lat: 10.0, lng: 20.0, zoom: 14.0, timestampMs: 0),
-        (lat: 10.01, lng: 20.02, zoom: 14.5, timestampMs: 100),
-      ];
-      final motion = cameraVelocity(window);
-      expect(motion.panLatPerSec, closeTo(0.1, 1e-9));
-      expect(motion.panLngPerSec, closeTo(0.2, 1e-9));
-      expect(motion.zoomPerSec, closeTo(5.0, 1e-9));
-    });
-
-    test('ignores jittery intermediate samples — endpoints only', () {
-      final window = [
-        (lat: 10.0, lng: 20.0, zoom: 14.0, timestampMs: 0),
-        (lat: 9.5, lng: 25.0, zoom: 20.0, timestampMs: 30),
-        (lat: 11.0, lng: 18.0, zoom: 10.0, timestampMs: 70),
-        (lat: 10.01, lng: 20.02, zoom: 14.5, timestampMs: 100),
-      ];
-      final motion = cameraVelocity(window);
-      expect(motion.panLatPerSec, closeTo(0.1, 1e-9));
-      expect(motion.panLngPerSec, closeTo(0.2, 1e-9));
-      expect(motion.zoomPerSec, closeTo(5.0, 1e-9));
-    });
-
-    test('an empty window returns zero motion', () {
-      final motion = cameraVelocity(const []);
-      expect(motion.panLatPerSec, 0.0);
-      expect(motion.panLngPerSec, 0.0);
-      expect(motion.zoomPerSec, 0.0);
-    });
-
-    test('a single-sample window returns zero motion', () {
-      final motion = cameraVelocity([
-        (lat: 10.0, lng: 20.0, zoom: 14.0, timestampMs: 0),
-      ]);
-      expect(motion.panLatPerSec, 0.0);
-      expect(motion.panLngPerSec, 0.0);
-      expect(motion.zoomPerSec, 0.0);
-    });
-
-    test('a zero-dt window returns zero motion, no divide-by-zero', () {
-      final motion = cameraVelocity([
-        (lat: 10.0, lng: 20.0, zoom: 14.0, timestampMs: 50),
-        (lat: 12.0, lng: 25.0, zoom: 16.0, timestampMs: 50),
-      ]);
-      expect(motion.panLatPerSec, 0.0);
-      expect(motion.panLngPerSec, 0.0);
-      expect(motion.zoomPerSec, 0.0);
-    });
-  });
-
   group('approximateLiveBounds', () {
     const lastRegion = (
       minLat: 10.0,
@@ -182,65 +130,6 @@ void main() {
       expect(live.maxLat, closeTo(60.0, 1e-9));
       expect(live.minLng, closeTo(190.0, 1e-9));
       expect(live.maxLng, closeTo(210.0, 1e-9));
-    });
-  });
-
-  group('extrapolateBounds', () {
-    const bounds = (minLat: 10.0, maxLat: 20.0, minLng: 100.0, maxLng: 110.0);
-
-    test('pan translates the box the right way', () {
-      const motion = (panLatPerSec: 1.0, panLngPerSec: 2.0, zoomPerSec: 0.0);
-      final projected = extrapolateBounds(bounds, motion, 2.0, 100.0);
-      expect(projected.minLat, closeTo(12.0, 1e-9));
-      expect(projected.maxLat, closeTo(22.0, 1e-9));
-      expect(projected.minLng, closeTo(104.0, 1e-9));
-      expect(projected.maxLng, closeTo(114.0, 1e-9));
-    });
-
-    test('zoom-out (negative zoom rate) grows the box', () {
-      const motion = (panLatPerSec: 0.0, panLngPerSec: 0.0, zoomPerSec: -1.0);
-      final projected = extrapolateBounds(bounds, motion, 1.0, 100.0);
-      expect(projected.minLat, closeTo(5.0, 1e-9));
-      expect(projected.maxLat, closeTo(25.0, 1e-9));
-      expect(projected.minLng, closeTo(95.0, 1e-9));
-      expect(projected.maxLng, closeTo(115.0, 1e-9));
-    });
-
-    test('zoom-in (positive zoom rate) shrinks toward a no-op', () {
-      const motion = (panLatPerSec: 0.0, panLngPerSec: 0.0, zoomPerSec: 1.0);
-      final projected = extrapolateBounds(bounds, motion, 1.0, 100.0);
-      expect(projected.minLat, closeTo(12.5, 1e-9));
-      expect(projected.maxLat, closeTo(17.5, 1e-9));
-      expect(projected.minLng, closeTo(102.5, 1e-9));
-      expect(projected.maxLng, closeTo(107.5, 1e-9));
-    });
-
-    test('a hard zoom-out clamps at the area cap', () {
-      const motion = (panLatPerSec: 0.0, panLngPerSec: 0.0, zoomPerSec: -10.0);
-      // Uncapped this would scale the span by 2^10 = 1024x; area factor 4.0
-      // caps the *linear* scale at sqrt(4.0) = 2x per side.
-      final projected = extrapolateBounds(bounds, motion, 1.0, 4.0);
-      expect(projected.minLat, closeTo(5.0, 1e-9));
-      expect(projected.maxLat, closeTo(25.0, 1e-9));
-      expect(projected.minLng, closeTo(95.0, 1e-9));
-      expect(projected.maxLng, closeTo(115.0, 1e-9));
-    });
-  });
-
-  group('unionBounds', () {
-    test('covers the extent of both boxes', () {
-      const a = (minLat: 0.0, maxLat: 10.0, minLng: 0.0, maxLng: 10.0);
-      const b = (minLat: 5.0, maxLat: 15.0, minLng: -5.0, maxLng: 8.0);
-      final u = unionBounds(a, b);
-      expect(u.minLat, 0.0);
-      expect(u.maxLat, 15.0);
-      expect(u.minLng, -5.0);
-      expect(u.maxLng, 10.0);
-    });
-
-    test('a box union with itself is a no-op', () {
-      const a = (minLat: 0.0, maxLat: 10.0, minLng: 0.0, maxLng: 10.0);
-      expect(unionBounds(a, a), a);
     });
   });
 
@@ -461,108 +350,116 @@ void main() {
     });
   });
 
-  group('cullClustersForScene — cluster extent (radius), not bare centroid', () {
-    final quad = _quadForLatLngBox(
-      minLat: 0,
-      maxLat: 10,
-      minLng: 0,
-      maxLng: 10,
-    );
-    // Matches the quad exactly — no manual generosity here, so the broad
-    // phase's own radius expansion is what's under test in the last case
-    // below.
-    const tightBounds = (minLat: 0.0, maxLat: 10.0, minLng: 0.0, maxLng: 10.0);
-    const tiltDegrees = 60.0;
-    const maxTiltDegrees = 60.0;
+  group(
+    'cullClustersForScene — cluster extent (radius), not bare centroid',
+    () {
+      final quad = _quadForLatLngBox(
+        minLat: 0,
+        maxLat: 10,
+        minLng: 0,
+        maxLng: 10,
+      );
+      // Matches the quad exactly — no manual generosity here, so the broad
+      // phase's own radius expansion is what's under test in the last case
+      // below.
+      const tightBounds = (
+        minLat: 0.0,
+        maxLat: 10.0,
+        minLng: 0.0,
+        maxLng: 10.0,
+      );
+      const tiltDegrees = 60.0;
+      const maxTiltDegrees = 60.0;
 
-    // A centroid a known mercator-fraction gap south of the quad's south
-    // edge (lat 0), at the edge's own longitude midpoint — so the nearest
-    // point on the quad is on that edge, not a corner, and the point-to-edge
-    // distance equals `gap` exactly.
-    const gap = 2.5e-6; // ~100m at this latitude
-    final southEdgeMy = mercatorYFraction(0);
-    final centroidMx = mercatorXFraction(5.0);
-    final centroidLat = latDegFromMercatorYFraction(southEdgeMy + gap);
-    final centroidLng = lngDegFromMercatorXFraction(centroidMx);
-    final centroid = (lat: centroidLat, lng: centroidLng);
+      // A centroid a known mercator-fraction gap south of the quad's south
+      // edge (lat 0), at the edge's own longitude midpoint — so the nearest
+      // point on the quad is on that edge, not a corner, and the point-to-edge
+      // distance equals `gap` exactly.
+      const gap = 2.5e-6; // ~100m at this latitude
+      final southEdgeMy = mercatorYFraction(0);
+      final centroidMx = mercatorXFraction(5.0);
+      final centroidLat = latDegFromMercatorYFraction(southEdgeMy + gap);
+      final centroidLng = lngDegFromMercatorXFraction(centroidMx);
+      final centroid = (lat: centroidLat, lng: centroidLng);
 
-    // Radius metres that convert back to an exact multiple of `gap` at the
-    // centroid's own latitude — the same conversion the refine itself
-    // performs, so the multiple alone (not any unit juggling) decides
-    // admit/exclude.
-    double radiusMetresForGapMultiple(double multiple) {
-      final cosLat = cos(centroidLat * pi / 180);
-      return gap * multiple * 40075016.686 * cosLat;
-    }
+      // Radius metres that convert back to an exact multiple of `gap` at the
+      // centroid's own latitude — the same conversion the refine itself
+      // performs, so the multiple alone (not any unit juggling) decides
+      // admit/exclude.
+      double radiusMetresForGapMultiple(double multiple) {
+        final cosLat = cos(centroidLat * pi / 180);
+        return gap * multiple * 40075016.686 * cosLat;
+      }
 
-    final reachingRadius = radiusMetresForGapMultiple(1.5);
-    final shortRadius = radiusMetresForGapMultiple(0.5);
+      final reachingRadius = radiusMetresForGapMultiple(1.5);
+      final shortRadius = radiusMetresForGapMultiple(0.5);
 
-    // Generous enough that the broad phase never bites — isolates the
-    // refine's circle test as the only thing deciding admit/exclude.
-    const generousBounds = (
-      minLat: -50.0,
-      maxLat: 50.0,
-      minLng: -50.0,
-      maxLng: 50.0,
-    );
-
-    test('a centroid outside the padded quad, whose radius reaches the '
-        'quad, is admitted', () {
-      final result = cullClustersForScene(
-        [
-          _cluster(
-            'reaching',
-            centroid: centroid,
-            radiusMetres: reachingRadius,
-          ),
-        ],
-        viewportBounds: generousBounds,
-        quad: quad,
-        paddingFactor: 1.0,
-        tiltDegrees: tiltDegrees,
-        maxTiltDegrees: maxTiltDegrees,
+      // Generous enough that the broad phase never bites — isolates the
+      // refine's circle test as the only thing deciding admit/exclude.
+      const generousBounds = (
+        minLat: -50.0,
+        maxLat: 50.0,
+        minLng: -50.0,
+        maxLng: 50.0,
       );
 
-      expect(result.map((c) => c.seed.id), ['reaching']);
-    });
+      test('a centroid outside the padded quad, whose radius reaches the '
+          'quad, is admitted', () {
+        final result = cullClustersForScene(
+          [
+            _cluster(
+              'reaching',
+              centroid: centroid,
+              radiusMetres: reachingRadius,
+            ),
+          ],
+          viewportBounds: generousBounds,
+          quad: quad,
+          paddingFactor: 1.0,
+          tiltDegrees: tiltDegrees,
+          maxTiltDegrees: maxTiltDegrees,
+        );
 
-    test('a centroid outside the padded quad, whose radius falls short of '
-        'the quad, stays excluded', () {
-      final result = cullClustersForScene(
-        [_cluster('short', centroid: centroid, radiusMetres: shortRadius)],
-        viewportBounds: generousBounds,
-        quad: quad,
-        paddingFactor: 1.0,
-        tiltDegrees: tiltDegrees,
-        maxTiltDegrees: maxTiltDegrees,
-      );
+        expect(result.map((c) => c.seed.id), ['reaching']);
+      });
 
-      expect(result, isEmpty);
-    });
+      test('a centroid outside the padded quad, whose radius falls short of '
+          'the quad, stays excluded', () {
+        final result = cullClustersForScene(
+          [_cluster('short', centroid: centroid, radiusMetres: shortRadius)],
+          viewportBounds: generousBounds,
+          quad: quad,
+          paddingFactor: 1.0,
+          tiltDegrees: tiltDegrees,
+          maxTiltDegrees: maxTiltDegrees,
+        );
 
-    test('the radius-expanded broad phase does not pre-reject the '
-        'admissible cluster, even against a tight viewport matching the '
-        'quad exactly', () {
-      final result = cullClustersForScene(
-        [
-          _cluster(
-            'reaching',
-            centroid: centroid,
-            radiusMetres: reachingRadius,
-          ),
-          _cluster('short', centroid: centroid, radiusMetres: shortRadius),
-        ],
-        viewportBounds: tightBounds,
-        quad: quad,
-        paddingFactor: 1.0,
-        tiltDegrees: tiltDegrees,
-        maxTiltDegrees: maxTiltDegrees,
-      );
+        expect(result, isEmpty);
+      });
 
-      expect(result.map((c) => c.seed.id), ['reaching']);
-    });
-  });
+      test('the radius-expanded broad phase does not pre-reject the '
+          'admissible cluster, even against a tight viewport matching the '
+          'quad exactly', () {
+        final result = cullClustersForScene(
+          [
+            _cluster(
+              'reaching',
+              centroid: centroid,
+              radiusMetres: reachingRadius,
+            ),
+            _cluster('short', centroid: centroid, radiusMetres: shortRadius),
+          ],
+          viewportBounds: tightBounds,
+          quad: quad,
+          paddingFactor: 1.0,
+          tiltDegrees: tiltDegrees,
+          maxTiltDegrees: maxTiltDegrees,
+        );
+
+        expect(result.map((c) => c.seed.id), ['reaching']);
+      });
+    },
+  );
 }
 
 /// The four mercator corners of a lat/lng box, perimeter order (NW, NE, SE,

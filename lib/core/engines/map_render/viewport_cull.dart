@@ -13,45 +13,6 @@ typedef ViewportBounds = ({
   double maxLng,
 });
 
-/// One camera reading taken during a gesture — plain lat/lng/zoom plus a
-/// wall-clock timestamp in milliseconds, no maplibre type, so a sample
-/// window can be built and differenced in the pure layer.
-typedef CameraSample = ({double lat, double lng, double zoom, int timestampMs});
-
-/// Camera motion between two samples: pan velocity in degrees of lat/lng per
-/// second (signed by direction of travel) and zoom rate in zoom levels per
-/// second (negative while zooming out, positive while zooming in).
-typedef CameraMotion = ({
-  double panLatPerSec,
-  double panLngPerSec,
-  double zoomPerSec,
-});
-
-const CameraMotion _zeroMotion = (
-  panLatPerSec: 0.0,
-  panLngPerSec: 0.0,
-  zoomPerSec: 0.0,
-);
-
-/// Motion between the oldest and newest samples in [window] only —
-/// intermediate samples are ignored, so a raw frame-to-frame jitter never
-/// reaches the pad; the smoothing this buys is the point of taking a window
-/// instead of the last two frames. Fewer than two samples, or a non-positive
-/// elapsed time between the endpoints (duplicate/out-of-order timestamps),
-/// yields zero motion rather than dividing by zero.
-CameraMotion cameraVelocity(List<CameraSample> window) {
-  if (window.length < 2) return _zeroMotion;
-  final oldest = window.first;
-  final newest = window.last;
-  final dtSeconds = (newest.timestampMs - oldest.timestampMs) / 1000.0;
-  if (dtSeconds <= 0) return _zeroMotion;
-  return (
-    panLatPerSec: (newest.lat - oldest.lat) / dtSeconds,
-    panLngPerSec: (newest.lng - oldest.lng) / dtSeconds,
-    zoomPerSec: (newest.zoom - oldest.zoom) / dtSeconds,
-  );
-}
-
 /// Synthesizes where the viewport is *now* without a fresh
 /// `getVisibleRegion` round trip: recentres [lastRegion]'s span on
 /// [curTarget] and scales that span by `2^(zoomAtFetch − curZoom)` — zooming
@@ -72,54 +33,6 @@ ViewportBounds approximateLiveBounds(
     maxLat: curTarget.lat + halfLat,
     minLng: curTarget.lng - halfLng,
     maxLng: curTarget.lng + halfLng,
-  );
-}
-
-/// Projects [bounds] [lookaheadSeconds] ahead along [motion]: pan translates
-/// the box, and zoom rate scales its span (`2^(-zoomPerSec ×
-/// lookaheadSeconds)`, so zooming out grows it and zooming in shrinks it
-/// toward a no-op). The scale is capped so the projected box's area never
-/// exceeds [maxAreaFactor] × the current box's area — otherwise a hard
-/// pinch-out predicts an enormous box for the current (fine) bin right
-/// before the bin switch replaces it with a coarser one anyway.
-ViewportBounds extrapolateBounds(
-  ViewportBounds bounds,
-  CameraMotion motion,
-  double lookaheadSeconds,
-  double maxAreaFactor,
-) {
-  final latSpan = bounds.maxLat - bounds.minLat;
-  final lngSpan = bounds.maxLng - bounds.minLng;
-  final centreLat = (bounds.minLat + bounds.maxLat) / 2;
-  final centreLng = (bounds.minLng + bounds.maxLng) / 2;
-
-  final rawScale = pow(2, -motion.zoomPerSec * lookaheadSeconds).toDouble();
-  // maxAreaFactor bounds *area*; area scales with the square of the linear
-  // span scale, so the linear cap is its square root.
-  final scale = min(rawScale, sqrt(maxAreaFactor));
-
-  final newCentreLat = centreLat + motion.panLatPerSec * lookaheadSeconds;
-  final newCentreLng = centreLng + motion.panLngPerSec * lookaheadSeconds;
-  final newHalfLat = latSpan * scale / 2;
-  final newHalfLng = lngSpan * scale / 2;
-
-  return (
-    minLat: newCentreLat - newHalfLat,
-    maxLat: newCentreLat + newHalfLat,
-    minLng: newCentreLng - newHalfLng,
-    maxLng: newCentreLng + newHalfLng,
-  );
-}
-
-/// The smallest box covering both [a] and [b] — how the motion-aware pad
-/// combines the current box with the extrapolated one so the travel
-/// direction is covered without losing what's already visible.
-ViewportBounds unionBounds(ViewportBounds a, ViewportBounds b) {
-  return (
-    minLat: min(a.minLat, b.minLat),
-    maxLat: max(a.maxLat, b.maxLat),
-    minLng: min(a.minLng, b.minLng),
-    maxLng: max(a.maxLng, b.maxLng),
   );
 }
 

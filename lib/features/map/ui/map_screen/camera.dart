@@ -4,10 +4,11 @@ part of 'map_screen.dart';
 
 extension _CameraSection on _MapScreenState {
   /// Evaluates a camera pose against [clusterBinProvider]. Called from both
-  /// [_onCameraMove], so a bin crossing swaps the display mid-gesture, and
-  /// [_onCameraIdle] to confirm the settle, keeping every parameter besides
-  /// zoom/latDeg in one place. The notifier's hysteresis decides whether a
-  /// boundary is actually crossed, so a per-frame call doesn't thrash.
+  /// [_onPoseChanged], so a bin crossing swaps the display mid-gesture, and
+  /// [_onSettledPoseChanged] to confirm the settle, keeping every parameter
+  /// besides zoom/latDeg in one place. The notifier's hysteresis decides
+  /// whether a boundary is actually crossed, so a per-frame call doesn't
+  /// thrash.
   ///
   /// viewportRatio stays 1.0 until a compact/drill-in view feeds a smaller
   /// window.
@@ -127,309 +128,258 @@ extension _CameraSection on _MapScreenState {
     if (!frozen && mounted) _renderer?.apply(ref.read(mapSceneProvider));
   }
 
-  // patina-migration: phase 1 (camera) rewires this onto MapPatina's
-  // settledPose listenable — MapPatina's mount has no onCameraIdle callback,
-  // so nothing calls this with the old widget gone.
-  // ignore: unused_element
-  Future<void> _onCameraIdle() async {
-    if (_controller == null || !_styleLoaded) return;
-    if (MarkerGroup.logProjectionDrift) {
-      debugPrint('connector-callback idle #${++_idleCount} move=$_moveCount');
+  /// Attaches this screen's pose/settle listeners to the mounted
+  /// [MapPatinaState] the first time it exists. The [_mapPatinaKey]'s target
+  /// isn't available on the first frame or two — [MapScreen.build] gates the
+  /// mount on the (async) cache-dir resolution — so this re-arms itself via
+  /// a post-frame callback until it is. [MapPatinaState.pose]/[settledPose]
+  /// are `ValueNotifier`s owned by the state, which survives engine
+  /// recreation (backgrounding etc.) — so, unlike the engine pointer itself,
+  /// this only ever needs to run once for the whole widget lifetime.
+  void _ensureMapPatinaListenersAttached() {
+    if (_mapPatinaListenersAttached) return;
+    final state = _mapPatinaKey.currentState;
+    if (state == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _ensureMapPatinaListenersAttached();
+      });
+      return;
     }
+    _mapPatinaListenersAttached = true;
+    state.pose.addListener(_onPoseChanged);
+    state.settledPose.addListener(_onSettledPoseChanged);
+  }
+
+  void _detachMapPatinaListeners() {
+    final state = _mapPatinaKey.currentState;
+    state?.pose.removeListener(_onPoseChanged);
+    state?.settledPose.removeListener(_onSettledPoseChanged);
+  }
+
+  /// Unprojects the viewport's four screen corners through
+  /// [MapPatinaState.unprojectPoints] (synchronous) into ground/screen corner
+  /// pairs and the lat/lng box they bound. Null with no live engine.
+  _CornerCapture? _captureViewportCorners(Size viewportSize) {
+    final state = _mapPatinaKey.currentState;
+    if (state == null) return null;
+    final w = viewportSize.width;
+    final h = viewportSize.height;
+    final screen = Float64List.fromList([0, 0, w, 0, 0, h, w, h]);
+    final lngLat = state.unprojectPoints(screen);
+    if (lngLat == null) return null;
+
+    final pairs = [
+      for (var i = 0; i < 4; i++)
+        (
+          ground: (
+            mx: mercatorXFraction(lngLat[i * 2]),
+            my: mercatorYFraction(lngLat[i * 2 + 1]),
+          ),
+          screen: (sx: screen[i * 2], sy: screen[i * 2 + 1]),
+        ),
+    ];
+    final lats = [for (var i = 0; i < 4; i++) lngLat[i * 2 + 1]];
+    final lngs = [for (var i = 0; i < 4; i++) lngLat[i * 2]];
+    final bounds = (
+      minLat: lats.reduce(min),
+      maxLat: lats.reduce(max),
+      minLng: lngs.reduce(min),
+      maxLng: lngs.reduce(max),
+    );
+    return (pairs: pairs, bounds: bounds);
+  }
+
+  /// Recomputes the exact viewport cull bounds via [_captureViewportCorners]
+  /// and writes both cull providers. Called mid-gesture only once
+  /// [_onPoseChanged]'s cheap [approximateLiveBounds] estimate says the
+  /// last-written pad has been outrun.
+  void _recomputeViewportBounds(Size viewportSize, double zoom) {
+    final capture = _captureViewportCorners(viewportSize);
+    if (capture == null) return;
+    _lastRealRegion = capture.bounds;
+    _zoomAtFetch = zoom;
+    final padded = padBounds(capture.bounds, kCullPadFraction);
+    _lastWrittenPad = padded;
+    ref.read(cameraStrictViewportProvider.notifier).update(capture.bounds);
+    ref.read(cameraViewportProvider.notifier).update(padded);
+  }
+
+  /// Camera-settle chain: publishes [settledCameraPoseProvider] and
+  /// [viewQuadProvider], recomputes the viewport cull bounds, and confirms
+  /// the cluster bin/ladder settle.
+  void _onSettledPoseChanged() {
+    final pose = _mapPatinaKey.currentState?.settledPose.value;
+    if (pose == null) return;
     settleProfiler.beginSettle();
     _cameraSettled = true;
-    final pos = _controller!.cameraPosition;
-    final viewportSize = MediaQuery.of(context).size;
-    if (pos != null && _connectorsSettled) {
-      _firstConnectorsPublished = true;
-      _markerGroup.publish(pos, viewportSize);
-    }
-    if (pos != null) {
-      ref.read(settledCameraPoseProvider.notifier).update((
-        targetLat: pos.target.latitude,
-        targetLng: pos.target.longitude,
-        zoom: pos.zoom,
-        bearingDegrees: pos.bearing,
-        tiltDegrees: pos.tilt,
-        viewportWidth: viewportSize.width,
-        viewportHeight: viewportSize.height,
-        insetTop: _appliedContentInsets.top,
-        insetBottom: _appliedContentInsets.bottom,
-        insetLeft: _appliedContentInsets.left,
-        insetRight: _appliedContentInsets.right,
-      ));
-    }
 
-    final zoom = pos?.zoom ?? kInitialZoom;
-    final latDeg = pos?.target.latitude ?? kClusterBinReferenceLatDeg;
-    _pitchNotifier.value = pos?.tilt ?? 0.0;
-    _bearingNotifier.value = pos?.bearing ?? 0.0;
-    _zoomNotifier.value = zoom;
+    final viewportSize = MediaQuery.of(context).size;
+    ref.read(settledCameraPoseProvider.notifier).update((
+      targetLat: pose.lat,
+      targetLng: pose.lng,
+      zoom: pose.zoom,
+      bearingDegrees: pose.bearing,
+      tiltDegrees: pose.pitch,
+      viewportWidth: viewportSize.width,
+      viewportHeight: viewportSize.height,
+      insetTop: _appliedContentInsets.top,
+      insetBottom: _appliedContentInsets.bottom,
+      insetLeft: _appliedContentInsets.left,
+      insetRight: _appliedContentInsets.right,
+    ));
+
+    _bearingNotifier.value = pose.bearing;
+    _pitchNotifier.value = pose.pitch;
+    _zoomNotifier.value = pose.zoom;
     _distNotifier.value = cameraDistanceMetres(
-      zoom: zoom,
-      latDeg: latDeg,
+      zoom: pose.zoom,
+      latDeg: pose.lat,
       viewportHeightPx: viewportSize.height,
     );
-    _evaluateClusterBin(zoom: zoom, latDeg: latDeg);
+    _evaluateClusterBin(zoom: pose.zoom, latDeg: pose.lat);
     // Resumes the ladder drain the gesture paused (see
     // ClustersNotifier.markCameraBusy).
     ref.read(clustersProvider.notifier).markCameraIdle();
 
-    final region = await _controller!.getVisibleRegion();
-    if (!mounted) return;
-
-    // Forwarded even while the overlay is disabled — the provider only
-    // remembers the settle then, so enabling composes without a fresh one.
-    if (pos != null) {
-      final devicePixelRatio = MediaQuery.of(context).devicePixelRatio;
-      final pairs = await _patinaVectorBinding!.capturePatinaCornerPairs(
-        _controller!,
-        region,
-        viewportSize,
-        devicePixelRatio,
-      );
-      if (!mounted) return;
-      ref.read(viewQuadProvider.notifier).update(pairs);
-      // Bands follow the quad, so they hold still under a capture freeze for
-      // the same reason the frozen quad outline does.
-      if (kMapDebug && _bandsShown && !_captureFrozen) {
-        await _writeViewQuadBands();
-        if (!mounted) return;
-      }
-      final fix = ref.read(locationProvider).value;
-      // Bands anchor to the user's location; until a real fix arrives they
-      // anchor to the camera target instead, so acquisition can still
-      // start around wherever the camera is looking.
-      final userLocation = fix != null
-          ? (lat: fix.latitude, lng: fix.longitude)
-          : (lat: pos.target.latitude, lng: pos.target.longitude);
-      ref
-          .read(patinaVectorOverlayProvider.notifier)
-          .onCameraIdle(
-            (lat: pos.target.latitude, lng: pos.target.longitude),
-            pairs,
-            userLocation: userLocation,
-            devicePixelRatio: devicePixelRatio,
-          );
-    }
-
-    final bounds = (
-      minLat: region.southwest.latitude,
-      maxLat: region.northeast.latitude,
-      minLng: region.southwest.longitude,
-      maxLng: region.northeast.longitude,
-    );
-    _lastRealRegion = bounds;
-    _zoomAtFetch = zoom;
-    final padded = padBounds(bounds, kCullPadFraction);
+    // patina-migration: phase 4 (markers) adds _markerGroup.publish here;
+    // phase 5 (patina) adds patinaVectorOverlayProvider.onCameraIdle here.
+    final capture = _captureViewportCorners(viewportSize);
+    if (capture == null) return;
+    ref.read(viewQuadProvider.notifier).update(capture.pairs);
+    _lastRealRegion = capture.bounds;
+    _zoomAtFetch = pose.zoom;
+    final padded = padBounds(capture.bounds, kCullPadFraction);
     _lastWrittenPad = padded;
-    ref.read(cameraStrictViewportProvider.notifier).update(bounds);
+    ref.read(cameraStrictViewportProvider.notifier).update(capture.bounds);
     ref.read(cameraViewportProvider.notifier).update(padded);
   }
 
-  /// Fires on every frame of a camera gesture, pushed from native with no
-  /// await. Records a sample and, only when the approximated live view is
-  /// about to outrun the last-written pad, triggers a re-cull that leads the
-  /// pad ahead of travel. The hot path otherwise never round-trips to the
-  /// platform.
-  // patina-migration: phase 1 (camera) rewires this onto MapPatina's pose
-  // listenable — nothing calls it with the old widget gone.
-  // ignore: unused_element
-  void _onCameraMove(CameraPosition position) {
-    if (_controller == null || !_styleLoaded) return;
-    _moveCount++;
+  /// Centres the camera on the user's last known location once a live pose
+  /// and a location fix are both available, whichever lands second.
+  /// [_hasCentredOnUser] is a one-shot latch: once it fires, nothing here
+  /// touches the camera again, so any panning the user does afterwards
+  /// stands.
+  void _maybeCentreOnUser() {
+    if (_hasCentredOnUser) return;
+    if (_mapPatinaKey.currentState?.pose.value == null) return;
+    final pos = ref.read(locationProvider).value;
+    if (pos == null) return;
+    _hasCentredOnUser = true;
+    _mapPatinaKey.currentState?.setCamera(
+      lng: pos.longitude,
+      lat: pos.latitude,
+      zoom: 14,
+      ease: _kCameraEaseDuration,
+    );
+  }
+
+  /// Fires on every render tick while the camera is moving. Updates the HUD
+  /// notifiers and the cluster ladder's busy latch every tick; the viewport
+  /// cull only does real work ([_recomputeViewportBounds]) once the cheap
+  /// [approximateLiveBounds] check says the last-written pad has been
+  /// outrun — [unprojectPoints] is synchronous but still not a hot-path call
+  /// (mallocs native buffers per use), so this keeps it off the per-tick
+  /// path.
+  void _onPoseChanged() {
+    final pose = _mapPatinaKey.currentState?.pose.value;
+    if (pose == null) return;
+    _maybeCentreOnUser();
     _cameraSettled = false;
-    _markerGroup.hide();
-    // The camera glyphs are always on screen, so they track live mid-gesture
-    // rather than waiting for camera idle — including during a hold-drag's own
-    // moveCamera writes, which fire this callback.
-    _bearingNotifier.value = position.bearing;
-    _pitchNotifier.value = position.tilt;
-    _zoomNotifier.value = position.zoom;
+    // patina-migration: phase 4 (markers) adds _markerGroup.hide() here.
+    _bearingNotifier.value = pose.bearing;
+    _pitchNotifier.value = pose.pitch;
+    _zoomNotifier.value = pose.zoom;
+    final viewportSize = MediaQuery.of(context).size;
+    _distNotifier.value = cameraDistanceMetres(
+      zoom: pose.zoom,
+      latDeg: pose.lat,
+      viewportHeightPx: viewportSize.height,
+    );
     // Pauses the ladder drain for the gesture's duration (see
-    // ClustersNotifier.markCameraBusy). Above the early returns below, so a
-    // crossing swaps the display even before the first _onCameraIdle.
+    // ClustersNotifier.markCameraBusy). Above the cull's early returns, so a
+    // bin crossing swaps the display even before the next settle.
     ref.read(clustersProvider.notifier).markCameraBusy();
-    _evaluateClusterBin(zoom: position.zoom, latDeg: position.target.latitude);
+    _evaluateClusterBin(zoom: pose.zoom, latDeg: pose.lat);
 
     final lastRegion = _lastRealRegion;
     if (lastRegion == null) return; // nothing to approximate from yet
 
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-    _cameraSamples.add((
-      lat: position.target.latitude,
-      lng: position.target.longitude,
-      zoom: position.zoom,
-      timestampMs: nowMs,
-    ));
-    _pruneCameraSamples(nowMs);
-
-    final rawMotion = cameraVelocity(_cameraSamples);
-    final panSpeedMetresPerSec = distanceMetres(
-      position.target.latitude,
-      position.target.longitude,
-      position.target.latitude + rawMotion.panLatPerSec,
-      position.target.longitude + rawMotion.panLngPerSec,
-    );
-    // A stopped finger still reports sub-pixel pan noise, discarded below the
-    // floor rather than leading the pad in a spurious direction. Zoom rate is
-    // never floored.
-    final motion = panSpeedMetresPerSec < kMinPanSpeedMetresPerSec
-        ? (
-            panLatPerSec: 0.0,
-            panLngPerSec: 0.0,
-            zoomPerSec: rawMotion.zoomPerSec,
-          )
-        : rawMotion;
-
     final live = approximateLiveBounds(lastRegion, _zoomAtFetch, (
-      lat: position.target.latitude,
-      lng: position.target.longitude,
-    ), position.zoom);
-
+      lat: pose.lat,
+      lng: pose.lng,
+    ), pose.zoom);
     final lastPad = _lastWrittenPad;
     if (lastPad != null) {
       final safeInner = padBounds(lastPad, -kCullTriggerMarginFraction);
       if (boundsContains(safeInner, live)) return; // still safely covered
     }
-
-    _recullForMotion(motion);
-  }
-
-  /// Trims samples older than [kVelocityWindowMs] from the front of the ring
-  /// buffer, always leaving at least two so cameraVelocity has an oldest and
-  /// a newest to difference.
-  void _pruneCameraSamples(int nowMs) {
-    final cutoffMs = nowMs - kVelocityWindowMs;
-    while (_cameraSamples.length > 2 &&
-        _cameraSamples.first.timestampMs < cutoffMs) {
-      _cameraSamples.removeAt(0);
-    }
-  }
-
-  /// Fetches the accurate box, then writes a pad unioning it with where
-  /// [motion] says the camera is heading. The one platform round trip the
-  /// demand-driven gate exists to keep infrequent.
-  Future<void> _recullForMotion(CameraMotion motion) async {
-    if (_recullInFlight || _controller == null) return;
-    _recullInFlight = true;
-    try {
-      final region = await _controller!.getVisibleRegion();
-      if (!mounted) return;
-      final bounds = (
-        minLat: region.southwest.latitude,
-        maxLat: region.northeast.latitude,
-        minLng: region.southwest.longitude,
-        maxLng: region.northeast.longitude,
-      );
-      _lastRealRegion = bounds;
-      _zoomAtFetch = _controller!.cameraPosition?.zoom ?? _zoomAtFetch;
-
-      final extrapolated = extrapolateBounds(
-        bounds,
-        motion,
-        kLookaheadSeconds,
-        kMaxLeadAreaFactor,
-      );
-      final motionPad = padBounds(
-        unionBounds(bounds, extrapolated),
-        kCullPadFraction,
-      );
-      _lastWrittenPad = motionPad;
-      ref.read(cameraStrictViewportProvider.notifier).update(bounds);
-      ref.read(cameraViewportProvider.notifier).update(motionPad);
-    } finally {
-      _recullInFlight = false;
-    }
+    _recomputeViewportBounds(viewportSize, pose.zoom);
   }
 
   void _recentre() {
     final position = ref.read(locationProvider).value;
     if (position == null) return;
-    _controller?.animateCamera(
-      CameraUpdate.newLatLng(LatLng(position.latitude, position.longitude)),
+    _mapPatinaKey.currentState?.setCamera(
+      lng: position.longitude,
+      lat: position.latitude,
+      ease: _kCameraEaseDuration,
     );
   }
 
-  /// Tap-step for the pitch control — tilt only, bearing untouched.
+  /// Tap-step for the pitch control — tilt only, bearing untouched. The
+  /// stops [_pitchStops] steps through already top out at
+  /// [kPitchGlyphMaxTiltDegrees]; the clamp is a defensive restatement of the
+  /// app's own 60° pitch policy, not a correction.
   void _cyclePitch() {
-    final camera = _controller?.cameraPosition;
-    if (camera == null) return;
-    final newCameraPosition = CameraPosition(
-      bearing: camera.bearing,
-      target: camera.target,
-      tilt: nextPitchStop(camera.tilt, stops: _pitchStops),
-      zoom: camera.zoom,
-    );
-    _controller?.animateCamera(
-      CameraUpdate.newCameraPosition(newCameraPosition),
+    final pose = _mapPatinaKey.currentState?.pose.value;
+    if (pose == null) return;
+    _mapPatinaKey.currentState?.setCamera(
+      pitch: nextPitchStop(
+        pose.pitch,
+        stops: _pitchStops,
+      ).clamp(0.0, kPitchGlyphMaxTiltDegrees),
+      ease: _kCameraEaseDuration,
     );
   }
 
   /// Tap-reset for the zoom control — zoom only, target untouched.
-  void _resetZoom() =>
-      _controller?.animateCamera(CameraUpdate.zoomTo(kMinZoom));
+  void _resetZoom() => _mapPatinaKey.currentState?.setCamera(
+    zoom: kMinZoom,
+    ease: _kCameraEaseDuration,
+  );
 
   /// Tap-reset for the compass control — bearing only, tilt untouched.
-  void _resetCompass() => _controller?.animateCamera(CameraUpdate.bearingTo(0));
+  void _resetCompass() => _mapPatinaKey.currentState?.setCamera(
+    bearing: 0,
+    ease: _kCameraEaseDuration,
+  );
 
-  /// Start value for the pitch hold; also anchors the camera's target and
-  /// zoom for the duration of the hold (the control calls this exactly once,
-  /// when the hold engages).
-  double _pitchHoldStart() {
-    final camera = _controller?.cameraPosition;
-    _pitchHoldTarget = camera?.target;
-    _pitchHoldZoom = camera?.zoom;
-    return camera?.tilt ?? 0.0;
-  }
+  /// Start value for the pitch hold. Partial writes leave unspecified fields
+  /// untouched at the engine, so no target/zoom pinning is needed.
+  double _pitchHoldStart() =>
+      _mapPatinaKey.currentState?.pose.value?.pitch ?? 0.0;
 
-  /// Live camera write during a pitch hold-drag — `moveCamera` for 1:1 feel.
-  /// Sends the full camera position with target and zoom pinned to the
-  /// hold's anchors: iOS's altitude-based camera re-derives its viewing
-  /// distance when a write leaves them unspecified.
-  void _onPitchDrag(double tilt) {
-    final camera = _controller?.cameraPosition;
-    if (camera == null) return;
-    _controller?.moveCamera(
-      CameraUpdate.newCameraPosition(
-        CameraPosition(
-          target: _pitchHoldTarget ?? camera.target,
-          zoom: _pitchHoldZoom ?? camera.zoom,
-          bearing: camera.bearing,
-          tilt: tilt,
-        ),
-      ),
-    );
-  }
+  /// Live camera write during a pitch hold-drag — instant (`ease: null`) for
+  /// 1:1 feel.
+  void _onPitchDrag(double tilt) => _mapPatinaKey.currentState?.setCamera(
+    pitch: tilt.clamp(0.0, kPitchGlyphMaxTiltDegrees),
+    ease: null,
+  );
 
-  /// Start value for the zoom hold; also anchors the camera's target for the
-  /// duration of it.
-  double _zoomHoldStart() {
-    final camera = _controller?.cameraPosition;
-    _zoomHoldTarget = camera?.target;
-    return camera?.zoom ?? kMinZoom;
-  }
+  /// Start value for the zoom hold — see [_pitchHoldStart]'s doc on why no
+  /// target pinning is needed here either.
+  double _zoomHoldStart() =>
+      _mapPatinaKey.currentState?.pose.value?.zoom ?? kMinZoom;
 
-  /// Live camera write during a zoom hold-drag, with the target pinned for the
-  /// same reason [_onPitchDrag] pins its own.
-  void _onZoomDrag(double zoom) {
-    final camera = _controller?.cameraPosition;
-    if (camera == null) return;
-    _controller?.moveCamera(
-      CameraUpdate.newCameraPosition(
-        CameraPosition(
-          target: _zoomHoldTarget ?? camera.target,
-          zoom: zoom,
-          bearing: camera.bearing,
-          tilt: camera.tilt,
-        ),
-      ),
-    );
-  }
+  /// Live camera write during a zoom hold-drag, instant like [_onPitchDrag].
+  void _onZoomDrag(double zoom) =>
+      _mapPatinaKey.currentState?.setCamera(zoom: zoom, ease: null);
 
   /// Live camera write during a compass hold-drag. [bearing] is the engine's
   /// unbounded accumulated value (can exceed 0-360 in either direction);
-  /// normalised before it reaches the native camera.
-  void _onCompassDrag(double bearing) =>
-      _controller?.moveCamera(CameraUpdate.bearingTo(wrapDegrees(bearing)));
+  /// normalised before it reaches the camera write.
+  void _onCompassDrag(double bearing) => _mapPatinaKey.currentState?.setCamera(
+    bearing: wrapDegrees(bearing),
+    ease: null,
+  );
 }

@@ -1,6 +1,14 @@
 /// Pins `settledCameraPoseProvider`'s update cadence against a real
 /// `MapScreen` host tree: a camera move must never publish a pose, and a
-/// camera idle must publish exactly the settled pose's own fields.
+/// camera settle must publish exactly the settled pose's own fields.
+///
+/// Driven through the `map_patina` testing seam (`pump_map_patina.dart`):
+/// `MapScreen` mounts `MapPatina`, so a real engine attaches via
+/// `MapBindings`. [_ScriptedMapBindings] scripts `map_render`'s per-tick
+/// status so the test can drive an explicit active ("moving") tick before a
+/// settled one — `RecordingMapBindings` alone always reports status 0
+/// ("settled"), which would fire a settle on every tick and could never
+/// exercise the move-only assertion.
 library;
 
 import 'package:dio/dio.dart';
@@ -10,7 +18,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:maplibre_gl/maplibre_gl.dart';
+import 'package:map_patina/map_patina.dart';
+import 'package:map_patina/testing.dart';
 
 import 'package:geo_social/core/codec/wire_types.dart';
 import 'package:geo_social/core/engines/map_render/preview_budget.dart';
@@ -24,8 +33,8 @@ import 'package:geo_social/features/map/preview_selection_provider.dart';
 import 'package:geo_social/features/map/settled_camera_pose_provider.dart';
 import 'package:geo_social/features/map/ui/map_screen/map_screen.dart';
 
-import '../../../support/fake_maplibre_platform.dart';
 import '../../../support/fake_patina_vector_notifier.dart';
+import '../../../support/pump_map_patina.dart';
 
 /// Mirrors `connector_publish_triggers_test.dart`'s own null map API — these
 /// tests don't care about fetched near/far content.
@@ -95,19 +104,35 @@ class FakePreviewSelectionNotifier extends PreviewSelectionNotifier {
   PreviewSlotAssignment build() => (selected: const [], slots: const {});
 }
 
-Future<ProviderContainer> _pumpMapScreen(
-  WidgetTester tester, {
-  required FakeMapLibrePlatform platform,
-}) async {
+/// Scripts `map_render`'s per-call status and pose so a test can drive the
+/// engine through an explicit active→settled sequence. Each [queueTick] entry
+/// is consumed by one `map_render` call (via the widget's frame ticker); the
+/// last entry repeats once the queue runs out. Everything else — pose reads,
+/// projections, setters — stays [RecordingMapBindings]'s plain recording
+/// behaviour.
+class _ScriptedMapBindings extends RecordingMapBindings {
+  final List<({int status, MapPose pose})> _script = [];
+  int _index = 0;
+
+  void queueTick(int status, MapPose pose) =>
+      _script.add((status: status, pose: pose));
+
+  @override
+  int mapRender(int engine) {
+    super.mapRender(engine); // still records the call like the base class
+    if (_script.isEmpty) return MapStatus.ok;
+    final entry = _script[_index];
+    if (_index < _script.length - 1) _index++;
+    cannedPose = entry.pose;
+    return entry.status;
+  }
+}
+
+Future<ProviderContainer> _pumpMapScreen(WidgetTester tester) async {
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-
-  final previousFactory = MapLibrePlatform.createInstance;
-  addTearDown(() => MapLibrePlatform.createInstance = previousFactory);
-  MapLibrePlatform.createInstance = () => platform;
-  platform.triggerPlatformViewCreated = true;
 
   final container = ProviderContainer(
     overrides: [
@@ -130,29 +155,14 @@ Future<ProviderContainer> _pumpMapScreen(
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
-      child: const MaterialApp(home: MapScreen()),
+      child: MaterialApp(
+        home: MapScreen(cacheDirResolver: () async => 'test-cache-dir'),
+      ),
     ),
   );
   await tester.pumpAndSettle();
 
   return container;
-}
-
-Future<void> _triggerStyleLoaded(
-  WidgetTester tester,
-  FakeMapLibrePlatform platform,
-) async {
-  await tester.runAsync(() async {
-    platform.onMapStyleLoadedPlatform.call(null);
-    for (var i = 0; i < 600; i++) {
-      final layered = platform
-          .callsFor('addSymbolLayer')
-          .any((c) => c.positionalArgs[1] == 'card-layer');
-      if (layered) break;
-      await Future<void>.delayed(const Duration(milliseconds: 10));
-    }
-  });
-  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -161,71 +171,67 @@ void main() {
   });
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
-  group(
-    'settled camera pose through the real screen',
-    skip:
-        'patina migration phase 1 (camera) revives this — every test here '
-        'drives the pose through a real MapScreen + FakeMapLibrePlatform, '
-        'which never attaches with MapLibreMap unmounted (see '
-        'map_screen.dart\'s patina-migration comments)',
-    () {
-      testWidgets('a camera move does not publish a settled pose', (
-        tester,
-      ) async {
-        final platform = FakeMapLibrePlatform();
-        final container = await _pumpMapScreen(tester, platform: platform);
-        await _triggerStyleLoaded(tester, platform);
+  group('settled camera pose through the real screen', () {
+    testWidgets('a camera move does not publish a settled pose', (
+      tester,
+    ) async {
+      final container = await _pumpMapScreen(tester);
+      final beforeMove = container.read(settledCameraPoseProvider);
+      expect(beforeMove, isNull, reason: 'nothing has settled yet');
 
-        final beforeMove = container.read(settledCameraPoseProvider);
-
-        platform.onCameraMovePlatform.call(
-          const CameraPosition(
-            target: LatLng(12, 34),
-            zoom: 14,
-            bearing: 90,
-            tilt: 30,
-          ),
+      final bindings = _ScriptedMapBindings()
+        ..queueTick(
+          1, // active — a gesture in flight, no settle
+          const MapPose(lng: 34, lat: 12, zoom: 14, bearing: 90, pitch: 30),
         );
+      // Consumes the queued active tick — a real settle edge requires a
+      // prior active tick to transition away from, so this also pins that a
+      // move alone (never followed by an idle tick) can't be mistaken for one.
+      await attachMapPatinaEngine(tester, bindings: bindings);
+
+      expect(container.read(settledCameraPoseProvider), beforeMove);
+    });
+
+    testWidgets(
+      'a camera settle publishes the settled pose, viewport size and insets',
+      (tester) async {
+        final container = await _pumpMapScreen(tester);
+        final bindings = _ScriptedMapBindings()
+          ..queueTick(
+            1, // active tick first — the settle below must be the edge,
+            // not just "any tick with a pose".
+            const MapPose(lng: 1, lat: 1, zoom: 15, bearing: 0, pitch: 0),
+          )
+          ..queueTick(
+            0, // settled
+            const MapPose(
+              lng: 34.25,
+              lat: 12.5,
+              zoom: 14.5,
+              bearing: 90.0,
+              pitch: 30.0,
+            ),
+          );
+        await attachMapPatinaEngine(tester, bindings: bindings);
+        // Consumes the second (settled) queued tick.
         await tester.pump();
 
-        expect(container.read(settledCameraPoseProvider), beforeMove);
-      });
-
-      testWidgets(
-        'a camera idle publishes the settled pose, viewport size and insets',
-        (tester) async {
-          final platform = FakeMapLibrePlatform();
-          final container = await _pumpMapScreen(tester, platform: platform);
-          await _triggerStyleLoaded(tester, platform);
-
-          const pose = CameraPosition(
-            target: LatLng(12.5, 34.25),
-            zoom: 14.5,
-            bearing: 90.0,
-            tilt: 30.0,
-          );
-          platform.onCameraMovePlatform.call(pose);
-          await tester.pump();
-          platform.onCameraIdlePlatform.call(pose);
-          await tester.pumpAndSettle();
-
-          final published = container.read(settledCameraPoseProvider);
-          expect(published, isNotNull);
-          expect(published!.targetLat, 12.5);
-          expect(published.targetLng, 34.25);
-          expect(published.zoom, 14.5);
-          expect(published.bearingDegrees, 90.0);
-          expect(published.tiltDegrees, 30.0);
-          expect(published.viewportWidth, 390.0);
-          expect(published.viewportHeight, 844.0);
-          // No panel is open in this test, so content insets stay at their
-          // startup default.
-          expect(published.insetTop, 0.0);
-          expect(published.insetBottom, 0.0);
-          expect(published.insetLeft, 0.0);
-          expect(published.insetRight, 0.0);
-        },
-      );
-    },
-  );
+        final published = container.read(settledCameraPoseProvider);
+        expect(published, isNotNull);
+        expect(published!.targetLat, 12.5);
+        expect(published.targetLng, 34.25);
+        expect(published.zoom, 14.5);
+        expect(published.bearingDegrees, 90.0);
+        expect(published.tiltDegrees, 30.0);
+        expect(published.viewportWidth, 390.0);
+        expect(published.viewportHeight, 844.0);
+        // No panel is open in this test, so content insets stay at their
+        // startup default.
+        expect(published.insetTop, 0.0);
+        expect(published.insetBottom, 0.0);
+        expect(published.insetLeft, 0.0);
+        expect(published.insetRight, 0.0);
+      },
+    );
+  });
 }

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data' show Float64List;
 
 import 'package:flutter/material.dart' hide Visibility;
 import 'package:flutter/scheduler.dart';
@@ -19,10 +20,13 @@ import 'package:geo_social/core/engines/map_render/feature_builders.dart'
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
 import 'package:geo_social/core/engines/map_render/view_quad.dart'
     show
+        CornerPair,
         kDefaultCandidacyQuadPaddingFactor,
         paddedCandidacyQuad,
         quadFromCornerPairs;
 import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
+import 'package:geo_social/core/engines/mercator.dart'
+    show mercatorXFraction, mercatorYFraction;
 import 'package:geo_social/core/models/near_point.dart';
 import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_type.dart';
@@ -125,35 +129,27 @@ const _kDrillFitFloorMetres = 3.0;
 const _kDrillFitPitchZoomFactor = 1.0;
 
 /// How far past the visible region the viewport cull's pad extends, as a
-/// fraction of the region's own span. Covers how far a fling travels before
-/// idle fires, so only a fling past the pad shows a momentary edge. Tunable.
+/// fraction of the region's own span. Covers how far the camera travels
+/// between re-culls, so only a hard fling past the pad shows a momentary
+/// edge. Tunable.
 const kCullPadFraction = 0.25;
 
-/// How far ahead, in seconds, the motion-aware pad leads the camera during a
-/// gesture. Bigger means fewer edge gaps on a fling, at the cost of a larger
-/// transient render set. Tunable.
-const kLookaheadSeconds = 0.5;
-
-/// Cap on the extrapolated lead box's area relative to the current box.
-/// Zoom-out extrapolation grows the box exponentially with zoom rate, so
-/// without a cap a hard pinch-out ships a huge transient set of the current
-/// bin's clusters just before the bin switch replaces them. Tunable.
-const kMaxLeadAreaFactor = 1.0;
-
-/// The window, in milliseconds, cameraVelocity differences across. Endpoints
-/// only, so raw per-frame jitter never reaches the pad. Tunable.
-const kVelocityWindowMs = 100;
-
-/// Pan speed, in metres per second, below which a gesture's pan component
-/// counts as zero for leading. A stopped finger still reports a tiny sub-pixel
-/// pan velocity that would send the lead box off in a meaningless direction.
-/// Zoom leading ignores this floor. Tunable.
-const kMinPanSpeedMetresPerSec = 0.5;
-
 /// How far inside the last-written pad's edge, as a fraction of the pad's own
-/// span, the approximated live view must stay before a re-cull fires. Absorbs
-/// the live-box approximation's error, which ignores bearing/tilt. Tunable.
+/// span, the cheap per-tick [approximateLiveBounds] estimate must stay before
+/// a re-cull fires. Absorbs that estimate's error, which ignores
+/// bearing/tilt. Tunable.
 const kCullTriggerMarginFraction = 0.1;
+
+/// Every non-hold camera write this screen makes eases over this duration.
+/// Tunable.
+const _kCameraEaseDuration = Duration(milliseconds: 300);
+
+/// One [MapPatinaState.unprojectPoints] capture of the viewport's four screen
+/// corners: the ground/screen pairs [viewQuadProvider] publishes, and the
+/// lat/lng bounding box the cull providers key on — both come from the same
+/// unproject call, so they can never disagree about which settle produced
+/// them.
+typedef _CornerCapture = ({List<CornerPair> pairs, ViewportBounds bounds});
 
 // ── Camera hold-adjust ──────────────────────────────────────────────────────
 // Feel tunables for the pitch, zoom and compass hold-adjust controls (see
@@ -335,10 +331,16 @@ class _MapScreenState extends ConsumerState<MapScreen>
   bool _styleLoaded = false;
   MapSceneRenderer? _renderer;
 
-  /// Reaches the mounted [MapPatina]'s state -- unused until camera
-  /// plumbing (phase 1) needs it; declared now so the mount slot's shape
-  /// doesn't change again when that phase lands.
+  /// Reaches the mounted [MapPatina]'s state — the camera write path
+  /// ([MapPatinaState.setCamera]/[setInsets]) and the pose/settledPose
+  /// listenables this screen's camera plumbing subscribes to (see
+  /// `camera.dart`'s `_ensureMapPatinaListenersAttached`).
   final _mapPatinaKey = GlobalKey<MapPatinaState>();
+
+  /// Guards [_ensureMapPatinaListenersAttached] so it wires up
+  /// [MapPatinaState.pose]/[MapPatinaState.settledPose] exactly once per
+  /// widget lifetime, not once per engine (see that method's doc).
+  bool _mapPatinaListenersAttached = false;
 
   /// Resolved once in [initState] -- the engine's tile cache directory,
   /// gating the [MapPatina] mount until it settles (see build()).
@@ -365,20 +367,15 @@ class _MapScreenState extends ConsumerState<MapScreen>
   Future<MarkerFrameImageSet>? _markerFrameImagesFuture;
 
   // ── Predict-and-pad culling ────────────────────────────────────────────────
-  // Ring buffer of recent camera samples, trimmed to kVelocityWindowMs on
-  // every move — cameraVelocity differences its oldest and newest entries.
-  final List<CameraSample> _cameraSamples = [];
-  // The last accurate getVisibleRegion() box and the zoom it was fetched at
-  // — the live-box approximation's baseline. Null until the first camera
-  // idle, mirroring cameraViewportProvider's own null-until-first-idle state.
+  // The last exact unprojected-corners box and the zoom it was captured at —
+  // the live-box approximation's baseline. Null until the first camera
+  // settle, mirroring cameraViewportProvider's own null-until-first-idle
+  // state.
   ViewportBounds? _lastRealRegion;
   double _zoomAtFetch = kInitialZoom;
   // The last bounds actually written to cameraViewportProvider — the
   // re-cull gate compares the approximated live box against this.
   ViewportBounds? _lastWrittenPad;
-  // Guards against a second re-cull's getVisibleRegion firing while one from
-  // an earlier move is still in flight (onCameraMove fires every frame).
-  bool _recullInFlight = false;
 
   // Camera tilt in degrees — the debug HUD text and PitchGlyph's live shape
   // both read this directly (raw, no transform needed).
@@ -417,7 +414,9 @@ class _MapScreenState extends ConsumerState<MapScreen>
   // Pitch/bearing snapshotted when a cluster panel opens (drill-in is always
   // birdseye), restored on close. Position/zoom are left as the panel leaves
   // them — cluster panels "stay" on close, only the viewing angle reverts.
-  CameraPosition? _preClusterCamera;
+  // A partial setCamera write only ever needs these two fields (see the
+  // panelStackProvider listener in build()).
+  ({double bearing, double pitch})? _preClusterCamera;
 
   // ── Panel sheet ────────────────────────────────────────────────────────────
 
@@ -480,10 +479,12 @@ class _MapScreenState extends ConsumerState<MapScreen>
     if (settleProfiler.enabled) {
       SchedulerBinding.instance.addTimingsCallback(_recordFrameTimings);
     }
+    _ensureMapPatinaListenersAttached();
   }
 
   @override
   void dispose() {
+    _detachMapPatinaListeners();
     if (settleProfiler.enabled) {
       SchedulerBinding.instance.removeTimingsCallback(_recordFrameTimings);
     }
@@ -578,7 +579,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
       top: MediaQuery.of(context).padding.top,
       bottom: bottom,
     );
-    _controller?.updateContentInsets(_appliedContentInsets);
+    _mapPatinaKey.currentState?.setInsets(_appliedContentInsets);
   }
 
   /// The single source of a detent's sheet fraction, so the sheet's snap sizes
@@ -916,15 +917,11 @@ class _MapScreenState extends ConsumerState<MapScreen>
     final lng = director.focalLng;
     if (lat == null || lng == null) return;
     final extent = director.focalExtentMetres;
-    if (extent == null) {
-      _controller?.animateCamera(CameraUpdate.newLatLng(LatLng(lat, lng)));
-      return;
-    }
-    _controller?.animateCamera(
-      CameraUpdate.newLatLngZoom(
-        LatLng(lat, lng),
-        _drillFitZoom(extent, lat, fraction),
-      ),
+    _mapPatinaKey.currentState?.setCamera(
+      lng: lng,
+      lat: lat,
+      zoom: extent == null ? null : _drillFitZoom(extent, lat, fraction),
+      ease: _kCameraEaseDuration,
     );
   }
 
@@ -947,7 +944,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
         max(extentMetres, _kDrillFitFloorMetres) * _kDrillFitPaddingFactor;
     // The pixel-radius fit assumes a top-down view; compensate for the extra
     // ground a pitched camera covers (see _kDrillFitPitchZoomFactor).
-    final tiltDeg = _controller?.cameraPosition?.tilt ?? 0.0;
+    final tiltDeg = _mapPatinaKey.currentState?.pose.value?.pitch ?? 0.0;
     final pitchBoost =
         _kDrillFitPitchZoomFactor * (log(1 / cos(tiltDeg * pi / 180)) / ln2);
     return (zoomForPixelRadius(framedMetres, availableRadiusPx, latDeg) +
@@ -959,7 +956,9 @@ class _MapScreenState extends ConsumerState<MapScreen>
   // (patina cells) — MapPatina has no style-load event (no maplibre style
   // URL, see setStyle/setBaseColor in map_patina's own bindings), so each
   // phase's own revival replaces a slice of what this used to set up rather
-  // than reviving this callback itself.
+  // than reviving this callback itself. The first-fix camera centring this
+  // function used to also do on style load moved to camera.dart's
+  // _maybeCentreOnUser (phase 1) — not part of what remains here.
   // ignore: unused_element
   Future<void> _onStyleLoaded() async {
     final c = _controller;
@@ -1003,36 +1002,11 @@ class _MapScreenState extends ConsumerState<MapScreen>
             ref.read(previewSelectionProvider).selected.isNotEmpty) {
           _tryPublishConnectors();
         }
-        // Centre on the user if location arrived before the style finished loading.
-        if (!_hasCentredOnUser) {
-          final pos = ref.read(locationProvider).value;
-          if (pos != null) {
-            _hasCentredOnUser = true;
-            _controller?.animateCamera(
-              CameraUpdate.newLatLngZoom(
-                LatLng(pos.latitude, pos.longitude),
-                14,
-              ),
-            );
-          }
-        }
       }
     } catch (e, st) {
       debugPrint('[STYLE] ERROR: $e\n$st');
     }
   }
-
-  /// Counts of the two camera callbacks, so a run shows whether a settle is one
-  /// idle or a stream of them, and whether moves are interleaved with it.
-  int _idleCount = 0;
-  int _moveCount = 0;
-
-  // Target and zoom captured when a pitch hold engages, re-asserted on every
-  // drag tick — see _onPitchDrag.
-  LatLng? _pitchHoldTarget;
-  double? _pitchHoldZoom;
-
-  LatLng? _zoomHoldTarget;
 
   // ── Connectors ─────────────────────────────────────────────────────────────
 
@@ -1077,14 +1051,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
     });
 
     ref.listen(locationProvider, (_, next) {
-      next.whenData((pos) {
-        if (!_hasCentredOnUser && _controller != null && _styleLoaded) {
-          _hasCentredOnUser = true;
-          _controller!.animateCamera(
-            CameraUpdate.newLatLngZoom(LatLng(pos.latitude, pos.longitude), 14),
-          );
-        }
-      });
+      next.whenData((_) => _maybeCentreOnUser());
     });
 
     ref.listen(mapSceneProvider, (_, scene) {
@@ -1113,7 +1080,10 @@ class _MapScreenState extends ConsumerState<MapScreen>
         // Zero insets before the isEmpty listener fires to avoid a redundant call.
         _lastAppliedInsetBottom = 0;
         _appliedContentInsets = EdgeInsets.zero;
-        _controller?.updateContentInsets(EdgeInsets.zero);
+        _mapPatinaKey.currentState?.setInsets(EdgeInsets.zero);
+        // patina-migration: phase 6 (pin placement) rewires this — restoring
+        // the placement pose is pin_capture.dart's own concern, left dormant
+        // here.
         _controller?.animateCamera(
           CameraUpdate.newLatLngZoom(
             LatLng(_anchorLat, _anchorLng),
@@ -1129,6 +1099,9 @@ class _MapScreenState extends ConsumerState<MapScreen>
         final cam = _preCaptureCamera;
         _preCaptureCamera = null;
         if (cam != null) {
+          // patina-migration: phase 6 (pin placement) rewires this —
+          // restoring the pre-capture camera is pin_capture.dart's own
+          // concern.
           _controller?.animateCamera(
             CameraUpdate.newLatLngZoom(cam.target, cam.zoom),
           );
@@ -1157,34 +1130,26 @@ class _MapScreenState extends ConsumerState<MapScreen>
       final wasCluster = prev is ClusterEntry;
       final isCluster = curr is ClusterEntry;
       if (!wasCluster && isCluster) {
-        final cam = _controller?.cameraPosition;
-        _preClusterCamera = cam;
-        if (cam != null) {
-          _controller?.animateCamera(
-            CameraUpdate.newCameraPosition(
-              CameraPosition(
-                target: cam.target,
-                zoom: cam.zoom,
-                tilt: 0,
-                bearing: 0,
-              ),
-            ),
-          );
-        }
+        // Target/zoom are left alone by construction — a partial setCamera
+        // write only ever touches bearing/pitch here, so there's nothing to
+        // read back for them.
+        final pose = _mapPatinaKey.currentState?.pose.value;
+        _preClusterCamera = pose == null
+            ? null
+            : (bearing: pose.bearing, pitch: pose.pitch);
+        _mapPatinaKey.currentState?.setCamera(
+          bearing: 0,
+          pitch: 0,
+          ease: _kCameraEaseDuration,
+        );
       } else if (wasCluster && !isCluster) {
         final snap = _preClusterCamera;
         _preClusterCamera = null;
-        final current = _controller?.cameraPosition;
-        if (snap != null && current != null) {
-          _controller?.animateCamera(
-            CameraUpdate.newCameraPosition(
-              CameraPosition(
-                target: current.target,
-                zoom: current.zoom,
-                tilt: snap.tilt,
-                bearing: snap.bearing,
-              ),
-            ),
+        if (snap != null) {
+          _mapPatinaKey.currentState?.setCamera(
+            bearing: snap.bearing,
+            pitch: snap.pitch,
+            ease: _kCameraEaseDuration,
           );
         }
       }
@@ -1279,7 +1244,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
           ? EdgeInsets.zero
           : EdgeInsets.only(top: MediaQuery.of(context).padding.top);
 
-      _controller?.updateContentInsets(_appliedContentInsets);
+      _mapPatinaKey.currentState?.setInsets(_appliedContentInsets);
     });
 
     ref.listen(patinaVectorOverlayProvider, (previous, next) {
@@ -1301,22 +1266,26 @@ class _MapScreenState extends ConsumerState<MapScreen>
           // resolved filesystem path before MapPatina can construct (it's a
           // required, non-nullable constructor param) so the slot stays
           // empty for the one platform-channel round trip path_provider
-          // takes — invisible in practice. Every maplibre-driven callback
-          // the old widget wired here (camera, style, taps) is gone; the
-          // orphaned handlers below are neutralised per their own comments,
-          // revived phase by phase rather than all at once here.
-          FutureBuilder<String>(
-            future: _cacheDirFuture,
-            builder: (context, snapshot) {
-              final cacheDir = snapshot.data;
-              if (cacheDir == null) return const SizedBox.expand();
-              return MapPatina(
-                key: _mapPatinaKey,
-                cacheDir: cacheDir,
-                apiKey: apiKey,
-                initialPose: _kInitialMapPose,
-              );
-            },
+          // takes — invisible in practice. Tap/style/marker handlers below
+          // are neutralised per their own comments, revived phase by phase.
+          // Gesture lock: a blanket IgnorePointer disables every map gesture
+          // at once while director.locked is true — no per-gesture
+          // granularity at this layer.
+          IgnorePointer(
+            ignoring: director.locked,
+            child: FutureBuilder<String>(
+              future: _cacheDirFuture,
+              builder: (context, snapshot) {
+                final cacheDir = snapshot.data;
+                if (cacheDir == null) return const SizedBox.expand();
+                return MapPatina(
+                  key: _mapPatinaKey,
+                  cacheDir: cacheDir,
+                  apiKey: apiKey,
+                  initialPose: _kInitialMapPose,
+                );
+              },
+            ),
           ),
           if (kMapDebug)
             Positioned(
