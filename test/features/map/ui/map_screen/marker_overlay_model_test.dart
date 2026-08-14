@@ -1,3 +1,5 @@
+import 'dart:typed_data' show Uint8List;
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:geo_social/core/engines/map_render/map_scene.dart';
@@ -10,13 +12,14 @@ SceneMarker _marker(
   double seedLng = 0,
   double centroidLat = 0,
   double centroidLng = 0,
+  MarkerForm form = const PhotoMarker(0),
 }) => SceneMarker(
   id: id,
   centroidLat: centroidLat,
   centroidLng: centroidLng,
   seedLat: seedLat,
   seedLng: seedLng,
-  form: const PhotoMarker(0),
+  form: form,
 );
 
 void main() {
@@ -26,34 +29,46 @@ void main() {
 
       expect(model.points, isEmpty);
       expect(model.entries, isEmpty);
+      expect(model.previewImages, isEmpty);
     });
 
-    test('one marker becomes one lng/lat pair, seed coordinates only', () {
+    test('one marker becomes two lng/lat pairs: seed, then centroid', () {
       final scene = MapScene(
         markers: [
-          _marker('a', seedLat: 51.5, seedLng: -0.1, centroidLat: 9, centroidLng: 9),
+          _marker(
+            'a',
+            seedLat: 51.5,
+            seedLng: -0.1,
+            centroidLat: 9,
+            centroidLng: 8,
+          ),
         ],
       );
 
       final model = markerOverlayModelFor(scene);
 
-      // Engine convention: flat lng, then lat -- centroid coordinates (9, 9)
-      // must not leak into the seed-only points list.
-      expect(model.points, equals([-0.1, 51.5]));
+      // Engine convention: flat lng, then lat -- seed pair first, centroid
+      // pair second.
+      expect(model.points, equals([-0.1, 51.5, 8, 9]));
     });
 
-    test('every marker in scene order gets its own point pair in that order', () {
+    test('every marker in scene order gets its own two pairs in that order', () {
       final scene = MapScene(
         markers: [
-          _marker('a', seedLat: 1, seedLng: 2),
-          _marker('b', seedLat: 3, seedLng: 4),
-          _marker('c', seedLat: 5, seedLng: 6),
+          _marker('a', seedLat: 1, seedLng: 2, centroidLat: 3, centroidLng: 4),
+          _marker(
+            'b',
+            seedLat: 5,
+            seedLng: 6,
+            centroidLat: 7,
+            centroidLng: 8,
+          ),
         ],
       );
 
       final model = markerOverlayModelFor(scene);
 
-      expect(model.points, equals([2, 1, 4, 3, 6, 5]));
+      expect(model.points, equals([2, 1, 4, 3, 6, 5, 8, 7]));
     });
 
     test('entries carry the seed id in scene order', () {
@@ -67,13 +82,25 @@ void main() {
     });
 
     test(
-      'each entry.seedIdx addresses that marker\'s own pair in points, by '
-      'construction -- not just by coincidence of order',
+      "each entry's seedIdx/centroidIdx address that marker's own pairs in "
+      'points, by construction -- not just by coincidence of order',
       () {
         final scene = MapScene(
           markers: [
-            _marker('a', seedLat: 10, seedLng: 20),
-            _marker('b', seedLat: 30, seedLng: 40),
+            _marker(
+              'a',
+              seedLat: 10,
+              seedLng: 20,
+              centroidLat: 11,
+              centroidLng: 21,
+            ),
+            _marker(
+              'b',
+              seedLat: 30,
+              seedLng: 40,
+              centroidLat: 31,
+              centroidLng: 41,
+            ),
           ],
         );
 
@@ -81,22 +108,57 @@ void main() {
 
         for (final entry in model.entries) {
           final want = scene.markers.firstWhere((m) => m.id == entry.id);
-          final lngIdx = entry.seedIdx * 2;
-          final latIdx = lngIdx + 1;
-          expect(model.points[lngIdx], want.seedLng);
-          expect(model.points[latIdx], want.seedLat);
+
+          final seedLngIdx = entry.seedIdx * 2;
+          expect(model.points[seedLngIdx], want.seedLng);
+          expect(model.points[seedLngIdx + 1], want.seedLat);
+
+          final centroidLngIdx = entry.centroidIdx * 2;
+          expect(model.points[centroidLngIdx], want.centroidLng);
+          expect(model.points[centroidLngIdx + 1], want.centroidLat);
         }
       },
     );
 
-    test('seedIdx values are 0, 1, 2, ... in scene order', () {
+    test('seedIdx/centroidIdx values are 0/1, 2/3, 4/5, ... in scene order', () {
       final scene = MapScene(
         markers: [_marker('a'), _marker('b'), _marker('c')],
       );
 
       final model = markerOverlayModelFor(scene);
 
-      expect(model.entries.map((e) => e.seedIdx), [0, 1, 2]);
+      expect(model.entries.map((e) => e.seedIdx), [0, 2, 4]);
+      expect(model.entries.map((e) => e.centroidIdx), [1, 3, 5]);
+    });
+
+    test('each entry carries its marker\'s form', () {
+      final scene = MapScene(
+        markers: [
+          _marker('a', form: const PhotoMarker(3)),
+          _marker('b', form: const TextMarker(7)),
+          _marker('c', form: const TextMarker(null)),
+        ],
+      );
+
+      final model = markerOverlayModelFor(scene);
+
+      expect(model.entries.map((e) => e.form), [
+        const PhotoMarker(3),
+        const TextMarker(7),
+        const TextMarker(null),
+      ]);
+    });
+
+    test('previewImages passes through from the scene unchanged', () {
+      final images = {0: Uint8List.fromList([1, 2, 3])};
+      final scene = MapScene(
+        markers: [_marker('a', form: const PhotoMarker(0))],
+        previewImages: images,
+      );
+
+      final model = markerOverlayModelFor(scene);
+
+      expect(model.previewImages, same(images));
     });
   });
 }
