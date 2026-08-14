@@ -112,24 +112,20 @@ void main() {
       final justInside = -kMarkerDotCullMarginPx + 1;
       final projections = Float64List.fromList([justInside, 0]);
 
-      expect(
-        visibleDotOffsets(model, projections, _kSize),
-        [Offset(justInside, 0)],
-      );
+      expect(visibleDotOffsets(model, projections, _kSize), [
+        Offset(justInside, 0),
+      ]);
     });
 
-    test(
-      'an entry whose index the projections buffer does not (yet) cover is '
-      'skipped rather than throwing',
-      () {
-        final model = _modelOf(['a', 'b']);
-        final projections = Float64List.fromList([10, 20]); // 'b' has no pair
+    test('an entry whose index the projections buffer does not (yet) cover is '
+        'skipped rather than throwing', () {
+      final model = _modelOf(['a', 'b']);
+      final projections = Float64List.fromList([10, 20]); // 'b' has no pair
 
-        expect(visibleDotOffsets(model, projections, _kSize), [
-          const Offset(10, 20),
-        ]);
-      },
-    );
+      expect(visibleDotOffsets(model, projections, _kSize), [
+        const Offset(10, 20),
+      ]);
+    });
   });
 
   group('cardAnchorOffset', () {
@@ -144,7 +140,10 @@ void main() {
     test('the centroid pair in view becomes an anchor offset', () {
       final projections = Float64List.fromList([0, 0, 50, 60]);
 
-      expect(cardAnchorOffset(entry, projections, bounds), const Offset(50, 60));
+      expect(
+        cardAnchorOffset(entry, projections, bounds),
+        const Offset(50, 60),
+      );
     });
 
     test('a NaN centroid pair (behind camera) yields null', () {
@@ -153,15 +152,12 @@ void main() {
       expect(cardAnchorOffset(entry, projections, bounds), isNull);
     });
 
-    test(
-      "a centroid index the projections buffer doesn't (yet) cover yields "
-      'null rather than throwing',
-      () {
-        final projections = Float64List.fromList([0, 0]); // no centroid pair
+    test("a centroid index the projections buffer doesn't (yet) cover yields "
+        'null rather than throwing', () {
+      final projections = Float64List.fromList([0, 0]); // no centroid pair
 
-        expect(cardAnchorOffset(entry, projections, bounds), isNull);
-      },
-    );
+      expect(cardAnchorOffset(entry, projections, bounds), isNull);
+    });
 
     test('a centroid outside bounds yields null', () {
       final projections = Float64List.fromList([0, 0, 1000, 1000]);
@@ -172,7 +168,10 @@ void main() {
     test('a centroid inside bounds is kept', () {
       final projections = Float64List.fromList([0, 0, 10, 10]);
 
-      expect(cardAnchorOffset(entry, projections, bounds), const Offset(10, 10));
+      expect(
+        cardAnchorOffset(entry, projections, bounds),
+        const Offset(10, 10),
+      );
     });
   });
 
@@ -185,22 +184,16 @@ void main() {
     );
     final bounds = Rect.fromLTWH(0, 0, _kSize.width, _kSize.height);
 
-    test(
-      'both anchors derive from one projections buffer -- the float offset '
-      'applied only to the card end',
-      () {
-        final projections = Float64List.fromList([10, 20, 100, 200]);
+    test('both anchors derive from one projections buffer -- the float offset '
+        'applied only to the card end', () {
+      final projections = Float64List.fromList([10, 20, 100, 200]);
 
-        final anchors = connectorAnchorsFor(entry, projections, bounds);
+      final anchors = connectorAnchorsFor(entry, projections, bounds);
 
-        expect(anchors, isNotNull);
-        expect(
-          anchors!.cardScreen,
-          const Offset(100, 200 - kMarkerCardFloatPx),
-        );
-        expect(anchors.groundScreen, const Offset(10, 20));
-      },
-    );
+      expect(anchors, isNotNull);
+      expect(anchors!.cardScreen, const Offset(100, 200 - kMarkerCardFloatPx));
+      expect(anchors.groundScreen, const Offset(10, 20));
+    });
 
     test('a NaN seed pair (behind camera) drops the whole connector', () {
       final projections = Float64List.fromList([
@@ -224,31 +217,25 @@ void main() {
       expect(connectorAnchorsFor(entry, projections, bounds), isNull);
     });
 
-    test(
-      'a centroid index the projections buffer does not (yet) cover drops '
-      'the whole connector rather than throwing',
-      () {
-        final projections = Float64List.fromList([10, 20]); // no centroid pair
+    test('a centroid index the projections buffer does not (yet) cover drops '
+        'the whole connector rather than throwing', () {
+      final projections = Float64List.fromList([10, 20]); // no centroid pair
 
-        expect(connectorAnchorsFor(entry, projections, bounds), isNull);
-      },
-    );
+      expect(connectorAnchorsFor(entry, projections, bounds), isNull);
+    });
 
-    test(
-      'a seed index the projections buffer does not (yet) cover drops the '
-      'whole connector rather than throwing',
-      () {
-        const farEntry = MarkerEntry(
-          id: 'a',
-          seedIdx: 5,
-          centroidIdx: 1,
-          form: PhotoMarker(0),
-        );
-        final projections = Float64List.fromList([0, 0, 100, 200]);
+    test('a seed index the projections buffer does not (yet) cover drops the '
+        'whole connector rather than throwing', () {
+      const farEntry = MarkerEntry(
+        id: 'a',
+        seedIdx: 5,
+        centroidIdx: 1,
+        form: PhotoMarker(0),
+      );
+      final projections = Float64List.fromList([0, 0, 100, 200]);
 
-        expect(connectorAnchorsFor(farEntry, projections, bounds), isNull);
-      },
-    );
+      expect(connectorAnchorsFor(farEntry, projections, bounds), isNull);
+    });
 
     test('both ends outside bounds cull the connector', () {
       final projections = Float64List.fromList([-1000, -1000, -1000, -1000]);
@@ -262,10 +249,7 @@ void main() {
       final anchors = connectorAnchorsFor(entry, projections, bounds);
 
       expect(anchors, isNotNull);
-      expect(
-        anchors!.cardScreen,
-        const Offset(100, 200 - kMarkerCardFloatPx),
-      );
+      expect(anchors!.cardScreen, const Offset(100, 200 - kMarkerCardFloatPx));
       expect(anchors.groundScreen, const Offset(-1000, -1000));
     });
 
@@ -356,13 +340,12 @@ void main() {
         expect(identical(painterBefore, painterAfter), isTrue);
         expect(
           find.byType(MarkerOverlay),
-          paints
-            ..circle(
-              x: 200,
-              y: 150,
-              radius: kMapLayerStyle.groundDotRadiusPx,
-              color: kMapLayerStyle.groundDotColor,
-            ),
+          paints..circle(
+            x: 200,
+            y: 150,
+            radius: kMapLayerStyle.groundDotRadiusPx,
+            color: kMapLayerStyle.groundDotColor,
+          ),
         );
       },
     );
@@ -382,9 +365,11 @@ void main() {
           entries: const [entry],
         );
         // Seed (dot) at (200,300); centroid such that cardScreen lands at
-        // (200,50) -- aligned in x, so this routes as a single straight run.
+        // (200,150) -- aligned in x, so this routes as a single straight
+        // run. Held well clear of the canvas edges so the priority window
+        // doesn't dim it -- that's a different test's concern.
         final projections = ValueNotifier<Float64List?>(
-          Float64List.fromList([200, 300, 200, 50 + kMarkerCardFloatPx]),
+          Float64List.fromList([200, 300, 200, 150 + kMarkerCardFloatPx]),
         );
         addTearDown(projections.dispose);
 
@@ -399,7 +384,7 @@ void main() {
               strokeWidth: kMarkerStyle.connectorStrokeWidthPx,
             )
             ..path(
-              includes: const [Offset(200, 54)], // inside the pointer triangle
+              includes: const [Offset(200, 154)], // inside the pointer triangle
               color: kMarkerStyle.connectorColor,
               style: PaintingStyle.fill,
             )
@@ -447,7 +432,7 @@ void main() {
           entries: const [entry],
         );
         final projections = ValueNotifier<Float64List?>(
-          Float64List.fromList([200, 300, 200, 50 + kMarkerCardFloatPx]),
+          Float64List.fromList([200, 300, 200, 150 + kMarkerCardFloatPx]),
         );
         addTearDown(projections.dispose);
 
@@ -456,7 +441,10 @@ void main() {
         expect(
           find.byType(MarkerOverlay),
           paints
-            ..path(color: kMarkerStyle.connectorColor, style: PaintingStyle.stroke)
+            ..path(
+              color: kMarkerStyle.connectorColor,
+              style: PaintingStyle.stroke,
+            )
             ..circle(x: 200, y: 300, radius: kMapLayerStyle.groundDotRadiusPx),
         );
       },
@@ -477,7 +465,7 @@ void main() {
           entries: const [entry],
         );
         final projections = ValueNotifier<Float64List?>(
-          Float64List.fromList([10, 300, 10, 50 + kMarkerCardFloatPx]),
+          Float64List.fromList([10, 300, 10, 150 + kMarkerCardFloatPx]),
         );
         addTearDown(projections.dispose);
 
@@ -495,7 +483,7 @@ void main() {
           200,
           300,
           200,
-          50 + kMarkerCardFloatPx,
+          150 + kMarkerCardFloatPx,
         ]);
         await tester.pump();
 
@@ -512,7 +500,10 @@ void main() {
         expect(
           find.byType(MarkerOverlay),
           paints
-            ..path(color: kMarkerStyle.connectorColor, style: PaintingStyle.stroke)
+            ..path(
+              color: kMarkerStyle.connectorColor,
+              style: PaintingStyle.stroke,
+            )
             ..circle(x: 200, y: 300, radius: kMapLayerStyle.groundDotRadiusPx),
         );
       },
@@ -530,7 +521,10 @@ void main() {
           centroidIdx: 1,
           form: PhotoMarker(0),
         );
-        final model = MarkerOverlayModel(points: Float64List(4), entries: const [entry]);
+        final model = MarkerOverlayModel(
+          points: Float64List(4),
+          entries: const [entry],
+        );
         final projections = ValueNotifier<Float64List?>(
           // Seed miles away; centroid the card must float above.
           Float64List.fromList([999, 999, 150, 120]),
@@ -561,7 +555,10 @@ void main() {
           centroidIdx: 1,
           form: PhotoMarker(0),
         );
-        final model = MarkerOverlayModel(points: Float64List(4), entries: const [entry]);
+        final model = MarkerOverlayModel(
+          points: Float64List(4),
+          entries: const [entry],
+        );
         final beyond = -kMarkerCardCullMarginPx - 1;
         final projections = ValueNotifier<Float64List?>(
           Float64List.fromList([0, 0, beyond, 0]),
@@ -590,7 +587,10 @@ void main() {
           centroidIdx: 1,
           form: PhotoMarker(0),
         );
-        final model = MarkerOverlayModel(points: Float64List(4), entries: const [entry]);
+        final model = MarkerOverlayModel(
+          points: Float64List(4),
+          entries: const [entry],
+        );
         final justInside = -kMarkerCardCullMarginPx + 1;
         final projections = ValueNotifier<Float64List?>(
           Float64List.fromList([0, 0, justInside, 0]),
@@ -614,7 +614,10 @@ void main() {
         centroidIdx: 1,
         form: PhotoMarker(0),
       );
-      final model = MarkerOverlayModel(points: Float64List(4), entries: const [entry]);
+      final model = MarkerOverlayModel(
+        points: Float64List(4),
+        entries: const [entry],
+      );
       final projections = ValueNotifier<Float64List?>(null);
       addTearDown(projections.dispose);
 
@@ -637,7 +640,10 @@ void main() {
           centroidIdx: 1,
           form: PhotoMarker(0),
         );
-        final model = MarkerOverlayModel(points: Float64List(4), entries: const [entry]);
+        final model = MarkerOverlayModel(
+          points: Float64List(4),
+          entries: const [entry],
+        );
         final projections = ValueNotifier<Float64List?>(
           Float64List.fromList([0, 0, 10, 10]),
         );
@@ -666,16 +672,22 @@ void main() {
   });
 
   group('MarkerFlowDelegate.shouldRepaint/shouldRelayout', () {
-    test('the same model and projections need neither repaint nor relayout', () {
-      final model = MarkerOverlayModel(points: Float64List(0), entries: const []);
-      final projections = ValueNotifier<Float64List?>(null);
-      addTearDown(projections.dispose);
-      final a = MarkerFlowDelegate(model: model, projections: projections);
-      final b = MarkerFlowDelegate(model: model, projections: projections);
+    test(
+      'the same model and projections need neither repaint nor relayout',
+      () {
+        final model = MarkerOverlayModel(
+          points: Float64List(0),
+          entries: const [],
+        );
+        final projections = ValueNotifier<Float64List?>(null);
+        addTearDown(projections.dispose);
+        final a = MarkerFlowDelegate(model: model, projections: projections);
+        final b = MarkerFlowDelegate(model: model, projections: projections);
 
-      expect(a.shouldRepaint(b), isFalse);
-      expect(a.shouldRelayout(b), isFalse);
-    });
+        expect(a.shouldRepaint(b), isFalse);
+        expect(a.shouldRelayout(b), isFalse);
+      },
+    );
 
     test('a new model instance forces both repaint and relayout', () {
       final projections = ValueNotifier<Float64List?>(null);
@@ -694,7 +706,10 @@ void main() {
     });
 
     test('a new projections listenable forces repaint but not relayout', () {
-      final model = MarkerOverlayModel(points: Float64List(0), entries: const []);
+      final model = MarkerOverlayModel(
+        points: Float64List(0),
+        entries: const [],
+      );
       final p1 = ValueNotifier<Float64List?>(null);
       final p2 = ValueNotifier<Float64List?>(null);
       addTearDown(p1.dispose);
@@ -764,6 +779,644 @@ void main() {
           ),
           findsOneWidget,
         );
+      },
+    );
+  });
+
+  group('orderedPaintEntries depth order', () {
+    MarkerEntry entryAt(String id, int pairIndex) => MarkerEntry(
+      id: id,
+      seedIdx: pairIndex * 2,
+      centroidIdx: pairIndex * 2 + 1,
+      form: const PhotoMarker(0),
+    );
+
+    test('ascending card-anchor screen-y -- lowest on screen paints last', () {
+      final model = MarkerOverlayModel(
+        points: Float64List(0),
+        entries: [entryAt('a', 0), entryAt('b', 1), entryAt('c', 2)],
+      );
+      // Centroid y: a=300 (lowest on screen), b=100, c=200.
+      final projections = Float64List.fromList([
+        0, 0, 0, 300, // a: seed, centroid
+        0, 0, 0, 100, // b
+        0, 0, 0, 200, // c
+      ]);
+
+      final order = orderedPaintEntries(
+        model,
+        const [],
+        projections,
+        const {},
+        Duration.zero,
+      );
+
+      expect(order.map((e) => e.id), ['b', 'c', 'a']);
+    });
+
+    test('a crossing mid-rotation swaps paint order', () {
+      final model = MarkerOverlayModel(
+        points: Float64List(0),
+        entries: [entryAt('a', 0), entryAt('b', 1)],
+      );
+      final tick1 = Float64List.fromList([0, 0, 0, 100, 0, 0, 0, 300]);
+      final tick2 = Float64List.fromList([0, 0, 0, 300, 0, 0, 0, 100]);
+
+      final order1 = orderedPaintEntries(
+        model,
+        const [],
+        tick1,
+        const {},
+        Duration.zero,
+      );
+      final order2 = orderedPaintEntries(
+        model,
+        const [],
+        tick2,
+        const {},
+        Duration.zero,
+      );
+
+      expect(order1.map((e) => e.id), ['a', 'b']);
+      expect(order2.map((e) => e.id), ['b', 'a']);
+    });
+
+    test('equal-y pairs keep insertion order rather than flapping', () {
+      final model = MarkerOverlayModel(
+        points: Float64List(0),
+        entries: [entryAt('a', 0), entryAt('b', 1), entryAt('c', 2)],
+      );
+      final projections = Float64List.fromList([
+        0,
+        0,
+        0,
+        150,
+        0,
+        0,
+        0,
+        150,
+        0,
+        0,
+        0,
+        150,
+      ]);
+
+      final order = orderedPaintEntries(
+        model,
+        const [],
+        projections,
+        const {},
+        Duration.zero,
+      );
+
+      expect(order.map((e) => e.id), ['a', 'b', 'c']);
+    });
+
+    test('an entry whose centroid never resolved this tick sorts last, since '
+        'it never actually paints', () {
+      final model = MarkerOverlayModel(
+        points: Float64List(0),
+        entries: [entryAt('a', 0), entryAt('b', 1)],
+      );
+      // 'b's centroid pair is past the end of this buffer.
+      final projections = Float64List.fromList([0, 0, 0, 50]);
+
+      final order = orderedPaintEntries(
+        model,
+        const [],
+        projections,
+        const {},
+        Duration.zero,
+      );
+
+      expect(order.map((e) => e.id), ['a', 'b']);
+      expect(order.last.cardAnchor, isNull);
+    });
+
+    test("childIndex addresses a live entry's own position in model.entries, "
+        'independent of paint order', () {
+      final model = MarkerOverlayModel(
+        points: Float64List(0),
+        entries: [entryAt('a', 0), entryAt('b', 1)],
+      );
+      final projections = Float64List.fromList([0, 0, 0, 300, 0, 0, 0, 100]);
+
+      final order = orderedPaintEntries(
+        model,
+        const [],
+        projections,
+        const {},
+        Duration.zero,
+      );
+
+      expect(order.firstWhere((e) => e.id == 'a').childIndex, 0);
+      expect(order.firstWhere((e) => e.id == 'b').childIndex, 1);
+    });
+
+    test('appearanceOpacity is 1.0 for every entry when nothing is tracked as '
+        'joining', () {
+      final model = MarkerOverlayModel(
+        points: Float64List(0),
+        entries: [entryAt('a', 0)],
+      );
+      final projections = Float64List.fromList([0, 0, 0, 150]);
+
+      final order = orderedPaintEntries(
+        model,
+        const [],
+        projections,
+        const {},
+        Duration.zero,
+      );
+
+      expect(order.single.appearanceOpacity, 1.0);
+    });
+
+    test(
+      "a tracked join id's appearanceOpacity comes from joinAppearanceOpacity",
+      () {
+        final model = MarkerOverlayModel(
+          points: Float64List(0),
+          entries: [entryAt('a', 0)],
+        );
+        final projections = Float64List.fromList([0, 0, 0, 150]);
+        const start = Duration.zero;
+        const now = Duration(milliseconds: 100);
+
+        final order = orderedPaintEntries(model, const [], projections, {
+          'a': start,
+        }, now);
+
+        expect(
+          order.single.appearanceOpacity,
+          joinAppearanceOpacity(start, now),
+        );
+      },
+    );
+  });
+
+  group('priorityOpacityFor', () {
+    const screenSize = Size(400, 1000);
+
+    test('a null anchor (never resolved this tick) earns full opacity', () {
+      expect(priorityOpacityFor(const PhotoMarker(0), null, screenSize), 1.0);
+    });
+
+    test('zero overhang -- the frame sits fully inside the window -- earns '
+        'full opacity', () {
+      expect(
+        priorityOpacityFor(
+          const PhotoMarker(0),
+          const Offset(200, 300),
+          screenSize,
+        ),
+        1.0,
+      );
+    });
+
+    test(
+      'partial overhang ramps linearly, pinned against a hand-computed value',
+      () {
+        // Frame top = 137 - 80 - 32 = 25; window top = 1000*0.1 = 100; overhang
+        // = 75; falloff = 1000*0.15 = 150; opacity = 1 - 0.85*(75/150) = 0.575.
+        expect(
+          priorityOpacityFor(
+            const PhotoMarker(0),
+            const Offset(200, 137),
+            screenSize,
+          ),
+          closeTo(0.575, 1e-9),
+        );
+      },
+    );
+
+    test('overhang at or past the falloff distance floors at the tunable', () {
+      // Frame top = 12 - 80 - 32 = -100; overhang = 100 - (-100) = 200 >= 150.
+      expect(
+        priorityOpacityFor(
+          const PhotoMarker(0),
+          const Offset(200, 12),
+          screenSize,
+        ),
+        kMarkerFadeFloorOpacity,
+      );
+    });
+
+    test('opacity changes continuously (no jump) as the anchor drifts', () {
+      final a = priorityOpacityFor(
+        const PhotoMarker(0),
+        const Offset(200, 137),
+        screenSize,
+      );
+      final b = priorityOpacityFor(
+        const PhotoMarker(0),
+        const Offset(200, 127),
+        screenSize,
+      );
+
+      // 10px further overhang -> 0.85 * (10/150) less opacity.
+      expect(a - b, closeTo(0.85 * (10 / 150), 1e-9));
+    });
+  });
+
+  group('joinAppearanceOpacity', () {
+    test('a null start (not tracked as joining) is always fully opaque', () {
+      expect(joinAppearanceOpacity(null, Duration.zero), 1.0);
+      expect(joinAppearanceOpacity(null, const Duration(days: 1)), 1.0);
+    });
+
+    test('opacity is zero the instant start is recorded', () {
+      const start = Duration(seconds: 5);
+      expect(joinAppearanceOpacity(start, start), 0.0);
+    });
+
+    test('opacity reaches 1.0 once the fade duration has fully elapsed', () {
+      const start = Duration.zero;
+      expect(joinAppearanceOpacity(start, kMarkerAppearanceFadeDuration), 1.0);
+      expect(
+        joinAppearanceOpacity(start, kMarkerAppearanceFadeDuration * 2),
+        1.0,
+      );
+    });
+
+    test('mid-fade opacity follows the ease-out curve', () {
+      const start = Duration.zero;
+      final half = kMarkerAppearanceFadeDuration ~/ 2;
+
+      expect(joinAppearanceOpacity(start, half), Curves.easeOut.transform(0.5));
+    });
+
+    test('now before start clamps to zero rather than going negative', () {
+      const start = Duration(seconds: 10);
+
+      expect(
+        joinAppearanceOpacity(start, start - const Duration(milliseconds: 1)),
+        0.0,
+      );
+    });
+  });
+
+  group('leaveAppearanceOpacity', () {
+    test('opacity is 1.0 the instant start (the leave tick) is recorded', () {
+      const start = Duration(seconds: 5);
+      expect(leaveAppearanceOpacity(start, start), 1.0);
+    });
+
+    test('opacity reaches 0.0 once the fade duration has fully elapsed', () {
+      const start = Duration.zero;
+      expect(leaveAppearanceOpacity(start, kMarkerAppearanceFadeDuration), 0.0);
+      expect(
+        leaveAppearanceOpacity(start, kMarkerAppearanceFadeDuration * 2),
+        0.0,
+      );
+    });
+
+    test('mid-fade opacity follows the ease-in curve', () {
+      const start = Duration.zero;
+      final half = kMarkerAppearanceFadeDuration ~/ 2;
+
+      expect(
+        leaveAppearanceOpacity(start, half),
+        1.0 - Curves.easeIn.transform(0.5),
+      );
+    });
+  });
+
+  group('MarkerGroundPainter depth order (widget-level)', () {
+    testWidgets(
+      'paints the marker with the larger card-anchor y last, on top of the '
+      'other, and swaps when a later tick crosses them',
+      (tester) async {
+        final model = MarkerOverlayModel(
+          points: Float64List(0),
+          entries: const [
+            MarkerEntry(
+              id: 'a',
+              seedIdx: 0,
+              centroidIdx: 1,
+              form: PhotoMarker(0),
+            ),
+            MarkerEntry(
+              id: 'b',
+              seedIdx: 2,
+              centroidIdx: 3,
+              form: PhotoMarker(0),
+            ),
+          ],
+        );
+        // Centroids held well clear of the priority window's edges (both
+        // within [142, 287] for an 80x80 frame on a 300-tall canvas) so
+        // opacity stays 1.0 -- depth order is this test's only concern.
+        final projections = ValueNotifier<Float64List?>(
+          Float64List.fromList([50, 290, 50, 200, 350, 290, 350, 250]),
+        );
+        addTearDown(projections.dispose);
+
+        await tester.pumpWidget(_harness(model, projections));
+
+        expect(
+          find.byType(MarkerOverlay),
+          paints
+            ..circle(x: 50, y: 290, radius: kMapLayerStyle.groundDotRadiusPx)
+            ..circle(x: 350, y: 290, radius: kMapLayerStyle.groundDotRadiusPx),
+        );
+
+        // Swap centroid y's -- b now nearer than a.
+        projections.value = Float64List.fromList([
+          50,
+          290,
+          50,
+          260,
+          350,
+          290,
+          350,
+          180,
+        ]);
+        await tester.pump();
+
+        expect(
+          find.byType(MarkerOverlay),
+          paints
+            ..circle(x: 350, y: 290, radius: kMapLayerStyle.groundDotRadiusPx)
+            ..circle(x: 50, y: 290, radius: kMapLayerStyle.groundDotRadiusPx),
+        );
+      },
+    );
+  });
+
+  group('MarkerOverlay appearance fade', () {
+    testWidgets(
+      'a newly joined marker fades its dot in from zero opacity, reaching '
+      'full opacity once the appearance duration elapses',
+      (tester) async {
+        final projections = ValueNotifier<Float64List?>(
+          Float64List.fromList([200, 280, 200, 200]),
+        );
+        addTearDown(projections.dispose);
+        final before = MarkerOverlayModel(
+          points: Float64List(4),
+          entries: const [],
+        );
+        await tester.pumpWidget(_harness(before, projections));
+
+        const entry = MarkerEntry(
+          id: 'a',
+          seedIdx: 0,
+          centroidIdx: 1,
+          form: PhotoMarker(0),
+        );
+        final after = MarkerOverlayModel(
+          points: Float64List(4),
+          entries: const [entry],
+        );
+        await tester.pumpWidget(_harness(after, projections));
+
+        expect(
+          find.byType(MarkerOverlay),
+          paints..circle(
+            x: 200,
+            y: 280,
+            radius: kMapLayerStyle.groundDotRadiusPx,
+            color: kMapLayerStyle.groundDotColor.withValues(alpha: 0),
+          ),
+        );
+
+        await tester.pump(kMarkerAppearanceFadeDuration);
+
+        expect(
+          find.byType(MarkerOverlay),
+          paints..circle(
+            x: 200,
+            y: 280,
+            radius: kMapLayerStyle.groundDotRadiusPx,
+            color: kMapLayerStyle.groundDotColor,
+          ),
+        );
+      },
+    );
+
+    testWidgets(
+      'a leaving marker keeps painting its retained bitmap reference, '
+      'unaffected by its old slot being recycled to a different marker, '
+      'then drops once its fade completes',
+      (tester) async {
+        final bytesOld = await tester.runAsync(() => _pngOfSize(20, 20));
+        final bytesNew = await tester.runAsync(() => _pngOfSize(24, 24));
+        final projections = ValueNotifier<Float64List?>(
+          Float64List.fromList([200, 280, 200, 200]),
+        );
+        addTearDown(projections.dispose);
+
+        const leavingEntry = MarkerEntry(
+          id: 'a',
+          seedIdx: 0,
+          centroidIdx: 1,
+          form: PhotoMarker(5),
+        );
+        final before = MarkerOverlayModel(
+          points: Float64List(4),
+          entries: const [leavingEntry],
+          previewImages: {5: bytesOld!},
+        );
+        await tester.pumpWidget(_harness(before, projections));
+
+        // 'a' leaves; 'b' joins reusing the very slot 'a' used, with
+        // different bytes -- exactly the recycle a still-fading leave must
+        // survive.
+        const joiningEntry = MarkerEntry(
+          id: 'b',
+          seedIdx: 0,
+          centroidIdx: 1,
+          form: PhotoMarker(5),
+        );
+        final after = MarkerOverlayModel(
+          points: Float64List(4),
+          entries: const [joiningEntry],
+          previewImages: {5: bytesNew!},
+        );
+        await tester.pumpWidget(_harness(after, projections));
+
+        final leavingImage = tester.widget<Image>(
+          find.descendant(
+            of: find.byKey(const ValueKey(('leaving', 'a'))),
+            matching: find.byType(Image),
+          ),
+        );
+        expect((leavingImage.image as MemoryImage).bytes, same(bytesOld));
+
+        await tester.pump(kMarkerAppearanceFadeDuration);
+        await tester.pump();
+
+        expect(find.byKey(const ValueKey(('leaving', 'a'))), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'the fade driver settles and stops requesting frames once every fade '
+      'completes',
+      (tester) async {
+        final projections = ValueNotifier<Float64List?>(
+          Float64List.fromList([0, 0, 100, 100]),
+        );
+        addTearDown(projections.dispose);
+        final before = MarkerOverlayModel(
+          points: Float64List(4),
+          entries: const [],
+        );
+        await tester.pumpWidget(_harness(before, projections));
+
+        const entry = MarkerEntry(
+          id: 'a',
+          seedIdx: 0,
+          centroidIdx: 1,
+          form: PhotoMarker(0),
+        );
+        final after = MarkerOverlayModel(
+          points: Float64List(4),
+          entries: const [entry],
+        );
+        await tester.pumpWidget(_harness(after, projections));
+
+        await tester.pumpAndSettle();
+
+        expect(tester.binding.hasScheduledFrame, isFalse);
+      },
+    );
+
+    testWidgets(
+      'combined opacity -- appearance times priority -- reaches the ground '
+      'painter for a marker fading in near a dimmed edge',
+      (tester) async {
+        final projections = ValueNotifier<Float64List?>(
+          Float64List.fromList([200, 300, 200, 82]),
+        );
+        addTearDown(projections.dispose);
+        final before = MarkerOverlayModel(
+          points: Float64List(4),
+          entries: const [],
+        );
+        await tester.pumpWidget(_harness(before, projections));
+
+        const entry = MarkerEntry(
+          id: 'a',
+          seedIdx: 0,
+          centroidIdx: 1,
+          form: TextMarker(1),
+        );
+        final after = MarkerOverlayModel(
+          points: Float64List(4),
+          entries: const [entry],
+        );
+        await tester.pumpWidget(_harness(after, projections));
+
+        await tester.pump(kMarkerAppearanceFadeDuration ~/ 2);
+
+        final appearance = Curves.easeOut.transform(0.5);
+        final priority = priorityOpacityFor(
+          entry.form,
+          const Offset(200, 82),
+          _kSize,
+        );
+        final expected = appearance * priority;
+
+        expect(
+          find.byType(MarkerOverlay),
+          paints..circle(
+            x: 200,
+            y: 300,
+            radius: kMapLayerStyle.groundDotRadiusPx,
+            color: kMapLayerStyle.groundDotColor.withValues(
+              alpha: kMapLayerStyle.groundDotColor.a * expected,
+            ),
+          ),
+        );
+      },
+    );
+  });
+
+  group('MarkerOverlay fade driver reuse across activations', () {
+    testWidgets(
+      'the fade driver survives repeated activate/settle cycles -- a second '
+      'join or leave after an earlier one has fully settled must not throw',
+      (tester) async {
+        // Disposed explicitly at the end of the test body, not via
+        // addTearDown -- the end-of-test invariant check for a leaked
+        // SemanticsHandle runs before addTearDown callbacks fire.
+        final semantics = tester.ensureSemantics();
+
+        final projections = ValueNotifier<Float64List?>(
+          Float64List.fromList([200, 280, 200, 200]),
+        );
+        addTearDown(projections.dispose);
+
+        const a = MarkerEntry(
+          id: 'a',
+          seedIdx: 0,
+          centroidIdx: 1,
+          form: PhotoMarker(0),
+        );
+        const b = MarkerEntry(
+          id: 'b',
+          seedIdx: 0,
+          centroidIdx: 1,
+          form: PhotoMarker(0),
+        );
+        const c = MarkerEntry(
+          id: 'c',
+          seedIdx: 0,
+          centroidIdx: 1,
+          form: PhotoMarker(0),
+        );
+
+        final empty = MarkerOverlayModel(
+          points: Float64List(4),
+          entries: const [],
+        );
+        final withA = MarkerOverlayModel(
+          points: Float64List(4),
+          entries: const [a],
+        );
+        final withB = MarkerOverlayModel(
+          points: Float64List(4),
+          entries: const [b],
+        );
+        final withC = MarkerOverlayModel(
+          points: Float64List(4),
+          entries: const [c],
+        );
+
+        // Cycle 1: 'a' joins (first ticker activation), then settles fully.
+        await tester.pumpWidget(_harness(empty, projections));
+        await tester.pumpWidget(_harness(withA, projections));
+        expect(tester.takeException(), isNull);
+        await tester.pump(kMarkerAppearanceFadeDuration);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        // Cycle 2: 'a' leaves and 'b' joins in the same model swap (second
+        // ticker activation) -- this is the reactivation that throws under
+        // the per-activation-createTicker bug.
+        await tester.pumpWidget(_harness(withB, projections));
+        expect(tester.takeException(), isNull);
+        await tester.pump(kMarkerAppearanceFadeDuration);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        // Cycle 3: once more, to prove this isn't merely a one-time-reuse
+        // fix (i.e. a third activation is exercised too, not just a second).
+        await tester.pumpWidget(_harness(withC, projections));
+        expect(tester.takeException(), isNull);
+        await tester.pump(kMarkerAppearanceFadeDuration);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        semantics.dispose();
       },
     );
   });

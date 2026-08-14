@@ -2,13 +2,22 @@
 /// connectors and cards at their projected screen position every engine
 /// tick, off [MapPatinaState.projections] alone — no provider, no rebuild, no
 /// `setState` on this path (`marker_overlay_model.dart` is the
-/// content-cadence side).
+/// content-cadence side). Depth order and priority fade are resolved fresh
+/// each tick too; a marker's join/leave fade runs on its own timer, since it
+/// has to keep animating through the idle ticks the projections stream
+/// itself goes quiet on.
 library;
 
-import 'dart:typed_data' show Float64List;
+import 'dart:typed_data' show Float64List, Uint8List;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/widgets.dart';
+
+import 'package:geo_social/core/engines/map_render/priority_window.dart'
+    show PriorityWindow;
+import 'package:geo_social/core/engines/map_render/scene_marker.dart'
+    show MarkerForm, PhotoMarker, TextMarker;
 
 import 'marker_card.dart';
 import 'marker_connector_path.dart';
@@ -38,19 +47,65 @@ const double kMarkerCardFloatPx = 32.0;
 /// past the dot's margin can still have card pixels on screen. Tunable.
 const double kMarkerCardCullMarginPx = 140.0;
 
-/// [entry]'s seed pair from [projections], or null when it's behind the
-/// camera (a NaN pair), not yet covered by [projections], or outside
-/// [bounds]. The shared per-entry lookup behind [visibleDotOffsets] and
-/// [connectorAnchorsFor]'s dot end, so the two can never disagree on where a
-/// seed's dot sits.
-Offset? _seedOffset(MarkerEntry entry, Float64List projections, Rect bounds) {
+/// Screen-height fraction a marker's card frame may overhang
+/// [PriorityWindow]'s band before [priorityOpacityFor] reaches
+/// [kMarkerFadeFloorOpacity]. Ported from the old content-cadence fade
+/// ramp's tunable of the same role.
+const double kMarkerFadeFalloffScreenFraction = 0.15;
+
+/// Opacity floor [priorityOpacityFor] never drops below. Ported alongside
+/// [kMarkerFadeFalloffScreenFraction].
+const double kMarkerFadeFloorOpacity = 0.15;
+
+/// How long a marker's join or leave fade takes. Tunable.
+const Duration kMarkerAppearanceFadeDuration = Duration(milliseconds: 200);
+
+/// Eases a newly joined marker in. Tunable.
+const Curve kMarkerAppearanceFadeInCurve = Curves.easeOut;
+
+/// Eases a leaving marker out. Tunable.
+const Curve kMarkerAppearanceFadeOutCurve = Curves.easeIn;
+
+const _priorityWindow = PriorityWindow();
+
+/// Default for [MarkerGroundPainter.now]/[MarkerFlowDelegate.now] — a
+/// top-level tear-off so it stays a valid constant default-parameter value.
+Duration _zeroNow() => Duration.zero;
+
+/// [entry]'s centroid pair from [projections], raw and unculled — null when
+/// it's behind the camera (a NaN pair) or not yet covered by [projections]
+/// (a content-cadence entry list racing a frame-cadence buffer mid-resize).
+/// The one place that reads a centroid out of the buffer, so
+/// [cardAnchorOffset], [connectorAnchorsFor] and [orderedPaintEntries] can
+/// never disagree on what a centroid resolves to.
+Offset? _centroidOffset(MarkerEntry entry, Float64List projections) {
+  final lngIdx = entry.centroidIdx * 2;
+  final latIdx = lngIdx + 1;
+  if (latIdx >= projections.length) return null;
+  final x = projections[lngIdx];
+  final y = projections[latIdx];
+  if (x.isNaN || y.isNaN) return null;
+  return Offset(x, y);
+}
+
+/// [entry]'s seed pair from [projections], raw and unculled — the seed-side
+/// counterpart of [_centroidOffset].
+Offset? _rawSeedOffset(MarkerEntry entry, Float64List projections) {
   final lngIdx = entry.seedIdx * 2;
   final latIdx = lngIdx + 1;
   if (latIdx >= projections.length) return null;
   final x = projections[lngIdx];
   final y = projections[latIdx];
   if (x.isNaN || y.isNaN) return null;
-  final offset = Offset(x, y);
+  return Offset(x, y);
+}
+
+/// [_rawSeedOffset] filtered against [bounds] — the shared per-entry lookup
+/// behind [visibleDotOffsets] and [connectorAnchorsFor]'s dot end, so the two
+/// can never disagree on where a seed's dot sits.
+Offset? _seedOffset(MarkerEntry entry, Float64List projections, Rect bounds) {
+  final offset = _rawSeedOffset(entry, projections);
+  if (offset == null) return null;
   return bounds.contains(offset) ? offset : null;
 }
 
@@ -96,79 +151,261 @@ Offset? cardAnchorOffset(
   Float64List projections,
   Rect bounds,
 ) {
-  final lngIdx = entry.centroidIdx * 2;
-  final latIdx = lngIdx + 1;
-  if (latIdx >= projections.length) return null;
-  final x = projections[lngIdx];
-  final y = projections[latIdx];
-  if (x.isNaN || y.isNaN) return null;
-  final offset = Offset(x, y);
+  final offset = _centroidOffset(entry, projections);
+  if (offset == null) return null;
   return bounds.contains(offset) ? offset : null;
 }
 
-/// This frame's connector anchors for [entry]: the card's bottom-centre --
-/// [kMarkerCardFloatPx] above the centroid anchor, exactly where
-/// [MarkerFlowDelegate] centres a card's own bottom edge, so the elbow
-/// solver ([connectorRouteFor]) routes against the same point the card
-/// actually sits on -- and the seed dot at its own projected position.
-///
-/// Skipped like [cardAnchorOffset]/[visibleDotOffsets]: a NaN pair (behind
-/// camera) or an index [projections] doesn't (yet) cover on *either* end
-/// drops the whole connector -- a route anchored on only one end reads as a
-/// bug, not a partial draw. Visibility differs from a single point's cull,
-/// though: the connector survives if *either* end is inside [bounds], since
-/// a long elbow can cross the visible canvas while both its own endpoints
-/// sit outside it. That is a deliberate simplification, not a true
-/// path/rect intersection -- a connector strung between two distant
-/// off-screen points can still be wrongly culled -- accepted because
+/// [centroidRaw]/[seedRaw] (already resolved, e.g. by [_centroidOffset] and
+/// [_rawSeedOffset], or frozen at the instant a marker left the model) as a
+/// connector's two endpoints: the card's bottom-centre —
+/// [kMarkerCardFloatPx] above the centroid, exactly where
+/// [MarkerFlowDelegate] centres a card's own bottom edge — and the seed dot
+/// itself. Null when either end is unresolved, or when both lie outside
+/// [bounds] — a route anchored on only one end reads as a bug, not a partial
+/// draw, but the connector survives if *either* end is inside [bounds]
+/// since a long elbow can cross the visible canvas while both its own
+/// endpoints sit outside it. That is a deliberate simplification, not a true
+/// path/rect intersection — a connector strung between two distant
+/// off-screen points can still be wrongly culled — accepted because
 /// [bounds] already carries the generous card margin.
-({Offset cardScreen, Offset groundScreen})? connectorAnchorsFor(
-  MarkerEntry entry,
-  Float64List projections,
+({Offset cardScreen, Offset groundScreen})? _connectorAnchorsFromRaw(
+  Offset? centroidRaw,
+  Offset? seedRaw,
   Rect bounds,
 ) {
-  final centroidLngIdx = entry.centroidIdx * 2;
-  final centroidLatIdx = centroidLngIdx + 1;
-  final seedLngIdx = entry.seedIdx * 2;
-  final seedLatIdx = seedLngIdx + 1;
-  if (centroidLatIdx >= projections.length ||
-      seedLatIdx >= projections.length) {
-    return null;
-  }
-  final centroidX = projections[centroidLngIdx];
-  final centroidY = projections[centroidLatIdx];
-  final seedX = projections[seedLngIdx];
-  final seedY = projections[seedLatIdx];
-  if (centroidX.isNaN || centroidY.isNaN || seedX.isNaN || seedY.isNaN) {
-    return null;
-  }
-  final cardScreen = Offset(centroidX, centroidY - kMarkerCardFloatPx);
-  final groundScreen = Offset(seedX, seedY);
+  if (centroidRaw == null || seedRaw == null) return null;
+  final cardScreen = Offset(
+    centroidRaw.dx,
+    centroidRaw.dy - kMarkerCardFloatPx,
+  );
+  final groundScreen = seedRaw;
   if (!bounds.contains(cardScreen) && !bounds.contains(groundScreen)) {
     return null;
   }
   return (cardScreen: cardScreen, groundScreen: groundScreen);
 }
 
-/// Paints one connector then one dot per [model] entry at [projections]'
-/// current value — the layer beneath the cards, one canvas pass for both.
-/// A connector is the elbow [connectorRouteFor] routes between
-/// [connectorAnchorsFor]'s two points, drawn as [elbowPathFor]'s stroked
-/// outline plus [pointerPathFor]'s filled triangle at the card end.
+/// This frame's connector anchors for [entry] — see [_connectorAnchorsFromRaw].
+/// Shared by [MarkerGroundPainter] and its own tests so the two can never
+/// disagree on what "visible" means.
+({Offset cardScreen, Offset groundScreen})? connectorAnchorsFor(
+  MarkerEntry entry,
+  Float64List projections,
+  Rect bounds,
+) => _connectorAnchorsFromRaw(
+  _centroidOffset(entry, projections),
+  _rawSeedOffset(entry, projections),
+  bounds,
+);
+
+/// This tick's priority opacity for a marker of [form] anchored at
+/// [anchor]: 1.0 while its card frame — [cardFrameSizeFor]'s size, centred
+/// on [anchor] and lifted by [kMarkerCardFloatPx], exactly where
+/// [MarkerFlowDelegate] places the card — sits fully inside
+/// [PriorityWindow]'s band, ramping linearly down to [kMarkerFadeFloorOpacity]
+/// as it overhangs the top or bottom edge, reaching the floor at
+/// [kMarkerFadeFalloffScreenFraction] of [screenSize]'s height. A null
+/// [anchor] (never resolved this tick) earns full opacity — the window
+/// never saw the marker, so it is not the window's place to fade it. Shared
+/// verbatim by [MarkerFlowDelegate] and [MarkerGroundPainter] so a card's
+/// fade and its own connector/dot's fade can never disagree.
+double priorityOpacityFor(MarkerForm form, Offset? anchor, Size screenSize) {
+  if (anchor == null) return 1.0;
+  final frameSize = cardFrameSizeFor(form);
+  final frameRect = Rect.fromLTWH(
+    anchor.dx - frameSize.width / 2,
+    anchor.dy - frameSize.height - kMarkerCardFloatPx,
+    frameSize.width,
+    frameSize.height,
+  );
+  final overhang = _priorityWindow.classify(frameRect, screenSize).overhang;
+  if (overhang <= 0) return 1.0;
+  final falloffPx = kMarkerFadeFalloffScreenFraction * screenSize.height;
+  if (falloffPx <= 0 || overhang >= falloffPx) return kMarkerFadeFloorOpacity;
+  return 1.0 - (1.0 - kMarkerFadeFloorOpacity) * (overhang / falloffPx);
+}
+
+/// A newly joined marker's appearance opacity at [now]: 0 the instant
+/// [start] was recorded, 1 once [kMarkerAppearanceFadeDuration] has
+/// elapsed, eased by [kMarkerAppearanceFadeInCurve] between — or a flat 1.0
+/// when [start] is null, meaning this id was never tracked as a join
+/// (present since before the last model change, or already settled and
+/// pruned).
+double joinAppearanceOpacity(Duration? start, Duration now) {
+  if (start == null) return 1.0;
+  final elapsed = now - start;
+  if (elapsed >= kMarkerAppearanceFadeDuration) return 1.0;
+  if (elapsed <= Duration.zero) return 0.0;
+  return kMarkerAppearanceFadeInCurve.transform(
+    elapsed.inMicroseconds / kMarkerAppearanceFadeDuration.inMicroseconds,
+  );
+}
+
+/// A leaving marker's appearance opacity at [now]: 1 the instant [start] —
+/// the tick it left the model — reaching 0 once
+/// [kMarkerAppearanceFadeDuration] has elapsed, eased by
+/// [kMarkerAppearanceFadeOutCurve] between.
+double leaveAppearanceOpacity(Duration start, Duration now) {
+  final elapsed = now - start;
+  if (elapsed >= kMarkerAppearanceFadeDuration) return 0.0;
+  if (elapsed <= Duration.zero) return 1.0;
+  return 1.0 -
+      kMarkerAppearanceFadeOutCurve.transform(
+        elapsed.inMicroseconds / kMarkerAppearanceFadeDuration.inMicroseconds,
+      );
+}
+
+/// One marker no longer present in the live model but still fading out —
+/// retained with the screen position and bitmap it held the instant it
+/// left, since its old point indices no longer address anything in a
+/// projections buffer now sized for the current model, and its bitmap slot
+/// can already be recycled to a different marker by the time this one
+/// finishes fading.
+class LeavingMarker {
+  LeavingMarker({
+    required this.entry,
+    required this.cardAnchor,
+    required this.seedAnchor,
+    required this.bytes,
+    required this.start,
+  });
+
+  final MarkerEntry entry;
+  final Offset? cardAnchor;
+  final Offset? seedAnchor;
+  final Uint8List? bytes;
+  final Duration start;
+}
+
+/// One marker's resolved paint inputs for this tick — position, form and
+/// its own fade-in/out progress — independent of whether it came from the
+/// live model or a still-fading-out [LeavingMarker]. [childIndex] addresses
+/// the Flow's children array, built in this same live-then-leaving order by
+/// [MarkerOverlay].
+class MarkerPaintEntry {
+  const MarkerPaintEntry({
+    required this.id,
+    required this.form,
+    required this.cardAnchor,
+    required this.seedAnchor,
+    required this.appearanceOpacity,
+    required this.childIndex,
+  });
+
+  final String id;
+  final MarkerForm form;
+
+  /// Raw (unculled) card-anchor screen offset — the projected centroid,
+  /// before the float lift — or null when it never resolved this tick.
+  final Offset? cardAnchor;
+
+  /// Raw (unculled) ground-dot screen offset, or null when it never
+  /// resolved this tick.
+  final Offset? seedAnchor;
+
+  /// This marker's join/leave fade alone — multiply by
+  /// [priorityOpacityFor]'s result for the opacity actually painted.
+  final double appearanceOpacity;
+
+  final int childIndex;
+}
+
+/// This tick's marker paint order: [model]'s live entries plus [leaving]'s
+/// retained ones, sorted by card-anchor screen-y ascending — lowest on
+/// screen (nearest, under pitch) paints last, i.e. on top — with ties
+/// (including an anchor that never resolved, sorted as if infinitely far)
+/// broken by insertion order: live entries in [model] order, then leaving
+/// entries in [leaving] order, so an overlapped pair never flaps frame to
+/// frame. The one ordering [MarkerFlowDelegate] and [MarkerGroundPainter]
+/// both walk, so a card and its own connector/dot can never fall out of
+/// depth agreement.
+List<MarkerPaintEntry> orderedPaintEntries(
+  MarkerOverlayModel model,
+  List<LeavingMarker> leaving,
+  Float64List projections,
+  Map<String, Duration> joinStarts,
+  Duration now,
+) {
+  final items = <MarkerPaintEntry>[
+    for (var i = 0; i < model.entries.length; i++)
+      MarkerPaintEntry(
+        id: model.entries[i].id,
+        form: model.entries[i].form,
+        cardAnchor: _centroidOffset(model.entries[i], projections),
+        seedAnchor: _rawSeedOffset(model.entries[i], projections),
+        appearanceOpacity: joinAppearanceOpacity(
+          joinStarts[model.entries[i].id],
+          now,
+        ),
+        childIndex: i,
+      ),
+    for (var j = 0; j < leaving.length; j++)
+      MarkerPaintEntry(
+        id: leaving[j].entry.id,
+        form: leaving[j].entry.form,
+        cardAnchor: leaving[j].cardAnchor,
+        seedAnchor: leaving[j].seedAnchor,
+        appearanceOpacity: leaveAppearanceOpacity(leaving[j].start, now),
+        childIndex: model.entries.length + j,
+      ),
+  ];
+  final order = List<int>.generate(items.length, (i) => i)
+    ..sort((a, b) {
+      final ya = items[a].cardAnchor?.dy ?? double.infinity;
+      final yb = items[b].cardAnchor?.dy ?? double.infinity;
+      final cmp = ya.compareTo(yb);
+      return cmp != 0 ? cmp : a.compareTo(b);
+    });
+  return [for (final i in order) items[i]];
+}
+
+/// [base] at [opacity] — the same [Color] instance back, unmodified, when
+/// [opacity] is already 1.0 (the common steady-state case), so a fully
+/// opaque frame costs no extra allocation.
+Color _withOpacity(Color base, double opacity) =>
+    opacity >= 1.0 ? base : base.withValues(alpha: base.a * opacity);
+
+int? _slotFor(MarkerForm form) => switch (form) {
+  PhotoMarker(:final slot) => slot,
+  TextMarker(:final slot) => slot,
+};
+
+/// Paints one connector then one dot per [model] and [leaving] entry at
+/// [projections]' current value, in [orderedPaintEntries]'s depth order —
+/// the layer beneath the cards, one canvas pass for both. A connector is the
+/// elbow [connectorRouteFor] routes between a marker's two anchors, drawn as
+/// [elbowPathFor]'s stroked outline plus [pointerPathFor]'s filled triangle
+/// at the card end. Each pair paints at that marker's own combined
+/// appearance × priority opacity ([priorityOpacityFor]), so a dimmed or
+/// fading card's line and dot track it exactly.
 ///
 /// A dot's own visibility ([visibleDotOffsets]'s rule) is independent of its
 /// connector's (gated on the card-anchor cull margin, and on the solver
 /// finding a route at all): a marker whose card hasn't resolved, or whose
 /// connector is culled or suppressed, still ties down to a dot.
-/// [projections] is this painter's `repaint` listenable — Flutter
-/// re-invokes [paint] on every value change without rebuilding the widget
-/// that owns this delegate.
 class MarkerGroundPainter extends CustomPainter {
-  MarkerGroundPainter({required this.model, required this.projections})
-    : super(repaint: projections);
+  MarkerGroundPainter({
+    required this.model,
+    required this.projections,
+    this.leaving = const [],
+    this.joinStarts = const {},
+    this.now = _zeroNow,
+    Listenable? repaint,
+  }) : super(repaint: repaint ?? projections);
 
   final MarkerOverlayModel model;
   final ValueListenable<Float64List?> projections;
+  final List<LeavingMarker> leaving;
+  final Map<String, Duration> joinStarts;
+
+  /// This tick's clock reading for appearance-fade progress — a closure
+  /// (rather than a plain [Duration]) because this same delegate instance
+  /// keeps painting, unrebuilt, across every tick a fade animates through;
+  /// reading through the closure is what makes each of those repaints see a
+  /// fresh value. Defaults to a fixed zero for direct construction with no
+  /// [leaving]/[joinStarts] to animate, where its value is never read.
+  final Duration Function() now;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -187,40 +424,64 @@ class MarkerGroundPainter extends CustomPainter {
       size.height + 2 * kMarkerDotCullMarginPx,
     );
     final elbowPaint = Paint()
-      ..color = kMarkerStyle.connectorColor
       ..strokeWidth = kMarkerStyle.connectorStrokeWidthPx
       ..style = PaintingStyle.stroke;
-    final pointerPaint = Paint()..color = kMarkerStyle.connectorColor;
-    final dotPaint = Paint()..color = kMapLayerStyle.groundDotColor;
-    for (final entry in model.entries) {
-      final anchors = connectorAnchorsFor(entry, points, cardBounds);
+    final pointerPaint = Paint();
+    final dotPaint = Paint();
+    final order = orderedPaintEntries(
+      model,
+      leaving,
+      points,
+      joinStarts,
+      now(),
+    );
+    for (final item in order) {
+      final opacity =
+          item.appearanceOpacity *
+          priorityOpacityFor(item.form, item.cardAnchor, size);
+      final anchors = _connectorAnchorsFromRaw(
+        item.cardAnchor,
+        item.seedAnchor,
+        cardBounds,
+      );
       if (anchors != null) {
         final route = connectorRouteFor(
-          entry.form,
+          item.form,
           anchors.cardScreen,
           anchors.groundScreen,
         );
         if (route != null) {
+          elbowPaint.color = _withOpacity(kMarkerStyle.connectorColor, opacity);
+          pointerPaint.color = _withOpacity(
+            kMarkerStyle.connectorColor,
+            opacity,
+          );
           canvas.drawPath(elbowPathFor(route), elbowPaint);
           canvas.drawPath(pointerPathFor(route), pointerPaint);
         }
       }
-      final dot = _seedOffset(entry, points, dotBounds);
-      if (dot != null) {
-        canvas.drawCircle(dot, kMapLayerStyle.groundDotRadiusPx, dotPaint);
+      final seed = item.seedAnchor;
+      if (seed != null && dotBounds.contains(seed)) {
+        dotPaint.color = _withOpacity(kMapLayerStyle.groundDotColor, opacity);
+        canvas.drawCircle(seed, kMapLayerStyle.groundDotRadiusPx, dotPaint);
       }
     }
   }
 
   @override
   bool shouldRepaint(covariant MarkerGroundPainter oldDelegate) =>
-      oldDelegate.model != model || oldDelegate.projections != projections;
+      oldDelegate.model != model ||
+      oldDelegate.projections != projections ||
+      !identical(oldDelegate.leaving, leaving) ||
+      !identical(oldDelegate.joinStarts, joinStarts);
 }
 
-/// Positions each [model] entry's card child horizontally centred above its
-/// centroid anchor, lifted by [kMarkerCardFloatPx]. Paint order is entry
-/// order — depth sorting is a later concern, so an overlap today paints in
-/// scene order rather than by screen position.
+/// Positions each [model] and [leaving] entry's card child horizontally
+/// centred above its centroid anchor, lifted by [kMarkerCardFloatPx], in
+/// [orderedPaintEntries]'s depth order (lowest on screen paints last, i.e.
+/// on top). Each card paints at its own combined appearance × priority
+/// opacity ([priorityOpacityFor]) — position, depth, fade all resolve in one
+/// paint pass, zero rebuilds, zero relayouts.
 ///
 /// [projections] is this delegate's `repaint` listenable: a new engine tick
 /// repaints without relaying out or rebuilding the widget that owns it.
@@ -228,11 +489,23 @@ class MarkerGroundPainter extends CustomPainter {
 /// content-cadence build), since only then can a child's own natural size
 /// have changed.
 class MarkerFlowDelegate extends FlowDelegate {
-  MarkerFlowDelegate({required this.model, required this.projections})
-    : super(repaint: projections);
+  MarkerFlowDelegate({
+    required this.model,
+    required this.projections,
+    this.leaving = const [],
+    this.joinStarts = const {},
+    this.now = _zeroNow,
+    Listenable? repaint,
+  }) : super(repaint: repaint ?? projections);
 
   final MarkerOverlayModel model;
   final ValueListenable<Float64List?> projections;
+  final List<LeavingMarker> leaving;
+  final Map<String, Duration> joinStarts;
+
+  /// See [MarkerGroundPainter.now] — the same live clock reading, shared so
+  /// the two paint paths never disagree on a marker's appearance progress.
+  final Duration Function() now;
 
   @override
   BoxConstraints getConstraintsForChild(int i, BoxConstraints constraints) =>
@@ -248,29 +521,43 @@ class MarkerFlowDelegate extends FlowDelegate {
       context.size.width + 2 * kMarkerCardCullMarginPx,
       context.size.height + 2 * kMarkerCardCullMarginPx,
     );
-    for (var i = 0; i < model.entries.length; i++) {
-      final anchor = cardAnchorOffset(model.entries[i], points, bounds);
-      if (anchor == null) continue;
-      final size = context.getChildSize(i);
+    final order = orderedPaintEntries(
+      model,
+      leaving,
+      points,
+      joinStarts,
+      now(),
+    );
+    for (final item in order) {
+      final anchor = item.cardAnchor;
+      if (anchor == null || !bounds.contains(anchor)) continue;
+      final size = context.getChildSize(item.childIndex);
       if (size == null) continue;
+      final opacity =
+          item.appearanceOpacity *
+          priorityOpacityFor(item.form, anchor, context.size);
       context.paintChild(
-        i,
+        item.childIndex,
         transform: Matrix4.translationValues(
           anchor.dx - size.width / 2,
           anchor.dy - size.height - kMarkerCardFloatPx,
           0,
         ),
+        opacity: opacity,
       );
     }
   }
 
   @override
   bool shouldRepaint(covariant MarkerFlowDelegate oldDelegate) =>
-      oldDelegate.model != model || oldDelegate.projections != projections;
+      oldDelegate.model != model ||
+      oldDelegate.projections != projections ||
+      !identical(oldDelegate.leaving, leaving) ||
+      !identical(oldDelegate.joinStarts, joinStarts);
 
   @override
   bool shouldRelayout(covariant MarkerFlowDelegate oldDelegate) =>
-      oldDelegate.model != model;
+      oldDelegate.model != model || !identical(oldDelegate.leaving, leaving);
 }
 
 /// Ground-dot/connector and card layers mounted above `MapPatina`, inside an
@@ -278,41 +565,198 @@ class MarkerFlowDelegate extends FlowDelegate {
 /// space its parent gives it — mount it as a `MapPatina` sibling in the same
 /// `Stack` so both share one coordinate space and a dot, line or card lands
 /// exactly on its engine-projected pixel. Dots and connectors paint
-/// underneath cards, all off the same [projections] tick.
-class MarkerOverlay extends StatelessWidget {
-  const MarkerOverlay({super.key, required this.model, required this.projections});
+/// underneath cards, all off the same [projections] tick, depth-sorted and
+/// priority-faded together; a joining or leaving entry eases in or out on
+/// its own timer instead, independent of whether the map itself is moving.
+class MarkerOverlay extends StatefulWidget {
+  const MarkerOverlay({
+    super.key,
+    required this.model,
+    required this.projections,
+  });
 
   final MarkerOverlayModel model;
   final ValueListenable<Float64List?> projections;
 
   @override
-  Widget build(BuildContext context) => Stack(
-    children: [
-      CustomPaint(
-        size: Size.infinite,
-        painter: MarkerGroundPainter(model: model, projections: projections),
-      ),
-      // .unwrapped: each child is already its own RepaintBoundary below,
-      // keyed per marker id so a card's raster survives a reorder in
-      // `model.entries` -- the default constructor's automatic (unkeyed)
-      // wrapping would defeat that, doubling the boundary and losing the
-      // key. No clip: nothing here needs to hard-edge against the layer's
-      // own bounds, and clipping would show up as a paint operation on an
-      // otherwise empty frame (no projections yet, or every card culled).
-      Flow.unwrapped(
-        delegate: MarkerFlowDelegate(model: model, projections: projections),
-        clipBehavior: Clip.none,
-        children: [
-          for (final entry in model.entries)
-            RepaintBoundary(
-              key: ValueKey(entry.id),
-              child: MarkerCard(
-                form: entry.form,
-                previewImages: model.previewImages,
+  State<MarkerOverlay> createState() => _MarkerOverlayState();
+}
+
+class _MarkerOverlayState extends State<MarkerOverlay>
+    with SingleTickerProviderStateMixin {
+  final Map<String, Duration> _joinStarts = {};
+  final List<LeavingMarker> _leaving = [];
+
+  /// The fade clock: [_MarkerOverlayState]'s own notion of "now", advanced
+  /// only by [_fadeTicker]'s callback -- never [DateTime.now()] (real time
+  /// does not track a paused/fast-forwarded engine, or a test's fake clock)
+  /// and never a raw frame timestamp (unavailable outside an active frame,
+  /// which the [paint] re-invocation behind widget-test matchers is not).
+  /// Doubles as the repaint trigger merged into both painters' `repaint`
+  /// listenable, so setting it is what turns an elapsed tick into a
+  /// repainted frame.
+  final ValueNotifier<Duration> _clock = ValueNotifier<Duration>(Duration.zero);
+
+  /// Created exactly once, in [initState] -- [SingleTickerProviderStateMixin]
+  /// permits exactly one [createTicker] call for this State's entire
+  /// lifetime, so every later fade session reuses this same [Ticker] via
+  /// [Ticker.start]/[Ticker.stop] rather than creating a fresh one. A second
+  /// `createTicker` call throws, so nothing here may call it again.
+  late final Ticker _fadeTicker;
+
+  @override
+  void initState() {
+    super.initState();
+    _fadeTicker = createTicker(_onFadeTick);
+  }
+
+  /// [_clock]'s value at the moment the current [_fadeTicker] session
+  /// started -- [Ticker] measures its own `elapsed` from its own `start()`,
+  /// so this is what lets a later session's ticks keep landing on the same
+  /// clock a still-fading entry from an earlier, since-stopped session
+  /// recorded its [LeavingMarker.start]/[_joinStarts] entry against.
+  Duration _tickerBase = Duration.zero;
+
+  @override
+  void didUpdateWidget(covariant MarkerOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.model, widget.model)) {
+      _reconcile(oldWidget.model);
+    }
+  }
+
+  /// Diffs [oldModel] against the just-arrived [MarkerOverlay.model] by id:
+  /// a newly present id starts a fade-in; a newly absent one moves into
+  /// [_leaving], retaining the screen position and bitmap it held this
+  /// instant — read off the projections buffer that still matches
+  /// [oldModel]'s own point layout, since the engine has not yet ticked
+  /// against the new one. An id that rejoins before its leave finished drops
+  /// back out of [_leaving] rather than fading in on top of itself. The very
+  /// first model (mount, no [oldModel] to diff against) never reaches here,
+  /// so nothing fades in on initial load.
+  void _reconcile(MarkerOverlayModel oldModel) {
+    final now = _clock.value;
+    final oldIds = {for (final e in oldModel.entries) e.id};
+    final newIds = {for (final e in widget.model.entries) e.id};
+    final points = widget.projections.value;
+
+    for (final entry in widget.model.entries) {
+      if (!oldIds.contains(entry.id)) _joinStarts[entry.id] = now;
+    }
+    _leaving.removeWhere((l) => newIds.contains(l.entry.id));
+    for (final entry in oldModel.entries) {
+      if (newIds.contains(entry.id)) continue;
+      final slot = _slotFor(entry.form);
+      _leaving.add(
+        LeavingMarker(
+          entry: entry,
+          cardAnchor: points == null ? null : _centroidOffset(entry, points),
+          seedAnchor: points == null ? null : _rawSeedOffset(entry, points),
+          bytes: slot == null ? null : oldModel.previewImages[slot],
+          start: now,
+        ),
+      );
+    }
+    _ensureFadeTicker();
+  }
+
+  /// Starts [_fadeTicker] (idempotent -- a no-op while it's already
+  /// [Ticker.isActive]) whenever a fresh join or leave needs animating.
+  /// Never calls [createTicker] itself: that single call already happened
+  /// once, in [initState].
+  void _ensureFadeTicker() {
+    if (_fadeTicker.isActive) return;
+    if (_joinStarts.isEmpty && _leaving.isEmpty) return;
+    _tickerBase = _clock.value;
+    _fadeTicker.start();
+  }
+
+  /// Runs only while [_joinStarts] or [_leaving] is non-empty (started by
+  /// [_ensureFadeTicker], stopped here -- never disposed here, since
+  /// [_fadeTicker] is reused across every later fade session) — ticking
+  /// forever for markers that are not animating would cost a repaint every
+  /// frame for nothing. A settled join is pruned silently (its opacity
+  /// already reads 1.0 whether tracked or not); a settled leave is dropped
+  /// via [setState] since removing it changes the Flow's own child count.
+  void _onFadeTick(Duration elapsed) {
+    final now = _tickerBase + elapsed;
+    _joinStarts.removeWhere(
+      (_, start) => now - start >= kMarkerAppearanceFadeDuration,
+    );
+    final settled = _leaving
+        .where((l) => now - l.start >= kMarkerAppearanceFadeDuration)
+        .toSet();
+    _clock.value = now;
+    if (settled.isNotEmpty) {
+      setState(() => _leaving.removeWhere(settled.contains));
+    }
+    if (_joinStarts.isEmpty && _leaving.isEmpty) {
+      _fadeTicker.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_fadeTicker.isActive) _fadeTicker.stop();
+    _fadeTicker.dispose();
+    _clock.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final model = widget.model;
+    final leaving = List<LeavingMarker>.unmodifiable(_leaving);
+    final joinStarts = Map<String, Duration>.unmodifiable(_joinStarts);
+    final repaint = Listenable.merge([widget.projections, _clock]);
+    Duration now() => _clock.value;
+    return Stack(
+      children: [
+        CustomPaint(
+          size: Size.infinite,
+          painter: MarkerGroundPainter(
+            model: model,
+            projections: widget.projections,
+            leaving: leaving,
+            joinStarts: joinStarts,
+            now: now,
+            repaint: repaint,
+          ),
+        ),
+        // .unwrapped: each child is already its own RepaintBoundary below,
+        // keyed per marker id so a card's raster survives a reorder in
+        // `model.entries` -- the default constructor's automatic (unkeyed)
+        // wrapping would defeat that, doubling the boundary and losing the
+        // key. No clip: nothing here needs to hard-edge against the layer's
+        // own bounds, and clipping would show up as a paint operation on an
+        // otherwise empty frame (no projections yet, or every card culled).
+        Flow.unwrapped(
+          delegate: MarkerFlowDelegate(
+            model: model,
+            projections: widget.projections,
+            leaving: leaving,
+            joinStarts: joinStarts,
+            now: now,
+            repaint: repaint,
+          ),
+          clipBehavior: Clip.none,
+          children: [
+            for (final entry in model.entries)
+              RepaintBoundary(
+                key: ValueKey(entry.id),
+                child: MarkerCard(
+                  form: entry.form,
+                  previewImages: model.previewImages,
+                ),
               ),
-            ),
-        ],
-      ),
-    ],
-  );
+            for (final l in leaving)
+              RepaintBoundary(
+                key: ValueKey(('leaving', l.entry.id)),
+                child: MarkerCard.retained(form: l.entry.form, bytes: l.bytes),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
 }

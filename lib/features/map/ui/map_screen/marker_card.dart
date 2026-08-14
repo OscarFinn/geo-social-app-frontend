@@ -28,20 +28,33 @@ import '../marker/marker_style.dart';
 /// between skeleton and content. Hence the text path passes the skeleton as
 /// [_MarkerCardBitmap.underlay] rather than switching widgets on resolve.
 class MarkerCard extends StatelessWidget {
-  const MarkerCard({super.key, required this.form, required this.previewImages});
+  const MarkerCard({super.key, required this.form, required this.previewImages})
+    : _retainedBytes = null,
+      _isRetained = false;
+
+  /// A leaving/retained card: paints exactly [bytes] — captured the instant
+  /// this marker left the overlay's model — instead of resolving [form]'s
+  /// slot against a live [previewImages] map, whose slots recycle to other
+  /// markers' bytes the moment this one is no longer in the model.
+  const MarkerCard.retained({super.key, required this.form, Uint8List? bytes})
+    : previewImages = const {},
+      _retainedBytes = bytes,
+      _isRetained = true;
 
   final MarkerForm form;
   final Map<int, Uint8List> previewImages;
+  final Uint8List? _retainedBytes;
+  final bool _isRetained;
 
   @override
   Widget build(BuildContext context) {
     final form = this.form;
+    Uint8List? bytesFor(int slot) =>
+        _isRetained ? _retainedBytes : previewImages[slot];
     return switch (form) {
-      PhotoMarker(:final slot) => _MarkerCardBitmap(
-        bytes: previewImages[slot],
-      ),
+      PhotoMarker(:final slot) => _MarkerCardBitmap(bytes: bytesFor(slot)),
       TextMarker(slot: final slot?) => _MarkerCardBitmap(
-        bytes: previewImages[slot],
+        bytes: bytesFor(slot),
         underlay: const _MarkerCardSkeleton(),
       ),
       TextMarker(slot: null) => const _MarkerCardSkeleton(),
