@@ -666,16 +666,28 @@ class _MarkerOverlayState extends State<MarkerOverlay>
   void _onProjectionsChanged() {
     final proj = widget.projections.value;
     if (proj == null) return;
-    if (!identical(proj.source, widget.model.points)) return;
-    if (identical(_paintedModel, widget.model)) {
+
+    if (identical(proj.source, widget.model.points)) {
+      if (identical(_paintedModel, widget.model)) {
+        _paintedPositions.value = proj.positions;
+        return;
+      }
+      final oldModel = _paintedModel;
+      final oldPositions = _paintedPositions.value;
+      setState(() => _paintedModel = widget.model);
       _paintedPositions.value = proj.positions;
+      _reconcile(oldModel, oldPositions);
       return;
     }
-    final oldModel = _paintedModel;
-    final oldPositions = _paintedPositions.value;
-    setState(() => _paintedModel = widget.model);
-    _paintedPositions.value = proj.positions;
-    _reconcile(oldModel, oldPositions);
+
+    // Computed from the model still on screen, not the one just handed down:
+    // coherent with what is painted, so it keeps those markers tracking the
+    // camera while the newer model waits for its own publish. Dropping it
+    // instead freezes them for a whole tick -- one Android always spends,
+    // since a publish there carries the previous tick's slot.
+    if (identical(proj.source, _paintedModel.points)) {
+      _paintedPositions.value = proj.positions;
+    }
   }
 
   /// Diffs [oldModel] against the just-caught-up [_paintedModel] by id: a

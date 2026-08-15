@@ -596,6 +596,41 @@ void main() {
       },
     );
 
+    testWidgets(
+      'a publish for the model still on screen keeps it tracking the camera '
+      'while a newer model waits for its own publish',
+      (tester) async {
+        final onScreen = _modelOf(['a']);
+        final projections = ValueNotifier<MarkerProjection?>(
+          _coherent(onScreen, [50, 60]),
+        );
+        addTearDown(projections.dispose);
+
+        await tester.pumpWidget(_harness(onScreen, projections));
+
+        // A newer model arrives, but every publish still in flight was
+        // projected from the one already painted.
+        await tester.pumpWidget(_harness(_modelOf(['a', 'b']), projections));
+        projections.value = _coherent(onScreen, [70, 80]);
+        await tester.pump();
+
+        expect(
+          find.byType(MarkerOverlay),
+          paints..circle(
+            x: 70,
+            y: 80,
+            radius: kMapLayerStyle.groundDotRadiusPx,
+            color: kMapLayerStyle.groundDotColor,
+          ),
+        );
+        // Still the one-marker model: tracking the camera is not the same as
+        // stepping forward, which only a publish of its own may do.
+        expect(
+          find.byType(MarkerOverlay),
+          paintsExactlyCountTimes(#drawCircle, 1),
+        );
+      },
+    );
   });
 
   group('MarkerFlowDelegate geometry', () {
