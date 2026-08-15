@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
@@ -137,6 +138,26 @@ _setup({required Map<String, Post> posts, int? maxEntries}) {
     thumbnails: fakeThumbnails,
     map: fakeMap,
   );
+}
+
+/// Fires exactly one frame so the notifier's scheduled flush (registered via
+/// `SchedulerBinding.scheduleFrameCallback`) runs, without a widget tree.
+/// Also drains any callback left pending by an earlier test, so each
+/// frame-driven test starts from a clean scheduler.
+void _pumpFrame() {
+  SchedulerBinding.instance
+    ..handleBeginFrame(Duration.zero)
+    ..handleDrawFrame();
+}
+
+/// Real (non-fake) wait for the notifier's next composition to reach a
+/// flush — polls for a registered frame callback rather than the
+/// notifier's private state, since composing does genuine async engine
+/// work a plain `test()` binding can't fast-forward.
+Future<void> _awaitScheduledFlush() async {
+  while (SchedulerBinding.instance.transientCallbackCount == 0) {
+    await Future<void>.delayed(Duration.zero);
+  }
 }
 
 void main() {
@@ -545,6 +566,101 @@ void main() {
         await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
 
         expect(settleProfiler.records, isEmpty);
+      },
+    );
+  });
+
+  group('flush coalescing', () {
+    test(
+      'several compositions completing in one window publish once, with '
+      'the map containing all of them',
+      () async {
+        final posts = {
+          for (final id in ['a', 'b', 'c'])
+            id: buildPost(id: id, postType: PostType.camera),
+        };
+        final (:container, :selection, thumbnails: _, map: _) = _setup(
+          posts: posts,
+        );
+        await container.read(clusterSnippetsProvider.future);
+
+        var notifications = 0;
+        container.listen(clusterPreviewImagesProvider, (_, _) {
+          notifications++;
+        });
+
+        selection.set(_selectionOf(['a', 'b', 'c']));
+        await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+
+        // Three compositions settled; the per-completion publish that used
+        // to fire for each of them is gone, leaving just whenIdle's own.
+        expect(notifications, 1);
+        expect(
+          container.read(clusterPreviewImagesProvider).keys,
+          containsAll(['a', 'b', 'c']),
+        );
+      },
+    );
+
+    test(
+      'a composition completing after a flush schedules a new flush — the '
+      'later image appears only in the second notification',
+      () async {
+        _pumpFrame(); // drain anything left pending by an earlier test
+
+        final posts = {
+          'a': buildPost(id: 'a', postType: PostType.camera),
+          'b': buildPost(id: 'b', postType: PostType.camera),
+        };
+        final (:container, :selection, thumbnails: _, map: _) = _setup(
+          posts: posts,
+        );
+        await container.read(clusterSnippetsProvider.future);
+
+        final notifications = <Map<String, ui.Image>>[];
+        container.listen(clusterPreviewImagesProvider, (_, next) {
+          notifications.add(next);
+        });
+
+        selection.set(_selectionOf(['a']));
+        await _awaitScheduledFlush();
+        _pumpFrame();
+        expect(notifications, hasLength(1));
+        expect(notifications.single.containsKey('b'), isFalse);
+
+        selection.set(_selectionOf(['a', 'b']));
+        await _awaitScheduledFlush();
+        _pumpFrame();
+        expect(notifications, hasLength(2));
+        expect(notifications.last.containsKey('b'), isTrue);
+      },
+    );
+
+    test(
+      'the scheduled flush after a whenIdle publish is a no-op — same map, '
+      'no extra notification',
+      () async {
+        _pumpFrame(); // drain anything left pending by an earlier test
+
+        final posts = {'a': buildPost(id: 'a', postType: PostType.camera)};
+        final (:container, :selection, thumbnails: _, map: _) = _setup(
+          posts: posts,
+        );
+        await container.read(clusterSnippetsProvider.future);
+
+        var notifications = 0;
+        container.listen(clusterPreviewImagesProvider, (_, _) {
+          notifications++;
+        });
+
+        selection.set(_selectionOf(['a']));
+        await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+        expect(notifications, 1);
+
+        // whenIdle published, but the flush that same completion scheduled
+        // is still pending — it fires on the next frame regardless.
+        _pumpFrame();
+        expect(notifications, 1);
       },
     );
   });

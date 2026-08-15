@@ -2,6 +2,7 @@ import 'dart:collection';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:geo_social/core/models/near_point_columns.dart';
@@ -63,6 +64,16 @@ typedef _CompositionInputs = ({
 /// A camera/album seed renders [ClusterPreviewVariant.loading] at
 /// [photoSize] until its image bytes arrive, then swaps to
 /// [ClusterPreviewVariant.photo].
+///
+/// Publishes at most once per frame. A finished composition merges into the
+/// held map immediately, but that alone doesn't notify; the first pending
+/// completion schedules a flush that publishes once, at the start of the
+/// next frame, and later completions ride the same flush. A settle with
+/// dozens of bitmaps landing costs one rebuild cascade (scene → derived
+/// models → marker widgets) instead of one per bitmap — the cascade is what
+/// was expensive, not the bitmap. No latency cost: a bitmap finishing
+/// mid-frame was already painted on the following frame under the old
+/// per-completion publish, and still is under the flush.
 class ClusterPreviewImagesNotifier extends Notifier<Map<String, ui.Image>> {
   ClusterPreviewImagesNotifier({
     this.style = kMarkerStyle,
@@ -95,6 +106,10 @@ class ClusterPreviewImagesNotifier extends Notifier<Map<String, ui.Image>> {
 
   final Map<String, Future<void>> _pending = {};
   Map<String, ui.Image> _images = const {};
+
+  /// Guards against scheduling more than one flush callback per frame —
+  /// completions after the first merge silently and ride the pending one.
+  bool _flushScheduled = false;
 
   /// The point set the retained entries were composed against, compared by
   /// identity exactly as the clustering pass compares its own — a
@@ -185,13 +200,29 @@ class ClusterPreviewImagesNotifier extends Notifier<Map<String, ui.Image>> {
       // whichever future finishes first.
       if (_lastInputs[id] != inputs) return;
       _images = {..._images, id: image};
-      state = _images;
+      _scheduleFlush();
     } catch (_) {
       // Leaves the post's prior bitmap (or none) in place rather than
       // crashing on a decode failure from corrupt fetched bytes.
     } finally {
       _pending.remove(id);
     }
+  }
+
+  /// Publishes [_images] once, at the start of the next frame, coalescing
+  /// however many completions land before then. `scheduleFrame()` covers the
+  /// case a frame wasn't otherwise coming — the map sitting idle mid-settle.
+  void _scheduleFlush() {
+    if (_flushScheduled) return;
+    _flushScheduled = true;
+    SchedulerBinding.instance.scheduleFrameCallback((_) {
+      _flushScheduled = false;
+      // The provider may have been disposed between scheduling and this
+      // frame (e.g. navigating away mid-settle).
+      if (!ref.mounted) return;
+      state = _images;
+    });
+    SchedulerBinding.instance.scheduleFrame();
   }
 
   /// Drops [ids] from the input cache and the composed bitmaps together — the
@@ -213,10 +244,15 @@ class ClusterPreviewImagesNotifier extends Notifier<Map<String, ui.Image>> {
     }
   }
 
-  /// Awaits every composition in flight at the moment of the call — the
-  /// escape hatch tests use to settle fire-and-forget compositions before
-  /// asserting on [state].
-  Future<void> whenIdle() => Future.wait(_pending.values.toList());
+  /// Awaits every composition in flight at the moment of the call, then
+  /// publishes — the escape hatch tests use to settle fire-and-forget
+  /// compositions and read [state] without pumping a frame for the deferred
+  /// flush. Any flush still scheduled after this fires later regardless; it
+  /// republishes the same [_images] object, which is a no-op.
+  Future<void> whenIdle() async {
+    await Future.wait(_pending.values.toList());
+    state = _images;
+  }
 }
 
 final clusterPreviewImagesProvider =
