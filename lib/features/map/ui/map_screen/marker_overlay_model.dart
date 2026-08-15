@@ -41,9 +41,9 @@ class MarkerEntry {
 /// and [entries], one per marker in scene order. Index correspondence is a
 /// construction guarantee, not a runtime check — see [markerOverlayModelFor].
 ///
-/// [previewImages] is the same frame's composed card bitmaps, carried
-/// alongside so a card can resolve its own content ([MarkerEntry.form]'s
-/// slot) without a second lookup into [MapScene].
+/// [previewImages] is the composed card bitmaps by post id, carried alongside
+/// so a card can resolve its own content ([MarkerEntry.id]) without a second
+/// lookup into [MapScene].
 class MarkerOverlayModel {
   const MarkerOverlayModel({
     required this.points,
@@ -53,7 +53,7 @@ class MarkerOverlayModel {
 
   final Float64List points;
   final List<MarkerEntry> entries;
-  final Map<int, Uint8List> previewImages;
+  final Map<String, Uint8List> previewImages;
 }
 
 /// Derives [scene]'s overlay model: two (lng, lat) pairs per [SceneMarker] —

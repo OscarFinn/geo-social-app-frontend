@@ -671,7 +671,7 @@ void main() {
               form: const PhotoMarker(0),
             ),
           ],
-          previewImages: {0: bytes},
+          previewImages: {'preview-0': bytes},
         );
         await renderer.apply(scene);
         sink.calls.clear();
@@ -692,7 +692,7 @@ void main() {
           MapScene(
             clusters: [_mc('a')],
             markers: [_marker('a', form: const PhotoMarker(0))],
-            previewImages: {0: bytes},
+            previewImages: {'preview-0': bytes},
           ),
         );
 
@@ -712,7 +712,7 @@ void main() {
           MapScene(
             clusters: [_mc('a')],
             markers: [_marker('a', form: const PhotoMarker(0))],
-            previewImages: {0: bytes},
+            previewImages: {'preview-0': bytes},
           ),
         );
         sink.imageCalls.clear();
@@ -722,7 +722,7 @@ void main() {
           MapScene(
             clusters: [_mc('a', count: 2)],
             markers: [_marker('a', form: const PhotoMarker(0))],
-            previewImages: {0: bytes},
+            previewImages: {'preview-0': bytes},
           ),
         );
 
@@ -741,7 +741,7 @@ void main() {
             MapScene(
               clusters: [_mc('a')],
               markers: [_marker('a', form: const PhotoMarker(0))],
-              previewImages: {0: first},
+              previewImages: {'preview-0': first},
             ),
           );
           sink.imageCalls.clear();
@@ -750,7 +750,7 @@ void main() {
             MapScene(
               clusters: [_mc('a')],
               markers: [_marker('a', form: const PhotoMarker(0))],
-              previewImages: {0: second},
+              previewImages: {'preview-0': second},
             ),
           );
 
@@ -769,7 +769,7 @@ void main() {
           MapScene(
             clusters: [_mc('a')],
             markers: [_marker('a', form: const PhotoMarker(0))],
-            previewImages: {0: first},
+            previewImages: {'preview-0': first},
           ),
         );
         sink.calls.clear();
@@ -779,7 +779,7 @@ void main() {
           MapScene(
             clusters: [_mc('a')],
             markers: [_marker('a', form: const PhotoMarker(0))],
-            previewImages: {0: second},
+            previewImages: {'preview-0': second},
           ),
         );
 

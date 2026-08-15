@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/map_render/preview_budget.dart';
 import 'package:geo_social/core/models/near_point.dart';
+import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
 import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_type.dart';
@@ -14,6 +15,7 @@ import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/features/map/cluster_preview_images_provider.dart';
 import 'package:geo_social/features/map/cluster_snippets_provider.dart';
 import 'package:geo_social/features/map/cluster_thumbnail_provider.dart';
+import 'package:geo_social/features/map/map_fetch_provider.dart';
 import 'package:geo_social/features/map/preview_selection_provider.dart';
 
 import '../../support/fixtures.dart';
@@ -37,6 +39,12 @@ class _FakeClusterThumbnail extends ClusterThumbnailNotifier {
   void set(Map<String, Uint8List> v) => state = v;
 }
 
+class _FakeMapNotifier extends MapNotifier {
+  @override
+  MapState build() => MapState.initial();
+  void setNear(NearPointColumns near) => state = state.copyWith(near: near);
+}
+
 MarkerCluster _cluster(String seedId, {PostType postType = PostType.camera}) =>
     MarkerCluster(
       seed: NearPoint(
@@ -58,15 +66,29 @@ MarkerCluster _cluster(String seedId, {PostType postType = PostType.camera}) =>
       centroid: (lat: 0, lng: 0),
     );
 
-PreviewSlotAssignment _selectionOf(Map<String, int> seedToSlot) => (
+/// A selection over [ids], in order. The slot numbers are arbitrary — nothing
+/// under test reads them — so they are simply the ids' positions.
+PreviewSlotAssignment _selectionOf(List<String> ids) => (
   selected: [
-    for (final id in seedToSlot.keys)
+    for (final id in ids)
       _cluster(
         id,
         postType: id.startsWith('text') ? PostType.textOnly : PostType.camera,
       ),
   ],
-  slots: seedToSlot,
+  slots: {for (var i = 0; i < ids.length; i++) ids[i]: i},
+);
+
+/// A point set carrying exactly [ids]. Every call returns a fresh instance,
+/// which is what a generation change looks like to anything comparing `near`
+/// by identity.
+NearPointColumns _near(List<String> ids) => NearPointColumns(
+  ids: ids,
+  lats: Float64List(ids.length),
+  lngs: Float64List(ids.length),
+  scores: Int32List(ids.length),
+  publishedAtTimestamps: Int64List(ids.length),
+  flags: Uint8List(ids.length),
 );
 
 Future<Uint8List> _solidPng(int size, ui.Color color) async {
@@ -90,15 +112,22 @@ Future<Uint8List> _solidPng(int size, ui.Color color) async {
   ProviderContainer container,
   _FakePreviewSelection selection,
   _FakeClusterThumbnail thumbnails,
+  _FakeMapNotifier map,
 })
-_setup({required Map<String, Post> posts}) {
+_setup({required Map<String, Post> posts, int? maxEntries}) {
   final fakeSelection = _FakePreviewSelection();
   final fakeThumbnails = _FakeClusterThumbnail();
+  final fakeMap = _FakeMapNotifier();
   final container = ProviderContainer(
     overrides: [
       previewSelectionProvider.overrideWith(() => fakeSelection),
       clusterSnippetsProvider.overrideWith(() => _FakeClusterSnippets(posts)),
       clusterThumbnailProvider.overrideWith(() => fakeThumbnails),
+      mapDataProvider.overrideWith(() => fakeMap),
+      if (maxEntries != null)
+        clusterPreviewImagesProvider.overrideWith(
+          () => ClusterPreviewImagesNotifier(maxEntries: maxEntries),
+        ),
     ],
   );
   addTearDown(container.dispose);
@@ -111,6 +140,7 @@ _setup({required Map<String, Post> posts}) {
     container: container,
     selection: fakeSelection,
     thumbnails: fakeThumbnails,
+    map: fakeMap,
   );
 }
 
@@ -126,43 +156,46 @@ void main() {
         image: const SignedMedia(key: 'k1', token: 't'),
       ),
     };
-    final (:container, :selection, :thumbnails) = _setup(posts: posts);
+    final (:container, :selection, :thumbnails, map: _) = _setup(posts: posts);
     await container.read(clusterSnippetsProvider.future);
 
-    selection.set(_selectionOf({'a': 0}));
+    selection.set(_selectionOf(['a']));
     await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
 
-    final loading = container.read(clusterPreviewImagesProvider)[0];
+    final loading = container.read(clusterPreviewImagesProvider)['a'];
     expect(loading, isNotNull);
-    expect(loading!.seedId, 'a');
 
     thumbnails.set({'k1': await _solidPng(40, const ui.Color(0xFF3366CC))});
     await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
 
-    final photo = container.read(clusterPreviewImagesProvider)[0];
+    final photo = container.read(clusterPreviewImagesProvider)['a'];
     expect(photo, isNotNull);
-    expect(identical(photo!.bytes, loading.bytes), isFalse);
+    expect(identical(photo, loading), isFalse);
   });
 
   test('unchanged inputs are not recomposed', () async {
     final posts = {'a': buildPost(id: 'a', postType: PostType.camera)};
-    final (:container, :selection, :thumbnails) = _setup(posts: posts);
+    final (:container, :selection, thumbnails: _, map: _) = _setup(
+      posts: posts,
+    );
     await container.read(clusterSnippetsProvider.future);
 
-    selection.set(_selectionOf({'a': 0}));
+    selection.set(_selectionOf(['a']));
     await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
-    final first = container.read(clusterPreviewImagesProvider)[0];
+    final first = container.read(clusterPreviewImagesProvider)['a'];
     expect(first, isNotNull);
 
-    // Reselect the same seed at the same slot — nothing relevant changed.
-    selection.set(_selectionOf({'a': 0}));
+    // Reselect the same post — nothing relevant changed.
+    selection.set(_selectionOf(['a']));
     await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
-    final second = container.read(clusterPreviewImagesProvider)[0];
 
-    expect(identical(first, second), isTrue);
+    expect(
+      identical(first, container.read(clusterPreviewImagesProvider)['a']),
+      isTrue,
+    );
   });
 
-  test('avatar bytes arriving do not recompose a slot', () async {
+  test('avatar bytes arriving do not recompose a post', () async {
     final posts = {
       'a': buildPost(
         id: 'a',
@@ -171,12 +204,12 @@ void main() {
         image: const SignedMedia(key: 'k1', token: 't'),
       ),
     };
-    final (:container, :selection, :thumbnails) = _setup(posts: posts);
+    final (:container, :selection, :thumbnails, map: _) = _setup(posts: posts);
     await container.read(clusterSnippetsProvider.future);
 
-    selection.set(_selectionOf({'a': 0}));
+    selection.set(_selectionOf(['a']));
     await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
-    final first = container.read(clusterPreviewImagesProvider)[0];
+    final first = container.read(clusterPreviewImagesProvider)['a'];
     expect(first, isNotNull);
 
     // The avatar's bytes land while the image's are still outstanding, so the
@@ -186,50 +219,68 @@ void main() {
     await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
 
     expect(
-      identical(first, container.read(clusterPreviewImagesProvider)[0]),
+      identical(first, container.read(clusterPreviewImagesProvider)['a']),
       isTrue,
     );
   });
 
-  test('a new seed reusing a slot recomposes it', () async {
+  test('each post composes under its own id', () async {
     final posts = {
       'a': buildPost(id: 'a', postType: PostType.camera),
       'b': buildPost(id: 'b', postType: PostType.camera),
     };
-    final (:container, :selection, :thumbnails) = _setup(posts: posts);
+    final (:container, :selection, thumbnails: _, map: _) = _setup(
+      posts: posts,
+    );
     await container.read(clusterSnippetsProvider.future);
 
-    selection.set(_selectionOf({'a': 0}));
+    selection.set(_selectionOf(['a']));
     await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
-    final first = container.read(clusterPreviewImagesProvider)[0];
+    final first = container.read(clusterPreviewImagesProvider);
 
-    selection.set(_selectionOf({'b': 0}));
+    selection.set(_selectionOf(['b']));
     await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
-    final second = container.read(clusterPreviewImagesProvider)[0];
+    final second = container.read(clusterPreviewImagesProvider);
 
-    expect(identical(first, second), isFalse);
-    expect(second!.seedId, 'b');
+    expect(first.keys, ['a']);
+    expect(second.keys, containsAll(['a', 'b']));
   });
 
-  test('a composition superseded mid-flight never lands on the slot', () async {
+  test('a composition superseded mid-flight never lands', () async {
     final posts = {
-      'a': buildPost(id: 'a', postType: PostType.camera),
-      'b': buildPost(id: 'b', postType: PostType.camera),
+      'a': buildPost(
+        id: 'a',
+        postType: PostType.camera,
+        image: const SignedMedia(key: 'k1', token: 't'),
+      ),
     };
-    final (:container, :selection, :thumbnails) = _setup(posts: posts);
+    final photoBytes = await _solidPng(40, const ui.Color(0xFF3366CC));
+
+    // A reference composition of the loading variant alone, settled — what
+    // the racing container must NOT end up holding.
+    final reference = _setup(posts: posts);
+    await reference.container.read(clusterSnippetsProvider.future);
+    reference.selection.set(_selectionOf(['a']));
+    await reference.container
+        .read(clusterPreviewImagesProvider.notifier)
+        .whenIdle();
+    final loading = reference.container.read(clusterPreviewImagesProvider)['a'];
+    expect(loading, isNotNull);
+
+    final (:container, :selection, :thumbnails, map: _) = _setup(posts: posts);
     await container.read(clusterSnippetsProvider.future);
 
-    // Slot 0 is reassigned before the first composition settles; whichever
-    // future completes first, the superseded seed's bitmap must not win.
-    selection.set(_selectionOf({'a': 0}));
-    selection.set(_selectionOf({'b': 0}));
+    // The thumbnail lands before the loading composition settles; whichever
+    // future completes first, the superseded bitmap must not win.
+    selection.set(_selectionOf(['a']));
+    thumbnails.set({'k1': photoBytes});
     await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
 
-    expect(container.read(clusterPreviewImagesProvider)[0]!.seedId, 'b');
+    expect(container.read(clusterPreviewImagesProvider)['a'], isNot(loading));
   });
 
-  test('a resolved text-only seed composes a text-card bitmap under its '
-      'slot, same as a photo seed would', () async {
+  test('a resolved text-only post composes a text-card bitmap under its own '
+      'id, same as a photo post would', () async {
     final posts = {
       'a': buildPost(
         id: 'a',
@@ -242,30 +293,186 @@ void main() {
         body: 'a body',
       ),
     };
-    final (:container, :selection, :thumbnails) = _setup(posts: posts);
+    final (:container, :selection, :thumbnails, map: _) = _setup(posts: posts);
     await container.read(clusterSnippetsProvider.future);
     thumbnails.set({'k1': await _solidPng(40, const ui.Color(0xFF3366CC))});
 
-    selection.set(_selectionOf({'a': 0, 'text-b': 1}));
-    await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
-
-    final images = container.read(clusterPreviewImagesProvider);
-    expect(images.containsKey(0), isTrue);
-    expect(images.containsKey(1), isTrue);
-    expect(images[1]!.seedId, 'text-b');
-  });
-
-  test('a text-only seed still loading its post gets no slot at all', () async {
-    final (:container, :selection, :thumbnails) = _setup(posts: const {});
-    await container.read(clusterSnippetsProvider.future);
-
-    selection.set(_selectionOf({'text-a': 0}));
+    selection.set(_selectionOf(['a', 'text-b']));
     await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
 
     expect(
-      container.read(clusterPreviewImagesProvider).containsKey(0),
-      isFalse,
+      container.read(clusterPreviewImagesProvider).keys,
+      containsAll(['a', 'text-b']),
     );
+  });
+
+  test('a text-only post still loading composes nothing at all', () async {
+    final (:container, :selection, thumbnails: _, map: _) = _setup(
+      posts: const {},
+    );
+    await container.read(clusterSnippetsProvider.future);
+
+    selection.set(_selectionOf(['text-a']));
+    await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+
+    expect(container.read(clusterPreviewImagesProvider), isEmpty);
+  });
+
+  group('retention', () {
+    test('a post leaving the selection keeps its bitmap', () async {
+      final posts = {
+        'a': buildPost(id: 'a', postType: PostType.camera),
+        'b': buildPost(id: 'b', postType: PostType.camera),
+      };
+      final (:container, :selection, thumbnails: _, map: _) = _setup(
+        posts: posts,
+      );
+      await container.read(clusterSnippetsProvider.future);
+
+      selection.set(_selectionOf(['a']));
+      await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+      final composed = container.read(clusterPreviewImagesProvider)['a'];
+
+      selection.set(_selectionOf(['b']));
+      await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+
+      expect(
+        identical(container.read(clusterPreviewImagesProvider)['a'], composed),
+        isTrue,
+      );
+    });
+
+    test('a reselected post with unchanged inputs reuses the retained bitmap '
+        'rather than recomposing', () async {
+      final original = settleProfiler;
+      settleProfiler = SettleProfiler(enabled: true);
+      addTearDown(() => settleProfiler = original);
+
+      final posts = {
+        'a': buildPost(id: 'a', postType: PostType.camera),
+        'b': buildPost(id: 'b', postType: PostType.camera),
+      };
+      final (:container, :selection, thumbnails: _, map: _) = _setup(
+        posts: posts,
+      );
+      await container.read(clusterSnippetsProvider.future);
+
+      selection.set(_selectionOf(['a']));
+      await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+      final composed = container.read(clusterPreviewImagesProvider)['a'];
+      final composedSoFar = settleProfiler.records.single.compositionsStarted;
+
+      selection.set(_selectionOf(['b']));
+      await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+      selection.set(_selectionOf(['a']));
+      await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+
+      expect(
+        identical(container.read(clusterPreviewImagesProvider)['a'], composed),
+        isTrue,
+      );
+      // 'b' composed once; 'a' did not compose again.
+      expect(
+        settleProfiler.records.single.compositionsStarted,
+        composedSoFar + 1,
+      );
+    });
+
+    test('a new point set drops the bitmaps of posts it no longer carries', () async {
+      final posts = {
+        'a': buildPost(id: 'a', postType: PostType.camera),
+        'b': buildPost(id: 'b', postType: PostType.camera),
+      };
+      final (:container, :selection, thumbnails: _, :map) = _setup(
+        posts: posts,
+      );
+      await container.read(clusterSnippetsProvider.future);
+      map.setNear(_near(['a', 'b']));
+
+      selection.set(_selectionOf(['a', 'b']));
+      await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+      expect(
+        container.read(clusterPreviewImagesProvider).keys,
+        containsAll(['a', 'b']),
+      );
+
+      selection.set(_selectionOf(const []));
+      map.setNear(_near(['b']));
+      await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+
+      expect(container.read(clusterPreviewImagesProvider).keys, ['b']);
+    });
+
+    test('a same-content point set resend retains everything', () async {
+      final posts = {'a': buildPost(id: 'a', postType: PostType.camera)};
+      final (:container, :selection, thumbnails: _, :map) = _setup(
+        posts: posts,
+      );
+      await container.read(clusterSnippetsProvider.future);
+      map.setNear(_near(['a']));
+
+      selection.set(_selectionOf(['a']));
+      await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+      final composed = container.read(clusterPreviewImagesProvider)['a'];
+
+      selection.set(_selectionOf(const []));
+      map.setNear(_near(['a']));
+      await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+
+      expect(
+        identical(container.read(clusterPreviewImagesProvider)['a'], composed),
+        isTrue,
+      );
+    });
+
+    test('a post dropped by a new point set recomposes when it comes back',
+        () async {
+      final posts = {'a': buildPost(id: 'a', postType: PostType.camera)};
+      final (:container, :selection, thumbnails: _, :map) = _setup(
+        posts: posts,
+      );
+      await container.read(clusterSnippetsProvider.future);
+      map.setNear(_near(['a']));
+
+      selection.set(_selectionOf(['a']));
+      await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+
+      selection.set(_selectionOf(const []));
+      map.setNear(_near(const []));
+      await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+      expect(container.read(clusterPreviewImagesProvider), isEmpty);
+
+      map.setNear(_near(['a']));
+      selection.set(_selectionOf(['a']));
+      await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+
+      expect(container.read(clusterPreviewImagesProvider)['a'], isNotNull);
+    });
+
+    test('over the cap, the least recently used bitmap is evicted', () async {
+      final posts = {
+        for (final id in ['a', 'b', 'c'])
+          id: buildPost(id: id, postType: PostType.camera),
+      };
+      final (:container, :selection, thumbnails: _, map: _) = _setup(
+        posts: posts,
+        maxEntries: 2,
+      );
+      await container.read(clusterSnippetsProvider.future);
+
+      selection.set(_selectionOf(['a']));
+      await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+      selection.set(_selectionOf(['b']));
+      await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+      // Re-touching 'a' makes 'b' the least recently used, even though 'b'
+      // was composed later.
+      selection.set(_selectionOf(['a']));
+      await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+      selection.set(_selectionOf(['c']));
+      await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+
+      expect(container.read(clusterPreviewImagesProvider).keys, ['a', 'c']);
+    });
   });
 
   group('settle profiling', () {
@@ -275,10 +482,12 @@ void main() {
       addTearDown(() => settleProfiler = original);
 
       final posts = {'a': buildPost(id: 'a', postType: PostType.camera)};
-      final (:container, :selection, :thumbnails) = _setup(posts: posts);
+      final (:container, :selection, thumbnails: _, map: _) = _setup(
+        posts: posts,
+      );
       await container.read(clusterSnippetsProvider.future);
 
-      selection.set(_selectionOf({'a': 0}));
+      selection.set(_selectionOf(['a']));
       await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
 
       final record = settleProfiler.records.single;
@@ -292,10 +501,12 @@ void main() {
       addTearDown(() => settleProfiler = original);
 
       final posts = {'a': buildPost(id: 'a', postType: PostType.camera)};
-      final (:container, :selection, :thumbnails) = _setup(posts: posts);
+      final (:container, :selection, thumbnails: _, map: _) = _setup(
+        posts: posts,
+      );
       await container.read(clusterSnippetsProvider.future);
 
-      selection.set(_selectionOf({'a': 0}));
+      selection.set(_selectionOf(['a']));
       await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
 
       expect(settleProfiler.records, isEmpty);
@@ -308,16 +519,14 @@ void main() {
       addTearDown(() => settleProfiler = original);
 
       final posts = {
-        'text-a': buildPost(
-          id: 'text-a',
-          postType: PostType.textOnly,
-          body: 'hi',
-        ),
+        'text-a': buildPost(id: 'text-a', postType: PostType.textOnly, body: 'hi'),
       };
-      final (:container, :selection, :thumbnails) = _setup(posts: posts);
+      final (:container, :selection, thumbnails: _, map: _) = _setup(
+        posts: posts,
+      );
       await container.read(clusterSnippetsProvider.future);
 
-      selection.set(_selectionOf({'text-a': 0}));
+      selection.set(_selectionOf(['text-a']));
       await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
 
       final record = settleProfiler.records.single;
@@ -332,10 +541,12 @@ void main() {
         settleProfiler = SettleProfiler(enabled: true);
         addTearDown(() => settleProfiler = original);
 
-        final (:container, :selection, :thumbnails) = _setup(posts: const {});
+        final (:container, :selection, thumbnails: _, map: _) = _setup(
+          posts: const {},
+        );
         await container.read(clusterSnippetsProvider.future);
 
-        selection.set(_selectionOf({'text-a': 0}));
+        selection.set(_selectionOf(['text-a']));
         await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
 
         expect(settleProfiler.records, isEmpty);

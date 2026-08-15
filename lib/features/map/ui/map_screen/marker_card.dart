@@ -13,57 +13,65 @@ import 'package:geo_social/core/engines/map_render/scene_marker.dart';
 
 import '../marker/marker_style.dart';
 
-/// Renders [form]'s content against this frame's [previewImages]. A
-/// [PhotoMarker] and a resolved [TextMarker] both read their bitmap the same
-/// way -- the pooled-slot pipeline composes both into an already-framed PNG,
-/// so neither needs its own layout logic here.
+/// Renders [id]'s composed bitmap from [previewImages], laid out per [form].
+/// A [PhotoMarker] and a resolved [TextMarker] both read their bitmap the
+/// same way -- both are composed upstream into an already-framed PNG, so
+/// neither needs its own layout logic here.
 ///
-/// The two forms differ in what shows before content. A photo slot's very
-/// first bytes are already a composed skeleton frame, so a photo card with
-/// no bytes yet renders nothing and every later change is a provider swap on
-/// a live image (gapless). A text card is the one path that starts on a
-/// widget-drawn skeleton, so that skeleton must stay visible through BOTH
-/// pre-content windows -- bytes not yet in [previewImages], and the frames
-/// the landed bitmap's codec needs to decode -- or the card visibly blanks
-/// between skeleton and content. Hence the text path passes the skeleton as
+/// The two forms differ in what shows before content. A photo's very first
+/// bytes are already a composed skeleton frame, so a photo card with no bytes
+/// yet renders nothing and every later change is a provider swap on a live
+/// image (gapless). A text card is the one path that starts on a widget-drawn
+/// skeleton, so that skeleton must stay visible through BOTH pre-content
+/// windows -- bytes not yet in [previewImages], and the frames the landed
+/// bitmap's codec needs to decode -- or the card visibly blanks between
+/// skeleton and content. Hence the text path passes the skeleton as
 /// [_MarkerCardBitmap.underlay] rather than switching widgets on resolve.
 class MarkerCard extends StatelessWidget {
-  const MarkerCard({super.key, required this.form, required this.previewImages})
-    : _retainedBytes = null,
-      _isRetained = false;
+  const MarkerCard({
+    super.key,
+    required this.id,
+    required this.form,
+    required this.previewImages,
+  }) : _retainedBytes = null,
+       _isRetained = false;
 
   /// A leaving/retained card: paints exactly [bytes] — captured the instant
-  /// this marker left the overlay's model — instead of resolving [form]'s
-  /// slot against a live [previewImages] map, whose slots recycle to other
-  /// markers' bytes the moment this one is no longer in the model.
-  const MarkerCard.retained({super.key, required this.form, Uint8List? bytes})
-    : previewImages = const {},
-      _retainedBytes = bytes,
-      _isRetained = true;
+  /// this marker left the overlay's model — instead of resolving against a
+  /// live [previewImages] map, which is free to drop this post's bytes as
+  /// soon as it is no longer in the model.
+  const MarkerCard.retained({
+    super.key,
+    required this.id,
+    required this.form,
+    Uint8List? bytes,
+  }) : previewImages = const {},
+       _retainedBytes = bytes,
+       _isRetained = true;
+
+  /// Seed post id — the key this card's own bytes are held under.
+  final String id;
 
   final MarkerForm form;
-  final Map<int, Uint8List> previewImages;
+  final Map<String, Uint8List> previewImages;
   final Uint8List? _retainedBytes;
   final bool _isRetained;
 
   @override
   Widget build(BuildContext context) {
-    final form = this.form;
-    Uint8List? bytesFor(int slot) =>
-        _isRetained ? _retainedBytes : previewImages[slot];
+    final bytes = _isRetained ? _retainedBytes : previewImages[id];
     return switch (form) {
-      PhotoMarker(:final slot) => _MarkerCardBitmap(bytes: bytesFor(slot)),
-      TextMarker(slot: final slot?) => _MarkerCardBitmap(
-        bytes: bytesFor(slot),
+      PhotoMarker() => _MarkerCardBitmap(bytes: bytes),
+      TextMarker() => _MarkerCardBitmap(
+        bytes: bytes,
         underlay: const _MarkerCardSkeleton(),
       ),
-      TextMarker(slot: null) => const _MarkerCardSkeleton(),
     };
   }
 }
 
-/// Paints [bytes] at its authored logical size, or nothing while the slot
-/// hasn't landed yet.
+/// Paints [bytes] at its authored logical size, or nothing while they
+/// haven't landed yet.
 ///
 /// [MemoryImage.scale] is the standard Flutter reverse of the same math the
 /// card composers apply going in (`text_card_image.dart`,

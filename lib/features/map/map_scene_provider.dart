@@ -125,17 +125,7 @@ final mapSceneProvider = Provider<MapScene>((ref) {
     );
   }
   final selectionSlots = selection.slots;
-  final slotImages = ref.watch(clusterPreviewImagesProvider);
-  // Provenance gate: a slot whose registered bitmap was composed for a
-  // different seed (a reassignment whose recomposition hasn't landed yet)
-  // renders no preview on the new seed rather than the old seed's content.
-  final previewSlots = {
-    for (final e in selectionSlots.entries)
-      if (slotImages[e.value]?.seedId == e.key) e.key: e.value,
-  };
-  final previewImages = {
-    for (final e in slotImages.entries) e.key: e.value.bytes,
-  };
+  final previewImages = ref.watch(clusterPreviewImagesProvider);
   // Debug-only marking of which selected markers the camera can't actually
   // see (the unpadded quad, not the padded cull above) — the debug capture
   // freeze renders these translucent.
@@ -148,11 +138,10 @@ final mapSceneProvider = Provider<MapScene>((ref) {
           ).outside)
             c.seed.id,
         };
-  // A text-only seed always renders — with its composed slot once
-  // `ClusterPreviewImagesNotifier` has one, or null (the shared skeleton
-  // frame) until then. A photo seed only renders once its slot is composed
-  // (the previewSlots gate): unlike a text card, a photo has no static
-  // fallback frame to show meanwhile.
+  // A text-only seed always renders — its composed bitmap once
+  // `ClusterPreviewImagesNotifier` has one, the loading skeleton until then.
+  // A photo seed renders only once its bytes exist: unlike a text card, a
+  // photo has no static fallback frame to show meanwhile.
   final markers = [
     for (final c in clusters)
       if (c.seed.postType == PostType.textOnly &&
@@ -163,18 +152,19 @@ final mapSceneProvider = Provider<MapScene>((ref) {
           centroidLng: c.centroid.lng,
           seedLat: c.seed.lat,
           seedLng: c.seed.lng,
-          form: TextMarker(previewSlots[c.seed.id]),
+          form: TextMarker(selectionSlots[c.seed.id]),
           offscreen: offscreenSeeds.contains(c.seed.id),
         )
       else if (c.seed.postType != PostType.textOnly &&
-          previewSlots.containsKey(c.seed.id))
+          selectionSlots.containsKey(c.seed.id) &&
+          previewImages.containsKey(c.seed.id))
         SceneMarker(
           id: c.seed.id,
           centroidLat: c.centroid.lat,
           centroidLng: c.centroid.lng,
           seedLat: c.seed.lat,
           seedLng: c.seed.lng,
-          form: PhotoMarker(previewSlots[c.seed.id]!),
+          form: PhotoMarker(selectionSlots[c.seed.id]!),
           offscreen: offscreenSeeds.contains(c.seed.id),
         ),
   ];

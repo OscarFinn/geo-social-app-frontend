@@ -749,8 +749,7 @@ void main() {
     });
 
     testWidgets(
-      "a PhotoMarker entry with its slot present renders that slot's bitmap "
-      'inside its own card',
+      'an entry whose bytes are present renders them inside its own card',
       (tester) async {
         final bytes = await tester.runAsync(() => _pngOfSize(20, 20));
         final model = MarkerOverlayModel(
@@ -763,7 +762,7 @@ void main() {
               form: PhotoMarker(3),
             ),
           ],
-          previewImages: {3: bytes!},
+          previewImages: {'a': bytes!},
         );
         final projections = ValueNotifier<Float64List?>(
           Float64List.fromList([0, 0, 50, 60]),
@@ -1197,7 +1196,7 @@ void main() {
 
     testWidgets(
       'a leaving marker keeps painting its retained bitmap reference, '
-      'unaffected by its old slot being recycled to a different marker, '
+      'unaffected by the live map moving on to a different marker, '
       'then drops once its fade completes',
       (tester) async {
         final bytesOld = await tester.runAsync(() => _pngOfSize(20, 20));
@@ -1216,13 +1215,12 @@ void main() {
         final before = MarkerOverlayModel(
           points: Float64List(4),
           entries: const [leavingEntry],
-          previewImages: {5: bytesOld!},
+          previewImages: {'a': bytesOld!},
         );
         await tester.pumpWidget(_harness(before, projections));
 
-        // 'a' leaves; 'b' joins reusing the very slot 'a' used, with
-        // different bytes -- exactly the recycle a still-fading leave must
-        // survive.
+        // 'a' leaves and its bytes go with it; 'b' joins carrying its own --
+        // exactly the handover a still-fading leave must survive.
         const joiningEntry = MarkerEntry(
           id: 'b',
           seedIdx: 0,
@@ -1232,7 +1230,7 @@ void main() {
         final after = MarkerOverlayModel(
           points: Float64List(4),
           entries: const [joiningEntry],
-          previewImages: {5: bytesNew!},
+          previewImages: {'b': bytesNew!},
         );
         await tester.pumpWidget(_harness(after, projections));
 

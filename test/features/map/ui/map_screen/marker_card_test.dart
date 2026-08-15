@@ -70,64 +70,84 @@ Future<void> _pumpAndDecode(WidgetTester tester, Widget child) async {
 
 void main() {
   group('MarkerCard form switching', () {
-    testWidgets('PhotoMarker with its slot present renders the bitmap', (
+    testWidgets('a PhotoMarker renders the bitmap held under its own id', (
       tester,
     ) async {
       final bytes = await tester.runAsync(() => _pngOfSize(20, 20));
       await tester.pumpWidget(
         _harness(
-          MarkerCard(form: const PhotoMarker(0), previewImages: {0: bytes!}),
+          MarkerCard(
+            id: 'a',
+            form: const PhotoMarker(0),
+            previewImages: {'a': bytes!},
+          ),
         ),
       );
 
       expect(find.byType(Image), findsOneWidget);
     });
 
-    testWidgets('TextMarker with its slot present renders the bitmap', (
+    testWidgets('a TextMarker renders the bitmap held under its own id', (
       tester,
     ) async {
       final bytes = await tester.runAsync(() => _pngOfSize(20, 20));
       await tester.pumpWidget(
         _harness(
-          MarkerCard(form: const TextMarker(2), previewImages: {2: bytes!}),
+          MarkerCard(
+            id: 'a',
+            form: const TextMarker(2),
+            previewImages: {'a': bytes!},
+          ),
         ),
       );
 
       expect(find.byType(Image), findsOneWidget);
+    });
+
+    testWidgets("another post's bitmap is never reachable from this card", (
+      tester,
+    ) async {
+      final bytes = await tester.runAsync(() => _pngOfSize(20, 20));
+      await tester.pumpWidget(
+        _harness(
+          MarkerCard(
+            id: 'a',
+            form: const PhotoMarker(0),
+            previewImages: {'b': bytes!},
+          ),
+        ),
+      );
+
+      expect(find.byType(Image), findsNothing);
     });
 
     testWidgets('an Image.memory bitmap sets gaplessPlayback', (tester) async {
       final bytes = await tester.runAsync(() => _pngOfSize(20, 20));
       await tester.pumpWidget(
         _harness(
-          MarkerCard(form: const PhotoMarker(0), previewImages: {0: bytes!}),
+          MarkerCard(
+            id: 'a',
+            form: const PhotoMarker(0),
+            previewImages: {'a': bytes!},
+          ),
         ),
       );
 
       expect(tester.widget<Image>(find.byType(Image)).gaplessPlayback, isTrue);
     });
 
-    testWidgets('TextMarker(null) -- an unresolved post -- renders the '
-        'shared skeleton, not an Image', (tester) async {
-      await tester.pumpWidget(
-        _harness(const MarkerCard(form: TextMarker(null), previewImages: {})),
-      );
-
-      expect(find.byType(Image), findsNothing);
-      expect(
-        find.byWidgetPredicate(
-          (w) => w.runtimeType.toString() == '_MarkerCardSkeleton',
-        ),
-        findsOneWidget,
-      );
-    });
-
     testWidgets(
-      'a photo slot the entry references but previewImages does not carry '
-      'renders nothing -- a normal transient, not an error',
+      'a photo card whose bytes have not landed yet renders nothing -- a '
+      'normal transient, not an error',
       (tester) async {
         await tester.pumpWidget(
-          _harness(const MarkerCard(form: PhotoMarker(9), previewImages: {})),
+          _harness(
+            const MarkerCard(
+              id: 'a',
+              form: PhotoMarker(9),
+              previewImages: {},
+            ),
+          ),
         );
 
         expect(find.byType(Image), findsNothing);
@@ -141,12 +161,13 @@ void main() {
     );
 
     testWidgets(
-      'a text slot the entry references but previewImages does not carry '
-      'keeps the skeleton -- the card never blanks between skeleton and '
-      'content',
+      'a text card whose bytes have not landed yet keeps the skeleton -- the '
+      'card never blanks between skeleton and content',
       (tester) async {
         await tester.pumpWidget(
-          _harness(const MarkerCard(form: TextMarker(4), previewImages: {})),
+          _harness(
+            const MarkerCard(id: 'a', form: TextMarker(4), previewImages: {}),
+          ),
         );
 
         expect(find.byType(Image), findsNothing);
@@ -167,7 +188,11 @@ void main() {
         // where the Image has no decoded frame to paint yet.
         await tester.pumpWidget(
           _harness(
-            MarkerCard(form: const TextMarker(2), previewImages: {2: bytes!}),
+            MarkerCard(
+              id: 'a',
+              form: const TextMarker(2),
+              previewImages: {'a': bytes!},
+            ),
           ),
         );
 
@@ -194,8 +219,9 @@ void main() {
             data: const MediaQueryData(devicePixelRatio: 3.0),
             child: _harness(
               MarkerCard(
+                id: 'a',
                 form: const PhotoMarker(0),
-                previewImages: {0: bytes!},
+                previewImages: {'a': bytes!},
               ),
             ),
           ),
@@ -217,8 +243,9 @@ void main() {
             data: const MediaQueryData(devicePixelRatio: 1.0),
             child: _harness(
               MarkerCard(
+                id: 'a',
                 form: const PhotoMarker(0),
-                previewImages: {0: bytes!},
+                previewImages: {'a': bytes!},
               ),
             ),
           ),
@@ -238,7 +265,11 @@ void main() {
 
         await tester.pumpWidget(
           _harness(
-            MarkerCard.retained(form: const PhotoMarker(9), bytes: bytes),
+            MarkerCard.retained(
+              id: 'a',
+              form: const PhotoMarker(9),
+              bytes: bytes,
+            ),
           ),
         );
 
@@ -255,7 +286,11 @@ void main() {
 
         await tester.pumpWidget(
           _harness(
-            MarkerCard.retained(form: const TextMarker(9), bytes: bytes),
+            MarkerCard.retained(
+              id: 'a',
+              form: const TextMarker(9),
+              bytes: bytes,
+            ),
           ),
         );
 
@@ -274,12 +309,12 @@ void main() {
       'for a PhotoMarker, the skeleton alone for a TextMarker',
       (tester) async {
         await tester.pumpWidget(
-          _harness(const MarkerCard.retained(form: PhotoMarker(9))),
+          _harness(const MarkerCard.retained(id: 'a', form: PhotoMarker(9))),
         );
         expect(find.byType(Image), findsNothing);
 
         await tester.pumpWidget(
-          _harness(const MarkerCard.retained(form: TextMarker(9))),
+          _harness(const MarkerCard.retained(id: 'a', form: TextMarker(9))),
         );
         expect(find.byType(Image), findsNothing);
         expect(
@@ -290,20 +325,5 @@ void main() {
         );
       },
     );
-
-    testWidgets('a TextMarker(null) -- never had a slot to retain -- shows the '
-        'skeleton regardless of retained bytes', (tester) async {
-      await tester.pumpWidget(
-        _harness(const MarkerCard.retained(form: TextMarker(null))),
-      );
-
-      expect(find.byType(Image), findsNothing);
-      expect(
-        find.byWidgetPredicate(
-          (w) => w.runtimeType.toString() == '_MarkerCardSkeleton',
-        ),
-        findsOneWidget,
-      );
-    });
   });
 }

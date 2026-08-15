@@ -17,7 +17,7 @@ import 'package:flutter/widgets.dart';
 import 'package:geo_social/core/engines/map_render/priority_window.dart'
     show PriorityWindow;
 import 'package:geo_social/core/engines/map_render/scene_marker.dart'
-    show MarkerForm, PhotoMarker, TextMarker;
+    show MarkerForm;
 
 import 'marker_card.dart';
 import 'marker_connector_path.dart';
@@ -259,9 +259,9 @@ double leaveAppearanceOpacity(Duration start, Duration now) {
 /// One marker no longer present in the live model but still fading out —
 /// retained with the screen position and bitmap it held the instant it
 /// left, since its old point indices no longer address anything in a
-/// projections buffer now sized for the current model, and its bitmap slot
-/// can already be recycled to a different marker by the time this one
-/// finishes fading.
+/// projections buffer now sized for the current model, and its bytes can
+/// already have been dropped from the live map by the time this one finishes
+/// fading.
 class LeavingMarker {
   LeavingMarker({
     required this.entry,
@@ -365,11 +365,6 @@ List<MarkerPaintEntry> orderedPaintEntries(
 /// opaque frame costs no extra allocation.
 Color _withOpacity(Color base, double opacity) =>
     opacity >= 1.0 ? base : base.withValues(alpha: base.a * opacity);
-
-int? _slotFor(MarkerForm form) => switch (form) {
-  PhotoMarker(:final slot) => slot,
-  TextMarker(:final slot) => slot,
-};
 
 /// Paints one connector then one dot per [model] and [leaving] entry at
 /// [projections]' current value, in [orderedPaintEntries]'s depth order —
@@ -646,13 +641,12 @@ class _MarkerOverlayState extends State<MarkerOverlay>
     _leaving.removeWhere((l) => newIds.contains(l.entry.id));
     for (final entry in oldModel.entries) {
       if (newIds.contains(entry.id)) continue;
-      final slot = _slotFor(entry.form);
       _leaving.add(
         LeavingMarker(
           entry: entry,
           cardAnchor: points == null ? null : _centroidOffset(entry, points),
           seedAnchor: points == null ? null : _rawSeedOffset(entry, points),
-          bytes: slot == null ? null : oldModel.previewImages[slot],
+          bytes: oldModel.previewImages[entry.id],
           start: now,
         ),
       );
@@ -745,6 +739,7 @@ class _MarkerOverlayState extends State<MarkerOverlay>
               RepaintBoundary(
                 key: ValueKey(entry.id),
                 child: MarkerCard(
+                  id: entry.id,
                   form: entry.form,
                   previewImages: model.previewImages,
                 ),
@@ -752,7 +747,11 @@ class _MarkerOverlayState extends State<MarkerOverlay>
             for (final l in leaving)
               RepaintBoundary(
                 key: ValueKey(('leaving', l.entry.id)),
-                child: MarkerCard.retained(form: l.entry.form, bytes: l.bytes),
+                child: MarkerCard.retained(
+                  id: l.entry.id,
+                  form: l.entry.form,
+                  bytes: l.bytes,
+                ),
               ),
           ],
         ),

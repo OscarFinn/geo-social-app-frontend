@@ -60,7 +60,7 @@ class MapSceneRenderer {
   // Last bytes actually registered per slot — an addImage call only fires
   // when a slot's bytes differ from this, so a slot whose seed's thumbnail
   // hasn't changed since the last apply isn't re-registered.
-  Map<int, Uint8List> _registeredPreviewImages = const {};
+  Map<String, Uint8List> _registeredPreviewImages = const {};
 
   // Latest-wins queue — a second apply() arriving mid-send is held in
   // _pending and dispatched after the in-flight send finishes.
@@ -150,7 +150,7 @@ class MapSceneRenderer {
     var registeredNew = false;
     for (final entry in scene.previewImages.entries) {
       if (_registeredPreviewImages[entry.key] != entry.value) {
-        await _sink.addImage(previewSlotName(entry.key), entry.value);
+        await _sink.addImage(entry.key, entry.value);
         registeredNew = true;
       }
     }

@@ -52,11 +52,11 @@ class MapScene {
   /// card.
   final List<SceneMarker> markers;
 
-  /// Composed preview bitmaps this frame, keyed by slot index (see
-  /// [PhotoMarker.slot]) — already-PNG bytes assembled upstream from
-  /// thumbnail bytes and post metadata. The renderer is the only thing that
-  /// turns these into an `addImage` registration.
-  final Map<int, Uint8List> previewImages;
+  /// Composed preview bitmaps, keyed by post id — already-PNG bytes assembled
+  /// upstream from thumbnail bytes and post metadata. A card resolves its own
+  /// content out of here by its [SceneMarker.id]; entries for posts with no
+  /// marker this frame are retained content, not a mismatch.
+  final Map<String, Uint8List> previewImages;
 
   static const empty = MapScene();
 }

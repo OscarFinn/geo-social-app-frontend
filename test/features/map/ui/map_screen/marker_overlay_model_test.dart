@@ -150,7 +150,7 @@ void main() {
     });
 
     test('previewImages passes through from the scene unchanged', () {
-      final images = {0: Uint8List.fromList([1, 2, 3])};
+      final images = {'a': Uint8List.fromList([1, 2, 3])};
       final scene = MapScene(
         markers: [_marker('a', form: const PhotoMarker(0))],
         previewImages: images,

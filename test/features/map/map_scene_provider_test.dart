@@ -42,9 +42,9 @@ class _FakePreviewSelection extends PreviewSelectionNotifier {
 
 class _FakePreviewImages extends ClusterPreviewImagesNotifier {
   _FakePreviewImages(this._images);
-  final Map<int, SlotImage> _images;
+  final Map<String, Uint8List> _images;
   @override
-  Map<int, SlotImage> build() => _images;
+  Map<String, Uint8List> build() => _images;
 }
 
 class _FakeClusterSnippets extends ClusterSnippetsNotifier {
@@ -566,56 +566,9 @@ void main() {
   });
 
   group('mapSceneProvider — preview assembly', () {
-    test(
-      'previewSlots and previewImages from their own providers land on the scene',
-      () {
-        final fakeClusters = _FakeClusters();
-        final fakeMap = _FakeMapNotifier();
-        final fakeSelection = _FakePreviewSelection();
-        final container = ProviderContainer(
-          overrides: [
-            clustersProvider.overrideWith(() => fakeClusters),
-            mapDataProvider.overrideWith(() => fakeMap),
-            previewSelectionProvider.overrideWith(() => fakeSelection),
-            clusterPreviewImagesProvider.overrideWith(
-              () => _FakePreviewImages({
-                0: (seedId: 'a', bytes: Uint8List.fromList([1, 2, 3])),
-              }),
-            ),
-          ],
-        );
-        addTearDown(container.dispose);
-        container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
-        container.listen(mapDataProvider, (_, _) {}, fireImmediately: true);
-        container.listen(
-          previewSelectionProvider,
-          (_, _) {},
-          fireImmediately: true,
-        );
-
-        final a = _cluster('a', postType: PostType.camera);
-        fakeClusters.set([a]);
-        fakeSelection.set((selected: [a], slots: const {'a': 0}));
-
-        final scene = container.read(mapSceneProvider);
-        expect(scene.markers, [
-          SceneMarker(
-            id: 'a',
-            centroidLat: 51.5,
-            centroidLng: -0.1,
-            seedLat: 51.5,
-            seedLng: -0.1,
-            form: const PhotoMarker(0),
-          ),
-        ]);
-        expect(scene.previewImages, {
-          0: Uint8List.fromList([1, 2, 3]),
-        });
-      },
-    );
-
-    test("a slot still holding another seed's bitmap is dropped from "
-        'the marker list but its bytes still register', () {
+    ({ProviderContainer container, _FakeClusters clusters,
+      _FakePreviewSelection selection})
+    setupWithImages(Map<String, Uint8List> images) {
       final fakeClusters = _FakeClusters();
       final fakeMap = _FakeMapNotifier();
       final fakeSelection = _FakePreviewSelection();
@@ -625,9 +578,7 @@ void main() {
           mapDataProvider.overrideWith(() => fakeMap),
           previewSelectionProvider.overrideWith(() => fakeSelection),
           clusterPreviewImagesProvider.overrideWith(
-            () => _FakePreviewImages({
-              0: (seedId: 'departed', bytes: Uint8List.fromList([9])),
-            }),
+            () => _FakePreviewImages(images),
           ),
         ],
       );
@@ -639,16 +590,51 @@ void main() {
         (_, _) {},
         fireImmediately: true,
       );
+      return (
+        container: container,
+        clusters: fakeClusters,
+        selection: fakeSelection,
+      );
+    }
+
+    test('a selected photo cluster whose bytes exist becomes a marker, and '
+        'the id-keyed bytes land on the scene', () {
+      final bytes = Uint8List.fromList([1, 2, 3]);
+      final (:container, :clusters, :selection) = setupWithImages({'a': bytes});
 
       final a = _cluster('a', postType: PostType.camera);
-      fakeClusters.set([a]);
-      fakeSelection.set((selected: [a], slots: const {'a': 0}));
+      clusters.set([a]);
+      selection.set((selected: [a], slots: const {'a': 0}));
+
+      final scene = container.read(mapSceneProvider);
+      expect(scene.markers.single.id, 'a');
+      expect(scene.markers.single.form, isA<PhotoMarker>());
+      expect(scene.previewImages, {'a': bytes});
+    });
+
+    test('a selected photo cluster with no bytes yet is withheld — it has no '
+        'fallback frame to draw', () {
+      final (:container, :clusters, :selection) = setupWithImages(const {});
+
+      final a = _cluster('a', postType: PostType.camera);
+      clusters.set([a]);
+      selection.set((selected: [a], slots: const {'a': 0}));
+
+      expect(container.read(mapSceneProvider).markers, isEmpty);
+    });
+
+    test('a photo cluster holding retained bytes but no selection entry '
+        'renders no marker, and its bytes still reach the scene', () {
+      final bytes = Uint8List.fromList([9]);
+      final (:container, :clusters, :selection) = setupWithImages({'a': bytes});
+
+      final a = _cluster('a', postType: PostType.camera);
+      clusters.set([a]);
+      selection.set((selected: const [], slots: const {}));
 
       final scene = container.read(mapSceneProvider);
       expect(scene.markers, isEmpty);
-      expect(scene.previewImages, {
-        0: Uint8List.fromList([9]),
-      });
+      expect(scene.previewImages, {'a': bytes});
     });
   });
 
@@ -687,8 +673,8 @@ void main() {
       );
     }
 
-    test('a selected text-only cluster with no resolved post yet gets a '
-        'text-form marker carrying a null (loading) slot', () async {
+    test('a selected text-only cluster with no resolved post yet still gets '
+        'its marker, with no bytes for the card to find', () async {
       final (:container, :clusters, :selection) = setupWithPosts(const {});
       await container.read(clusterSnippetsProvider.future);
       final a = _cluster('a', postType: PostType.textOnly);
@@ -696,20 +682,13 @@ void main() {
       selection.set((selected: [a], slots: const {'a': 0}));
 
       final scene = container.read(mapSceneProvider);
-      expect(scene.markers, [
-        SceneMarker(
-          id: 'a',
-          centroidLat: 51.5,
-          centroidLng: -0.1,
-          seedLat: 51.5,
-          seedLng: -0.1,
-          form: const TextMarker(null),
-        ),
-      ]);
+      expect(scene.markers.single.id, 'a');
+      expect(scene.markers.single.form, isA<TextMarker>());
+      expect(scene.previewImages.containsKey('a'), isFalse);
     });
 
     test('a selected text-only cluster with a resolved post carries the '
-        "image provider's composed slot once composition lands", () async {
+        "image provider's composed bytes once composition lands", () async {
       final posts = {
         'a': buildPost(
           id: 'a',
@@ -725,7 +704,8 @@ void main() {
       await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
 
       final scene = container.read(mapSceneProvider);
-      expect(scene.markers.single.form, const TextMarker(0));
+      expect(scene.markers.single.form, isA<TextMarker>());
+      expect(scene.previewImages['a'], isNotNull);
     });
 
     test(

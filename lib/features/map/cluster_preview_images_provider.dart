@@ -1,8 +1,10 @@
+import 'dart:collection';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
 import 'ui/marker/cluster_preview_image.dart';
@@ -10,15 +12,19 @@ import 'ui/marker/marker_style.dart';
 import 'ui/marker/text_card_image.dart';
 import './cluster_snippets_provider.dart';
 import './cluster_thumbnail_provider.dart';
+import './map_fetch_provider.dart';
 import './preview_selection_provider.dart';
 
-/// One slot's composed bitmap plus which seed it was composed for — the
-/// provenance `mapSceneProvider` checks before attaching a slot's pooled
-/// image name to a cluster, so a reassigned slot's stale bitmap never
-/// renders on its new seed's cell while the replacement composes.
-typedef SlotImage = ({String seedId, Uint8List bytes});
+/// Ceiling on retained bitmaps — a backstop, not a retention policy. What
+/// actually bounds the cache is the point set: an entry lives until its post
+/// leaves it, which in any real disc keeps the total in the low hundreds at
+/// worst. This exists so a pathologically dense one cannot grow the map
+/// without limit, and is set far enough above the selection budget that it
+/// should never fire. If it starts firing, the answer is a policy that scores
+/// entries on likelihood of return, not a larger number.
+const int kPreviewImageCacheCap = 256;
 
-/// One slot's composed-bitmap inputs — value-equal, so an unchanged tuple
+/// One post's composed-bitmap inputs — value-equal, so an unchanged tuple
 /// across a rebuild skips recomposition. Holds exactly what the composition
 /// reads: an input the bitmap does not depend on would bust the cache and buy
 /// a byte-identical recompose. [imageBytes] compares by reference (as
@@ -30,37 +36,46 @@ typedef SlotImage = ({String seedId, Uint8List bytes});
 /// means a resolved text card ([composeTextCardImage]), leaving [variant]/
 /// [imageBytes] unused; null means a photo card ([composeClusterPreviewImage]),
 /// which always sets [variant].
-typedef _SlotInputs = ({
-  String seedId,
+typedef _CompositionInputs = ({
   ClusterPreviewVariant? variant,
   Uint8List? imageBytes,
   String? snippet,
 });
 
-/// Composes the preview bitmap for every slot [previewSelectionProvider]
-/// currently occupies — photo and resolved text-only seeds alike — from
+/// Composes the preview bitmap for every post [previewSelectionProvider]
+/// currently selects — photo and resolved text-only seeds alike — from
 /// [clusterSnippetsProvider] (post metadata: fetched image keys, body text)
-/// and [clusterThumbnailProvider] (photo bytes). A slot recomposes only when
-/// its inputs actually changed since the last time this ran — tracked per
-/// slot index, not per seed, since a slot's identity is a pooled `addImage`
-/// name a departed seed's successor reuses.
+/// and [clusterThumbnailProvider] (photo bytes), keyed by post id. A post
+/// recomposes only when its inputs actually changed since the last time this
+/// ran.
+///
+/// Bitmaps outlive selection. Composing is the expensive part — canvas paint,
+/// PNG encode, source thumbnail decode — while holding the finished PNG is
+/// cheap, so a post that drops out of selection and later leads a cluster
+/// again finds its bytes still here. Two things bound that: an entry goes
+/// when its post leaves the point set, and [maxEntries] backstops the rest.
 ///
 /// A text-only seed composes only once its post has resolved — the broken,
 /// ellipsised body ([MarkerStyle.breakBody]'s output) baked into the frame
 /// by [composeTextCardImage]. A still-loading text-only seed never composes at
-/// all: it holds its slot number ([previewSelectionProvider] allocates one
-/// regardless) but registers no bitmap, so it renders the shared static
-/// loading skeleton frame (`kMarkerFrameTextSkeletonImage`) rather than a
-/// per-slot composed one.
+/// all: with no bytes to find, its card renders the loading skeleton instead.
 ///
 /// A camera/album seed renders [ClusterPreviewVariant.loading] at
 /// [photoSize] until its image bytes arrive, then swaps to
 /// [ClusterPreviewVariant.photo].
-class ClusterPreviewImagesNotifier extends Notifier<Map<int, SlotImage>> {
-  ClusterPreviewImagesNotifier({this.style = kMarkerStyle, double? bitmapScale})
-    : _bitmapScaleOverride = bitmapScale;
+class ClusterPreviewImagesNotifier extends Notifier<Map<String, Uint8List>> {
+  ClusterPreviewImagesNotifier({
+    this.style = kMarkerStyle,
+    double? bitmapScale,
+    this.maxEntries = kPreviewImageCacheCap,
+  }) : _bitmapScaleOverride = bitmapScale;
 
   final MarkerStyle style;
+
+  /// See [kPreviewImageCacheCap] — constructor-settable so a test can pin a
+  /// small value rather than composing hundreds of bitmaps to reach the real
+  /// one.
+  final int maxEntries;
 
   /// Pins the composition pixel scale; null resolves to the device pixel
   /// ratio at compose time (see [composeClusterPreviewImage]'s `scale` for
@@ -72,35 +87,50 @@ class ClusterPreviewImagesNotifier extends Notifier<Map<int, SlotImage>> {
       ui.PlatformDispatcher.instance.implicitView?.devicePixelRatio ??
       1.0;
 
-  final Map<int, _SlotInputs> _lastInputs = {};
-  final Map<int, Future<void>> _pending = {};
-  Map<int, SlotImage> _images = const {};
+  /// Retained posts' composition inputs in recency order: a `LinkedHashMap`
+  /// iterates by insertion, and every use removes then reinserts its entry,
+  /// so `keys.first` is always the least-recently-used one [_evictOverflow]
+  /// drops — no separate recency list to maintain.
+  final LinkedHashMap<String, _CompositionInputs> _lastInputs = LinkedHashMap();
+
+  final Map<String, Future<void>> _pending = {};
+  Map<String, Uint8List> _images = const {};
+
+  /// The point set the retained entries were composed against, compared by
+  /// identity exactly as the clustering pass compares its own — a
+  /// same-content resend is not a new generation and must not cost the cache
+  /// anything.
+  NearPointColumns? _lastNear;
 
   @override
-  Map<int, SlotImage> build() {
+  Map<String, Uint8List> build() {
     final selection = ref.watch(previewSelectionProvider);
     final posts = ref.watch(clusterSnippetsProvider).value ?? const {};
     final thumbnails = ref.watch(clusterThumbnailProvider);
+    final near = ref.watch(mapDataProvider.select((s) => s.near));
+
+    if (!identical(near, _lastNear)) {
+      _lastNear = near;
+      final present = near.ids.toSet();
+      _forget(_lastInputs.keys.where((id) => !present.contains(id)).toSet());
+    }
 
     for (final cluster in selection.selected) {
-      final seedId = cluster.seed.id;
-      final slot = selection.slots[seedId];
-      if (slot == null) continue;
+      final id = cluster.seed.id;
 
-      final _SlotInputs inputs;
+      final _CompositionInputs inputs;
       if (cluster.seed.postType == PostType.textOnly) {
-        final post = posts[seedId];
-        // Still loading: no bitmap to compose, no slot to occupy — the
-        // shared skeleton frame renders in its place.
+        final post = posts[id];
+        // Still loading: no bitmap to compose, and no bytes to find is
+        // exactly what makes the card render its skeleton.
         if (post == null) continue;
         inputs = (
-          seedId: seedId,
           variant: null,
           imageBytes: null,
           snippet: style.breakBody(post.body),
         );
       } else {
-        final post = posts[seedId];
+        final post = posts[id];
         final ClusterPreviewVariant variant;
         Uint8List? imageBytes;
         if (post == null) {
@@ -114,22 +144,22 @@ class ClusterPreviewImagesNotifier extends Notifier<Map<int, SlotImage>> {
             variant = ClusterPreviewVariant.loading;
           }
         }
-        inputs = (
-          seedId: seedId,
-          variant: variant,
-          imageBytes: imageBytes,
-          snippet: null,
-        );
+        inputs = (variant: variant, imageBytes: imageBytes, snippet: null);
       }
 
-      if (_lastInputs[slot] == inputs) continue;
-      _lastInputs[slot] = inputs;
-      _pending[slot] = _compose(slot, inputs);
+      final previous = _lastInputs.remove(id);
+      // Reinserted whether or not anything changed: being selected is the
+      // use that refreshes recency.
+      _lastInputs[id] = inputs;
+      if (previous == inputs) continue;
+      _pending[id] = _compose(id, inputs);
     }
+
+    _evictOverflow();
     return _images;
   }
 
-  Future<void> _compose(int slot, _SlotInputs inputs) async {
+  Future<void> _compose(String id, _CompositionInputs inputs) async {
     if (settleProfiler.enabled) settleProfiler.recordCompositionStarted();
     final stopwatch = settleProfiler.enabled ? (Stopwatch()..start()) : null;
     try {
@@ -150,16 +180,36 @@ class ClusterPreviewImagesNotifier extends Notifier<Map<int, SlotImage>> {
         settleProfiler.recordComposition(stopwatch.elapsedMicroseconds / 1000);
       }
       if (!ref.mounted) return;
-      // A rebuild may have reassigned the slot while this composed; a
-      // superseded result must never land, whichever future finishes first.
-      if (_lastInputs[slot] != inputs) return;
-      _images = {..._images, slot: (seedId: inputs.seedId, bytes: bytes)};
+      // The post's inputs may have changed (or the post left the point set
+      // entirely) while this composed; a superseded result must never land,
+      // whichever future finishes first.
+      if (_lastInputs[id] != inputs) return;
+      _images = {..._images, id: bytes};
       state = _images;
     } catch (_) {
-      // Leaves the slot's prior bitmap (or none) in place rather than
+      // Leaves the post's prior bitmap (or none) in place rather than
       // crashing on a decode failure from corrupt fetched bytes.
     } finally {
-      _pending.remove(slot);
+      _pending.remove(id);
+    }
+  }
+
+  /// Drops [ids] from the input cache and the composed bitmaps together — the
+  /// two are only ever correct in lockstep. Bytes left behind are unreachable;
+  /// inputs left behind would match on the post's return and skip the very
+  /// recomposition that refills it.
+  void _forget(Set<String> ids) {
+    if (ids.isEmpty) return;
+    _lastInputs.removeWhere((id, _) => ids.contains(id));
+    _images = {
+      for (final entry in _images.entries)
+        if (!ids.contains(entry.key)) entry.key: entry.value,
+    };
+  }
+
+  void _evictOverflow() {
+    while (_lastInputs.length > maxEntries) {
+      _forget({_lastInputs.keys.first});
     }
   }
 
@@ -170,7 +220,7 @@ class ClusterPreviewImagesNotifier extends Notifier<Map<int, SlotImage>> {
 }
 
 final clusterPreviewImagesProvider =
-    NotifierProvider<ClusterPreviewImagesNotifier, Map<int, SlotImage>>(
+    NotifierProvider<ClusterPreviewImagesNotifier, Map<String, Uint8List>>(
       ClusterPreviewImagesNotifier.new,
       name: 'clusterPreviewImages',
     );
