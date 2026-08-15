@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data' show Float64List;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart' hide Visibility;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -1146,8 +1147,15 @@ class _MapScreenState extends ConsumerState<MapScreen>
       next.whenData((_) => _maybeCentreOnUser());
     });
 
-    ref.listen(mapSceneProvider, (_, scene) {
+    ref.listen(mapSceneProvider, (prev, scene) {
       if (_captureFrozen) return;
+      // Guarded rather than folded into the recorder: the comparison walks
+      // every marker, and it is measurement alone.
+      if (settleProfiler.enabled) {
+        settleProfiler.recordMarkerModelMint(
+          markersChanged: !listEquals(prev?.markers, scene.markers),
+        );
+      }
       setState(() => _markerOverlayModel = markerOverlayModelFor(scene));
       final mapPatinaState = _mapPatinaKey.currentState;
       if (mapPatinaState != null) {

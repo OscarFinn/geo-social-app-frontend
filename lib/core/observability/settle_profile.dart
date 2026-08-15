@@ -27,6 +27,14 @@ const kDefaultMaxSettleHistory = 256;
 /// growing it without limit. Tunable.
 const kDefaultMaxSamplesPerSettle = 4096;
 
+/// What one projections publish did to the marker overlay's painted pair:
+/// [stepped] — its source matched the model just handed down, so the painted
+/// model moved forward; [tracked] — its source matched the model already
+/// painted, so positions refreshed under the same entries; [dropped] —
+/// matched neither, so nothing on screen moved. [dropped] is the frozen
+/// frame the mint counters are read against.
+enum ProjectionPairing { stepped, tracked, dropped }
+
 // ── Per-call samples ─────────────────────────────────────────────────────────
 
 /// One `materializeClusters` call within a settle. [memoHit] distinguishes a
@@ -162,7 +170,47 @@ typedef SettleSummary = ({
   double pngEncodeMs,
   int thumbnailFetches,
   int frames,
+  int modelMints,
+  int modelMintsUnchanged,
+  int pairingStepped,
+  int pairingTracked,
+  int pairingDropped,
 });
+
+/// A record has no `toJson` of its own, and this shape is what the per-settle
+/// log line carries — see [SettleProfiler.beginSettle].
+extension SettleSummaryJson on SettleSummary {
+  Map<String, Object?> toJson() => {
+    'index': index,
+    'materializeCount': materializeCount,
+    'materializeMemoHits': materializeMemoHits,
+    'materializeMs': materializeMs,
+    'maxPointsIn': maxPointsIn,
+    'clustersOut': clustersOut,
+    'sceneRebuilds': sceneRebuilds,
+    'sortCullMs': sortCullMs,
+    'clustersBeforeCull': clustersBeforeCull,
+    'clustersAfterCull': clustersAfterCull,
+    'featureBuildMs': featureBuildMs,
+    'publishes': publishes,
+    'encodeMs': encodeMs,
+    'channelAwaitMs': channelAwaitMs,
+    'publishBytes': publishBytes,
+    'publishFeatures': publishFeatures,
+    'compositionsStarted': compositionsStarted,
+    'compositionsCompleted': compositionsCompleted,
+    'compositionMs': compositionMs,
+    'pngEncodes': pngEncodes,
+    'pngEncodeMs': pngEncodeMs,
+    'thumbnailFetches': thumbnailFetches,
+    'frames': frames,
+    'modelMints': modelMints,
+    'modelMintsUnchanged': modelMintsUnchanged,
+    'pairingStepped': pairingStepped,
+    'pairingTracked': pairingTracked,
+    'pairingDropped': pairingDropped,
+  };
+}
 
 /// One source's publish cost across every republish in a settle — see
 /// [SettleRecord.sourceTotals].
@@ -191,6 +239,11 @@ class SettleRecord {
     required this.pngEncodeMs,
     required this.thumbnailFetches,
     required this.frames,
+    required this.modelMints,
+    required this.modelMintsUnchanged,
+    required this.pairingStepped,
+    required this.pairingTracked,
+    required this.pairingDropped,
   });
 
   /// Sequence number in settle order, starting at 0 for the run.
@@ -209,6 +262,21 @@ class SettleRecord {
   final List<double> pngEncodeMs;
   final int thumbnailFetches;
   final List<FrameSample> frames;
+
+  /// Every fresh marker overlay model built in this settle, and how many of
+  /// those carried a marker list identical to the one they replaced —
+  /// [modelMintsUnchanged] is pure identity churn, minting a new points
+  /// buffer that unpairs every publish in flight for no content change at
+  /// all.
+  final int modelMints;
+  final int modelMintsUnchanged;
+
+  /// Each [ProjectionPairing] outcome's count — read against
+  /// [modelMintsUnchanged], since a churned mint is what turns a publish that
+  /// would have stepped into one that drops.
+  final int pairingStepped;
+  final int pairingTracked;
+  final int pairingDropped;
 
   int get materializeInvocations => materializeSamples.length;
   int get sceneRebuilds => sceneRebuildSamples.length;
@@ -283,6 +351,11 @@ class SettleRecord {
       pngEncodeMs: pngEncodeMs.fold(0.0, (a, b) => a + b),
       thumbnailFetches: thumbnailFetches,
       frames: frames.length,
+      modelMints: modelMints,
+      modelMintsUnchanged: modelMintsUnchanged,
+      pairingStepped: pairingStepped,
+      pairingTracked: pairingTracked,
+      pairingDropped: pairingDropped,
     );
   }
 
@@ -321,6 +394,11 @@ class SettleRecord {
     'pngEncodes': pngEncodes,
     'thumbnailFetches': thumbnailFetches,
     'frames': [for (final f in frames) f.toJson()],
+    'modelMints': modelMints,
+    'modelMintsUnchanged': modelMintsUnchanged,
+    'pairingStepped': pairingStepped,
+    'pairingTracked': pairingTracked,
+    'pairingDropped': pairingDropped,
   };
 }
 
@@ -339,6 +417,11 @@ class _SettleAccumulator {
   final pngEncodeMs = <double>[];
   int thumbnailFetches = 0;
   final frames = <FrameSample>[];
+  int modelMints = 0;
+  int modelMintsUnchanged = 0;
+  int pairingStepped = 0;
+  int pairingTracked = 0;
+  int pairingDropped = 0;
 
   SettleRecord toRecord() => SettleRecord(
     index: index,
@@ -351,6 +434,11 @@ class _SettleAccumulator {
     pngEncodeMs: List.unmodifiable(pngEncodeMs),
     thumbnailFetches: thumbnailFetches,
     frames: List.unmodifiable(frames),
+    modelMints: modelMints,
+    modelMintsUnchanged: modelMintsUnchanged,
+    pairingStepped: pairingStepped,
+    pairingTracked: pairingTracked,
+    pairingDropped: pairingDropped,
   );
 }
 
@@ -392,9 +480,13 @@ class SettleProfiler {
 
   /// Finalizes whatever settle was open (if any) into [records] and starts a
   /// fresh one — the call `_onCameraIdle` makes at the top of every settle.
+  /// The settle just closed is printed here, and only that one: a device run
+  /// has no later moment to call [dump] at, and [dump]'s whole-history sweep
+  /// would reprint every earlier settle on top of it.
   void beginSettle() {
     if (!enabled) return;
-    _finalizeCurrent();
+    final finalized = _finalizeCurrent();
+    if (finalized != null) _emitSummary(finalized);
     _current = _SettleAccumulator(_nextIndex++);
   }
 
@@ -491,6 +583,30 @@ class SettleProfiler {
     );
   }
 
+  /// One fresh marker overlay model built from a scene. [markersChanged] is
+  /// the caller's own content comparison of the scene's markers against the
+  /// previous scene's — the profiler cannot make it, and a mint recorded
+  /// with it wrong is worse than no mint at all.
+  void recordMarkerModelMint({required bool markersChanged}) {
+    if (!enabled) return;
+    final current = _ensureCurrent();
+    current.modelMints++;
+    if (!markersChanged) current.modelMintsUnchanged++;
+  }
+
+  void recordProjectionPairing(ProjectionPairing outcome) {
+    if (!enabled) return;
+    final current = _ensureCurrent();
+    switch (outcome) {
+      case ProjectionPairing.stepped:
+        current.pairingStepped++;
+      case ProjectionPairing.tracked:
+        current.pairingTracked++;
+      case ProjectionPairing.dropped:
+        current.pairingDropped++;
+    }
+  }
+
   /// Every finalized settle plus the one still open, if any — oldest first.
   List<SettleRecord> get records => [
     ..._history,
@@ -500,6 +616,12 @@ class SettleProfiler {
   /// Prints one `[SETTLE_PROFILE] <json>` line per settle via [debugPrint] —
   /// the single call a driver script makes at the end of a run to get every
   /// accumulated settle back off the log.
+  ///
+  /// Deliberately the full [SettleRecord.toJson] shape, unlike the live
+  /// per-settle line [beginSettle] prints: a `flutter drive` run pulls this
+  /// over a channel with no per-line length limit, so it can afford the raw
+  /// sample lists. Do not collapse the two onto one shape — the difference is
+  /// the point.
   void dump() {
     if (!enabled) return;
     for (final record in records) {
@@ -519,12 +641,22 @@ class SettleProfiler {
   _SettleAccumulator _ensureCurrent() =>
       _current ??= _SettleAccumulator(_nextIndex++);
 
-  void _finalizeCurrent() {
+  /// [record]'s scalars alone under the same prefix [dump] uses. An Android
+  /// log line is truncated from the end past a few KB, and the raw sample
+  /// lists reach that on a single settle's frames — taking the counters at
+  /// the tail of the JSON with them.
+  void _emitSummary(SettleRecord record) =>
+      debugPrint('$logPrefix ${jsonEncode(record.summary.toJson())}');
+
+  /// The record just frozen into [_history], or null when no settle was open.
+  SettleRecord? _finalizeCurrent() {
     final current = _current;
-    if (current == null) return;
-    _history.add(current.toRecord());
+    if (current == null) return null;
+    final record = current.toRecord();
+    _history.add(record);
     if (_history.length > maxHistory) _history.removeAt(0);
     _current = null;
+    return record;
   }
 
   void _addBounded<T>(List<T> list, T item) {

@@ -19,6 +19,8 @@ import 'package:geo_social/core/engines/map_render/priority_window.dart'
     show PriorityWindow;
 import 'package:geo_social/core/engines/map_render/scene_marker.dart'
     show MarkerForm;
+import 'package:geo_social/core/observability/settle_profile.dart'
+    show ProjectionPairing, settleProfiler;
 
 import 'marker_card.dart';
 import 'marker_connector_path.dart';
@@ -668,6 +670,7 @@ class _MarkerOverlayState extends State<MarkerOverlay>
     if (proj == null) return;
 
     if (identical(proj.source, widget.model.points)) {
+      settleProfiler.recordProjectionPairing(ProjectionPairing.stepped);
       if (identical(_paintedModel, widget.model)) {
         _paintedPositions.value = proj.positions;
         return;
@@ -686,7 +689,10 @@ class _MarkerOverlayState extends State<MarkerOverlay>
     // instead freezes them for a whole tick -- one Android always spends,
     // since a publish there carries the previous tick's slot.
     if (identical(proj.source, _paintedModel.points)) {
+      settleProfiler.recordProjectionPairing(ProjectionPairing.tracked);
       _paintedPositions.value = proj.positions;
+    } else {
+      settleProfiler.recordProjectionPairing(ProjectionPairing.dropped);
     }
   }
 

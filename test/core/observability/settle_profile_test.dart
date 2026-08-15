@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
@@ -32,6 +34,8 @@ void main() {
       profiler.recordPngEncode(1.0);
       profiler.recordThumbnailFetch();
       profiler.recordFrame(buildMs: 1.0, rasterMs: 1.0);
+      profiler.recordMarkerModelMint(markersChanged: true);
+      profiler.recordProjectionPairing(ProjectionPairing.dropped);
 
       expect(profiler.records, isEmpty);
     });
@@ -228,6 +232,52 @@ void main() {
     });
   });
 
+  group('recordMarkerModelMint', () {
+    test('counts every mint and, separately, the ones that changed no '
+        'markers', () {
+      final profiler = SettleProfiler(enabled: true)..beginSettle();
+
+      profiler.recordMarkerModelMint(markersChanged: false);
+      profiler.recordMarkerModelMint(markersChanged: true);
+      profiler.recordMarkerModelMint(markersChanged: false);
+      profiler.recordMarkerModelMint(markersChanged: false);
+
+      final record = profiler.records.single;
+      expect(record.modelMints, 4);
+      expect(record.modelMintsUnchanged, 3);
+    });
+  });
+
+  group('recordProjectionPairing', () {
+    test('counts each outcome separately', () {
+      final profiler = SettleProfiler(enabled: true)..beginSettle();
+
+      profiler.recordProjectionPairing(ProjectionPairing.stepped);
+      profiler.recordProjectionPairing(ProjectionPairing.tracked);
+      profiler.recordProjectionPairing(ProjectionPairing.tracked);
+      profiler.recordProjectionPairing(ProjectionPairing.dropped);
+      profiler.recordProjectionPairing(ProjectionPairing.dropped);
+      profiler.recordProjectionPairing(ProjectionPairing.dropped);
+
+      final record = profiler.records.single;
+      expect(record.pairingStepped, 1);
+      expect(record.pairingTracked, 2);
+      expect(record.pairingDropped, 3);
+    });
+
+    test('counts land in the settle that was open when they were '
+        'recorded', () {
+      final profiler = SettleProfiler(enabled: true)..beginSettle();
+
+      profiler.recordProjectionPairing(ProjectionPairing.dropped);
+      profiler.beginSettle();
+      profiler.recordProjectionPairing(ProjectionPairing.stepped);
+
+      expect(profiler.records.map((r) => r.pairingDropped), [1, 0]);
+      expect(profiler.records.map((r) => r.pairingStepped), [0, 1]);
+    });
+  });
+
   group('records', () {
     test(
       'includes the still-open settle without needing another beginSettle',
@@ -361,6 +411,29 @@ void main() {
       expect(lines[1], startsWith('${SettleProfiler.logPrefix} '));
     });
 
+    test('keeps the full-fidelity record shape the per-settle line drops', () {
+      final profiler = SettleProfiler(enabled: true)..beginSettle();
+      profiler.recordFrame(buildMs: 3.0, rasterMs: 6.0);
+
+      final lines = <String>[];
+      final spec = debugPrint;
+      debugPrint = (String? message, {int? wrapWidth}) =>
+          lines.add(message ?? '');
+      addTearDown(() => debugPrint = spec);
+
+      profiler.dump();
+
+      final json =
+          jsonDecode(
+                lines.single.substring(SettleProfiler.logPrefix.length + 1),
+              )
+              as Map<String, Object?>;
+      expect((json['frames'] as List).single, {
+        'buildMs': 3.0,
+        'rasterMs': 6.0,
+      });
+    });
+
     test('does nothing when disabled', () {
       final profiler = SettleProfiler(enabled: false);
 
@@ -371,6 +444,148 @@ void main() {
       addTearDown(() => debugPrint = spec);
 
       profiler.dump();
+
+      expect(lines, isEmpty);
+    });
+  });
+
+  group('per-settle emission', () {
+    test('beginSettle prints only the settle it just finalized', () {
+      final profiler = SettleProfiler(enabled: true)..beginSettle();
+      profiler.recordThumbnailFetch();
+
+      final lines = <String>[];
+      final spec = debugPrint;
+      debugPrint = (String? message, {int? wrapWidth}) =>
+          lines.add(message ?? '');
+      addTearDown(() => debugPrint = spec);
+
+      profiler.beginSettle();
+      profiler.recordThumbnailFetch();
+      profiler.recordThumbnailFetch();
+      profiler.beginSettle();
+
+      expect(lines, hasLength(2));
+      final first =
+          jsonDecode(lines[0].substring(SettleProfiler.logPrefix.length + 1))
+              as Map<String, Object?>;
+      final second =
+          jsonDecode(lines[1].substring(SettleProfiler.logPrefix.length + 1))
+              as Map<String, Object?>;
+      expect(first['index'], 0);
+      expect(first['thumbnailFetches'], 1);
+      expect(second['index'], 1);
+      expect(second['thumbnailFetches'], 2);
+    });
+
+    test('carries the summary shape, not the raw sample lists', () {
+      final profiler = SettleProfiler(enabled: true)..beginSettle();
+      profiler.recordMaterialize(
+        pointsIn: 10,
+        clustersOut: 2,
+        durationMs: 1.5,
+        memoHit: false,
+      );
+      profiler.recordFrame(buildMs: 3.0, rasterMs: 6.0);
+
+      final lines = <String>[];
+      final spec = debugPrint;
+      debugPrint = (String? message, {int? wrapWidth}) =>
+          lines.add(message ?? '');
+      addTearDown(() => debugPrint = spec);
+
+      profiler.beginSettle();
+
+      final json =
+          jsonDecode(
+                lines.single.substring(SettleProfiler.logPrefix.length + 1),
+              )
+              as Map<String, Object?>;
+      expect(json['materializeCount'], 1);
+      expect(json['materializeMs'], 1.5);
+      expect(json['frames'], 1);
+      expect(json.containsKey('materialize'), isFalse);
+      expect(json.containsKey('sourcePublish'), isFalse);
+    });
+
+    test('stays far shorter than the full record over a settle\'s worth of '
+        'frames, which is what a device log truncates', () {
+      final profiler = SettleProfiler(enabled: true)..beginSettle();
+      for (var i = 0; i < 60; i++) {
+        profiler.recordFrame(buildMs: 8.5, rasterMs: 12.25);
+      }
+      profiler.recordProjectionPairing(ProjectionPairing.dropped);
+      final rawLength = jsonEncode(profiler.records.single.toJson()).length;
+
+      final lines = <String>[];
+      final spec = debugPrint;
+      debugPrint = (String? message, {int? wrapWidth}) =>
+          lines.add(message ?? '');
+      addTearDown(() => debugPrint = spec);
+
+      profiler.beginSettle();
+
+      expect(lines.single.length, lessThan(rawLength ~/ 4));
+      expect(lines.single.length, lessThan(1024));
+      // The counter this whole line exists to carry survives at the end.
+      expect(lines.single, endsWith('"pairingDropped":1}'));
+    });
+
+    test('the first beginSettle prints nothing, having closed no settle', () {
+      final profiler = SettleProfiler(enabled: true);
+
+      final lines = <String>[];
+      final spec = debugPrint;
+      debugPrint = (String? message, {int? wrapWidth}) =>
+          lines.add(message ?? '');
+      addTearDown(() => debugPrint = spec);
+
+      profiler.beginSettle();
+
+      expect(lines, isEmpty);
+    });
+
+    test('the emitted line carries the mint and pairing counts', () {
+      final profiler = SettleProfiler(enabled: true)..beginSettle();
+      profiler.recordMarkerModelMint(markersChanged: true);
+      profiler.recordMarkerModelMint(markersChanged: false);
+      profiler.recordProjectionPairing(ProjectionPairing.stepped);
+      profiler.recordProjectionPairing(ProjectionPairing.tracked);
+      profiler.recordProjectionPairing(ProjectionPairing.dropped);
+      profiler.recordProjectionPairing(ProjectionPairing.dropped);
+
+      final lines = <String>[];
+      final spec = debugPrint;
+      debugPrint = (String? message, {int? wrapWidth}) =>
+          lines.add(message ?? '');
+      addTearDown(() => debugPrint = spec);
+
+      profiler.beginSettle();
+
+      expect(lines.single, startsWith('${SettleProfiler.logPrefix} '));
+      final json =
+          jsonDecode(
+                lines.single.substring(SettleProfiler.logPrefix.length + 1),
+              )
+              as Map<String, Object?>;
+      expect(json['modelMints'], 2);
+      expect(json['modelMintsUnchanged'], 1);
+      expect(json['pairingStepped'], 1);
+      expect(json['pairingTracked'], 1);
+      expect(json['pairingDropped'], 2);
+    });
+
+    test('does nothing when disabled', () {
+      final profiler = SettleProfiler(enabled: false);
+
+      final lines = <String>[];
+      final spec = debugPrint;
+      debugPrint = (String? message, {int? wrapWidth}) =>
+          lines.add(message ?? '');
+      addTearDown(() => debugPrint = spec);
+
+      profiler.beginSettle();
+      profiler.beginSettle();
 
       expect(lines, isEmpty);
     });
@@ -480,6 +695,25 @@ void main() {
       expect(summary.thumbnailFetches, 1);
     });
 
+    test('carries the marker mint and projection pairing counts', () {
+      final profiler = SettleProfiler(enabled: true)..beginSettle();
+      profiler.recordMarkerModelMint(markersChanged: true);
+      profiler.recordMarkerModelMint(markersChanged: false);
+      profiler.recordMarkerModelMint(markersChanged: false);
+      profiler.recordProjectionPairing(ProjectionPairing.stepped);
+      profiler.recordProjectionPairing(ProjectionPairing.tracked);
+      profiler.recordProjectionPairing(ProjectionPairing.tracked);
+      profiler.recordProjectionPairing(ProjectionPairing.dropped);
+
+      final summary = profiler.records.single.summary;
+
+      expect(summary.modelMints, 3);
+      expect(summary.modelMintsUnchanged, 2);
+      expect(summary.pairingStepped, 1);
+      expect(summary.pairingTracked, 2);
+      expect(summary.pairingDropped, 1);
+    });
+
     test('an empty settle summarises to zeroes rather than throwing', () {
       final profiler = SettleProfiler(enabled: true)..beginSettle();
 
@@ -490,6 +724,71 @@ void main() {
       expect(summary.maxPointsIn, 0);
       expect(summary.clustersAfterCull, 0);
       expect(summary.publishBytes, 0);
+    });
+  });
+
+  group('SettleSummary.toJson', () {
+    test('serializes every scalar the summary carries', () {
+      final profiler = SettleProfiler(enabled: true)..beginSettle();
+      profiler.recordMaterialize(
+        pointsIn: 10,
+        clustersOut: 2,
+        durationMs: 1.5,
+        memoHit: true,
+      );
+      profiler.recordSceneRebuild(
+        sortCullMs: 0.5,
+        clustersBeforeCull: 4,
+        clustersAfterCull: 2,
+      );
+      profiler.recordFeatureBuild(sourceId: 'clusters', durationMs: 0.25);
+      profiler.recordSourcePublish(
+        sourceId: 'clusters',
+        encodeMs: 0.75,
+        channelAwaitMs: 5.0,
+        bytes: 128,
+        featureCount: 2,
+      );
+      profiler.recordCompositionStarted();
+      profiler.recordComposition(2.0);
+      profiler.recordPngEncode(1.0);
+      profiler.recordThumbnailFetch();
+      profiler.recordFrame(buildMs: 3.0, rasterMs: 6.0);
+      profiler.recordMarkerModelMint(markersChanged: false);
+      profiler.recordProjectionPairing(ProjectionPairing.tracked);
+
+      final summary = profiler.records.single.summary;
+
+      expect(summary.toJson(), {
+        'index': 0,
+        'materializeCount': 1,
+        'materializeMemoHits': 1,
+        'materializeMs': 1.5,
+        'maxPointsIn': 10,
+        'clustersOut': 2,
+        'sceneRebuilds': 1,
+        'sortCullMs': 0.5,
+        'clustersBeforeCull': 4,
+        'clustersAfterCull': 2,
+        'featureBuildMs': 0.25,
+        'publishes': 1,
+        'encodeMs': 0.75,
+        'channelAwaitMs': 5.0,
+        'publishBytes': 128,
+        'publishFeatures': 2,
+        'compositionsStarted': 1,
+        'compositionsCompleted': 1,
+        'compositionMs': 2.0,
+        'pngEncodes': 1,
+        'pngEncodeMs': 1.0,
+        'thumbnailFetches': 1,
+        'frames': 1,
+        'modelMints': 1,
+        'modelMintsUnchanged': 1,
+        'pairingStepped': 0,
+        'pairingTracked': 1,
+        'pairingDropped': 0,
+      });
     });
   });
 

@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:map_patina/map_patina.dart' show MarkerProjection;
 
 import 'package:geo_social/core/engines/map_render/scene_marker.dart';
+import 'package:geo_social/core/observability/settle_profile.dart';
 import 'package:geo_social/features/map/ui/map_layer_style.dart';
 import 'package:geo_social/features/map/ui/map_screen/marker_overlay.dart';
 import 'package:geo_social/features/map/ui/map_screen/marker_overlay_model.dart';
@@ -631,6 +632,78 @@ void main() {
         );
       },
     );
+
+    testWidgets('a publish matching the incoming model records a stepped '
+        'pairing', (tester) async {
+      final original = settleProfiler;
+      settleProfiler = SettleProfiler(enabled: true);
+      addTearDown(() => settleProfiler = original);
+
+      final model = _modelOf(['a']);
+      final projections = ValueNotifier<MarkerProjection?>(
+        _coherent(model, [50, 60]),
+      );
+      addTearDown(projections.dispose);
+
+      await tester.pumpWidget(_harness(model, projections));
+
+      final record = settleProfiler.records.single;
+      expect(record.pairingStepped, 1);
+      expect(record.pairingTracked, 0);
+      expect(record.pairingDropped, 0);
+    });
+
+    testWidgets('a publish matching only the model still on screen records a '
+        'tracked pairing', (tester) async {
+      final original = settleProfiler;
+      settleProfiler = SettleProfiler(enabled: true);
+      addTearDown(() => settleProfiler = original);
+
+      final onScreen = _modelOf(['a']);
+      final projections = ValueNotifier<MarkerProjection?>(
+        _coherent(onScreen, [50, 60]),
+      );
+      addTearDown(projections.dispose);
+
+      await tester.pumpWidget(_harness(onScreen, projections));
+      // The mount's own pairing is not what this asserts on.
+      settleProfiler.reset();
+
+      await tester.pumpWidget(_harness(_modelOf(['a', 'b']), projections));
+
+      final record = settleProfiler.records.single;
+      expect(record.pairingTracked, 1);
+      expect(record.pairingStepped, 0);
+      expect(record.pairingDropped, 0);
+    });
+
+    testWidgets('a publish matching neither model records a dropped pairing', (
+      tester,
+    ) async {
+      final original = settleProfiler;
+      settleProfiler = SettleProfiler(enabled: true);
+      addTearDown(() => settleProfiler = original);
+
+      final model = _modelOf(['a']);
+      final projections = ValueNotifier<MarkerProjection?>(
+        _coherent(model, [50, 60]),
+      );
+      addTearDown(projections.dispose);
+
+      await tester.pumpWidget(_harness(model, projections));
+      settleProfiler.reset();
+
+      projections.value = MarkerProjection(
+        Float64List.fromList([999, 999]),
+        Float64List(2),
+      );
+      await tester.pump();
+
+      final record = settleProfiler.records.single;
+      expect(record.pairingDropped, 1);
+      expect(record.pairingStepped, 0);
+      expect(record.pairingTracked, 0);
+    });
   });
 
   group('MarkerFlowDelegate geometry', () {
