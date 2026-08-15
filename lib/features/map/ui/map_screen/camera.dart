@@ -210,7 +210,7 @@ extension _CameraSection on _MapScreenState {
   void _onSettledPoseChanged() {
     final pose = _mapPatinaKey.currentState?.settledPose.value;
     if (pose == null) return;
-    settleProfiler.beginSettle();
+    settleProfiler.beginSettle(zoom: pose.zoom);
     _cameraSettled = true;
 
     final viewportSize = MediaQuery.of(context).size;

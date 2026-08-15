@@ -130,14 +130,42 @@ class SourcePublishSample {
 
 /// One frame's build/raster split off `SchedulerBinding.addTimingsCallback`,
 /// attributed to whichever settle was open when it landed. Kept separate
-/// because raster-thread cost is invisible to a Dart-side stopwatch.
+/// because raster-thread cost is invisible to a Dart-side stopwatch. [atMs]
+/// is elapsed time since the settle opened, on the settle's own stopwatch —
+/// the common clock [PairingSample.atMs] shares, so frame cadence can be
+/// read against projection-pairing cadence.
 class FrameSample {
-  const FrameSample({required this.buildMs, required this.rasterMs});
+  const FrameSample({
+    required this.buildMs,
+    required this.rasterMs,
+    required this.atMs,
+  });
 
   final double buildMs;
   final double rasterMs;
+  final int atMs;
 
-  Map<String, Object?> toJson() => {'buildMs': buildMs, 'rasterMs': rasterMs};
+  Map<String, Object?> toJson() => {
+    'buildMs': buildMs,
+    'rasterMs': rasterMs,
+    'atMs': atMs,
+  };
+}
+
+/// One `recordProjectionPairing` call's outcome, stamped with elapsed time
+/// since the settle opened on the same stopwatch [FrameSample.atMs] uses —
+/// together the two answer whether projection publishes arrive stale, late,
+/// or stop arriving relative to frames. Full record only; the unbounded
+/// `pairingStepped`/`pairingTracked`/`pairingDropped` counters on
+/// [SettleRecord] are the ones [SettleRecord.summary] reads, so a settle
+/// that overflows this list still counts correctly.
+class PairingSample {
+  const PairingSample({required this.outcome, required this.atMs});
+
+  final ProjectionPairing outcome;
+  final int atMs;
+
+  Map<String, Object?> toJson() => {'outcome': outcome.name, 'atMs': atMs};
 }
 
 // ── Aggregates ───────────────────────────────────────────────────────────────
@@ -148,6 +176,8 @@ class FrameSample {
 /// finding is read against.
 typedef SettleSummary = ({
   int index,
+  int? sincePrevSettleMs,
+  double? zoom,
   int materializeCount,
   int materializeMemoHits,
   double materializeMs,
@@ -182,6 +212,8 @@ typedef SettleSummary = ({
 extension SettleSummaryJson on SettleSummary {
   Map<String, Object?> toJson() => {
     'index': index,
+    'sincePrevSettleMs': sincePrevSettleMs,
+    'zoom': zoom,
     'materializeCount': materializeCount,
     'materializeMemoHits': materializeMemoHits,
     'materializeMs': materializeMs,
@@ -230,6 +262,9 @@ typedef SourceTotals = ({
 class SettleRecord {
   const SettleRecord({
     required this.index,
+    required this.startedAtEpochMs,
+    required this.sincePrevSettleMs,
+    required this.zoom,
     required this.materializeSamples,
     required this.sceneRebuildSamples,
     required this.featureBuildSamples,
@@ -244,10 +279,24 @@ class SettleRecord {
     required this.pairingStepped,
     required this.pairingTracked,
     required this.pairingDropped,
+    required this.pairingSamples,
   });
 
   /// Sequence number in settle order, starting at 0 for the run.
   final int index;
+
+  /// Wall clock at settle open.
+  final int startedAtEpochMs;
+
+  /// Gap to the previous settle's open, on the same wall clock; null for
+  /// the run's first settle.
+  final int? sincePrevSettleMs;
+
+  /// Camera zoom at settle open, from whoever called
+  /// [SettleProfiler.beginSettle] with it; null for an implicitly opened
+  /// settle (samples arriving before any explicit call), which has no pose
+  /// to read a zoom off.
+  final double? zoom;
 
   final List<MaterializeSample> materializeSamples;
   final List<SceneRebuildSample> sceneRebuildSamples;
@@ -277,6 +326,11 @@ class SettleRecord {
   final int pairingStepped;
   final int pairingTracked;
   final int pairingDropped;
+
+  /// Each pairing call's outcome and elapsed time on the settle's stopwatch
+  /// — see [PairingSample]. Bounded like the other sample lists; the counts
+  /// above are the ones a settle that overflows this can still trust.
+  final List<PairingSample> pairingSamples;
 
   int get materializeInvocations => materializeSamples.length;
   int get sceneRebuilds => sceneRebuildSamples.length;
@@ -323,6 +377,8 @@ class SettleRecord {
 
     return (
       index: index,
+      sincePrevSettleMs: sincePrevSettleMs,
+      zoom: zoom,
       materializeCount: materializeSamples.length,
       materializeMemoHits: memoHits,
       materializeMs: materializeMs,
@@ -382,6 +438,9 @@ class SettleRecord {
 
   Map<String, Object?> toJson() => {
     'index': index,
+    'startedAtEpochMs': startedAtEpochMs,
+    'sincePrevSettleMs': sincePrevSettleMs,
+    'zoom': zoom,
     'materialize': [for (final m in materializeSamples) m.toJson()],
     'materializeInvocations': materializeInvocations,
     'sceneRebuild': [for (final s in sceneRebuildSamples) s.toJson()],
@@ -399,15 +458,30 @@ class SettleRecord {
     'pairingStepped': pairingStepped,
     'pairingTracked': pairingTracked,
     'pairingDropped': pairingDropped,
+    'pairing': [for (final p in pairingSamples) p.toJson()],
   };
 }
 
 /// Mutable counterpart to [SettleRecord] while its settle is still open —
 /// [toRecord] freezes it into the immutable, JSON-able shape callers read.
 class _SettleAccumulator {
-  _SettleAccumulator(this.index);
+  _SettleAccumulator(
+    this.index, {
+    required this.startedAtEpochMs,
+    required this.sincePrevSettleMs,
+    required this.zoom,
+  }) : _stopwatch = Stopwatch()..start();
 
   final int index;
+  final int startedAtEpochMs;
+  final int? sincePrevSettleMs;
+  final double? zoom;
+
+  /// Common clock [FrameSample.atMs] and [PairingSample.atMs] are both
+  /// stamped from — started here, at settle open.
+  final Stopwatch _stopwatch;
+  int get elapsedMs => _stopwatch.elapsedMilliseconds;
+
   final materialize = <MaterializeSample>[];
   final sceneRebuild = <SceneRebuildSample>[];
   final featureBuild = <FeatureBuildSample>[];
@@ -422,9 +496,13 @@ class _SettleAccumulator {
   int pairingStepped = 0;
   int pairingTracked = 0;
   int pairingDropped = 0;
+  final pairing = <PairingSample>[];
 
   SettleRecord toRecord() => SettleRecord(
     index: index,
+    startedAtEpochMs: startedAtEpochMs,
+    sincePrevSettleMs: sincePrevSettleMs,
+    zoom: zoom,
     materializeSamples: List.unmodifiable(materialize),
     sceneRebuildSamples: List.unmodifiable(sceneRebuild),
     featureBuildSamples: List.unmodifiable(featureBuild),
@@ -439,6 +517,7 @@ class _SettleAccumulator {
     pairingStepped: pairingStepped,
     pairingTracked: pairingTracked,
     pairingDropped: pairingDropped,
+    pairingSamples: List.unmodifiable(pairing),
   );
 }
 
@@ -474,20 +553,29 @@ class SettleProfiler {
   /// other profiling markers (`[PROFILING]`, `[PROFILE]`).
   static const logPrefix = '[SETTLE_PROFILE]';
 
+  /// Called from [_finalizeCurrent] with each settle's frozen record, after
+  /// the summary line prints — the file channel's attach point (see
+  /// `settle_log_file.dart`). Mutable like [settleProfiler] itself: bootstrap
+  /// attaches it once, and a test that swaps in its own profiler instance is
+  /// unaffected.
+  void Function(SettleRecord)? onSettleClosed;
+
   final _history = <SettleRecord>[];
   _SettleAccumulator? _current;
   int _nextIndex = 0;
+  int? _lastSettleOpenAtEpochMs;
 
   /// Finalizes whatever settle was open (if any) into [records] and starts a
   /// fresh one — the call `_onCameraIdle` makes at the top of every settle.
   /// The settle just closed is printed here, and only that one: a device run
   /// has no later moment to call [dump] at, and [dump]'s whole-history sweep
-  /// would reprint every earlier settle on top of it.
-  void beginSettle() {
+  /// would reprint every earlier settle on top of it. [zoom] is the camera
+  /// zoom at settle open, when the caller has a pose in hand to read one off.
+  void beginSettle({double? zoom}) {
     if (!enabled) return;
     final finalized = _finalizeCurrent();
     if (finalized != null) _emitSummary(finalized);
-    _current = _SettleAccumulator(_nextIndex++);
+    _current = _openAccumulator(zoom: zoom);
   }
 
   void recordMaterialize({
@@ -577,9 +665,14 @@ class SettleProfiler {
 
   void recordFrame({required double buildMs, required double rasterMs}) {
     if (!enabled) return;
+    final current = _ensureCurrent();
     _addBounded(
-      _ensureCurrent().frames,
-      FrameSample(buildMs: buildMs, rasterMs: rasterMs),
+      current.frames,
+      FrameSample(
+        buildMs: buildMs,
+        rasterMs: rasterMs,
+        atMs: current.elapsedMs,
+      ),
     );
   }
 
@@ -597,6 +690,10 @@ class SettleProfiler {
   void recordProjectionPairing(ProjectionPairing outcome) {
     if (!enabled) return;
     final current = _ensureCurrent();
+    _addBounded(
+      current.pairing,
+      PairingSample(outcome: outcome, atMs: current.elapsedMs),
+    );
     switch (outcome) {
       case ProjectionPairing.stepped:
         current.pairingStepped++;
@@ -621,7 +718,9 @@ class SettleProfiler {
   /// per-settle line [beginSettle] prints: a `flutter drive` run pulls this
   /// over a channel with no per-line length limit, so it can afford the raw
   /// sample lists. Do not collapse the two onto one shape — the difference is
-  /// the point.
+  /// the point. [onSettleClosed]'s file channel also carries this full shape,
+  /// one settle at a time as each closes rather than the whole history at
+  /// once — a third emission, not a replacement for either of the other two.
   void dump() {
     if (!enabled) return;
     for (final record in records) {
@@ -636,10 +735,26 @@ class SettleProfiler {
     _history.clear();
     _current = null;
     _nextIndex = 0;
+    _lastSettleOpenAtEpochMs = null;
   }
 
-  _SettleAccumulator _ensureCurrent() =>
-      _current ??= _SettleAccumulator(_nextIndex++);
+  _SettleAccumulator _ensureCurrent() => _current ??= _openAccumulator();
+
+  /// A fresh accumulator stamped with the metadata that only settle open can
+  /// see: wall clock, the gap since the previous settle's open, and whatever
+  /// [zoom] the caller has in hand (null from [_ensureCurrent]'s implicit
+  /// open, which has no pose to read one off).
+  _SettleAccumulator _openAccumulator({double? zoom}) {
+    final startedAt = DateTime.now().millisecondsSinceEpoch;
+    final lastOpen = _lastSettleOpenAtEpochMs;
+    _lastSettleOpenAtEpochMs = startedAt;
+    return _SettleAccumulator(
+      _nextIndex++,
+      startedAtEpochMs: startedAt,
+      sincePrevSettleMs: lastOpen == null ? null : startedAt - lastOpen,
+      zoom: zoom,
+    );
+  }
 
   /// [record]'s scalars alone under the same prefix [dump] uses. An Android
   /// log line is truncated from the end past a few KB, and the raw sample
@@ -649,6 +764,7 @@ class SettleProfiler {
       debugPrint('$logPrefix ${jsonEncode(record.summary.toJson())}');
 
   /// The record just frozen into [_history], or null when no settle was open.
+  /// [onSettleClosed] fires here, after the record is immutable.
   SettleRecord? _finalizeCurrent() {
     final current = _current;
     if (current == null) return null;
@@ -656,6 +772,7 @@ class SettleProfiler {
     _history.add(record);
     if (_history.length > maxHistory) _history.removeAt(0);
     _current = null;
+    onSettleClosed?.call(record);
     return record;
   }
 

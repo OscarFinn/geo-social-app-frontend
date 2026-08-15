@@ -12,6 +12,8 @@ import 'package:geo_social/core/observability/fault_log.dart';
 import 'package:geo_social/core/observability/fault_observer.dart';
 import 'package:geo_social/core/observability/fault_sink.dart';
 import 'package:geo_social/core/observability/instrumentation.dart';
+import 'package:geo_social/core/observability/settle_log_file.dart';
+import 'package:geo_social/core/observability/settle_profile.dart';
 import 'package:geo_social/app/router.dart';
 
 /// Name of the on-device fault log file, under the app's documents
@@ -21,6 +23,27 @@ const _kFaultLogFileName = 'faults.log';
 Future<File> _faultLogFile() async {
   final dir = await getApplicationDocumentsDirectory();
   return File('${dir.path}/$_kFaultLogFileName');
+}
+
+/// Directory for the on-device settle-profile file.
+/// `getExternalStorageDirectory` is adb-pullable with no `run-as` on
+/// Android; other platforms have no matching public-storage concept, so they
+/// fall back to the same documents directory the fault log uses.
+Future<Directory> _settleLogDirectory() async {
+  if (Platform.isAndroid) {
+    final dir = await getExternalStorageDirectory();
+    if (dir != null) return dir;
+  }
+  return getApplicationDocumentsDirectory();
+}
+
+/// `settle-<yyyyMMdd-HHmmss>.jsonl`, stamped once so every settle in this
+/// run lands in the same file.
+String _settleLogFileName(DateTime now) {
+  String two(int n) => n.toString().padLeft(2, '0');
+  final date = '${now.year}${two(now.month)}${two(now.day)}';
+  final time = '${two(now.hour)}${two(now.minute)}${two(now.second)}';
+  return 'settle-$date-$time.jsonl';
 }
 
 /// Prints the previous run's fault file, if any, then truncates it so this
@@ -73,6 +96,17 @@ void main() {
       await _triagePreviousRun(file);
       faultLog.addSink(ConsoleFaultSink());
       faultLog.addSink(FileFaultSink(file));
+
+      // Compile-time gated so a release build tree-shakes the whole path,
+      // path_provider call included.
+      if (kSettleProfiling) {
+        final dir = await _settleLogDirectory();
+        final settleFile = File(
+          '${dir.path}/${_settleLogFileName(DateTime.now())}',
+        );
+        settleProfiler.onSettleClosed = SettleLogFile(settleFile).receive;
+        debugPrint('${SettleProfiler.logPrefix} file=${settleFile.path}');
+      }
 
       await dotenv.load();
       profilingObserver.startTimer();

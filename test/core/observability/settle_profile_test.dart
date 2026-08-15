@@ -230,6 +230,17 @@ void main() {
       expect(frame.buildMs, 4.2);
       expect(frame.rasterMs, 9.8);
     });
+
+    test('stamps atMs from the settle-open stopwatch', () {
+      final profiler = SettleProfiler(enabled: true)..beginSettle();
+
+      profiler.recordFrame(buildMs: 1.0, rasterMs: 1.0);
+      profiler.recordFrame(buildMs: 1.0, rasterMs: 1.0);
+
+      final frames = profiler.records.single.frames;
+      expect(frames[0].atMs, greaterThanOrEqualTo(0));
+      expect(frames[1].atMs, greaterThanOrEqualTo(frames[0].atMs));
+    });
   });
 
   group('recordMarkerModelMint', () {
@@ -275,6 +286,124 @@ void main() {
 
       expect(profiler.records.map((r) => r.pairingDropped), [1, 0]);
       expect(profiler.records.map((r) => r.pairingStepped), [0, 1]);
+    });
+
+    test('samples carry non-decreasing atMs and outcomes in call order', () {
+      final profiler = SettleProfiler(enabled: true)..beginSettle();
+
+      profiler.recordProjectionPairing(ProjectionPairing.stepped);
+      profiler.recordProjectionPairing(ProjectionPairing.tracked);
+      profiler.recordProjectionPairing(ProjectionPairing.dropped);
+
+      final samples = profiler.records.single.pairingSamples;
+      expect(samples.map((s) => s.outcome), [
+        ProjectionPairing.stepped,
+        ProjectionPairing.tracked,
+        ProjectionPairing.dropped,
+      ]);
+      for (var i = 1; i < samples.length; i++) {
+        expect(samples[i].atMs, greaterThanOrEqualTo(samples[i - 1].atMs));
+      }
+    });
+
+    test(
+      'summary counters still match when the sample list is at its bound',
+      () {
+        final profiler = SettleProfiler(enabled: true, maxSamplesPerSettle: 2)
+          ..beginSettle();
+
+        for (var i = 0; i < 5; i++) {
+          profiler.recordProjectionPairing(ProjectionPairing.dropped);
+        }
+
+        final record = profiler.records.single;
+        expect(record.pairingSamples, hasLength(2));
+        expect(record.pairingDropped, 5);
+        expect(record.summary.pairingDropped, 5);
+      },
+    );
+  });
+
+  group('onSettleClosed', () {
+    test('fires once per finalize with the frozen record', () {
+      final profiler = SettleProfiler(enabled: true);
+      final closed = <SettleRecord>[];
+      profiler.onSettleClosed = closed.add;
+
+      profiler.beginSettle();
+      profiler.recordThumbnailFetch();
+      profiler.beginSettle();
+      profiler.recordThumbnailFetch();
+      profiler.recordThumbnailFetch();
+      profiler.beginSettle();
+
+      expect(closed, hasLength(2));
+      expect(closed[0].thumbnailFetches, 1);
+      expect(closed[1].thumbnailFetches, 2);
+    });
+
+    test('is not called while disabled', () {
+      final profiler = SettleProfiler(enabled: false);
+      final closed = <SettleRecord>[];
+      profiler.onSettleClosed = closed.add;
+
+      profiler.beginSettle();
+      profiler.beginSettle();
+
+      expect(closed, isEmpty);
+    });
+
+    test('is not called when nothing was open to finalize', () {
+      final profiler = SettleProfiler(enabled: true);
+      final closed = <SettleRecord>[];
+      profiler.onSettleClosed = closed.add;
+
+      profiler.beginSettle();
+
+      expect(closed, isEmpty);
+    });
+  });
+
+  group('settle metadata', () {
+    test('zoom passes through from beginSettle to the record', () {
+      final profiler = SettleProfiler(enabled: true);
+
+      profiler.beginSettle(zoom: 14.5);
+      profiler.beginSettle();
+
+      expect(profiler.records[0].zoom, 14.5);
+    });
+
+    test('zoom is null when beginSettle is called without one', () {
+      final profiler = SettleProfiler(enabled: true)..beginSettle();
+
+      expect(profiler.records.single.zoom, isNull);
+    });
+
+    test('an implicitly opened settle has no zoom', () {
+      final profiler = SettleProfiler(enabled: true)
+        ..recordThumbnailFetch();
+
+      expect(profiler.records.single.zoom, isNull);
+    });
+
+    test('sincePrevSettleMs is null on the first settle, non-null after', () {
+      final profiler = SettleProfiler(enabled: true);
+
+      profiler.beginSettle();
+      profiler.beginSettle();
+
+      expect(profiler.records[0].sincePrevSettleMs, isNull);
+      expect(profiler.records[1].sincePrevSettleMs, isNotNull);
+    });
+
+    test('startedAtEpochMs is stamped close to wall clock at settle open', () {
+      final before = DateTime.now().millisecondsSinceEpoch;
+      final profiler = SettleProfiler(enabled: true)..beginSettle();
+      final after = DateTime.now().millisecondsSinceEpoch;
+
+      final startedAt = profiler.records.single.startedAtEpochMs;
+      expect(startedAt, inInclusiveRange(before, after));
     });
   });
 
@@ -383,10 +512,25 @@ void main() {
         'durationMs': 1.5,
         'memoHit': false,
       });
-      expect((json['frames'] as List).single, {
-        'buildMs': 3.0,
-        'rasterMs': 6.0,
-      });
+      final frame = (json['frames'] as List).single as Map<String, Object?>;
+      expect(frame['buildMs'], 3.0);
+      expect(frame['rasterMs'], 6.0);
+      expect(frame['atMs'], isA<int>());
+    });
+
+    test('includes settle metadata and pairing samples', () {
+      final profiler = SettleProfiler(enabled: true)..beginSettle(zoom: 12.0);
+      profiler.recordProjectionPairing(ProjectionPairing.stepped);
+
+      final json = profiler.records.single.toJson();
+
+      expect(json['zoom'], 12.0);
+      expect(json['sincePrevSettleMs'], isNull);
+      expect(json['startedAtEpochMs'], isA<int>());
+      final pairing =
+          (json['pairing'] as List).single as Map<String, Object?>;
+      expect(pairing['outcome'], 'stepped');
+      expect(pairing['atMs'], isA<int>());
     });
   });
 
@@ -428,10 +572,9 @@ void main() {
                 lines.single.substring(SettleProfiler.logPrefix.length + 1),
               )
               as Map<String, Object?>;
-      expect((json['frames'] as List).single, {
-        'buildMs': 3.0,
-        'rasterMs': 6.0,
-      });
+      final frame = (json['frames'] as List).single as Map<String, Object?>;
+      expect(frame['buildMs'], 3.0);
+      expect(frame['rasterMs'], 6.0);
     });
 
     test('does nothing when disabled', () {
@@ -506,6 +649,7 @@ void main() {
       expect(json['frames'], 1);
       expect(json.containsKey('materialize'), isFalse);
       expect(json.containsKey('sourcePublish'), isFalse);
+      expect(json.containsKey('pairing'), isFalse);
     });
 
     test('stays far shorter than the full record over a settle\'s worth of '
@@ -729,7 +873,7 @@ void main() {
 
   group('SettleSummary.toJson', () {
     test('serializes every scalar the summary carries', () {
-      final profiler = SettleProfiler(enabled: true)..beginSettle();
+      final profiler = SettleProfiler(enabled: true)..beginSettle(zoom: 15.0);
       profiler.recordMaterialize(
         pointsIn: 10,
         clustersOut: 2,
@@ -761,6 +905,8 @@ void main() {
 
       expect(summary.toJson(), {
         'index': 0,
+        'sincePrevSettleMs': null,
+        'zoom': 15.0,
         'materializeCount': 1,
         'materializeMemoHits': 1,
         'materializeMs': 1.5,
