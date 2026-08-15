@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:map_patina/map_patina.dart' show MarkerProjection;
 
 import 'package:geo_social/core/engines/map_render/scene_marker.dart';
 import 'package:geo_social/features/map/ui/map_layer_style.dart';
@@ -29,16 +30,26 @@ MarkerOverlayModel _modelOf(List<String> ids) => MarkerOverlayModel(
   ],
 );
 
-Widget _harness(MarkerOverlayModel model, ValueListenable<Float64List?> proj) =>
-    MaterialApp(
-      home: Center(
-        child: SizedBox(
-          width: _kSize.width,
-          height: _kSize.height,
-          child: MarkerOverlay(model: model, projections: proj),
-        ),
-      ),
-    );
+Widget _harness(
+  MarkerOverlayModel model,
+  ValueListenable<MarkerProjection?> proj,
+) => MaterialApp(
+  home: Center(
+    child: SizedBox(
+      width: _kSize.width,
+      height: _kSize.height,
+      child: MarkerOverlay(model: model, projections: proj),
+    ),
+  ),
+);
+
+/// A coherent publish for [model]: [positions] paired with [model]'s own
+/// points list as the identity token, exactly as `MapPatinaState` pairs a
+/// tick's projected positions with the [MarkerOverlayModel.points] list they
+/// were computed from. Every `_harness`-driven test publishes through this
+/// (never a bare [Float64List]) so the overlay's own token check passes.
+MarkerProjection _coherent(MarkerOverlayModel model, List<double> positions) =>
+    MarkerProjection(Float64List.fromList(positions), model.points);
 
 Widget _flowHarness(
   MarkerOverlayModel model,
@@ -266,7 +277,7 @@ void main() {
   group('MarkerOverlay/MarkerGroundPainter widget behaviour', () {
     testWidgets('null projections paints nothing', (tester) async {
       final model = _modelOf(['a']);
-      final projections = ValueNotifier<Float64List?>(null);
+      final projections = ValueNotifier<MarkerProjection?>(null);
       addTearDown(projections.dispose);
 
       await tester.pumpWidget(_harness(model, projections));
@@ -278,8 +289,8 @@ void main() {
       tester,
     ) async {
       final model = _modelOf(['a', 'b']);
-      final projections = ValueNotifier<Float64List?>(
-        Float64List.fromList([50, 60, 120, 80]),
+      final projections = ValueNotifier<MarkerProjection?>(
+        _coherent(model, [50, 60, 120, 80]),
       );
       addTearDown(projections.dispose);
 
@@ -308,8 +319,8 @@ void main() {
       'rebuild on the frame-cadence path',
       (tester) async {
         final model = _modelOf(['a']);
-        final projections = ValueNotifier<Float64List?>(
-          Float64List.fromList([10, 10]),
+        final projections = ValueNotifier<MarkerProjection?>(
+          _coherent(model, [10, 10]),
         );
         addTearDown(projections.dispose);
 
@@ -323,7 +334,7 @@ void main() {
             )
             .painter;
 
-        projections.value = Float64List.fromList([200, 150]);
+        projections.value = _coherent(model, [200, 150]);
         await tester.pump();
 
         final painterAfter = tester
@@ -368,8 +379,8 @@ void main() {
         // (200,150) -- aligned in x, so this routes as a single straight
         // run. Held well clear of the canvas edges so the priority window
         // doesn't dim it -- that's a different test's concern.
-        final projections = ValueNotifier<Float64List?>(
-          Float64List.fromList([200, 300, 200, 150 + kMarkerCardFloatPx]),
+        final projections = ValueNotifier<MarkerProjection?>(
+          _coherent(model, [200, 300, 200, 150 + kMarkerCardFloatPx]),
         );
         addTearDown(projections.dispose);
 
@@ -403,8 +414,8 @@ void main() {
       'connector',
       (tester) async {
         final model = _modelOf(['a', 'b']);
-        final projections = ValueNotifier<Float64List?>(
-          Float64List.fromList([50, 60, 120, 80]),
+        final projections = ValueNotifier<MarkerProjection?>(
+          _coherent(model, [50, 60, 120, 80]),
         );
         addTearDown(projections.dispose);
 
@@ -431,8 +442,8 @@ void main() {
           points: Float64List(4),
           entries: const [entry],
         );
-        final projections = ValueNotifier<Float64List?>(
-          Float64List.fromList([200, 300, 200, 150 + kMarkerCardFloatPx]),
+        final projections = ValueNotifier<MarkerProjection?>(
+          _coherent(model, [200, 300, 200, 150 + kMarkerCardFloatPx]),
         );
         addTearDown(projections.dispose);
 
@@ -464,8 +475,8 @@ void main() {
           points: Float64List(4),
           entries: const [entry],
         );
-        final projections = ValueNotifier<Float64List?>(
-          Float64List.fromList([10, 300, 10, 150 + kMarkerCardFloatPx]),
+        final projections = ValueNotifier<MarkerProjection?>(
+          _coherent(model, [10, 300, 10, 150 + kMarkerCardFloatPx]),
         );
         addTearDown(projections.dispose);
 
@@ -479,7 +490,7 @@ void main() {
             )
             .painter;
 
-        projections.value = Float64List.fromList([
+        projections.value = _coherent(model, [
           200,
           300,
           200,
@@ -505,6 +516,82 @@ void main() {
               style: PaintingStyle.stroke,
             )
             ..circle(x: 200, y: 300, radius: kMapLayerStyle.groundDotRadiusPx),
+        );
+      },
+    );
+  });
+
+  group('MarkerOverlay hold-last-coherent-pair (MarkerProjection token)', () {
+    testWidgets('a mismatched-token publish leaves the previous coherent frame '
+        'painted, not blanked and not mispainted at the new positions', (
+      tester,
+    ) async {
+      final model = _modelOf(['a']);
+      final projections = ValueNotifier<MarkerProjection?>(
+        _coherent(model, [50, 60]),
+      );
+      addTearDown(projections.dispose);
+
+      await tester.pumpWidget(_harness(model, projections));
+      expect(
+        find.byType(MarkerOverlay),
+        paints..circle(
+          x: 50,
+          y: 60,
+          radius: kMapLayerStyle.groundDotRadiusPx,
+          color: kMapLayerStyle.groundDotColor,
+        ),
+      );
+
+      // A publish whose source is some other list entirely -- never
+      // `model.points` -- simulates the engine still catching up to a
+      // content change elsewhere; positions this different must never
+      // reach the painter.
+      projections.value = MarkerProjection(
+        Float64List.fromList([999, 999]),
+        Float64List(2),
+      );
+      await tester.pump();
+
+      expect(
+        find.byType(MarkerOverlay),
+        paints..circle(
+          x: 50,
+          y: 60,
+          radius: kMapLayerStyle.groundDotRadiusPx,
+          color: kMapLayerStyle.groundDotColor,
+        ),
+      );
+    });
+
+    testWidgets(
+      'a subsequent matching publish repaints at the fresh positions',
+      (tester) async {
+        final model = _modelOf(['a']);
+        final projections = ValueNotifier<MarkerProjection?>(
+          _coherent(model, [50, 60]),
+        );
+        addTearDown(projections.dispose);
+
+        await tester.pumpWidget(_harness(model, projections));
+
+        projections.value = MarkerProjection(
+          Float64List.fromList([999, 999]),
+          Float64List(2),
+        );
+        await tester.pump();
+
+        projections.value = _coherent(model, [70, 80]);
+        await tester.pump();
+
+        expect(
+          find.byType(MarkerOverlay),
+          paints..circle(
+            x: 70,
+            y: 80,
+            radius: kMapLayerStyle.groundDotRadiusPx,
+            color: kMapLayerStyle.groundDotColor,
+          ),
         );
       },
     );
@@ -727,7 +814,7 @@ void main() {
       tester,
     ) async {
       final model = _modelOf(['a', 'b']);
-      final projections = ValueNotifier<Float64List?>(null);
+      final projections = ValueNotifier<MarkerProjection?>(null);
       addTearDown(projections.dispose);
 
       await tester.pumpWidget(_harness(model, projections));
@@ -764,8 +851,8 @@ void main() {
           ],
           previewImages: {'a': bytes!},
         );
-        final projections = ValueNotifier<Float64List?>(
-          Float64List.fromList([0, 0, 50, 60]),
+        final projections = ValueNotifier<MarkerProjection?>(
+          _coherent(model, [0, 0, 50, 60]),
         );
         addTearDown(projections.dispose);
 
@@ -1106,8 +1193,8 @@ void main() {
         // Centroids held well clear of the priority window's edges (both
         // within [142, 287] for an 80x80 frame on a 300-tall canvas) so
         // opacity stays 1.0 -- depth order is this test's only concern.
-        final projections = ValueNotifier<Float64List?>(
-          Float64List.fromList([50, 290, 50, 200, 350, 290, 350, 250]),
+        final projections = ValueNotifier<MarkerProjection?>(
+          _coherent(model, [50, 290, 50, 200, 350, 290, 350, 250]),
         );
         addTearDown(projections.dispose);
 
@@ -1121,7 +1208,7 @@ void main() {
         );
 
         // Swap centroid y's -- b now nearer than a.
-        projections.value = Float64List.fromList([
+        projections.value = _coherent(model, [
           50,
           290,
           50,
@@ -1148,9 +1235,7 @@ void main() {
       'a newly joined marker fades its dot in from zero opacity, reaching '
       'full opacity once the appearance duration elapses',
       (tester) async {
-        final projections = ValueNotifier<Float64List?>(
-          Float64List.fromList([200, 280, 200, 200]),
-        );
+        final projections = ValueNotifier<MarkerProjection?>(null);
         addTearDown(projections.dispose);
         final before = MarkerOverlayModel(
           points: Float64List(4),
@@ -1168,6 +1253,7 @@ void main() {
           points: Float64List(4),
           entries: const [entry],
         );
+        projections.value = _coherent(after, [200, 280, 200, 200]);
         await tester.pumpWidget(_harness(after, projections));
 
         expect(
@@ -1201,9 +1287,7 @@ void main() {
       (tester) async {
         final bytesOld = await tester.runAsync(() => _pngOfSize(20, 20));
         final bytesNew = await tester.runAsync(() => _pngOfSize(24, 24));
-        final projections = ValueNotifier<Float64List?>(
-          Float64List.fromList([200, 280, 200, 200]),
-        );
+        final projections = ValueNotifier<MarkerProjection?>(null);
         addTearDown(projections.dispose);
 
         const leavingEntry = MarkerEntry(
@@ -1217,6 +1301,7 @@ void main() {
           entries: const [leavingEntry],
           previewImages: {'a': bytesOld!},
         );
+        projections.value = _coherent(before, [200, 280, 200, 200]);
         await tester.pumpWidget(_harness(before, projections));
 
         // 'a' leaves and its bytes go with it; 'b' joins carrying its own --
@@ -1232,6 +1317,7 @@ void main() {
           entries: const [joiningEntry],
           previewImages: {'b': bytesNew!},
         );
+        projections.value = _coherent(after, [200, 280, 200, 200]);
         await tester.pumpWidget(_harness(after, projections));
 
         final leavingImage = tester.widget<Image>(
@@ -1253,9 +1339,7 @@ void main() {
       'the fade driver settles and stops requesting frames once every fade '
       'completes',
       (tester) async {
-        final projections = ValueNotifier<Float64List?>(
-          Float64List.fromList([0, 0, 100, 100]),
-        );
+        final projections = ValueNotifier<MarkerProjection?>(null);
         addTearDown(projections.dispose);
         final before = MarkerOverlayModel(
           points: Float64List(4),
@@ -1273,6 +1357,7 @@ void main() {
           points: Float64List(4),
           entries: const [entry],
         );
+        projections.value = _coherent(after, [0, 0, 100, 100]);
         await tester.pumpWidget(_harness(after, projections));
 
         await tester.pumpAndSettle();
@@ -1285,9 +1370,7 @@ void main() {
       'combined opacity -- appearance times priority -- reaches the ground '
       'painter for a marker fading in near a dimmed edge',
       (tester) async {
-        final projections = ValueNotifier<Float64List?>(
-          Float64List.fromList([200, 300, 200, 82]),
-        );
+        final projections = ValueNotifier<MarkerProjection?>(null);
         addTearDown(projections.dispose);
         final before = MarkerOverlayModel(
           points: Float64List(4),
@@ -1305,6 +1388,7 @@ void main() {
           points: Float64List(4),
           entries: const [entry],
         );
+        projections.value = _coherent(after, [200, 300, 200, 82]);
         await tester.pumpWidget(_harness(after, projections));
 
         await tester.pump(kMarkerAppearanceFadeDuration ~/ 2);
@@ -1342,9 +1426,7 @@ void main() {
         // SemanticsHandle runs before addTearDown callbacks fire.
         final semantics = tester.ensureSemantics();
 
-        final projections = ValueNotifier<Float64List?>(
-          Float64List.fromList([200, 280, 200, 200]),
-        );
+        final projections = ValueNotifier<MarkerProjection?>(null);
         addTearDown(projections.dispose);
 
         const a = MarkerEntry(
@@ -1385,6 +1467,7 @@ void main() {
 
         // Cycle 1: 'a' joins (first ticker activation), then settles fully.
         await tester.pumpWidget(_harness(empty, projections));
+        projections.value = _coherent(withA, [200, 280, 200, 200]);
         await tester.pumpWidget(_harness(withA, projections));
         expect(tester.takeException(), isNull);
         await tester.pump(kMarkerAppearanceFadeDuration);
@@ -1396,6 +1479,7 @@ void main() {
         // Cycle 2: 'a' leaves and 'b' joins in the same model swap (second
         // ticker activation) -- this is the reactivation that throws under
         // the per-activation-createTicker bug.
+        projections.value = _coherent(withB, [200, 280, 200, 200]);
         await tester.pumpWidget(_harness(withB, projections));
         expect(tester.takeException(), isNull);
         await tester.pump(kMarkerAppearanceFadeDuration);
@@ -1406,6 +1490,7 @@ void main() {
 
         // Cycle 3: once more, to prove this isn't merely a one-time-reuse
         // fix (i.e. a third activation is exercised too, not just a second).
+        projections.value = _coherent(withC, [200, 280, 200, 200]);
         await tester.pumpWidget(_harness(withC, projections));
         expect(tester.takeException(), isNull);
         await tester.pump(kMarkerAppearanceFadeDuration);

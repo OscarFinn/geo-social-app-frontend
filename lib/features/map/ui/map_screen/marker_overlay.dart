@@ -13,6 +13,7 @@ import 'dart:typed_data' show Float64List, Uint8List;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/widgets.dart';
+import 'package:map_patina/map_patina.dart' show MarkerProjection;
 
 import 'package:geo_social/core/engines/map_render/priority_window.dart'
     show PriorityWindow;
@@ -563,6 +564,14 @@ class MarkerFlowDelegate extends FlowDelegate {
 /// underneath cards, all off the same [projections] tick, depth-sorted and
 /// priority-faded together; a joining or leaving entry eases in or out on
 /// its own timer instead, independent of whether the map itself is moving.
+/// Mounted above `MapPatina` with [projections] fed straight from
+/// [MapPatinaState.projections] (see that field's doc) — a
+/// [MarkerProjection]'s `source` is the identity token proving its
+/// `positions` were actually computed from this overlay's own
+/// [MarkerOverlayModel.points], never a value to trust by convention. See
+/// [_MarkerOverlayState._onProjectionsChanged] for how a still-catching-up
+/// publish (source not yet matching a just-arrived [model]) is handled: held
+/// rather than mispainted or blanked.
 class MarkerOverlay extends StatefulWidget {
   const MarkerOverlay({
     super.key,
@@ -571,7 +580,7 @@ class MarkerOverlay extends StatefulWidget {
   });
 
   final MarkerOverlayModel model;
-  final ValueListenable<Float64List?> projections;
+  final ValueListenable<MarkerProjection?> projections;
 
   @override
   State<MarkerOverlay> createState() => _MarkerOverlayState();
@@ -599,11 +608,22 @@ class _MarkerOverlayState extends State<MarkerOverlay>
   /// `createTicker` call throws, so nothing here may call it again.
   late final Ticker _fadeTicker;
 
-  @override
-  void initState() {
-    super.initState();
-    _fadeTicker = createTicker(_onFadeTick);
-  }
+  /// The model actually painted -- lags [MarkerOverlay.model] until
+  /// [_onProjectionsChanged] sees a publish whose token matches the new
+  /// model's own points list. [_reconcile] (and so the Flow's own children,
+  /// built off this rather than [widget.model] in [build]) only ever steps
+  /// forward across one of these confirmed transitions, never a bare
+  /// [widget.model] change, so a live entry list and its positions buffer
+  /// can never be paired across two different models.
+  late MarkerOverlayModel _paintedModel;
+
+  /// The positions paired with [_paintedModel] -- the [MarkerProjection.positions]
+  /// from the last publish whose `source` matched [_paintedModel.points].
+  /// Read live by the painters (this is their `projections`), so a
+  /// same-model refresh updates it without a rebuild; null before the first
+  /// coherent publish ever lands.
+  final ValueNotifier<Float64List?> _paintedPositions =
+      ValueNotifier<Float64List?>(null);
 
   /// [_clock]'s value at the moment the current [_fadeTicker] session
   /// started -- [Ticker] measures its own `elapsed` from its own `start()`,
@@ -613,29 +633,66 @@ class _MarkerOverlayState extends State<MarkerOverlay>
   Duration _tickerBase = Duration.zero;
 
   @override
-  void didUpdateWidget(covariant MarkerOverlay oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.model, widget.model)) {
-      _reconcile(oldWidget.model);
-    }
+  void initState() {
+    super.initState();
+    _paintedModel = widget.model;
+    _fadeTicker = createTicker(_onFadeTick);
+    widget.projections.addListener(_onProjectionsChanged);
+    _onProjectionsChanged();
   }
 
-  /// Diffs [oldModel] against the just-arrived [MarkerOverlay.model] by id:
-  /// a newly present id starts a fade-in; a newly absent one moves into
-  /// [_leaving], retaining the screen position and bitmap it held this
-  /// instant — read off the projections buffer that still matches
-  /// [oldModel]'s own point layout, since the engine has not yet ticked
-  /// against the new one. An id that rejoins before its leave finished drops
-  /// back out of [_leaving] rather than fading in on top of itself. The very
-  /// first model (mount, no [oldModel] to diff against) never reaches here,
-  /// so nothing fades in on initial load.
-  void _reconcile(MarkerOverlayModel oldModel) {
+  @override
+  void didUpdateWidget(covariant MarkerOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.projections, widget.projections)) {
+      oldWidget.projections.removeListener(_onProjectionsChanged);
+      widget.projections.addListener(_onProjectionsChanged);
+    }
+    // Re-checks coherence against whatever [widget.projections] already
+    // holds, in case the model that just arrived is already the one the
+    // last publish matched (e.g. iOS's synchronous same-tick pairing, or a
+    // test driving `projections` ahead of the model swap).
+    _onProjectionsChanged();
+  }
+
+  /// Adopts [MarkerOverlay.projections]'s current value into [_paintedModel]/
+  /// [_paintedPositions] when its `source` is identical to [widget.model]'s
+  /// own points list -- the hold: a token mismatch is a no-op, leaving
+  /// whatever was last painted on screen rather than pairing fresh entries
+  /// against another model's positions, or blanking. A same-[_paintedModel]
+  /// match just refreshes the position buffer (no rebuild — the painters
+  /// read it live); a model catch-up additionally runs [_reconcile] and
+  /// rebuilds, since the Flow's own child list depends on [_paintedModel].
+  void _onProjectionsChanged() {
+    final proj = widget.projections.value;
+    if (proj == null) return;
+    if (!identical(proj.source, widget.model.points)) return;
+    if (identical(_paintedModel, widget.model)) {
+      _paintedPositions.value = proj.positions;
+      return;
+    }
+    final oldModel = _paintedModel;
+    final oldPositions = _paintedPositions.value;
+    setState(() => _paintedModel = widget.model);
+    _paintedPositions.value = proj.positions;
+    _reconcile(oldModel, oldPositions);
+  }
+
+  /// Diffs [oldModel] against the just-caught-up [_paintedModel] by id: a
+  /// newly present id starts a fade-in; a newly absent one moves into
+  /// [_leaving], retaining the screen position and bitmap it held at
+  /// [oldPositions] -- the buffer that was still coherent with [oldModel] the
+  /// instant before this catch-up, never a newer (mismatched-index) one. An
+  /// id that rejoins before its leave finished drops back out of [_leaving]
+  /// rather than fading in on top of itself. The very first model (mount, no
+  /// prior paint to diff against) never reaches here, so nothing fades in on
+  /// initial load.
+  void _reconcile(MarkerOverlayModel oldModel, Float64List? oldPositions) {
     final now = _clock.value;
     final oldIds = {for (final e in oldModel.entries) e.id};
-    final newIds = {for (final e in widget.model.entries) e.id};
-    final points = widget.projections.value;
+    final newIds = {for (final e in _paintedModel.entries) e.id};
 
-    for (final entry in widget.model.entries) {
+    for (final entry in _paintedModel.entries) {
       if (!oldIds.contains(entry.id)) _joinStarts[entry.id] = now;
     }
     _leaving.removeWhere((l) => newIds.contains(l.entry.id));
@@ -644,8 +701,12 @@ class _MarkerOverlayState extends State<MarkerOverlay>
       _leaving.add(
         LeavingMarker(
           entry: entry,
-          cardAnchor: points == null ? null : _centroidOffset(entry, points),
-          seedAnchor: points == null ? null : _rawSeedOffset(entry, points),
+          cardAnchor: oldPositions == null
+              ? null
+              : _centroidOffset(entry, oldPositions),
+          seedAnchor: oldPositions == null
+              ? null
+              : _rawSeedOffset(entry, oldPositions),
           bytes: oldModel.previewImages[entry.id],
           start: now,
         ),
@@ -691,18 +752,20 @@ class _MarkerOverlayState extends State<MarkerOverlay>
 
   @override
   void dispose() {
+    widget.projections.removeListener(_onProjectionsChanged);
     if (_fadeTicker.isActive) _fadeTicker.stop();
     _fadeTicker.dispose();
     _clock.dispose();
+    _paintedPositions.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final model = widget.model;
+    final model = _paintedModel;
     final leaving = List<LeavingMarker>.unmodifiable(_leaving);
     final joinStarts = Map<String, Duration>.unmodifiable(_joinStarts);
-    final repaint = Listenable.merge([widget.projections, _clock]);
+    final repaint = Listenable.merge([_paintedPositions, _clock]);
     Duration now() => _clock.value;
     return Stack(
       children: [
@@ -710,7 +773,7 @@ class _MarkerOverlayState extends State<MarkerOverlay>
           size: Size.infinite,
           painter: MarkerGroundPainter(
             model: model,
-            projections: widget.projections,
+            projections: _paintedPositions,
             leaving: leaving,
             joinStarts: joinStarts,
             now: now,
@@ -727,7 +790,7 @@ class _MarkerOverlayState extends State<MarkerOverlay>
         Flow.unwrapped(
           delegate: MarkerFlowDelegate(
             model: model,
-            projections: widget.projections,
+            projections: _paintedPositions,
             leaving: leaving,
             joinStarts: joinStarts,
             now: now,
