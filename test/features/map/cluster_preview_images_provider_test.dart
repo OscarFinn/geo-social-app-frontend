@@ -31,6 +31,7 @@ class _FakeClusterSnippets extends ClusterSnippetsNotifier {
   final Map<String, Post> _posts;
   @override
   Future<Map<String, Post>> build() async => _posts;
+  void set(Map<String, Post> v) => state = AsyncData(v);
 }
 
 class _FakeClusterThumbnail extends ClusterThumbnailNotifier {
@@ -107,17 +108,19 @@ Future<Uint8List> _solidPng(int size, ui.Color color) async {
 ({
   ProviderContainer container,
   _FakePreviewSelection selection,
+  _FakeClusterSnippets snippets,
   _FakeClusterThumbnail thumbnails,
   _FakeMapNotifier map,
 })
 _setup({required Map<String, Post> posts, int? maxEntries}) {
   final fakeSelection = _FakePreviewSelection();
+  final fakeSnippets = _FakeClusterSnippets(posts);
   final fakeThumbnails = _FakeClusterThumbnail();
   final fakeMap = _FakeMapNotifier();
   final container = ProviderContainer(
     overrides: [
       previewSelectionProvider.overrideWith(() => fakeSelection),
-      clusterSnippetsProvider.overrideWith(() => _FakeClusterSnippets(posts)),
+      clusterSnippetsProvider.overrideWith(() => fakeSnippets),
       clusterThumbnailProvider.overrideWith(() => fakeThumbnails),
       mapDataProvider.overrideWith(() => fakeMap),
       if (maxEntries != null)
@@ -135,6 +138,7 @@ _setup({required Map<String, Post> posts, int? maxEntries}) {
   return (
     container: container,
     selection: fakeSelection,
+    snippets: fakeSnippets,
     thumbnails: fakeThumbnails,
     map: fakeMap,
   );
@@ -172,7 +176,8 @@ void main() {
         image: const SignedMedia(key: 'k1', token: 't'),
       ),
     };
-    final (:container, :selection, :thumbnails, map: _) = _setup(posts: posts);
+    final (:container, :selection, snippets: _, :thumbnails, map: _) =
+        _setup(posts: posts);
     await container.read(clusterSnippetsProvider.future);
 
     selection.set(_selectionOf(['a']));
@@ -191,7 +196,7 @@ void main() {
 
   test('unchanged inputs are not recomposed', () async {
     final posts = {'a': buildPost(id: 'a', postType: PostType.camera)};
-    final (:container, :selection, thumbnails: _, map: _) = _setup(
+    final (:container, :selection, snippets: _, thumbnails: _, map: _) = _setup(
       posts: posts,
     );
     await container.read(clusterSnippetsProvider.future);
@@ -220,7 +225,8 @@ void main() {
         image: const SignedMedia(key: 'k1', token: 't'),
       ),
     };
-    final (:container, :selection, :thumbnails, map: _) = _setup(posts: posts);
+    final (:container, :selection, snippets: _, :thumbnails, map: _) =
+        _setup(posts: posts);
     await container.read(clusterSnippetsProvider.future);
 
     selection.set(_selectionOf(['a']));
@@ -245,7 +251,7 @@ void main() {
       'a': buildPost(id: 'a', postType: PostType.camera),
       'b': buildPost(id: 'b', postType: PostType.camera),
     };
-    final (:container, :selection, thumbnails: _, map: _) = _setup(
+    final (:container, :selection, snippets: _, thumbnails: _, map: _) = _setup(
       posts: posts,
     );
     await container.read(clusterSnippetsProvider.future);
@@ -283,7 +289,8 @@ void main() {
     final loading = reference.container.read(clusterPreviewImagesProvider)['a'];
     expect(loading, isNotNull);
 
-    final (:container, :selection, :thumbnails, map: _) = _setup(posts: posts);
+    final (:container, :selection, snippets: _, :thumbnails, map: _) =
+        _setup(posts: posts);
     await container.read(clusterSnippetsProvider.future);
 
     // The thumbnail lands before the loading composition settles; whichever
@@ -309,7 +316,8 @@ void main() {
         body: 'a body',
       ),
     };
-    final (:container, :selection, :thumbnails, map: _) = _setup(posts: posts);
+    final (:container, :selection, snippets: _, :thumbnails, map: _) =
+        _setup(posts: posts);
     await container.read(clusterSnippetsProvider.future);
     thumbnails.set({'k1': await _solidPng(40, const ui.Color(0xFF3366CC))});
 
@@ -322,8 +330,63 @@ void main() {
     );
   });
 
+  test(
+    'a text-only post recomposes when its body changes, but not when an '
+    'unrelated dependency changes',
+    () async {
+      final posts = {
+        'text-a': buildPost(
+          id: 'text-a',
+          postType: PostType.textOnly,
+          body: 'first',
+        ),
+        'b': buildPost(
+          id: 'b',
+          postType: PostType.camera,
+          image: const SignedMedia(key: 'k1', token: 't'),
+        ),
+      };
+      final (:container, :selection, :snippets, :thumbnails, map: _) =
+          _setup(posts: posts);
+      await container.read(clusterSnippetsProvider.future);
+
+      selection.set(_selectionOf(['text-a', 'b']));
+      await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+      final first = container.read(clusterPreviewImagesProvider)['text-a'];
+      expect(first, isNotNull);
+
+      // 'b's thumbnail landing is unrelated to 'text-a's inputs.
+      thumbnails.set({'k1': await _solidPng(40, const ui.Color(0xFF3366CC))});
+      await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+      expect(
+        identical(
+          container.read(clusterPreviewImagesProvider)['text-a'],
+          first,
+        ),
+        isTrue,
+      );
+
+      snippets.set({
+        ...posts,
+        'text-a': buildPost(
+          id: 'text-a',
+          postType: PostType.textOnly,
+          body: 'second',
+        ),
+      });
+      await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+      expect(
+        identical(
+          container.read(clusterPreviewImagesProvider)['text-a'],
+          first,
+        ),
+        isFalse,
+      );
+    },
+  );
+
   test('a text-only post still loading composes nothing at all', () async {
-    final (:container, :selection, thumbnails: _, map: _) = _setup(
+    final (:container, :selection, snippets: _, thumbnails: _, map: _) = _setup(
       posts: const {},
     );
     await container.read(clusterSnippetsProvider.future);
@@ -340,9 +403,8 @@ void main() {
         'a': buildPost(id: 'a', postType: PostType.camera),
         'b': buildPost(id: 'b', postType: PostType.camera),
       };
-      final (:container, :selection, thumbnails: _, map: _) = _setup(
-        posts: posts,
-      );
+      final (:container, :selection, snippets: _, thumbnails: _, map: _) =
+          _setup(posts: posts);
       await container.read(clusterSnippetsProvider.future);
 
       selection.set(_selectionOf(['a']));
@@ -368,9 +430,8 @@ void main() {
         'a': buildPost(id: 'a', postType: PostType.camera),
         'b': buildPost(id: 'b', postType: PostType.camera),
       };
-      final (:container, :selection, thumbnails: _, map: _) = _setup(
-        posts: posts,
-      );
+      final (:container, :selection, snippets: _, thumbnails: _, map: _) =
+          _setup(posts: posts);
       await container.read(clusterSnippetsProvider.future);
 
       selection.set(_selectionOf(['a']));
@@ -399,7 +460,7 @@ void main() {
         'a': buildPost(id: 'a', postType: PostType.camera),
         'b': buildPost(id: 'b', postType: PostType.camera),
       };
-      final (:container, :selection, thumbnails: _, :map) = _setup(
+      final (:container, :selection, snippets: _, thumbnails: _, :map) = _setup(
         posts: posts,
       );
       await container.read(clusterSnippetsProvider.future);
@@ -421,7 +482,7 @@ void main() {
 
     test('a same-content point set resend retains everything', () async {
       final posts = {'a': buildPost(id: 'a', postType: PostType.camera)};
-      final (:container, :selection, thumbnails: _, :map) = _setup(
+      final (:container, :selection, snippets: _, thumbnails: _, :map) = _setup(
         posts: posts,
       );
       await container.read(clusterSnippetsProvider.future);
@@ -444,7 +505,7 @@ void main() {
     test('a post dropped by a new point set recomposes when it comes back',
         () async {
       final posts = {'a': buildPost(id: 'a', postType: PostType.camera)};
-      final (:container, :selection, thumbnails: _, :map) = _setup(
+      final (:container, :selection, snippets: _, thumbnails: _, :map) = _setup(
         posts: posts,
       );
       await container.read(clusterSnippetsProvider.future);
@@ -470,10 +531,8 @@ void main() {
         for (final id in ['a', 'b', 'c'])
           id: buildPost(id: id, postType: PostType.camera),
       };
-      final (:container, :selection, thumbnails: _, map: _) = _setup(
-        posts: posts,
-        maxEntries: 2,
-      );
+      final (:container, :selection, snippets: _, thumbnails: _, map: _) =
+          _setup(posts: posts, maxEntries: 2);
       await container.read(clusterSnippetsProvider.future);
 
       selection.set(_selectionOf(['a']));
@@ -498,9 +557,8 @@ void main() {
       addTearDown(() => settleProfiler = original);
 
       final posts = {'a': buildPost(id: 'a', postType: PostType.camera)};
-      final (:container, :selection, thumbnails: _, map: _) = _setup(
-        posts: posts,
-      );
+      final (:container, :selection, snippets: _, thumbnails: _, map: _) =
+          _setup(posts: posts);
       await container.read(clusterSnippetsProvider.future);
 
       selection.set(_selectionOf(['a']));
@@ -517,9 +575,8 @@ void main() {
       addTearDown(() => settleProfiler = original);
 
       final posts = {'a': buildPost(id: 'a', postType: PostType.camera)};
-      final (:container, :selection, thumbnails: _, map: _) = _setup(
-        posts: posts,
-      );
+      final (:container, :selection, snippets: _, thumbnails: _, map: _) =
+          _setup(posts: posts);
       await container.read(clusterSnippetsProvider.future);
 
       selection.set(_selectionOf(['a']));
@@ -537,9 +594,8 @@ void main() {
       final posts = {
         'text-a': buildPost(id: 'text-a', postType: PostType.textOnly, body: 'hi'),
       };
-      final (:container, :selection, thumbnails: _, map: _) = _setup(
-        posts: posts,
-      );
+      final (:container, :selection, snippets: _, thumbnails: _, map: _) =
+          _setup(posts: posts);
       await container.read(clusterSnippetsProvider.future);
 
       selection.set(_selectionOf(['text-a']));
@@ -557,9 +613,8 @@ void main() {
         settleProfiler = SettleProfiler(enabled: true);
         addTearDown(() => settleProfiler = original);
 
-        final (:container, :selection, thumbnails: _, map: _) = _setup(
-          posts: const {},
-        );
+        final (:container, :selection, snippets: _, thumbnails: _, map: _) =
+            _setup(posts: const {});
         await container.read(clusterSnippetsProvider.future);
 
         selection.set(_selectionOf(['text-a']));
@@ -579,9 +634,8 @@ void main() {
           for (final id in ['a', 'b', 'c'])
             id: buildPost(id: id, postType: PostType.camera),
         };
-        final (:container, :selection, thumbnails: _, map: _) = _setup(
-          posts: posts,
-        );
+        final (:container, :selection, snippets: _, thumbnails: _, map: _) =
+            _setup(posts: posts);
         await container.read(clusterSnippetsProvider.future);
 
         var notifications = 0;
@@ -612,9 +666,8 @@ void main() {
           'a': buildPost(id: 'a', postType: PostType.camera),
           'b': buildPost(id: 'b', postType: PostType.camera),
         };
-        final (:container, :selection, thumbnails: _, map: _) = _setup(
-          posts: posts,
-        );
+        final (:container, :selection, snippets: _, thumbnails: _, map: _) =
+            _setup(posts: posts);
         await container.read(clusterSnippetsProvider.future);
 
         final notifications = <Map<String, ui.Image>>[];
@@ -643,9 +696,8 @@ void main() {
         _pumpFrame(); // drain anything left pending by an earlier test
 
         final posts = {'a': buildPost(id: 'a', postType: PostType.camera)};
-        final (:container, :selection, thumbnails: _, map: _) = _setup(
-          posts: posts,
-        );
+        final (:container, :selection, snippets: _, thumbnails: _, map: _) =
+            _setup(posts: posts);
         await container.read(clusterSnippetsProvider.future);
 
         var notifications = 0;

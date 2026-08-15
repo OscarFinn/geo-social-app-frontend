@@ -33,14 +33,17 @@ const int kPreviewImageCacheCap = 256;
 /// stable-reference additive cache: the same key's bytes are always the same
 /// object once fetched.
 ///
-/// [snippet] is the discriminant between the two composition paths: non-null
+/// [body] is the discriminant between the two composition paths: non-null
 /// means a resolved text card ([composeTextCardImage]), leaving [variant]/
 /// [imageBytes] unused; null means a photo card ([composeClusterPreviewImage]),
-/// which always sets [variant].
+/// which always sets [variant]. Carries the raw post body, not the broken
+/// form the composer actually renders — breaking is a pure function of body
+/// and style, so raw-body equality decides recomposition exactly as
+/// broken-text equality would, without paying for the break on every build.
 typedef _CompositionInputs = ({
   ClusterPreviewVariant? variant,
   Uint8List? imageBytes,
-  String? snippet,
+  String? body,
 });
 
 /// Composes the preview bitmap for every post [previewSelectionProvider]
@@ -139,11 +142,7 @@ class ClusterPreviewImagesNotifier extends Notifier<Map<String, ui.Image>> {
         // Still loading: no bitmap to compose, and no bytes to find is
         // exactly what makes the card render its skeleton.
         if (post == null) continue;
-        inputs = (
-          variant: null,
-          imageBytes: null,
-          snippet: style.breakBody(post.body),
-        );
+        inputs = (variant: null, imageBytes: null, body: post.body);
       } else {
         final post = posts[id];
         final ClusterPreviewVariant variant;
@@ -159,7 +158,7 @@ class ClusterPreviewImagesNotifier extends Notifier<Map<String, ui.Image>> {
             variant = ClusterPreviewVariant.loading;
           }
         }
-        inputs = (variant: variant, imageBytes: imageBytes, snippet: null);
+        inputs = (variant: variant, imageBytes: imageBytes, body: null);
       }
 
       final previous = _lastInputs.remove(id);
@@ -178,10 +177,10 @@ class ClusterPreviewImagesNotifier extends Notifier<Map<String, ui.Image>> {
     if (settleProfiler.enabled) settleProfiler.recordCompositionStarted();
     final stopwatch = settleProfiler.enabled ? (Stopwatch()..start()) : null;
     try {
-      final snippet = inputs.snippet;
-      final image = snippet != null
+      final body = inputs.body;
+      final image = body != null
           ? await composeTextCardImage(
-              snippet: snippet,
+              snippet: style.breakBody(body),
               style: style,
               scale: _bitmapScale,
             )
