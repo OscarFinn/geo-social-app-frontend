@@ -1156,7 +1156,12 @@ class _MapScreenState extends ConsumerState<MapScreen>
           markersChanged: !listEquals(prev?.markers, scene.markers),
         );
       }
-      setState(() => _markerOverlayModel = markerOverlayModelFor(scene));
+      setState(
+        () => _markerOverlayModel = markerOverlayModelFor(
+          scene,
+          previous: _markerOverlayModel,
+        ),
+      );
       final mapPatinaState = _mapPatinaKey.currentState;
       if (mapPatinaState != null) {
         _hullsBinding.apply(

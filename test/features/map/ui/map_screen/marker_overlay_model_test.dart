@@ -20,6 +20,7 @@ SceneMarker _marker(
   double centroidLat = 0,
   double centroidLng = 0,
   MarkerForm form = const PhotoMarker(),
+  bool offscreen = false,
 }) => SceneMarker(
   id: id,
   centroidLat: centroidLat,
@@ -27,6 +28,7 @@ SceneMarker _marker(
   seedLat: seedLat,
   seedLng: seedLng,
   form: form,
+  offscreen: offscreen,
 );
 
 void main() {
@@ -169,5 +171,140 @@ void main() {
 
       expect(model.previewImages, same(images));
     });
+
+    test('no previous builds fresh, same as today', () {
+      final scene = MapScene(markers: [_marker('a')]);
+
+      final model = markerOverlayModelFor(scene, previous: null);
+
+      expect(model.points, equals([0, 0, 0, 0]));
+      expect(model.entries.map((e) => e.id), ['a']);
+    });
+  });
+
+  group('markerOverlayModelFor reuse against previous', () {
+    test(
+      'the same markers twice reuse points and entries by reference, '
+      'carrying the new previewImages',
+      () async {
+        final scene1 = MapScene(markers: [_marker('a'), _marker('b')]);
+        final model1 = markerOverlayModelFor(scene1);
+        final images = {'a': await _tinyImage()};
+        final scene2 = MapScene(
+          markers: [_marker('a'), _marker('b')],
+          previewImages: images,
+        );
+
+        final model2 = markerOverlayModelFor(scene2, previous: model1);
+
+        expect(identical(model2.points, model1.points), isTrue);
+        expect(identical(model2.entries, model1.entries), isTrue);
+        expect(model2.previewImages, same(images));
+      },
+    );
+
+    test(
+      "one marker's form flipped reuses points but rebuilds entries, "
+      'carrying the new form and leaving the other entry value-equal',
+      () {
+        final scene1 = MapScene(
+          markers: [
+            _marker('a', form: const PhotoMarker()),
+            _marker('b', form: const PhotoMarker()),
+          ],
+        );
+        final model1 = markerOverlayModelFor(scene1);
+        final scene2 = MapScene(
+          markers: [
+            _marker('a', form: const TextMarker()),
+            _marker('b', form: const PhotoMarker()),
+          ],
+        );
+
+        final model2 = markerOverlayModelFor(scene2, previous: model1);
+
+        expect(identical(model2.points, model1.points), isTrue);
+        expect(identical(model2.entries, model1.entries), isFalse);
+        expect(model2.entries[0].form, const TextMarker());
+        expect(model2.entries[0].id, model1.entries[0].id);
+        expect(model2.entries[0].seedIdx, model1.entries[0].seedIdx);
+        expect(model2.entries[0].centroidIdx, model1.entries[0].centroidIdx);
+        expect(model2.entries[1].form, model1.entries[1].form);
+        expect(model2.entries[1].id, model1.entries[1].id);
+        expect(model2.entries[1].seedIdx, model1.entries[1].seedIdx);
+        expect(model2.entries[1].centroidIdx, model1.entries[1].centroidIdx);
+      },
+    );
+
+    test("one marker's coordinate changed rebuilds points and entries fully", () {
+      final scene1 = MapScene(
+        markers: [_marker('a', seedLat: 1, seedLng: 1)],
+      );
+      final model1 = markerOverlayModelFor(scene1);
+      final scene2 = MapScene(
+        markers: [_marker('a', seedLat: 2, seedLng: 1)],
+      );
+
+      final model2 = markerOverlayModelFor(scene2, previous: model1);
+
+      expect(identical(model2.points, model1.points), isFalse);
+      expect(identical(model2.entries, model1.entries), isFalse);
+      expect(model2.points, equals([1, 2, 0, 0]));
+    });
+
+    test('a marker added rebuilds points and entries fully', () {
+      final scene1 = MapScene(markers: [_marker('a')]);
+      final model1 = markerOverlayModelFor(scene1);
+      final scene2 = MapScene(markers: [_marker('a'), _marker('b')]);
+
+      final model2 = markerOverlayModelFor(scene2, previous: model1);
+
+      expect(identical(model2.points, model1.points), isFalse);
+      expect(identical(model2.entries, model1.entries), isFalse);
+      expect(model2.entries.map((e) => e.id), ['a', 'b']);
+    });
+
+    test('a marker removed rebuilds points and entries fully', () {
+      final scene1 = MapScene(markers: [_marker('a'), _marker('b')]);
+      final model1 = markerOverlayModelFor(scene1);
+      final scene2 = MapScene(markers: [_marker('a')]);
+
+      final model2 = markerOverlayModelFor(scene2, previous: model1);
+
+      expect(identical(model2.points, model1.points), isFalse);
+      expect(identical(model2.entries, model1.entries), isFalse);
+      expect(model2.entries.map((e) => e.id), ['a']);
+    });
+
+    test('markers reordered rebuild points and entries fully', () {
+      final scene1 = MapScene(markers: [_marker('a'), _marker('b')]);
+      final model1 = markerOverlayModelFor(scene1);
+      final scene2 = MapScene(markers: [_marker('b'), _marker('a')]);
+
+      final model2 = markerOverlayModelFor(scene2, previous: model1);
+
+      expect(identical(model2.points, model1.points), isFalse);
+      expect(identical(model2.entries, model1.entries), isFalse);
+      expect(model2.entries.map((e) => e.id), ['b', 'a']);
+    });
+
+    test(
+      'an offscreen-only flip reuses points and entries -- the model is not '
+      'built from SceneMarker.offscreen',
+      () {
+        final scene1 = MapScene(
+          markers: [_marker('a', offscreen: false)],
+        );
+        final model1 = markerOverlayModelFor(scene1);
+        final scene2 = MapScene(
+          markers: [_marker('a', offscreen: true)],
+        );
+
+        final model2 = markerOverlayModelFor(scene2, previous: model1);
+
+        expect(identical(model2.points, model1.points), isTrue);
+        expect(identical(model2.entries, model1.entries), isTrue);
+      },
+    );
   });
 }

@@ -52,6 +52,10 @@ class MarkerOverlayModel {
     this.previewImages = const {},
   });
 
+  /// Never mutated after construction — [markerOverlayModelFor] hands this
+  /// same buffer to a later model by reference on its reuse paths, so a
+  /// write here would corrupt a model another part of the tree may still be
+  /// painting from.
   final Float64List points;
   final List<MarkerEntry> entries;
   final Map<String, ui.Image> previewImages;
@@ -60,8 +64,63 @@ class MarkerOverlayModel {
 /// Derives [scene]'s overlay model: two (lng, lat) pairs per [SceneMarker] —
 /// the seed's real GPS position, then the hull centroid its card floats
 /// above — in scene order.
-MarkerOverlayModel markerOverlayModelFor(MapScene scene) {
+///
+/// [previous] enables reuse: the overlay pairs projection publishes to a
+/// model by [MarkerOverlayModel.points] identity, so rebuilding the buffer
+/// when nothing changed unpairs every publish in flight for nothing. When
+/// [scene]'s markers match what [previous] was built from, its points (and,
+/// if forms also match, its entries) carry over by reference and only
+/// [MapScene.previewImages] is taken fresh; any geometry difference rebuilds
+/// from scratch.
+MarkerOverlayModel markerOverlayModelFor(
+  MapScene scene, {
+  MarkerOverlayModel? previous,
+}) {
   final markers = scene.markers;
+  if (previous != null && previous.entries.length == markers.length) {
+    var geometryChanged = false;
+    var formChanged = false;
+    for (var i = 0; i < markers.length; i++) {
+      final marker = markers[i];
+      final entry = previous.entries[i];
+      final base = i * 4;
+      // Every field the model derives from belongs in this comparison — a
+      // new SceneMarker field that feeds points or entries and is left out
+      // here would let reuse serve a stale model.
+      if (entry.id != marker.id ||
+          previous.points[base] != marker.seedLng ||
+          previous.points[base + 1] != marker.seedLat ||
+          previous.points[base + 2] != marker.centroidLng ||
+          previous.points[base + 3] != marker.centroidLat) {
+        geometryChanged = true;
+        break;
+      }
+      if (entry.form != marker.form) formChanged = true;
+    }
+    if (!geometryChanged) {
+      if (!formChanged) {
+        return MarkerOverlayModel(
+          points: previous.points,
+          entries: previous.entries,
+          previewImages: scene.previewImages,
+        );
+      }
+      return MarkerOverlayModel(
+        points: previous.points,
+        entries: List<MarkerEntry>.generate(markers.length, (i) {
+          final entry = previous.entries[i];
+          return MarkerEntry(
+            id: entry.id,
+            seedIdx: entry.seedIdx,
+            centroidIdx: entry.centroidIdx,
+            form: markers[i].form,
+          );
+        }),
+        previewImages: scene.previewImages,
+      );
+    }
+  }
+
   final points = Float64List(markers.length * 4);
   final entries = List<MarkerEntry>.generate(markers.length, (i) {
     final marker = markers[i];
