@@ -1,8 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
+import 'package:geo_social/core/engines/map_render/camera_projection.dart';
 import 'package:geo_social/core/engines/map_render/view_quad.dart';
 import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
+import 'package:geo_social/core/engines/map_render/preview_budget.dart';
 import 'package:geo_social/core/engines/mercator.dart';
 import 'package:geo_social/core/models/near_point.dart';
 import 'package:geo_social/core/models/post_type.dart';
@@ -99,6 +101,20 @@ CornerPair _groundCorner(double mx, double my) => (
 ({double lat, double lng}) _latLngAt(double mx, double my) => (
   lat: latDegFromMercatorYFraction(my),
   lng: lngDegFromMercatorXFraction(mx),
+);
+
+CameraProjection _projectionFor(SettledCameraPose pose) => CameraProjection(
+  targetLat: pose.targetLat,
+  targetLng: pose.targetLng,
+  zoom: pose.zoom,
+  bearingDegrees: pose.bearingDegrees,
+  tiltDegrees: pose.tiltDegrees,
+  viewportWidth: pose.viewportWidth,
+  viewportHeight: pose.viewportHeight,
+  insetTop: pose.insetTop,
+  insetBottom: pose.insetBottom,
+  insetLeft: pose.insetLeft,
+  insetRight: pose.insetRight,
 );
 
 void main() {
@@ -421,5 +437,111 @@ void main() {
     ]);
     final second = container.read(previewSelectionProvider);
     expect(second.map((c) => c.seed.id), ['incumbent']);
+  });
+
+  group('spacing', () {
+    // Same pose, only tiltDegrees differs — the high-tilt one drives the
+    // far-field pile, the low-tilt one is the flat-camera control.
+    const highTilt = (
+      targetLat: 0.0,
+      targetLng: 0.0,
+      zoom: 10.0,
+      bearingDegrees: 0.0,
+      tiltDegrees: kSpacingMinTiltDegrees + 5.0,
+      viewportWidth: 400.0,
+      viewportHeight: 800.0,
+      insetTop: 0.0,
+      insetBottom: 0.0,
+      insetLeft: 0.0,
+      insetRight: 0.0,
+    );
+    const lowTilt = (
+      targetLat: 0.0,
+      targetLng: 0.0,
+      zoom: 10.0,
+      bearingDegrees: 0.0,
+      tiltDegrees: 0.0,
+      viewportWidth: 400.0,
+      viewportHeight: 800.0,
+      insetTop: 0.0,
+      insetBottom: 0.0,
+      insetLeft: 0.0,
+      insetRight: 0.0,
+    );
+
+    // The exact screen point (200, 100) sits in the far-field band (top 45%
+    // of an 800px viewport is y <= 360); its ground coordinate, shared by
+    // both candidates below, is what makes their drawn frames land on
+    // exactly the same rect.
+    final farPoint = _projectionFor(highTilt).unproject(200, 100)!;
+
+    ProviderContainer buildContainer(
+      _FakeClusters fakeClusters,
+      SettledCameraPose pose,
+    ) => ProviderContainer(
+      overrides: [
+        clustersProvider.overrideWith(() => fakeClusters),
+        settledCameraPoseProvider.overrideWith(
+          () => _FixedSettledCameraPose(pose),
+        ),
+        previewSelectionProvider.overrideWith(
+          () => PreviewSelectionNotifier(
+            budget: 5,
+            stickinessMargin: 1,
+            candidacyQuadPaddingFactor: 1.5,
+            candidacyQuadMaxTiltDegrees: 60.0,
+          ),
+        ),
+      ],
+    );
+
+    test('a far, high-tilt overlapping pile thins to one card', () {
+      final fakeClusters = _FakeClusters();
+      final container = buildContainer(fakeClusters, highTilt);
+      addTearDown(container.dispose);
+      container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
+      container.listen(
+        previewSelectionProvider,
+        (_, _) {},
+        fireImmediately: true,
+      );
+
+      // viewQuadProvider and cameraViewportProvider are left at their real,
+      // null-until-settle builds, so candidacy passes every cluster through
+      // and the pile-up is entirely the spacing filter's doing.
+      fakeClusters.set([
+        _cluster('p1', centroid: (lat: farPoint.lat, lng: farPoint.lng)),
+        _cluster('p2', centroid: (lat: farPoint.lat, lng: farPoint.lng)),
+      ]);
+
+      final selection = container.read(previewSelectionProvider);
+      expect(selection.map((c) => c.seed.id), ['p1']);
+    });
+
+    test(
+      'the same overlapping pile is untouched under a flat camera',
+      () {
+        final fakeClusters = _FakeClusters();
+        final container = buildContainer(fakeClusters, lowTilt);
+        addTearDown(container.dispose);
+        container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
+        container.listen(
+          previewSelectionProvider,
+          (_, _) {},
+          fireImmediately: true,
+        );
+
+        fakeClusters.set([
+          _cluster('p1', centroid: (lat: farPoint.lat, lng: farPoint.lng)),
+          _cluster('p2', centroid: (lat: farPoint.lat, lng: farPoint.lng)),
+        ]);
+
+        final selection = container.read(previewSelectionProvider);
+        expect(
+          selection.map((c) => c.seed.id),
+          unorderedEquals(['p1', 'p2']),
+        );
+      },
+    );
   });
 }

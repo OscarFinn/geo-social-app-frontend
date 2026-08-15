@@ -1,4 +1,4 @@
-import 'dart:ui' show Size;
+import 'dart:ui' show Rect, Size;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -80,16 +80,22 @@ class PreviewSelectionNotifier extends Notifier<List<MarkerCluster>> {
         : cullClustersToBounds(clusters, viewport);
 
     // No settle has published a pose yet (startup, before the first camera
-    // idle) — every candidate ranks as inside and selection carries no
-    // screen preference.
-    final tiers = pose == null
-        ? const <String, WindowTier>{}
+    // idle) — every candidate ranks as inside, carries no screen
+    // preference, and offers no rect for spacing to test.
+    final geometry = pose == null
+        ? const <String, _CandidateGeometry>{}
         : _tiers(visible, pose, priorityWindow);
 
     final selected = selectPreviewSeeds(
       clusters: visible,
       incumbents: _incumbents,
-      tiers: tiers,
+      tiers: {for (final e in geometry.entries) e.key: e.value.tier},
+      geometry: {
+        for (final e in geometry.entries)
+          if (e.value.rect != null) e.key: e.value.rect!,
+      },
+      tiltDegrees: pose?.tiltDegrees,
+      viewportHeight: pose?.viewportHeight,
       budget: budget,
       stickinessMargin: stickinessMargin,
     );
@@ -98,9 +104,14 @@ class PreviewSelectionNotifier extends Notifier<List<MarkerCluster>> {
   }
 }
 
-/// Classifies every candidate's drawn frame against [window], keyed by seed
-/// id — [selectPreviewSeeds]'s ranking input.
-Map<String, WindowTier> _tiers(
+/// One candidate's screen classification and drawn frame rect (null past
+/// the horizon) — [_tierFor]'s solve, computed once and split at the call
+/// site into [selectPreviewSeeds]'s separate `tiers` and `geometry` inputs.
+typedef _CandidateGeometry = ({WindowTier tier, Rect? rect});
+
+/// Classifies every candidate's drawn frame against [window] and keeps the
+/// frame's rect alongside it, keyed by seed id.
+Map<String, _CandidateGeometry> _tiers(
   List<MarkerCluster> clusters,
   SettledCameraPose pose,
   PriorityWindow window,
@@ -109,7 +120,12 @@ Map<String, WindowTier> _tiers(
     targetLat: pose.targetLat,
     targetLng: pose.targetLng,
     zoom: pose.zoom,
-    bearingDegrees: pose.bearingDegrees,
+    // seam: map-patina reports bearing with the opposite sign to the
+    // maplibre convention this projection was built and verified against —
+    // confirmed on device (selection behaved mirrored per bearing until
+    // negated). Root cause still open; if the convention is ever fixed at
+    // the pose boundary, this negation must go with it.
+    bearingDegrees: -pose.bearingDegrees,
     tiltDegrees: pose.tiltDegrees,
     viewportWidth: pose.viewportWidth,
     viewportHeight: pose.viewportHeight,
@@ -127,8 +143,9 @@ Map<String, WindowTier> _tiers(
 
 /// A candidate's frame size is fixed by its post type alone
 /// (`ui/map_screen/marker_group.dart` classifies connectors the same way),
-/// so a tier is known before any thumbnail or composed bitmap resolves.
-WindowTier _tierFor(
+/// so a tier — and the rect it's classified from — is known before any
+/// thumbnail or composed bitmap resolves.
+_CandidateGeometry _tierFor(
   MarkerCluster cluster,
   CameraProjection projection,
   PriorityWindow window,
@@ -145,9 +162,10 @@ WindowTier _tierFor(
     cardFloatPx: kMarkerStyle.cardFloatPx,
   );
   // Past the horizon has no meaningful screen rect — furthest possible from
-  // earning priority, so it ranks with the fully-outside tier.
-  if (frame == null) return WindowTier.outside;
-  return window.classify(frame.rect, screenSize).tier;
+  // earning priority, so it ranks with the fully-outside tier and offers
+  // spacing nothing to test.
+  if (frame == null) return (tier: WindowTier.outside, rect: null);
+  return (tier: window.classify(frame.rect, screenSize).tier, rect: frame.rect);
 }
 
 final previewSelectionProvider =
