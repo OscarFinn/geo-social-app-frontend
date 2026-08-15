@@ -84,10 +84,7 @@ QuadPartition partitionClustersByQuad(
   final inside = <MarkerCluster>[];
   final outside = <MarkerCluster>[];
   for (final c in clusters) {
-    final ground = (
-      mx: mercatorXFraction(c.centroid.lng),
-      my: mercatorYFraction(c.centroid.lat),
-    );
+    final ground = (mx: c.centroidMx, my: c.centroidMy);
     (pointInConvex(ground, quad) ? inside : outside).add(c);
   }
   return (inside: inside, outside: outside);
@@ -169,10 +166,7 @@ List<MarkerCluster> _sceneRefine(
   return [
     for (final c in clusters)
       if (circleOverlapsConvex(
-        (
-          mx: mercatorXFraction(c.centroid.lng),
-          my: mercatorYFraction(c.centroid.lat),
-        ),
+        (mx: c.centroidMx, my: c.centroidMy),
         mercatorRadiusFraction(c.radiusMetres, c.centroid.lat),
         paddedQuad,
       ))

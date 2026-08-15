@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:geo_social/core/engines/mercator.dart';
 import 'package:geo_social/core/models/near_point.dart';
 
 /// One rendered cluster marker emitted by the greedy pass.
@@ -12,7 +13,7 @@ import 'package:geo_social/core/models/near_point.dart';
 /// drill-in / hull work. A standalone marker (a post that absorbed no
 /// neighbours) has `count == 1` and `spread == 0`.
 class MarkerCluster {
-  const MarkerCluster({
+  MarkerCluster({
     required this.seed,
     required this.count,
     required this.radiusMetres,
@@ -50,6 +51,14 @@ class MarkerCluster {
   /// centroid when it has ≥ 3 vertices, otherwise the plain mean of member
   /// coordinates.
   final ({double lat, double lng}) centroid;
+
+  /// [centroid]'s mercator x fraction, cached: the centroid never changes
+  /// after construction, but every cull/partition pass reads this, so
+  /// computing it once per instance beats recomputing it once per read.
+  late final double centroidMx = mercatorXFraction(centroid.lng);
+
+  /// [centroid]'s mercator y fraction — see [centroidMx].
+  late final double centroidMy = mercatorYFraction(centroid.lat);
 
   double get density => count / (pi * radiusMetres * radiusMetres);
 }
