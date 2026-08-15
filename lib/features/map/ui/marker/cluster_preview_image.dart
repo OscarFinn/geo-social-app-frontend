@@ -1,21 +1,19 @@
 /// Composes a cluster marker preview — a bordered frame filled with its
-/// seed's content — into PNG bytes for registration as a MapLibre symbol
-/// image.
+/// seed's content — into the rasterised `ui.Image` a marker card widget
+/// paints directly.
 library;
 
 import 'dart:typed_data';
 import 'dart:ui' as ui;
-
-import 'package:geo_social/core/observability/settle_profile.dart';
 
 /// Which content fills a preview's frame: the seed post's photo, the
 /// opening of its body text, or neither yet — a flat placeholder standing
 /// in for whichever form the seed will render as once its bytes arrive.
 enum ClusterPreviewVariant { photo, text, loading }
 
-/// Composes one cluster preview bitmap as PNG bytes: a bordered [size] frame
-/// filled per [variant] — a cover-cropped [imageBytes], an ellipsised
-/// [textSnippet], or a flat placeholder for [ClusterPreviewVariant.loading].
+/// Composes one cluster preview bitmap: a bordered [size] frame filled per
+/// [variant] — a cover-cropped [imageBytes], an ellipsised [textSnippet], or
+/// a flat placeholder for [ClusterPreviewVariant.loading].
 ///
 /// The bitmap is exactly [size]; the frame border is stroked inset by half
 /// [borderWidthPx] so its outer edge lands on the bitmap's own edge rather
@@ -35,7 +33,7 @@ enum ClusterPreviewVariant { photo, text, loading }
 /// pixels render at device-pixel granularity; composing at the device pixel
 /// ratio keeps a preview at its logical [size] on screen and crisp on
 /// high-density displays.
-Future<Uint8List> composeClusterPreviewImage({
+Future<ui.Image> composeClusterPreviewImage({
   required ClusterPreviewVariant variant,
   required ui.Size size,
   double scale = 1.0,
@@ -102,20 +100,7 @@ Future<Uint8List> composeClusterPreviewImage({
     );
 
     final picture = recorder.endRecording();
-    final image = await picture.toImage(width, height);
-    try {
-      if (!settleProfiler.enabled) {
-        final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
-        return byteData!.buffer.asUint8List();
-      }
-      final stopwatch = Stopwatch()..start();
-      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
-      stopwatch.stop();
-      settleProfiler.recordPngEncode(stopwatch.elapsedMicroseconds / 1000);
-      return byteData!.buffer.asUint8List();
-    } finally {
-      image.dispose();
-    }
+    return await picture.toImage(width, height);
   } finally {
     contentImage?.dispose();
   }

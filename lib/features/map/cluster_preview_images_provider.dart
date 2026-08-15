@@ -49,10 +49,10 @@ typedef _CompositionInputs = ({
 /// recomposes only when its inputs actually changed since the last time this
 /// ran.
 ///
-/// Bitmaps outlive selection. Composing is the expensive part — canvas paint,
-/// PNG encode, source thumbnail decode — while holding the finished PNG is
+/// Bitmaps outlive selection. Composing is the expensive part — canvas
+/// paint, source thumbnail decode — while holding the finished image is
 /// cheap, so a post that drops out of selection and later leads a cluster
-/// again finds its bytes still here. Two things bound that: an entry goes
+/// again finds its bitmap still here. Two things bound that: an entry goes
 /// when its post leaves the point set, and [maxEntries] backstops the rest.
 ///
 /// A text-only seed composes only once its post has resolved — the broken,
@@ -63,7 +63,7 @@ typedef _CompositionInputs = ({
 /// A camera/album seed renders [ClusterPreviewVariant.loading] at
 /// [photoSize] until its image bytes arrive, then swaps to
 /// [ClusterPreviewVariant.photo].
-class ClusterPreviewImagesNotifier extends Notifier<Map<String, Uint8List>> {
+class ClusterPreviewImagesNotifier extends Notifier<Map<String, ui.Image>> {
   ClusterPreviewImagesNotifier({
     this.style = kMarkerStyle,
     double? bitmapScale,
@@ -94,7 +94,7 @@ class ClusterPreviewImagesNotifier extends Notifier<Map<String, Uint8List>> {
   final LinkedHashMap<String, _CompositionInputs> _lastInputs = LinkedHashMap();
 
   final Map<String, Future<void>> _pending = {};
-  Map<String, Uint8List> _images = const {};
+  Map<String, ui.Image> _images = const {};
 
   /// The point set the retained entries were composed against, compared by
   /// identity exactly as the clustering pass compares its own — a
@@ -103,7 +103,7 @@ class ClusterPreviewImagesNotifier extends Notifier<Map<String, Uint8List>> {
   NearPointColumns? _lastNear;
 
   @override
-  Map<String, Uint8List> build() {
+  Map<String, ui.Image> build() {
     final selection = ref.watch(previewSelectionProvider);
     final posts = ref.watch(clusterSnippetsProvider).value ?? const {};
     final thumbnails = ref.watch(clusterThumbnailProvider);
@@ -164,7 +164,7 @@ class ClusterPreviewImagesNotifier extends Notifier<Map<String, Uint8List>> {
     final stopwatch = settleProfiler.enabled ? (Stopwatch()..start()) : null;
     try {
       final snippet = inputs.snippet;
-      final bytes = snippet != null
+      final image = snippet != null
           ? await composeTextCardImage(
               snippet: snippet,
               style: style,
@@ -184,7 +184,7 @@ class ClusterPreviewImagesNotifier extends Notifier<Map<String, Uint8List>> {
       // entirely) while this composed; a superseded result must never land,
       // whichever future finishes first.
       if (_lastInputs[id] != inputs) return;
-      _images = {..._images, id: bytes};
+      _images = {..._images, id: image};
       state = _images;
     } catch (_) {
       // Leaves the post's prior bitmap (or none) in place rather than
@@ -195,9 +195,9 @@ class ClusterPreviewImagesNotifier extends Notifier<Map<String, Uint8List>> {
   }
 
   /// Drops [ids] from the input cache and the composed bitmaps together — the
-  /// two are only ever correct in lockstep. Bytes left behind are unreachable;
-  /// inputs left behind would match on the post's return and skip the very
-  /// recomposition that refills it.
+  /// two are only ever correct in lockstep. Images left behind are
+  /// unreachable; inputs left behind would match on the post's return and
+  /// skip the very recomposition that refills it.
   void _forget(Set<String> ids) {
     if (ids.isEmpty) return;
     _lastInputs.removeWhere((id, _) => ids.contains(id));
@@ -220,7 +220,7 @@ class ClusterPreviewImagesNotifier extends Notifier<Map<String, Uint8List>> {
 }
 
 final clusterPreviewImagesProvider =
-    NotifierProvider<ClusterPreviewImagesNotifier, Map<String, Uint8List>>(
+    NotifierProvider<ClusterPreviewImagesNotifier, Map<String, ui.Image>>(
       ClusterPreviewImagesNotifier.new,
       name: 'clusterPreviewImages',
     );

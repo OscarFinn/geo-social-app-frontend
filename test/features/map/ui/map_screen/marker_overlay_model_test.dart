@@ -1,10 +1,17 @@
-import 'dart:typed_data' show Uint8List;
+import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:geo_social/core/engines/map_render/map_scene.dart';
 import 'package:geo_social/core/engines/map_render/scene_marker.dart';
 import 'package:geo_social/features/map/ui/map_screen/marker_overlay_model.dart';
+
+Future<ui.Image> _tinyImage() async {
+  final recorder = ui.PictureRecorder();
+  ui.Canvas(recorder);
+  final picture = recorder.endRecording();
+  return picture.toImage(1, 1);
+}
 
 SceneMarker _marker(
   String id, {
@@ -23,6 +30,8 @@ SceneMarker _marker(
 );
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('markerOverlayModelFor', () {
     test('an empty scene builds an empty model', () {
       final model = markerOverlayModelFor(MapScene.empty);
@@ -149,8 +158,8 @@ void main() {
       ]);
     });
 
-    test('previewImages passes through from the scene unchanged', () {
-      final images = {'a': Uint8List.fromList([1, 2, 3])};
+    test('previewImages passes through from the scene unchanged', () async {
+      final images = {'a': await _tinyImage()};
       final scene = MapScene(
         markers: [_marker('a', form: const PhotoMarker())],
         previewImages: images,

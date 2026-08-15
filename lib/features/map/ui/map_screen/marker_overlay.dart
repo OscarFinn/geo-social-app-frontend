@@ -8,7 +8,8 @@
 /// itself goes quiet on.
 library;
 
-import 'dart:typed_data' show Float64List, Uint8List;
+import 'dart:typed_data' show Float64List;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/scheduler.dart' show Ticker;
@@ -262,7 +263,7 @@ double leaveAppearanceOpacity(Duration start, Duration now) {
 /// One marker no longer present in the live model but still fading out —
 /// retained with the screen position and bitmap it held the instant it
 /// left, since its old point indices no longer address anything in a
-/// projections buffer now sized for the current model, and its bytes can
+/// projections buffer now sized for the current model, and its image can
 /// already have been dropped from the live map by the time this one finishes
 /// fading.
 class LeavingMarker {
@@ -270,14 +271,14 @@ class LeavingMarker {
     required this.entry,
     required this.cardAnchor,
     required this.seedAnchor,
-    required this.bytes,
+    required this.image,
     required this.start,
   });
 
   final MarkerEntry entry;
   final Offset? cardAnchor;
   final Offset? seedAnchor;
-  final Uint8List? bytes;
+  final ui.Image? image;
   final Duration start;
 }
 
@@ -725,7 +726,7 @@ class _MarkerOverlayState extends State<MarkerOverlay>
           seedAnchor: oldPositions == null
               ? null
               : _rawSeedOffset(entry, oldPositions),
-          bytes: oldModel.previewImages[entry.id],
+          image: oldModel.previewImages[entry.id],
           start: now,
         ),
       );
@@ -831,7 +832,7 @@ class _MarkerOverlayState extends State<MarkerOverlay>
                 child: MarkerCard.retained(
                   id: l.entry.id,
                   form: l.entry.form,
-                  bytes: l.bytes,
+                  image: l.image,
                 ),
               ),
           ],

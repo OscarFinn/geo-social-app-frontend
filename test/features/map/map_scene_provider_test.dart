@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -41,9 +42,16 @@ class _FakePreviewSelection extends PreviewSelectionNotifier {
 
 class _FakePreviewImages extends ClusterPreviewImagesNotifier {
   _FakePreviewImages(this._images);
-  final Map<String, Uint8List> _images;
+  final Map<String, ui.Image> _images;
   @override
-  Map<String, Uint8List> build() => _images;
+  Map<String, ui.Image> build() => _images;
+}
+
+Future<ui.Image> _tinyImage() async {
+  final recorder = ui.PictureRecorder();
+  ui.Canvas(recorder);
+  final picture = recorder.endRecording();
+  return picture.toImage(1, 1);
 }
 
 class _FakeClusterSnippets extends ClusterSnippetsNotifier {
@@ -222,6 +230,7 @@ _setup() {
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
   group('mapSceneProvider', () {
@@ -567,7 +576,7 @@ void main() {
   group('mapSceneProvider — preview assembly', () {
     ({ProviderContainer container, _FakeClusters clusters,
       _FakePreviewSelection selection})
-    setupWithImages(Map<String, Uint8List> images) {
+    setupWithImages(Map<String, ui.Image> images) {
       final fakeClusters = _FakeClusters();
       final fakeMap = _FakeMapNotifier();
       final fakeSelection = _FakePreviewSelection();
@@ -597,9 +606,9 @@ void main() {
     }
 
     test('a selected photo cluster whose bytes exist becomes a marker, and '
-        'the id-keyed bytes land on the scene', () {
-      final bytes = Uint8List.fromList([1, 2, 3]);
-      final (:container, :clusters, :selection) = setupWithImages({'a': bytes});
+        'the id-keyed bytes land on the scene', () async {
+      final image = await _tinyImage();
+      final (:container, :clusters, :selection) = setupWithImages({'a': image});
 
       final a = _cluster('a', postType: PostType.camera);
       clusters.set([a]);
@@ -608,7 +617,7 @@ void main() {
       final scene = container.read(mapSceneProvider);
       expect(scene.markers.single.id, 'a');
       expect(scene.markers.single.form, isA<PhotoMarker>());
-      expect(scene.previewImages, {'a': bytes});
+      expect(scene.previewImages, {'a': image});
     });
 
     test('a selected photo cluster with no bytes yet is withheld — it has no '
@@ -623,9 +632,9 @@ void main() {
     });
 
     test('a photo cluster holding retained bytes but no selection entry '
-        'renders no marker, and its bytes still reach the scene', () {
-      final bytes = Uint8List.fromList([9]);
-      final (:container, :clusters, :selection) = setupWithImages({'a': bytes});
+        'renders no marker, and its bytes still reach the scene', () async {
+      final image = await _tinyImage();
+      final (:container, :clusters, :selection) = setupWithImages({'a': image});
 
       final a = _cluster('a', postType: PostType.camera);
       clusters.set([a]);
@@ -633,7 +642,7 @@ void main() {
 
       final scene = container.read(mapSceneProvider);
       expect(scene.markers, isEmpty);
-      expect(scene.previewImages, {'a': bytes});
+      expect(scene.previewImages, {'a': image});
     });
   });
 

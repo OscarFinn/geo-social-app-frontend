@@ -1,5 +1,3 @@
-import 'dart:async' show Completer;
-import 'dart:typed_data' show Uint8List;
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
@@ -8,10 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/map_render/scene_marker.dart';
 import 'package:geo_social/features/map/ui/map_screen/marker_card.dart';
 
-/// A minimal, deterministic PNG of exactly [width]x[height] physical pixels
-/// -- independent of any real card composer, so a sizing assertion here
-/// checks [MarkerCard]'s own arithmetic rather than a composer's.
-Future<Uint8List> _pngOfSize(int width, int height) async {
+/// A minimal, deterministic bitmap of exactly [width]x[height] physical
+/// pixels -- independent of any real card composer, so a sizing assertion
+/// here checks [MarkerCard]'s own arithmetic rather than a composer's.
+Future<ui.Image> _imageOfSize(int width, int height) async {
   final recorder = ui.PictureRecorder();
   final canvas = ui.Canvas(recorder);
   canvas.drawRect(
@@ -19,13 +17,7 @@ Future<Uint8List> _pngOfSize(int width, int height) async {
     ui.Paint()..color = const ui.Color(0xFFFFFFFF),
   );
   final picture = recorder.endRecording();
-  final image = await picture.toImage(width, height);
-  try {
-    final data = await image.toByteData(format: ui.ImageByteFormat.png);
-    return data!.buffer.asUint8List();
-  } finally {
-    image.dispose();
-  }
+  return picture.toImage(width, height);
 }
 
 Widget _harness(Widget child) => Directionality(
@@ -33,107 +25,57 @@ Widget _harness(Widget child) => Directionality(
   child: Center(child: child),
 );
 
-/// Pumps [child] and waits for its single [Image] descendant's real codec
-/// decode to land before returning -- required for any assertion that reads
-/// the decoded natural size, since that size isn't known until the codec
-/// resolves.
-///
-/// The whole wait runs inside one [WidgetTester.runAsync] block: resolving
-/// the image, listening for its completion, and the real (not fake-clock)
-/// delay between poll pumps all have to share the real event loop, or the
-/// listener's completion -- scheduled by the real engine -- never reaches a
-/// microtask queue this test is still driving.
-Future<void> _pumpAndDecode(WidgetTester tester, Widget child) async {
-  await tester.runAsync(() async {
-    await tester.pumpWidget(child);
-    final image = tester.widget<Image>(find.byType(Image));
-    final stream = image.image.resolve(const ImageConfiguration());
-    final completer = Completer<void>();
-    late final ImageStreamListener listener;
-    listener = ImageStreamListener(
-      (info, synchronousCall) {
-        if (!completer.isCompleted) completer.complete();
-      },
-      onError: (error, stackTrace) {
-        if (!completer.isCompleted) completer.completeError(error, stackTrace);
-      },
-    );
-    stream.addListener(listener);
-    for (var i = 0; i < 50 && !completer.isCompleted; i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 10));
-      await tester.pump();
-    }
-    stream.removeListener(listener);
-    await completer.future.timeout(Duration.zero);
-  });
-}
-
 void main() {
   group('MarkerCard form switching', () {
     testWidgets('a PhotoMarker renders the bitmap held under its own id', (
       tester,
     ) async {
-      final bytes = await tester.runAsync(() => _pngOfSize(20, 20));
+      final image = await tester.runAsync(() => _imageOfSize(20, 20));
       await tester.pumpWidget(
         _harness(
           MarkerCard(
             id: 'a',
             form: const PhotoMarker(),
-            previewImages: {'a': bytes!},
+            previewImages: {'a': image!},
           ),
         ),
       );
 
-      expect(find.byType(Image), findsOneWidget);
+      expect(find.byType(RawImage), findsOneWidget);
     });
 
     testWidgets('a TextMarker renders the bitmap held under its own id', (
       tester,
     ) async {
-      final bytes = await tester.runAsync(() => _pngOfSize(20, 20));
+      final image = await tester.runAsync(() => _imageOfSize(20, 20));
       await tester.pumpWidget(
         _harness(
           MarkerCard(
             id: 'a',
             form: const TextMarker(),
-            previewImages: {'a': bytes!},
+            previewImages: {'a': image!},
           ),
         ),
       );
 
-      expect(find.byType(Image), findsOneWidget);
+      expect(find.byType(RawImage), findsOneWidget);
     });
 
     testWidgets("another post's bitmap is never reachable from this card", (
       tester,
     ) async {
-      final bytes = await tester.runAsync(() => _pngOfSize(20, 20));
+      final image = await tester.runAsync(() => _imageOfSize(20, 20));
       await tester.pumpWidget(
         _harness(
           MarkerCard(
             id: 'a',
             form: const PhotoMarker(),
-            previewImages: {'b': bytes!},
+            previewImages: {'b': image!},
           ),
         ),
       );
 
-      expect(find.byType(Image), findsNothing);
-    });
-
-    testWidgets('an Image.memory bitmap sets gaplessPlayback', (tester) async {
-      final bytes = await tester.runAsync(() => _pngOfSize(20, 20));
-      await tester.pumpWidget(
-        _harness(
-          MarkerCard(
-            id: 'a',
-            form: const PhotoMarker(),
-            previewImages: {'a': bytes!},
-          ),
-        ),
-      );
-
-      expect(tester.widget<Image>(find.byType(Image)).gaplessPlayback, isTrue);
+      expect(find.byType(RawImage), findsNothing);
     });
 
     testWidgets(
@@ -150,7 +92,7 @@ void main() {
           ),
         );
 
-        expect(find.byType(Image), findsNothing);
+        expect(find.byType(RawImage), findsNothing);
         expect(
           find.byWidgetPredicate(
             (w) => w.runtimeType.toString() == '_MarkerCardSkeleton',
@@ -170,7 +112,7 @@ void main() {
           ),
         );
 
-        expect(find.byType(Image), findsNothing);
+        expect(find.byType(RawImage), findsNothing);
         expect(
           find.byWidgetPredicate(
             (w) => w.runtimeType.toString() == '_MarkerCardSkeleton',
@@ -181,22 +123,20 @@ void main() {
     );
 
     testWidgets(
-      'a text bitmap keeps the skeleton painted beneath it through decode',
+      'a text bitmap keeps the skeleton painted beneath it once it lands',
       (tester) async {
-        final bytes = await tester.runAsync(() => _pngOfSize(20, 20));
-        // Plain pump, no decode wait: this is exactly the frames-long window
-        // where the Image has no decoded frame to paint yet.
+        final image = await tester.runAsync(() => _imageOfSize(20, 20));
         await tester.pumpWidget(
           _harness(
             MarkerCard(
               id: 'a',
               form: const TextMarker(),
-              previewImages: {'a': bytes!},
+              previewImages: {'a': image!},
             ),
           ),
         );
 
-        expect(find.byType(Image), findsOneWidget);
+        expect(find.byType(RawImage), findsOneWidget);
         expect(
           find.byWidgetPredicate(
             (w) => w.runtimeType.toString() == '_MarkerCardSkeleton',
@@ -211,23 +151,22 @@ void main() {
     testWidgets(
       'a bitmap composed at 3x physical pixels renders at its logical size',
       (tester) async {
-        final bytes = await tester.runAsync(() => _pngOfSize(300, 150));
+        final image = await tester.runAsync(() => _imageOfSize(300, 150));
 
-        await _pumpAndDecode(
-          tester,
+        await tester.pumpWidget(
           MediaQuery(
             data: const MediaQueryData(devicePixelRatio: 3.0),
             child: _harness(
               MarkerCard(
                 id: 'a',
                 form: const PhotoMarker(),
-                previewImages: {'a': bytes!},
+                previewImages: {'a': image!},
               ),
             ),
           ),
         );
 
-        expect(tester.getSize(find.byType(Image)), const Size(100, 50));
+        expect(tester.getSize(find.byType(RawImage)), const Size(100, 50));
       },
     );
 
@@ -235,66 +174,65 @@ void main() {
       'the same bitmap at devicePixelRatio 1 renders at its physical size '
       '-- proving the size is computed, not a fixed constant',
       (tester) async {
-        final bytes = await tester.runAsync(() => _pngOfSize(300, 150));
+        final image = await tester.runAsync(() => _imageOfSize(300, 150));
 
-        await _pumpAndDecode(
-          tester,
+        await tester.pumpWidget(
           MediaQuery(
             data: const MediaQueryData(devicePixelRatio: 1.0),
             child: _harness(
               MarkerCard(
                 id: 'a',
                 form: const PhotoMarker(),
-                previewImages: {'a': bytes!},
+                previewImages: {'a': image!},
               ),
             ),
           ),
         );
 
-        expect(tester.getSize(find.byType(Image)), const Size(300, 150));
+        expect(tester.getSize(find.byType(RawImage)), const Size(300, 150));
       },
     );
   });
 
   group('MarkerCard.retained', () {
     testWidgets(
-      'a PhotoMarker paints exactly the given bytes, never a previewImages '
+      'a PhotoMarker paints exactly the given image, never a previewImages '
       'lookup',
       (tester) async {
-        final bytes = await tester.runAsync(() => _pngOfSize(20, 20));
+        final image = await tester.runAsync(() => _imageOfSize(20, 20));
 
         await tester.pumpWidget(
           _harness(
             MarkerCard.retained(
               id: 'a',
               form: const PhotoMarker(),
-              bytes: bytes,
+              image: image,
             ),
           ),
         );
 
-        final image = tester.widget<Image>(find.byType(Image));
-        expect((image.image as MemoryImage).bytes, same(bytes));
+        final raw = tester.widget<RawImage>(find.byType(RawImage));
+        expect(raw.image, same(image));
       },
     );
 
     testWidgets(
-      'a TextMarker paints the given bytes over the skeleton underlay, same '
+      'a TextMarker paints the given image over the skeleton underlay, same '
       'as the live constructor does for a resolved slot',
       (tester) async {
-        final bytes = await tester.runAsync(() => _pngOfSize(20, 20));
+        final image = await tester.runAsync(() => _imageOfSize(20, 20));
 
         await tester.pumpWidget(
           _harness(
             MarkerCard.retained(
               id: 'a',
               form: const TextMarker(),
-              bytes: bytes,
+              image: image,
             ),
           ),
         );
 
-        expect(find.byType(Image), findsOneWidget);
+        expect(find.byType(RawImage), findsOneWidget);
         expect(
           find.byWidgetPredicate(
             (w) => w.runtimeType.toString() == '_MarkerCardSkeleton',
@@ -305,18 +243,18 @@ void main() {
     );
 
     testWidgets(
-      'null bytes render the same as an unresolved live card would: nothing '
+      'null image renders the same as an unresolved live card would: nothing '
       'for a PhotoMarker, the skeleton alone for a TextMarker',
       (tester) async {
         await tester.pumpWidget(
           _harness(const MarkerCard.retained(id: 'a', form: PhotoMarker())),
         );
-        expect(find.byType(Image), findsNothing);
+        expect(find.byType(RawImage), findsNothing);
 
         await tester.pumpWidget(
           _harness(const MarkerCard.retained(id: 'a', form: TextMarker())),
         );
-        expect(find.byType(Image), findsNothing);
+        expect(find.byType(RawImage), findsNothing);
         expect(
           find.byWidgetPredicate(
             (w) => w.runtimeType.toString() == '_MarkerCardSkeleton',

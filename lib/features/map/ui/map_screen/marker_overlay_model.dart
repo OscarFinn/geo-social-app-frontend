@@ -4,7 +4,8 @@
 /// testable without a mounted [MapPatina].
 library;
 
-import 'dart:typed_data' show Float64List, Uint8List;
+import 'dart:typed_data' show Float64List;
+import 'dart:ui' as ui;
 
 import 'package:geo_social/core/engines/map_render/map_scene.dart';
 import 'package:geo_social/core/engines/map_render/scene_marker.dart';
@@ -53,7 +54,7 @@ class MarkerOverlayModel {
 
   final Float64List points;
   final List<MarkerEntry> entries;
-  final Map<String, Uint8List> previewImages;
+  final Map<String, ui.Image> previewImages;
 }
 
 /// Derives [scene]'s overlay model: two (lng, lat) pairs per [SceneMarker] —

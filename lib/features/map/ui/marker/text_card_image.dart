@@ -1,12 +1,11 @@
 /// Composes a resolved text card — frame plus broken body — into one raster
-/// PNG, the same path a photo card's bitmap takes. SDF images and text
+/// bitmap, the same path a photo card's bitmap takes. SDF images and text
 /// glyphs each paint in their own GPU
 /// pass, and depth sorting holds only within a pass — so a text card built
 /// from an SDF frame and a `textField` can never sort against a photo
 /// card's raster bitmap; a card that must depth-sort is a plain bitmap.
 library;
 
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart'
@@ -34,7 +33,7 @@ import 'marker_style.dart';
 /// card composer's convention — `addImage` carries no pixel-ratio metadata,
 /// so composing at the device pixel ratio keeps the card crisp on
 /// high-density displays.
-Future<Uint8List> composeTextCardImage({
+Future<ui.Image> composeTextCardImage({
   required String snippet,
   MarkerStyle style = kMarkerStyle,
   double scale = 1.0,
@@ -73,11 +72,5 @@ Future<Uint8List> composeTextCardImage({
   );
 
   final picture = recorder.endRecording();
-  final image = await picture.toImage(width, height);
-  try {
-    final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
-    return byteData!.buffer.asUint8List();
-  } finally {
-    image.dispose();
-  }
+  return picture.toImage(width, height);
 }

@@ -23,12 +23,11 @@ void main() {
   group('dimensions', () {
     for (final scale in [1.0, 1.5]) {
       test('decodes at exactly textSize * $scale', () async {
-        final bytes = await composeTextCardImage(
+        final image = await composeTextCardImage(
           snippet: 'hello',
           style: _style,
           scale: scale,
         );
-        final image = await _decodePng(bytes);
         expect(image.width, (_style.textSize.width * scale).ceil());
         expect(image.height, (_style.textSize.height * scale).ceil());
       });
@@ -37,14 +36,13 @@ void main() {
     test(
       'unaffected by how many lines the already-broken snippet carries',
       () async {
-        final oneLine = await _decodePng(
-          await composeTextCardImage(snippet: 'hello', style: _style),
+        final oneLine = await composeTextCardImage(
+          snippet: 'hello',
+          style: _style,
         );
-        final threeLines = await _decodePng(
-          await composeTextCardImage(
-            snippet: 'hello\nworld\nagain',
-            style: _style,
-          ),
+        final threeLines = await composeTextCardImage(
+          snippet: 'hello\nworld\nagain',
+          style: _style,
         );
         expect(threeLines.width, oneLine.width);
         expect(threeLines.height, oneLine.height);
@@ -52,17 +50,18 @@ void main() {
     );
   });
 
-  test('same inputs give identical bytes', () async {
+  test('same inputs give identical pixels', () async {
     final a = await composeTextCardImage(snippet: 'hello world', style: _style);
     final b = await composeTextCardImage(snippet: 'hello world', style: _style);
-    expect(a, equals(b));
+    final aBytes = (await _rawRgba(a)).buffer.asUint8List();
+    final bBytes = (await _rawRgba(b)).buffer.asUint8List();
+    expect(aBytes, equals(bBytes));
   });
 
   test(
     'the frame is filled with frameColor away from where the text sits',
     () async {
-      final bytes = await composeTextCardImage(snippet: 'hi', style: _style);
-      final image = await _decodePng(bytes);
+      final image = await composeTextCardImage(snippet: 'hi', style: _style);
       final raw = await _rawRgba(image);
 
       // A single short line is vertically centred and nowhere near the top
@@ -83,8 +82,7 @@ void main() {
   test(
     'the literal corner sits outside the rounded shape (transparent)',
     () async {
-      final bytes = await composeTextCardImage(snippet: 'hi', style: _style);
-      final image = await _decodePng(bytes);
+      final image = await composeTextCardImage(snippet: 'hi', style: _style);
       final raw = await _rawRgba(image);
       expect(_pixelAt(raw, image.width, 0, 0)[3], lessThan(10));
     },
@@ -93,11 +91,10 @@ void main() {
   test(
     'the body text actually paints ink somewhere in its expected band',
     () async {
-      final bytes = await composeTextCardImage(
+      final image = await composeTextCardImage(
         snippet: 'hello world',
         style: _style,
       );
-      final image = await _decodePng(bytes);
       final raw = await _rawRgba(image);
 
       // The text is vertically centred and starts textInsetPx from the left —
@@ -130,12 +127,6 @@ void main() {
       );
     },
   );
-}
-
-Future<ui.Image> _decodePng(Uint8List bytes) async {
-  final codec = await ui.instantiateImageCodec(bytes);
-  final frame = await codec.getNextFrame();
-  return frame.image;
 }
 
 Future<ByteData> _rawRgba(ui.Image image) async {

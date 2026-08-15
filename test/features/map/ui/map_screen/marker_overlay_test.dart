@@ -1,4 +1,4 @@
-import 'dart:typed_data' show Float64List, Uint8List;
+import 'dart:typed_data' show Float64List;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -69,7 +69,7 @@ Widget _flowHarness(
   ),
 );
 
-Future<Uint8List> _pngOfSize(int width, int height) async {
+Future<ui.Image> _imageOfSize(int width, int height) async {
   final recorder = ui.PictureRecorder();
   final canvas = ui.Canvas(recorder);
   canvas.drawRect(
@@ -77,13 +77,7 @@ Future<Uint8List> _pngOfSize(int width, int height) async {
     ui.Paint()..color = const ui.Color(0xFFFFFFFF),
   );
   final picture = recorder.endRecording();
-  final image = await picture.toImage(width, height);
-  try {
-    final data = await image.toByteData(format: ui.ImageByteFormat.png);
-    return data!.buffer.asUint8List();
-  } finally {
-    image.dispose();
-  }
+  return picture.toImage(width, height);
 }
 
 void main() {
@@ -947,7 +941,7 @@ void main() {
     testWidgets(
       'an entry whose bytes are present renders them inside its own card',
       (tester) async {
-        final bytes = await tester.runAsync(() => _pngOfSize(20, 20));
+        final image = await tester.runAsync(() => _imageOfSize(20, 20));
         final model = MarkerOverlayModel(
           points: Float64List.fromList([0, 0, 50, 60]),
           entries: const [
@@ -958,7 +952,7 @@ void main() {
               form: PhotoMarker(),
             ),
           ],
-          previewImages: {'a': bytes!},
+          previewImages: {'a': image!},
         );
         final projections = ValueNotifier<MarkerProjection?>(
           _coherent(model, [0, 0, 50, 60]),
@@ -970,7 +964,7 @@ void main() {
         expect(
           find.descendant(
             of: find.byKey(const ValueKey('a')),
-            matching: find.byType(Image),
+            matching: find.byType(RawImage),
           ),
           findsOneWidget,
         );
@@ -1394,8 +1388,8 @@ void main() {
       'unaffected by the live map moving on to a different marker, '
       'then drops once its fade completes',
       (tester) async {
-        final bytesOld = await tester.runAsync(() => _pngOfSize(20, 20));
-        final bytesNew = await tester.runAsync(() => _pngOfSize(24, 24));
+        final imageOld = await tester.runAsync(() => _imageOfSize(20, 20));
+        final imageNew = await tester.runAsync(() => _imageOfSize(24, 24));
         final projections = ValueNotifier<MarkerProjection?>(null);
         addTearDown(projections.dispose);
 
@@ -1408,7 +1402,7 @@ void main() {
         final before = MarkerOverlayModel(
           points: Float64List(4),
           entries: const [leavingEntry],
-          previewImages: {'a': bytesOld!},
+          previewImages: {'a': imageOld!},
         );
         projections.value = _coherent(before, [200, 280, 200, 200]);
         await tester.pumpWidget(_harness(before, projections));
@@ -1424,18 +1418,18 @@ void main() {
         final after = MarkerOverlayModel(
           points: Float64List(4),
           entries: const [joiningEntry],
-          previewImages: {'b': bytesNew!},
+          previewImages: {'b': imageNew!},
         );
         projections.value = _coherent(after, [200, 280, 200, 200]);
         await tester.pumpWidget(_harness(after, projections));
 
-        final leavingImage = tester.widget<Image>(
+        final leavingImage = tester.widget<RawImage>(
           find.descendant(
             of: find.byKey(const ValueKey(('leaving', 'a'))),
-            matching: find.byType(Image),
+            matching: find.byType(RawImage),
           ),
         );
-        expect((leavingImage.image as MemoryImage).bytes, same(bytesOld));
+        expect(leavingImage.image, same(imageOld));
 
         await tester.pump(kMarkerAppearanceFadeDuration);
         await tester.pump();

@@ -196,8 +196,6 @@ typedef SettleSummary = ({
   int compositionsStarted,
   int compositionsCompleted,
   double compositionMs,
-  int pngEncodes,
-  double pngEncodeMs,
   int thumbnailFetches,
   int frames,
   int modelMints,
@@ -232,8 +230,6 @@ extension SettleSummaryJson on SettleSummary {
     'compositionsStarted': compositionsStarted,
     'compositionsCompleted': compositionsCompleted,
     'compositionMs': compositionMs,
-    'pngEncodes': pngEncodes,
-    'pngEncodeMs': pngEncodeMs,
     'thumbnailFetches': thumbnailFetches,
     'frames': frames,
     'modelMints': modelMints,
@@ -271,7 +267,6 @@ class SettleRecord {
     required this.sourcePublishSamples,
     required this.compositionsStarted,
     required this.compositionMs,
-    required this.pngEncodeMs,
     required this.thumbnailFetches,
     required this.frames,
     required this.modelMints,
@@ -308,7 +303,6 @@ class SettleRecord {
   /// before its composition landed.
   final int compositionsStarted;
   final List<double> compositionMs;
-  final List<double> pngEncodeMs;
   final int thumbnailFetches;
   final List<FrameSample> frames;
 
@@ -334,7 +328,6 @@ class SettleRecord {
 
   int get materializeInvocations => materializeSamples.length;
   int get sceneRebuilds => sceneRebuildSamples.length;
-  int get pngEncodes => pngEncodeMs.length;
 
   /// Every sample in this settle folded to scalars. A device log line can
   /// only carry this shape — the raw sample lists serialise to several KB
@@ -403,8 +396,6 @@ class SettleRecord {
       compositionsStarted: compositionsStarted,
       compositionsCompleted: compositionMs.length,
       compositionMs: compositionMs.fold(0.0, (a, b) => a + b),
-      pngEncodes: pngEncodeMs.length,
-      pngEncodeMs: pngEncodeMs.fold(0.0, (a, b) => a + b),
       thumbnailFetches: thumbnailFetches,
       frames: frames.length,
       modelMints: modelMints,
@@ -449,8 +440,6 @@ class SettleRecord {
     'sourcePublish': [for (final s in sourcePublishSamples) s.toJson()],
     'compositionsStarted': compositionsStarted,
     'compositionMs': compositionMs,
-    'pngEncodeMs': pngEncodeMs,
-    'pngEncodes': pngEncodes,
     'thumbnailFetches': thumbnailFetches,
     'frames': [for (final f in frames) f.toJson()],
     'modelMints': modelMints,
@@ -488,7 +477,6 @@ class _SettleAccumulator {
   final sourcePublish = <SourcePublishSample>[];
   int compositionsStarted = 0;
   final compositionMs = <double>[];
-  final pngEncodeMs = <double>[];
   int thumbnailFetches = 0;
   final frames = <FrameSample>[];
   int modelMints = 0;
@@ -509,7 +497,6 @@ class _SettleAccumulator {
     sourcePublishSamples: List.unmodifiable(sourcePublish),
     compositionsStarted: compositionsStarted,
     compositionMs: List.unmodifiable(compositionMs),
-    pngEncodeMs: List.unmodifiable(pngEncodeMs),
     thumbnailFetches: thumbnailFetches,
     frames: List.unmodifiable(frames),
     modelMints: modelMints,
@@ -527,9 +514,8 @@ class _SettleAccumulator {
 /// handful of `recordX` calls feed it from wherever each phase actually runs
 /// (`clusters_provider.dart`, `map_scene_provider.dart`,
 /// `map_scene_renderer.dart`, `map_screen.dart`,
-/// `cluster_preview_images_provider.dart`, `cluster_preview_image.dart`,
-/// `cluster_thumbnail_provider.dart`); [records]/[dump] read the accumulated
-/// result back.
+/// `cluster_preview_images_provider.dart`, `cluster_thumbnail_provider.dart`);
+/// [records]/[dump] read the accumulated result back.
 ///
 /// Every method no-ops when [enabled] is false, so instrumented call sites
 /// never need their own guard beyond the one already needed around
@@ -651,11 +637,6 @@ class SettleProfiler {
   void recordComposition(double durationMs) {
     if (!enabled) return;
     _addBounded(_ensureCurrent().compositionMs, durationMs);
-  }
-
-  void recordPngEncode(double durationMs) {
-    if (!enabled) return;
-    _addBounded(_ensureCurrent().pngEncodeMs, durationMs);
   }
 
   void recordThumbnailFetch() {

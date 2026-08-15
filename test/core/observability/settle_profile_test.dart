@@ -31,7 +31,6 @@ void main() {
       );
       profiler.recordCompositionStarted();
       profiler.recordComposition(1.0);
-      profiler.recordPngEncode(1.0);
       profiler.recordThumbnailFetch();
       profiler.recordFrame(buildMs: 1.0, rasterMs: 1.0);
       profiler.recordMarkerModelMint(markersChanged: true);
@@ -195,17 +194,6 @@ void main() {
         expect(record.compositionMs, [5.0]);
       },
     );
-
-    test('pngEncodes counts recorded encodes', () {
-      final profiler = SettleProfiler(enabled: true)..beginSettle();
-
-      profiler.recordPngEncode(2.0);
-      profiler.recordPngEncode(3.0);
-
-      final record = profiler.records.single;
-      expect(record.pngEncodes, 2);
-      expect(record.pngEncodeMs, [2.0, 3.0]);
-    });
   });
 
   group('recordThumbnailFetch', () {
@@ -440,10 +428,10 @@ void main() {
         ..beginSettle();
 
       for (var i = 0; i < 5; i++) {
-        profiler.recordPngEncode(i.toDouble());
+        profiler.recordComposition(i.toDouble());
       }
 
-      expect(profiler.records.single.pngEncodeMs, [3.0, 4.0]);
+      expect(profiler.records.single.compositionMs, [3.0, 4.0]);
     });
   });
 
@@ -494,7 +482,6 @@ void main() {
       );
       profiler.recordCompositionStarted();
       profiler.recordComposition(2.0);
-      profiler.recordPngEncode(1.0);
       profiler.recordThumbnailFetch();
       profiler.recordFrame(buildMs: 3.0, rasterMs: 6.0);
 
@@ -503,7 +490,6 @@ void main() {
       expect(json['index'], 0);
       expect(json['materializeInvocations'], 1);
       expect(json['sceneRebuilds'], 1);
-      expect(json['pngEncodes'], 1);
       expect(json['compositionsStarted'], 1);
       expect(json['thumbnailFetches'], 1);
       expect((json['materialize'] as List).single, {
@@ -825,8 +811,6 @@ void main() {
       profiler.recordCompositionStarted();
       profiler.recordCompositionStarted();
       profiler.recordComposition(5);
-      profiler.recordPngEncode(3);
-      profiler.recordPngEncode(4);
       profiler.recordThumbnailFetch();
 
       final summary = profiler.records.single.summary;
@@ -834,8 +818,6 @@ void main() {
       expect(summary.compositionsStarted, 3);
       expect(summary.compositionsCompleted, 1);
       expect(summary.compositionMs, 5);
-      expect(summary.pngEncodes, 2);
-      expect(summary.pngEncodeMs, 7);
       expect(summary.thumbnailFetches, 1);
     });
 
@@ -895,7 +877,6 @@ void main() {
       );
       profiler.recordCompositionStarted();
       profiler.recordComposition(2.0);
-      profiler.recordPngEncode(1.0);
       profiler.recordThumbnailFetch();
       profiler.recordFrame(buildMs: 3.0, rasterMs: 6.0);
       profiler.recordMarkerModelMint(markersChanged: false);
@@ -925,8 +906,6 @@ void main() {
         'compositionsStarted': 1,
         'compositionsCompleted': 1,
         'compositionMs': 2.0,
-        'pngEncodes': 1,
-        'pngEncodeMs': 1.0,
         'thumbnailFetches': 1,
         'frames': 1,
         'modelMints': 1,

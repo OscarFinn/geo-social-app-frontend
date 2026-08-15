@@ -2,7 +2,6 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geo_social/core/observability/settle_profile.dart';
 import 'package:geo_social/features/map/ui/marker/cluster_preview_image.dart';
 
 const _borderWidthPx = 4.0;
@@ -19,14 +18,13 @@ void main() {
         (ui.Size(81, 53), 1.5),
         (ui.Size(140, 56), 1.0),
       ]) {
-        final bytes = await composeClusterPreviewImage(
+        final image = await composeClusterPreviewImage(
           variant: ClusterPreviewVariant.loading,
           size: size,
           scale: scale,
         );
-        final decoded = await _decodePng(bytes);
-        expect(decoded.width, (size.width * scale).ceil());
-        expect(decoded.height, (size.height * scale).ceil());
+        expect(image.width, (size.width * scale).ceil());
+        expect(image.height, (size.height * scale).ceil());
       }
     });
   });
@@ -64,16 +62,15 @@ void main() {
     (tester) async {
       const size = ui.Size(80, 80);
       await tester.runAsync(() async {
-        final bytes = await composeClusterPreviewImage(
+        final image = await composeClusterPreviewImage(
           variant: ClusterPreviewVariant.loading,
           size: size,
           borderWidthPx: _borderWidthPx,
           frameBorderColor: _frameBorderColor,
           loadingFillColor: _loadingFillColor,
         );
-        final decoded = await _decodePng(bytes);
-        final raw = await _rawRgba(decoded);
-        final width = decoded.width;
+        final raw = await _rawRgba(image);
+        final width = image.width;
         final borderColor = _colorBytes(_frameBorderColor);
 
         for (final point in _perimeterProbePoints(size)) {
@@ -105,16 +102,15 @@ void main() {
     (tester) async {
       const size = ui.Size(80, 80);
       await tester.runAsync(() async {
-        final bytes = await composeClusterPreviewImage(
+        final image = await composeClusterPreviewImage(
           variant: ClusterPreviewVariant.photo,
           size: size,
           contentFillColor: _contentFillColor,
         );
-        final decoded = await _decodePng(bytes);
-        final raw = await _rawRgba(decoded);
+        final raw = await _rawRgba(image);
         final center = ui.Offset(size.width / 2, size.height / 2);
         expect(
-          _pixelAt(raw, decoded.width, center.dx.round(), center.dy.round()),
+          _pixelAt(raw, image.width, center.dx.round(), center.dy.round()),
           _colorBytes(_contentFillColor),
         );
       });
@@ -126,16 +122,15 @@ void main() {
     (tester) async {
       const size = ui.Size(140, 56);
       await tester.runAsync(() async {
-        final bytes = await composeClusterPreviewImage(
+        final image = await composeClusterPreviewImage(
           variant: ClusterPreviewVariant.text,
           size: size,
           contentFillColor: _contentFillColor,
         );
-        final decoded = await _decodePng(bytes);
-        final raw = await _rawRgba(decoded);
+        final raw = await _rawRgba(image);
         final center = ui.Offset(size.width / 2, size.height / 2);
         expect(
-          _pixelAt(raw, decoded.width, center.dx.round(), center.dy.round()),
+          _pixelAt(raw, image.width, center.dx.round(), center.dy.round()),
           _colorBytes(_contentFillColor),
         );
       });
@@ -161,53 +156,20 @@ void main() {
           height: size.height.round(),
           colors: bandColors,
         );
-        final bytes = await composeClusterPreviewImage(
+        final composed = await composeClusterPreviewImage(
           variant: ClusterPreviewVariant.photo,
           size: size,
           imageBytes: image,
         );
-        final decoded = await _decodePng(bytes);
-        final raw = await _rawRgba(decoded);
+        final raw = await _rawRgba(composed);
         final center = ui.Offset(size.width / 2, size.height / 2);
         expect(
-          _pixelAt(raw, decoded.width, center.dx.round(), center.dy.round()),
+          _pixelAt(raw, composed.width, center.dx.round(), center.dy.round()),
           _colorBytes(bandColors[1]),
         );
       });
     },
   );
-
-  group('settle profiling', () {
-    testWidgets('records a PNG encode sample when enabled', (tester) async {
-      final original = settleProfiler;
-      settleProfiler = SettleProfiler(enabled: true);
-      addTearDown(() => settleProfiler = original);
-
-      await tester.runAsync(() async {
-        await composeClusterPreviewImage(
-          variant: ClusterPreviewVariant.loading,
-          size: const ui.Size(80, 80),
-        );
-      });
-
-      expect(settleProfiler.records.single.pngEncodeMs, hasLength(1));
-    });
-
-    testWidgets('records nothing when disabled', (tester) async {
-      final original = settleProfiler;
-      settleProfiler = SettleProfiler(enabled: false);
-      addTearDown(() => settleProfiler = original);
-
-      await tester.runAsync(() async {
-        await composeClusterPreviewImage(
-          variant: ClusterPreviewVariant.loading,
-          size: const ui.Size(80, 80),
-        );
-      });
-
-      expect(settleProfiler.records, isEmpty);
-    });
-  });
 }
 
 /// The outer pixel ring all the way around [size]'s edge — both corners and
@@ -242,7 +204,7 @@ Future<void> _expectLoadingMatchesLoaded({
   Uint8List? imageBytes,
   String? textSnippet,
 }) async {
-  Future<Uint8List> compose(
+  Future<ui.Image> compose(
     ClusterPreviewVariant variant, {
     Uint8List? imageBytes,
     String? textSnippet,
@@ -257,15 +219,11 @@ Future<void> _expectLoadingMatchesLoaded({
     loadingFillColor: _loadingFillColor,
   );
 
-  final loading = await _decodePng(
-    await compose(ClusterPreviewVariant.loading),
-  );
-  final loaded = await _decodePng(
-    await compose(
-      loadedVariant,
-      imageBytes: imageBytes,
-      textSnippet: textSnippet,
-    ),
+  final loading = await compose(ClusterPreviewVariant.loading);
+  final loaded = await compose(
+    loadedVariant,
+    imageBytes: imageBytes,
+    textSnippet: textSnippet,
   );
 
   expect(loaded.width, loading.width);
@@ -335,12 +293,6 @@ Future<Uint8List> _bandedPng({
   } finally {
     image.dispose();
   }
-}
-
-Future<ui.Image> _decodePng(Uint8List bytes) async {
-  final codec = await ui.instantiateImageCodec(bytes);
-  final frame = await codec.getNextFrame();
-  return frame.image;
 }
 
 Future<ByteData> _rawRgba(ui.Image image) async {

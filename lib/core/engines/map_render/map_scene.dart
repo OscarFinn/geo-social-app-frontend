@@ -1,4 +1,4 @@
-import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/map_render/scene_marker.dart';
@@ -50,11 +50,12 @@ class MapScene {
   /// its bytes exist). A seed absent here draws no card.
   final List<SceneMarker> markers;
 
-  /// Composed preview bitmaps, keyed by post id — already-PNG bytes assembled
-  /// upstream from thumbnail bytes and post metadata. A card resolves its own
-  /// content out of here by its [SceneMarker.id]; entries for posts with no
-  /// marker this frame are retained content, not a mismatch.
-  final Map<String, Uint8List> previewImages;
+  /// Composed preview bitmaps, keyed by post id — already-rasterised images
+  /// assembled upstream from thumbnail bytes and post metadata. A card
+  /// resolves its own content out of here by its [SceneMarker.id]; entries
+  /// for posts with no marker this frame are retained content, not a
+  /// mismatch.
+  final Map<String, ui.Image> previewImages;
 
   static const empty = MapScene();
 }
