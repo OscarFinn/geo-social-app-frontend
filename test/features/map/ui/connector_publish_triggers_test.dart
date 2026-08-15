@@ -98,15 +98,15 @@ Position _pos(double lat, double lng) => Position(
 /// exactly what distinguishes the style-loaded/selection-ready trigger from
 /// the ordinary selection-changed one.
 class FakePreviewSelectionNotifier extends PreviewSelectionNotifier {
-  FakePreviewSelectionNotifier([PreviewSlotAssignment? initial])
-    : _initial = initial ?? (selected: const [], slots: const {});
+  FakePreviewSelectionNotifier([List<MarkerCluster>? initial])
+    : _initial = initial ?? const [];
 
-  final PreviewSlotAssignment _initial;
+  final List<MarkerCluster> _initial;
 
   @override
-  PreviewSlotAssignment build() => _initial;
+  List<MarkerCluster> build() => _initial;
 
-  void publish(PreviewSlotAssignment next) => state = next;
+  void publish(List<MarkerCluster> next) => state = next;
 }
 
 /// A single-member cluster seated exactly on the screen's default camera
@@ -234,7 +234,7 @@ void main() {
           await _triggerStyleLoaded(tester, platform);
           platform.reset();
 
-          previewNotifier.publish((selected: [_cluster('a')], slots: {'a': 0}));
+          previewNotifier.publish([_cluster('a')]);
           await tester.pumpAndSettle();
 
           final writes = _connectorWrites(platform);
@@ -263,7 +263,7 @@ void main() {
           await tester.pump();
           platform.reset();
 
-          previewNotifier.publish((selected: [_cluster('a')], slots: {'a': 0}));
+          previewNotifier.publish([_cluster('a')]);
           await tester.pumpAndSettle();
 
           expect(_connectorWrites(platform), isEmpty);
@@ -275,10 +275,7 @@ void main() {
         'connector source exactly once, without waiting for a camera idle',
         (tester) async {
           final platform = FakeMapLibrePlatform();
-          final previewNotifier = FakePreviewSelectionNotifier((
-            selected: [_cluster('a')],
-            slots: {'a': 0},
-          ));
+          final previewNotifier = FakePreviewSelectionNotifier([_cluster('a')]);
           await _pumpMapScreen(
             tester,
             platform: platform,
@@ -313,7 +310,7 @@ void main() {
           );
           await _triggerStyleLoaded(tester, platform);
 
-          previewNotifier.publish((selected: [_cluster('a')], slots: {'a': 0}));
+          previewNotifier.publish([_cluster('a')]);
           await tester.pumpAndSettle();
           platform.reset();
 
@@ -321,7 +318,7 @@ void main() {
           // unmoved camera — the trigger still fires (selection state changed
           // identity), but the connector features it derives are byte-identical
           // to what's already published.
-          previewNotifier.publish((selected: [_cluster('a')], slots: {'a': 0}));
+          previewNotifier.publish([_cluster('a')]);
           await tester.pumpAndSettle();
 
           expect(_connectorWrites(platform), isEmpty);
@@ -345,7 +342,7 @@ void main() {
             previewNotifier: previewNotifier,
           );
           await _triggerStyleLoaded(tester, platform);
-          previewNotifier.publish((selected: [_cluster('a')], slots: {'a': 0}));
+          previewNotifier.publish([_cluster('a')]);
           await tester.pumpAndSettle();
           platform.reset();
 
@@ -418,10 +415,7 @@ void main() {
               previewNotifier: previewNotifier,
             );
             await _triggerStyleLoaded(tester, platform);
-            previewNotifier.publish((
-              selected: [_cluster('a')],
-              slots: {'a': 0},
-            ));
+            previewNotifier.publish([_cluster('a')]);
             await tester.pumpAndSettle();
 
             final gesture = await tester.startGesture(
@@ -434,10 +428,7 @@ void main() {
             await tester.pump();
             platform.reset();
 
-            previewNotifier.publish((
-              selected: [_cluster('b')],
-              slots: {'b': 0},
-            ));
+            previewNotifier.publish([_cluster('b')]);
             await tester.pumpAndSettle();
 
             expect(_connectorWrites(platform), isEmpty);

@@ -1,45 +1,41 @@
-/// One marker's per-frame form — every part of the marker (icon slot or
-/// snippet, in due course the layer choice) reads off the same sealed value,
-/// so a photo card and a text card cannot disagree about which they are.
+/// One marker's per-frame kind — every part of the marker (bitmap, frame
+/// geometry, in due course the layer choice) reads off the same sealed
+/// value, so a photo card and a text card cannot disagree about which they
+/// are. The bitmap itself is found by the marker's own [SceneMarker.id], so
+/// no form carries a payload.
 sealed class MarkerForm {
   const MarkerForm();
 }
 
-/// A photo card whose bitmap lives in the renderer's pooled preview slot
-/// [slot] (see `previewSlotName`) — the slot's bytes are the image-pool
-/// channel, not carried here.
+/// A photo card, drawn only once its composed bitmap exists — it has no
+/// static fallback frame to show meanwhile.
 class PhotoMarker extends MarkerForm {
-  const PhotoMarker(this.slot);
-
-  final int slot;
+  const PhotoMarker();
 
   @override
-  bool operator ==(Object other) => other is PhotoMarker && other.slot == slot;
+  bool operator ==(Object other) => other is PhotoMarker;
 
   @override
-  int get hashCode => slot.hashCode;
+  int get hashCode => (PhotoMarker).hashCode;
 }
 
-/// A text-only card whose composed bitmap (frame plus broken body, baked by
-/// the same pooled-slot pipeline a photo card uses) lives in [slot] — null
-/// while the post hasn't resolved (or its bitmap hasn't landed) yet, which
-/// renders the shared loading skeleton frame instead.
+/// A text-only card, drawn from the moment it is selected — its composed
+/// bitmap (frame plus broken body) paints over a shared loading skeleton
+/// frame that stands in until the bitmap lands.
 class TextMarker extends MarkerForm {
-  const TextMarker(this.slot);
-
-  final int? slot;
+  const TextMarker();
 
   @override
-  bool operator ==(Object other) => other is TextMarker && other.slot == slot;
+  bool operator ==(Object other) => other is TextMarker;
 
   @override
-  int get hashCode => slot.hashCode;
+  int get hashCode => (TextMarker).hashCode;
 }
 
-/// One marker's full description for a frame — every feature the marker
-/// group builds (card, snippet/slot, ground dot) builds from this one
-/// record, so the parts cannot disagree with each other. Cross-referenced by
-/// [id] against the cluster it renders over.
+/// One marker's full description for a frame — every part the marker draws
+/// (card, snippet, ground dot) builds from this one record, so the parts
+/// cannot disagree with each other. Cross-referenced by [id] against the
+/// cluster it renders over.
 class SceneMarker {
   const SceneMarker({
     required this.id,

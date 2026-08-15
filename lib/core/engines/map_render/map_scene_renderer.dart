@@ -1,14 +1,12 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/models/far_cell.dart';
 import 'package:geo_social/core/engines/map_render/feature_builders.dart';
 import 'package:geo_social/core/engines/map_render/hull_rings.dart';
 import 'package:geo_social/core/engines/map_render/map_scene.dart';
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
 import 'package:geo_social/core/engines/map_render/scene_diff.dart';
-import 'package:geo_social/core/engines/map_render/scene_marker.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
 
 // ── GeoJsonSink ───────────────────────────────────────────────────────────────
@@ -16,9 +14,9 @@ import 'package:geo_social/core/observability/settle_profile.dart';
 abstract interface class GeoJsonSink {
   Future<void> setGeoJson(String sourceId, Map<String, dynamic> fc);
 
-  /// Registers [bytes] under the pooled image name [name] (an `addImage`
-  /// call). The plugin has no `removeImage`, so [MapSceneRenderer] reuses a
-  /// fixed pool of names across a session rather than ever freeing one.
+  /// Registers [bytes] under the style image name [name] (an `addImage`
+  /// call). The plugin has no `removeImage`, so a name registered here holds
+  /// its bytes for the rest of the session.
   Future<void> addImage(String name, Uint8List bytes);
 }
 
@@ -46,18 +44,11 @@ class MapSceneRenderer {
 
   // Per-source applied state — updated after each successful send so a
   // partial failure leaves the next diff correct for the sources that did land.
-  List<MarkerCluster> _appliedClusters = const [];
   List<FarCell> _appliedFar = const [];
   double? _appliedPinLat;
   double? _appliedPinLng;
   double? _appliedPinAnchorLat;
   double? _appliedPinAnchorLng;
-  List<SceneMarker> _appliedMarkers = const [];
-
-  // Last bytes actually registered per slot — an addImage call only fires
-  // when a slot's bytes differ from this, so a slot whose seed's thumbnail
-  // hasn't changed since the last apply isn't re-registered.
-  Map<String, Uint8List> _registeredPreviewImages = const {};
 
   // Latest-wins queue — a second apply() arriving mid-send is held in
   // _pending and dispatched after the in-flight send finishes.
@@ -80,52 +71,6 @@ class MapSceneRenderer {
   }
 
   Future<void> _send(MapScene scene) async {
-    // Cluster circles/hulls no longer paint through this GeoJSON pipeline —
-    // the engine's native hull surface renders them (`hulls_binding.dart`,
-    // `HullsBinding`). `clustersChanged` survives here only to gate the
-    // marker-card republish below, which still needs to know when the
-    // cluster set itself moved.
-    final clustersChanged = !clustersSame(scene.clusters, _appliedClusters);
-    if (clustersChanged) _appliedClusters = scene.clusters;
-
-    // Slot registration precedes the card feature referencing it: a slot's
-    // bytes only re-register when they actually changed, since the pooled
-    // name persists across reclusters (the plugin has no removeImage).
-    var registeredNew = false;
-    for (final entry in scene.previewImages.entries) {
-      if (_registeredPreviewImages[entry.key] != entry.value) {
-        await _sink.addImage(entry.key, entry.value);
-        registeredNew = true;
-      }
-    }
-    _registeredPreviewImages = scene.previewImages;
-
-    // One source for both card forms and their ground dots, in marker-list
-    // order: MapLibre's symbolZOrder sort is scoped to a single layer, so a
-    // photo card can only be depth-compared against a text card when both
-    // draw through the same one. Each marker's dot rides in right after its
-    // card — `kMarkerDotLayer` filters it back out by its `part` tag — so a
-    // cluster without a marker draws no dot either. registeredNew forces the
-    // source through even when markers are unchanged: a symbol laid out
-    // against a then-missing or since-replaced image name doesn't re-resolve
-    // on its own, so without a fresh source set the card stays blank (or
-    // stale) until the next recluster.
-    final cardMarkersChanged = !markersSame(scene.markers, _appliedMarkers);
-    if (clustersChanged || cardMarkersChanged || registeredNew) {
-      await _publish(
-        kMarkerSource,
-        () => scene.markers.isEmpty
-            ? emptyFc()
-            : featureCollection([
-                for (final m in scene.markers) ...[
-                  cardFeature(m),
-                  dotFeature(m),
-                ],
-              ]),
-      );
-    }
-    _appliedMarkers = scene.markers;
-
     if (!farSame(scene.far, _appliedFar)) {
       await _publish(
         kFarSource,

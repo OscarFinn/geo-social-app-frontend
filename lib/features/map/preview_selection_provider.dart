@@ -17,15 +17,15 @@ import './ui/camera_control_glyphs.dart' show kPitchGlyphMaxTiltDegrees;
 import './ui/marker/marker_style.dart';
 import './view_quad_provider.dart';
 
-/// The current preview selection (see [selectPreviewSlots]), re-derived from
+/// The current preview selection (see [selectPreviewSeeds]), re-derived from
 /// [clustersProvider], [viewQuadProvider] (candidacy — [cameraViewportProvider]
 /// only until the first settle publishes a quad) and [settledCameraPoseProvider]
 /// on every camera settle or recluster. Owns the stickiness memory
-/// [selectPreviewSlots] needs across reselections — each call's slot map
-/// feeds the next one — so this is the one place both the preview symbol
-/// layer and the thumbnail fetch provider read, rather than each keeping its
-/// own copy that could drift out of sync.
-class PreviewSelectionNotifier extends Notifier<PreviewSlotAssignment> {
+/// [selectPreviewSeeds] needs across reselections — each call's selection
+/// feeds the next one as its incumbents — so this is the one place both the
+/// marker overlay and the thumbnail fetch provider read, rather than each
+/// keeping its own copy that could drift out of sync.
+class PreviewSelectionNotifier extends Notifier<List<MarkerCluster>> {
   PreviewSelectionNotifier({
     this.budget = kDefaultPreviewBudget,
     this.stickinessMargin = kDefaultStickinessMargin,
@@ -51,10 +51,10 @@ class PreviewSelectionNotifier extends Notifier<PreviewSlotAssignment> {
   /// finishes dying off exactly when the camera stops climbing.
   final double candidacyQuadMaxTiltDegrees;
 
-  Map<String, int> _previousSlots = const {};
+  Set<String> _incumbents = const {};
 
   @override
-  PreviewSlotAssignment build() {
+  List<MarkerCluster> build() {
     final clusters = ref.watch(clustersProvider);
     final cornerPairs = ref.watch(viewQuadProvider);
     final viewport = ref.watch(cameraViewportProvider);
@@ -86,20 +86,20 @@ class PreviewSelectionNotifier extends Notifier<PreviewSlotAssignment> {
         ? const <String, WindowTier>{}
         : _tiers(visible, pose, priorityWindow);
 
-    final result = selectPreviewSlots(
+    final selected = selectPreviewSeeds(
       clusters: visible,
-      previousSlots: _previousSlots,
+      incumbents: _incumbents,
       tiers: tiers,
       budget: budget,
       stickinessMargin: stickinessMargin,
     );
-    _previousSlots = result.slots;
-    return result;
+    _incumbents = {for (final c in selected) c.seed.id};
+    return selected;
   }
 }
 
 /// Classifies every candidate's drawn frame against [window], keyed by seed
-/// id — [selectPreviewSlots]'s ranking input.
+/// id — [selectPreviewSeeds]'s ranking input.
 Map<String, WindowTier> _tiers(
   List<MarkerCluster> clusters,
   SettledCameraPose pose,
@@ -151,7 +151,7 @@ WindowTier _tierFor(
 }
 
 final previewSelectionProvider =
-    NotifierProvider<PreviewSelectionNotifier, PreviewSlotAssignment>(
+    NotifierProvider<PreviewSelectionNotifier, List<MarkerCluster>>(
       PreviewSelectionNotifier.new,
       name: 'previewSelection',
     );

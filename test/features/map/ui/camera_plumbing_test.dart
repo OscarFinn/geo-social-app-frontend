@@ -21,7 +21,7 @@ import 'package:map_patina/map_patina.dart';
 import 'package:map_patina/testing.dart';
 
 import 'package:geo_social/core/codec/wire_types.dart';
-import 'package:geo_social/core/engines/map_render/preview_budget.dart';
+import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
 import 'package:geo_social/core/engines/mercator.dart';
 import 'package:geo_social/core/location/location_provider.dart';
@@ -103,7 +103,7 @@ Position _pos(double lat, double lng) => Position(
 
 class _FakePreviewSelectionNotifier extends PreviewSelectionNotifier {
   @override
-  PreviewSlotAssignment build() => (selected: const [], slots: const {});
+  List<MarkerCluster> build() => const [];
 }
 
 /// Scripts `map_render`'s per-call status and pose — see

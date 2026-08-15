@@ -78,7 +78,7 @@ void main() {
         _harness(
           MarkerCard(
             id: 'a',
-            form: const PhotoMarker(0),
+            form: const PhotoMarker(),
             previewImages: {'a': bytes!},
           ),
         ),
@@ -95,7 +95,7 @@ void main() {
         _harness(
           MarkerCard(
             id: 'a',
-            form: const TextMarker(2),
+            form: const TextMarker(),
             previewImages: {'a': bytes!},
           ),
         ),
@@ -112,7 +112,7 @@ void main() {
         _harness(
           MarkerCard(
             id: 'a',
-            form: const PhotoMarker(0),
+            form: const PhotoMarker(),
             previewImages: {'b': bytes!},
           ),
         ),
@@ -127,7 +127,7 @@ void main() {
         _harness(
           MarkerCard(
             id: 'a',
-            form: const PhotoMarker(0),
+            form: const PhotoMarker(),
             previewImages: {'a': bytes!},
           ),
         ),
@@ -144,7 +144,7 @@ void main() {
           _harness(
             const MarkerCard(
               id: 'a',
-              form: PhotoMarker(9),
+              form: PhotoMarker(),
               previewImages: {},
             ),
           ),
@@ -166,7 +166,7 @@ void main() {
       (tester) async {
         await tester.pumpWidget(
           _harness(
-            const MarkerCard(id: 'a', form: TextMarker(4), previewImages: {}),
+            const MarkerCard(id: 'a', form: TextMarker(), previewImages: {}),
           ),
         );
 
@@ -190,7 +190,7 @@ void main() {
           _harness(
             MarkerCard(
               id: 'a',
-              form: const TextMarker(2),
+              form: const TextMarker(),
               previewImages: {'a': bytes!},
             ),
           ),
@@ -220,7 +220,7 @@ void main() {
             child: _harness(
               MarkerCard(
                 id: 'a',
-                form: const PhotoMarker(0),
+                form: const PhotoMarker(),
                 previewImages: {'a': bytes!},
               ),
             ),
@@ -244,7 +244,7 @@ void main() {
             child: _harness(
               MarkerCard(
                 id: 'a',
-                form: const PhotoMarker(0),
+                form: const PhotoMarker(),
                 previewImages: {'a': bytes!},
               ),
             ),
@@ -267,7 +267,7 @@ void main() {
           _harness(
             MarkerCard.retained(
               id: 'a',
-              form: const PhotoMarker(9),
+              form: const PhotoMarker(),
               bytes: bytes,
             ),
           ),
@@ -288,7 +288,7 @@ void main() {
           _harness(
             MarkerCard.retained(
               id: 'a',
-              form: const TextMarker(9),
+              form: const TextMarker(),
               bytes: bytes,
             ),
           ),
@@ -309,12 +309,12 @@ void main() {
       'for a PhotoMarker, the skeleton alone for a TextMarker',
       (tester) async {
         await tester.pumpWidget(
-          _harness(const MarkerCard.retained(id: 'a', form: PhotoMarker(9))),
+          _harness(const MarkerCard.retained(id: 'a', form: PhotoMarker())),
         );
         expect(find.byType(Image), findsNothing);
 
         await tester.pumpWidget(
-          _harness(const MarkerCard.retained(id: 'a', form: TextMarker(9))),
+          _harness(const MarkerCard.retained(id: 'a', form: TextMarker())),
         );
         expect(find.byType(Image), findsNothing);
         expect(

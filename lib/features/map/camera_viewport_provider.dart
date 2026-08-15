@@ -23,10 +23,10 @@ final cameraViewportProvider =
 
 /// The true, unpadded visible region, written from the same camera callbacks
 /// that write [cameraViewportProvider]'s padded bounds. Null until the first
-/// camera idle. Preview slot allocation tiers on it: candidates come from
-/// the padded viewport, but a cluster inside this region takes a slot before
-/// any pad-zone one, so an off-screen cluster never displaces a visible one
-/// when slots run short.
+/// camera idle. Preview selection tiers on it: candidates come from the
+/// padded viewport, but a cluster inside this region is admitted before any
+/// pad-zone one, so an off-screen cluster never displaces a visible one when
+/// candidates outnumber the budget.
 class CameraStrictViewportNotifier extends Notifier<ViewportBounds?> {
   @override
   ViewportBounds? build() => null;

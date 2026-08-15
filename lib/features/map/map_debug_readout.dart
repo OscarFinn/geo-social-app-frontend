@@ -7,8 +7,8 @@ import './map_scene_provider.dart';
 import './preview_selection_provider.dart';
 import './view_quad_provider.dart';
 
-/// How many of the cells actually being rendered, and of the markers holding
-/// a preview slot, fall inside the settle's view quad — and how many do not.
+/// How many of the cells actually being rendered, and of the selected
+/// markers, fall inside the settle's view quad — and how many do not.
 typedef ViewQuadSplit = ({
   int cellsOn,
   int cellsOff,
@@ -21,8 +21,9 @@ typedef ViewQuadSplit = ({
 ///
 /// Both figures measure the same waste from different ends. `cellsOff` is
 /// hull polygons, ring donuts and circle bands built, encoded and shipped
-/// over the channel for ground the camera cannot see; `markersOff` is slots
-/// and fetched thumbnails spent the same way. Cells are counted off the
+/// over the channel for ground the camera cannot see; `markersOff` is
+/// composed bitmaps and fetched thumbnails spent the same way. Cells are
+/// counted off the
 /// scene's own cluster list — what the renderer is actually given — rather
 /// than off `clustersProvider`, which is every cluster at the bin whether
 /// rendered or not and so says nothing about render cost.
@@ -41,7 +42,7 @@ final viewQuadSplitProvider = Provider<ViewQuadSplit?>((ref) {
     quad,
   );
   final markers = partitionClustersByQuad(
-    ref.watch(previewSelectionProvider).selected,
+    ref.watch(previewSelectionProvider),
     quad,
   );
   return (

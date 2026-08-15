@@ -3,44 +3,28 @@ import 'package:geo_social/core/engines/map_render/scene_marker.dart';
 
 void main() {
   group('PhotoMarker', () {
-    test('equal when slot matches', () {
-      expect(const PhotoMarker(3), const PhotoMarker(3));
-    });
-
-    test('unequal on a different slot', () {
-      expect(const PhotoMarker(3), isNot(const PhotoMarker(4)));
+    test('any two are equal', () {
+      expect(const PhotoMarker(), const PhotoMarker());
     });
 
     test('equal hashCodes for equal instances', () {
-      expect(const PhotoMarker(3).hashCode, const PhotoMarker(3).hashCode);
+      expect(const PhotoMarker().hashCode, const PhotoMarker().hashCode);
     });
   });
 
   group('TextMarker', () {
-    test('equal when slot matches', () {
-      expect(const TextMarker(3), const TextMarker(3));
-    });
-
-    test('equal while both loading (null slot)', () {
-      expect(const TextMarker(null), const TextMarker(null));
-    });
-
-    test('unequal on a different slot', () {
-      expect(const TextMarker(3), isNot(const TextMarker(4)));
-    });
-
-    test('loading is not equal to resolved', () {
-      expect(const TextMarker(null), isNot(const TextMarker(3)));
+    test('any two are equal', () {
+      expect(const TextMarker(), const TextMarker());
     });
 
     test('equal hashCodes for equal instances', () {
-      expect(const TextMarker(3).hashCode, const TextMarker(3).hashCode);
+      expect(const TextMarker().hashCode, const TextMarker().hashCode);
     });
   });
 
   group('MarkerForm', () {
     test('a PhotoMarker is never equal to a TextMarker', () {
-      expect(const PhotoMarker(0), isNot(const TextMarker(null)));
+      expect(const PhotoMarker(), isNot(const TextMarker()));
     });
   });
 
@@ -51,7 +35,7 @@ void main() {
       double centroidLng = -0.1,
       double seedLat = 51.5,
       double seedLng = -0.1,
-      MarkerForm form = const PhotoMarker(0),
+      MarkerForm form = const PhotoMarker(),
       bool offscreen = false,
     }) => SceneMarker(
       id: id,
@@ -87,17 +71,10 @@ void main() {
       expect(marker(), isNot(marker(seedLng: 0.0)));
     });
 
-    test('unequal on a different form', () {
+    test('unequal on a different form kind', () {
       expect(
-        marker(form: const PhotoMarker(0)),
-        isNot(marker(form: const PhotoMarker(1))),
-      );
-    });
-
-    test('unequal on a different form kind, same-shaped payload', () {
-      expect(
-        marker(form: const PhotoMarker(0)),
-        isNot(marker(form: const TextMarker(null))),
+        marker(form: const PhotoMarker()),
+        isNot(marker(form: const TextMarker())),
       );
     });
 

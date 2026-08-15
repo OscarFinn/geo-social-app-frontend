@@ -22,7 +22,7 @@ import 'package:map_patina/map_patina.dart';
 import 'package:map_patina/testing.dart';
 
 import 'package:geo_social/core/codec/wire_types.dart';
-import 'package:geo_social/core/engines/map_render/preview_budget.dart';
+import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/location/location_provider.dart';
 import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/network/health.dart';
@@ -101,7 +101,7 @@ Position _pos(double lat, double lng) => Position(
 
 class FakePreviewSelectionNotifier extends PreviewSelectionNotifier {
   @override
-  PreviewSlotAssignment build() => (selected: const [], slots: const {});
+  List<MarkerCluster> build() => const [];
 }
 
 /// Scripts `map_render`'s per-call status and pose so a test can drive the

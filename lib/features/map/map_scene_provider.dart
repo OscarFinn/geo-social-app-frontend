@@ -124,7 +124,7 @@ final mapSceneProvider = Provider<MapScene>((ref) {
       clustersAfterCull: clusters.length,
     );
   }
-  final selectionSlots = selection.slots;
+  final selectedIds = {for (final c in selection) c.seed.id};
   final previewImages = ref.watch(clusterPreviewImagesProvider);
   // Debug-only marking of which selected markers the camera can't actually
   // see (the unpadded quad, not the padded cull above) — the debug capture
@@ -132,10 +132,7 @@ final mapSceneProvider = Provider<MapScene>((ref) {
   final offscreenSeeds = !kMapDebug || quad == null
       ? const <String>{}
       : {
-          for (final c in partitionClustersByQuad(
-            selection.selected,
-            quad,
-          ).outside)
+          for (final c in partitionClustersByQuad(selection, quad).outside)
             c.seed.id,
         };
   // A text-only seed always renders — its composed bitmap once
@@ -145,18 +142,18 @@ final mapSceneProvider = Provider<MapScene>((ref) {
   final markers = [
     for (final c in clusters)
       if (c.seed.postType == PostType.textOnly &&
-          selectionSlots.containsKey(c.seed.id))
+          selectedIds.contains(c.seed.id))
         SceneMarker(
           id: c.seed.id,
           centroidLat: c.centroid.lat,
           centroidLng: c.centroid.lng,
           seedLat: c.seed.lat,
           seedLng: c.seed.lng,
-          form: TextMarker(selectionSlots[c.seed.id]),
+          form: const TextMarker(),
           offscreen: offscreenSeeds.contains(c.seed.id),
         )
       else if (c.seed.postType != PostType.textOnly &&
-          selectionSlots.containsKey(c.seed.id) &&
+          selectedIds.contains(c.seed.id) &&
           previewImages.containsKey(c.seed.id))
         SceneMarker(
           id: c.seed.id,
@@ -164,7 +161,7 @@ final mapSceneProvider = Provider<MapScene>((ref) {
           centroidLng: c.centroid.lng,
           seedLat: c.seed.lat,
           seedLng: c.seed.lng,
-          form: PhotoMarker(selectionSlots[c.seed.id]!),
+          form: const PhotoMarker(),
           offscreen: offscreenSeeds.contains(c.seed.id),
         ),
   ];

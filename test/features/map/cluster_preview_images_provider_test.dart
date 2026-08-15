@@ -4,7 +4,6 @@ import 'dart:ui' as ui;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
-import 'package:geo_social/core/engines/map_render/preview_budget.dart';
 import 'package:geo_social/core/models/near_point.dart';
 import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
@@ -22,8 +21,8 @@ import '../../support/fixtures.dart';
 
 class _FakePreviewSelection extends PreviewSelectionNotifier {
   @override
-  PreviewSlotAssignment build() => (selected: const [], slots: const {});
-  void set(PreviewSlotAssignment v) => state = v;
+  List<MarkerCluster> build() => const [];
+  void set(List<MarkerCluster> v) => state = v;
 }
 
 class _FakeClusterSnippets extends ClusterSnippetsNotifier {
@@ -66,18 +65,14 @@ MarkerCluster _cluster(String seedId, {PostType postType = PostType.camera}) =>
       centroid: (lat: 0, lng: 0),
     );
 
-/// A selection over [ids], in order. The slot numbers are arbitrary — nothing
-/// under test reads them — so they are simply the ids' positions.
-PreviewSlotAssignment _selectionOf(List<String> ids) => (
-  selected: [
-    for (final id in ids)
-      _cluster(
-        id,
-        postType: id.startsWith('text') ? PostType.textOnly : PostType.camera,
-      ),
-  ],
-  slots: {for (var i = 0; i < ids.length; i++) ids[i]: i},
-);
+/// A selection over [ids], in order.
+List<MarkerCluster> _selectionOf(List<String> ids) => [
+  for (final id in ids)
+    _cluster(
+      id,
+      postType: id.startsWith('text') ? PostType.textOnly : PostType.camera,
+    ),
+];
 
 /// A point set carrying exactly [ids]. Every call returns a fresh instance,
 /// which is what a generation change looks like to anything comparing `near`

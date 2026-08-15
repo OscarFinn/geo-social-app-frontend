@@ -15,7 +15,6 @@ import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
-import 'package:geo_social/core/engines/map_render/preview_budget.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
 import 'package:geo_social/features/map/camera_viewport_provider.dart';
 import 'package:geo_social/features/map/cluster_preview_images_provider.dart';
@@ -36,8 +35,8 @@ import '../../support/fixtures.dart';
 
 class _FakePreviewSelection extends PreviewSelectionNotifier {
   @override
-  PreviewSlotAssignment build() => (selected: const [], slots: const {});
-  void set(PreviewSlotAssignment v) => state = v;
+  List<MarkerCluster> build() => const [];
+  void set(List<MarkerCluster> v) => state = v;
 }
 
 class _FakePreviewImages extends ClusterPreviewImagesNotifier {
@@ -604,7 +603,7 @@ void main() {
 
       final a = _cluster('a', postType: PostType.camera);
       clusters.set([a]);
-      selection.set((selected: [a], slots: const {'a': 0}));
+      selection.set([a]);
 
       final scene = container.read(mapSceneProvider);
       expect(scene.markers.single.id, 'a');
@@ -618,7 +617,7 @@ void main() {
 
       final a = _cluster('a', postType: PostType.camera);
       clusters.set([a]);
-      selection.set((selected: [a], slots: const {'a': 0}));
+      selection.set([a]);
 
       expect(container.read(mapSceneProvider).markers, isEmpty);
     });
@@ -630,7 +629,7 @@ void main() {
 
       final a = _cluster('a', postType: PostType.camera);
       clusters.set([a]);
-      selection.set((selected: const [], slots: const {}));
+      selection.set(const []);
 
       final scene = container.read(mapSceneProvider);
       expect(scene.markers, isEmpty);
@@ -679,7 +678,7 @@ void main() {
       await container.read(clusterSnippetsProvider.future);
       final a = _cluster('a', postType: PostType.textOnly);
       clusters.set([a]);
-      selection.set((selected: [a], slots: const {'a': 0}));
+      selection.set([a]);
 
       final scene = container.read(mapSceneProvider);
       expect(scene.markers.single.id, 'a');
@@ -700,7 +699,7 @@ void main() {
       await container.read(clusterSnippetsProvider.future);
       final a = _cluster('a', postType: PostType.textOnly);
       clusters.set([a]);
-      selection.set((selected: [a], slots: const {'a': 0}));
+      selection.set([a]);
       await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
 
       final scene = container.read(mapSceneProvider);
@@ -722,7 +721,7 @@ void main() {
         await container.read(clusterSnippetsProvider.future);
         final a = _cluster('a', postType: PostType.camera);
         clusters.set([a]);
-        selection.set((selected: [a], slots: const {'a': 0}));
+        selection.set([a]);
 
         final scene = container.read(mapSceneProvider);
         expect(scene.markers, isEmpty);

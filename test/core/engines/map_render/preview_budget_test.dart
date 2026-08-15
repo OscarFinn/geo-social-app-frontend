@@ -41,14 +41,14 @@ void main() {
       _cluster('c', count: 1),
     ];
 
-    final result = selectPreviewSlots(
+    final selected = selectPreviewSeeds(
       clusters: clusters,
-      previousSlots: const {},
+      incumbents: const {},
       budget: 10,
       stickinessMargin: 1,
     );
 
-    expect(_ids(result.selected), unorderedEquals(['a', 'b', 'c']));
+    expect(_ids(selected), unorderedEquals(['a', 'b', 'c']));
   });
 
   test('over-budget returns exactly budget clusters', () {
@@ -56,14 +56,14 @@ void main() {
       for (var i = 0; i < 8; i++) _cluster('c$i', count: 8 - i),
     ];
 
-    final result = selectPreviewSlots(
+    final selected = selectPreviewSeeds(
       clusters: clusters,
-      previousSlots: const {},
+      incumbents: const {},
       budget: 3,
       stickinessMargin: 1,
     );
 
-    expect(result.selected, hasLength(3));
+    expect(selected, hasLength(3));
   });
 
   test('orders by count desc, then seed score desc', () {
@@ -73,89 +73,89 @@ void main() {
       _cluster('c', count: 8, score: 1),
     ];
 
-    final result = selectPreviewSlots(
+    final selected = selectPreviewSeeds(
       clusters: clusters,
-      previousSlots: const {},
+      incumbents: const {},
       budget: 10,
       stickinessMargin: 1,
     );
 
-    expect(_ids(result.selected), ['c', 'b', 'a']);
+    expect(_ids(selected), ['c', 'b', 'a']);
   });
 
   test(
     'an incumbent within the stickiness margin displaces a marginal newcomer, '
     'but not a challenger beyond the margin',
     () {
-      final withinMargin = selectPreviewSlots(
+      final withinMargin = selectPreviewSeeds(
         clusters: [
           _cluster('incumbent', count: 5),
           _cluster('newcomer', count: 6),
         ],
-        previousSlots: const {'incumbent': 0},
+        incumbents: const {'incumbent'},
         budget: 1,
         stickinessMargin: 1,
       );
-      expect(_ids(withinMargin.selected), ['incumbent']);
+      expect(_ids(withinMargin), ['incumbent']);
 
-      final beyondMargin = selectPreviewSlots(
+      final beyondMargin = selectPreviewSeeds(
         clusters: [
           _cluster('incumbent', count: 5),
           _cluster('newcomer', count: 7),
         ],
-        previousSlots: const {'incumbent': 0},
+        incumbents: const {'incumbent'},
         budget: 1,
         stickinessMargin: 1,
       );
-      expect(_ids(beyondMargin.selected), ['newcomer']);
+      expect(_ids(beyondMargin), ['newcomer']);
     },
   );
 
-  test('an inside seed takes a slot before a higher-count outside seed', () {
-    final result = selectPreviewSlots(
+  test('an inside seed is admitted before a higher-count outside seed', () {
+    final selected = selectPreviewSeeds(
       clusters: [_cluster('pad', count: 9), _cluster('vis', count: 2)],
-      previousSlots: const {},
+      incumbents: const {},
       tiers: const {'pad': WindowTier.outside},
       budget: 1,
       stickinessMargin: 1,
     );
 
-    expect(_ids(result.selected), ['vis']);
+    expect(_ids(selected), ['vis']);
   });
 
-  test('an outside seed fills the slot an inside seed leaves', () {
-    final result = selectPreviewSlots(
+  test('an outside seed takes the room an inside seed leaves', () {
+    final selected = selectPreviewSeeds(
       clusters: [_cluster('pad', count: 9), _cluster('vis', count: 2)],
-      previousSlots: const {},
+      incumbents: const {},
       tiers: const {'pad': WindowTier.outside},
       budget: 2,
       stickinessMargin: 1,
     );
 
-    expect(_ids(result.selected), ['vis', 'pad']);
+    expect(_ids(selected), ['vis', 'pad']);
   });
 
   test('an inside newcomer displaces an outside incumbent', () {
-    final result = selectPreviewSlots(
+    final selected = selectPreviewSeeds(
       clusters: [_cluster('pad', count: 9), _cluster('vis', count: 2)],
-      previousSlots: const {'pad': 0},
+      incumbents: const {'pad'},
       tiers: const {'pad': WindowTier.outside},
       budget: 1,
       stickinessMargin: 1,
     );
 
-    expect(_ids(result.selected), ['vis']);
+    expect(_ids(selected), ['vis']);
   });
 
   test('a partial seed ranks between an inside and an outside one, '
       'regardless of count', () {
-    final result = selectPreviewSlots(
+    final selected = selectPreviewSeeds(
       clusters: [
         _cluster('inside', count: 1),
         _cluster('partial', count: 100),
         _cluster('outside', count: 100),
       ],
-      previousSlots: const {},
+      incumbents: const {},
       tiers: const {
         'partial': WindowTier.partial,
         'outside': WindowTier.outside,
@@ -164,90 +164,37 @@ void main() {
       stickinessMargin: 1,
     );
 
-    expect(_ids(result.selected), ['inside', 'partial', 'outside']);
+    expect(_ids(selected), ['inside', 'partial', 'outside']);
   });
 
   test('a seed absent from tiers defaults to inside', () {
-    final result = selectPreviewSlots(
+    final selected = selectPreviewSeeds(
       clusters: [
         _cluster('unclassified', count: 1),
         _cluster('outside', count: 100),
       ],
-      previousSlots: const {},
+      incumbents: const {},
       tiers: const {'outside': WindowTier.outside},
       budget: 1,
       stickinessMargin: 1,
     );
 
-    expect(_ids(result.selected), ['unclassified']);
+    expect(_ids(selected), ['unclassified']);
   });
 
-  test('tier outranks incumbency stickiness: an outside incumbent still '
-      'loses its slot to an inside newcomer it would otherwise out-stick', () {
-    final result = selectPreviewSlots(
+  test('tier outranks incumbency stickiness: an outside incumbent is still '
+      'dropped for an inside newcomer it would otherwise out-stick', () {
+    final selected = selectPreviewSeeds(
       clusters: [
         _cluster('incumbent', count: 5),
         _cluster('newcomer', count: 5),
       ],
-      previousSlots: const {'incumbent': 0},
+      incumbents: const {'incumbent'},
       tiers: const {'incumbent': WindowTier.outside},
       budget: 1,
       stickinessMargin: 1,
     );
 
-    expect(_ids(result.selected), ['newcomer']);
-  });
-
-  test('surviving seeds keep their slot numbers across a reselection', () {
-    final first = selectPreviewSlots(
-      clusters: [_cluster('a', count: 5), _cluster('b', count: 3)],
-      previousSlots: const {},
-      budget: 5,
-      stickinessMargin: 1,
-    );
-
-    final second = selectPreviewSlots(
-      clusters: [
-        _cluster('a', count: 6),
-        _cluster('b', count: 4),
-        _cluster('c', count: 1),
-      ],
-      previousSlots: first.slots,
-      budget: 5,
-      stickinessMargin: 1,
-    );
-
-    expect(second.slots['a'], first.slots['a']);
-    expect(second.slots['b'], first.slots['b']);
-  });
-
-  test("a departed seed's slot is reused by a new selection", () {
-    final first = selectPreviewSlots(
-      clusters: [
-        _cluster('a', count: 5),
-        _cluster('b', count: 4),
-        _cluster('c', count: 3),
-      ],
-      previousSlots: const {},
-      budget: 3,
-      stickinessMargin: 1,
-    );
-    final departedSlot = first.slots['c'];
-
-    final second = selectPreviewSlots(
-      clusters: [
-        _cluster('a', count: 5),
-        _cluster('b', count: 4),
-        _cluster('d', count: 10),
-      ],
-      previousSlots: first.slots,
-      budget: 3,
-      stickinessMargin: 1,
-    );
-
-    expect(second.slots.containsKey('c'), isFalse);
-    expect(second.slots['d'], departedSlot);
-    expect(second.slots['a'], first.slots['a']);
-    expect(second.slots['b'], first.slots['b']);
+    expect(_ids(selected), ['newcomer']);
   });
 }

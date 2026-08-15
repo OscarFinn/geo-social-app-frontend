@@ -1,6 +1,6 @@
 /// Composes a resolved text card — frame plus broken body — into one raster
-/// PNG for the pooled preview-slot pipeline, the same path a photo card's
-/// bitmap takes. SDF images and text glyphs each paint in their own GPU
+/// PNG, the same path a photo card's bitmap takes. SDF images and text
+/// glyphs each paint in their own GPU
 /// pass, and depth sorting holds only within a pass — so a text card built
 /// from an SDF frame and a `textField` can never sort against a photo
 /// card's raster bitmap; a card that must depth-sort is a plain bitmap.

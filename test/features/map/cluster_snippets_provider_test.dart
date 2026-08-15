@@ -85,13 +85,11 @@ MarkerCluster _cluster(String seedId) => MarkerCluster(
 );
 
 // Extends the real notifier type so overrideWith type-checks, but skips its
-// viewport/budget machinery — tests drive the selected set directly, since
-// clusterSnippetsProvider only ever reads previewSelectionProvider.selected.
+// viewport/budget machinery — tests drive the selected set directly.
 class _FakePreviewSelection extends PreviewSelectionNotifier {
   @override
-  PreviewSlotAssignment build() => (selected: const [], slots: const {});
-  void set(List<MarkerCluster> clusters) =>
-      state = (selected: clusters, slots: const {});
+  List<MarkerCluster> build() => const [];
+  void set(List<MarkerCluster> clusters) => state = clusters;
 }
 
 ({ProviderContainer container, _FakePreviewSelection selection}) _container({

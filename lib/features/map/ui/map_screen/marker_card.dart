@@ -14,8 +14,8 @@ import 'package:geo_social/core/engines/map_render/scene_marker.dart';
 import '../marker/marker_style.dart';
 
 /// Renders [id]'s composed bitmap from [previewImages], laid out per [form].
-/// A [PhotoMarker] and a resolved [TextMarker] both read their bitmap the
-/// same way -- both are composed upstream into an already-framed PNG, so
+/// A [PhotoMarker] and a [TextMarker] both read their bitmap the same
+/// way -- both are composed upstream into an already-framed PNG, so
 /// neither needs its own layout logic here.
 ///
 /// The two forms differ in what shows before content. A photo's very first

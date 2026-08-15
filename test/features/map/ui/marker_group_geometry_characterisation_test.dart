@@ -99,15 +99,15 @@ Position _pos(double lat, double lng) => Position(
 );
 
 class FakePreviewSelectionNotifier extends PreviewSelectionNotifier {
-  FakePreviewSelectionNotifier([PreviewSlotAssignment? initial])
-    : _initial = initial ?? (selected: const [], slots: const {});
+  FakePreviewSelectionNotifier([List<MarkerCluster>? initial])
+    : _initial = initial ?? const [];
 
-  final PreviewSlotAssignment _initial;
+  final List<MarkerCluster> _initial;
 
   @override
-  PreviewSlotAssignment build() => _initial;
+  List<MarkerCluster> build() => _initial;
 
-  void publish(PreviewSlotAssignment next) => state = next;
+  void publish(List<MarkerCluster> next) => state = next;
 }
 
 /// The camera target every pose below is centred on, so the two markers'
@@ -293,10 +293,7 @@ void main() {
           await _triggerStyleLoaded(tester, platform);
 
           final markers = _markers();
-          previewNotifier.publish((
-            selected: markers,
-            slots: {for (final m in markers) m.seed.id: 0},
-          ));
+          previewNotifier.publish(markers);
           await tester.pumpAndSettle();
 
           const poses = [

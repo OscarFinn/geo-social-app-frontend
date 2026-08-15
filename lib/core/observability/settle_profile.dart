@@ -202,8 +202,8 @@ class SettleRecord {
   final List<SourcePublishSample> sourcePublishSamples;
 
   /// Every `_compose` call attempted, regardless of whether it completed —
-  /// [compositionMs] alone would undercount a slot reassigned before its
-  /// composition landed.
+  /// [compositionMs] alone would undercount a post whose inputs changed
+  /// before its composition landed.
   final int compositionsStarted;
   final List<double> compositionMs;
   final List<double> pngEncodeMs;

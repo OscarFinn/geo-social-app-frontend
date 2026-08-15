@@ -12,7 +12,7 @@ SceneMarker _marker(
   double seedLng = 0,
   double centroidLat = 0,
   double centroidLng = 0,
-  MarkerForm form = const PhotoMarker(0),
+  MarkerForm form = const PhotoMarker(),
 }) => SceneMarker(
   id: id,
   centroidLat: centroidLat,
@@ -134,25 +134,25 @@ void main() {
     test('each entry carries its marker\'s form', () {
       final scene = MapScene(
         markers: [
-          _marker('a', form: const PhotoMarker(3)),
-          _marker('b', form: const TextMarker(7)),
-          _marker('c', form: const TextMarker(null)),
+          _marker('a', form: const PhotoMarker()),
+          _marker('b', form: const TextMarker()),
+          _marker('c', form: const TextMarker()),
         ],
       );
 
       final model = markerOverlayModelFor(scene);
 
       expect(model.entries.map((e) => e.form), [
-        const PhotoMarker(3),
-        const TextMarker(7),
-        const TextMarker(null),
+        const PhotoMarker(),
+        const TextMarker(),
+        const TextMarker(),
       ]);
     });
 
     test('previewImages passes through from the scene unchanged', () {
       final images = {'a': Uint8List.fromList([1, 2, 3])};
       final scene = MapScene(
-        markers: [_marker('a', form: const PhotoMarker(0))],
+        markers: [_marker('a', form: const PhotoMarker())],
         previewImages: images,
       );
 

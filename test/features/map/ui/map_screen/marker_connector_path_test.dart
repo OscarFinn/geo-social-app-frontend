@@ -14,12 +14,11 @@ double _pathLength(Path path) =>
 void main() {
   group('cardFrameSizeFor', () {
     test('a PhotoMarker routes against the photo frame size', () {
-      expect(cardFrameSizeFor(const PhotoMarker(0)), kMarkerStyle.photoSize);
+      expect(cardFrameSizeFor(const PhotoMarker()), kMarkerStyle.photoSize);
     });
 
-    test('a TextMarker routes against the text frame size, resolved or not', () {
-      expect(cardFrameSizeFor(const TextMarker(3)), kMarkerStyle.textSize);
-      expect(cardFrameSizeFor(const TextMarker(null)), kMarkerStyle.textSize);
+    test('a TextMarker routes against the text frame size', () {
+      expect(cardFrameSizeFor(const TextMarker()), kMarkerStyle.textSize);
     });
   });
 
@@ -28,7 +27,7 @@ void main() {
       'a ground point straight below the card attaches to the bottom edge '
       'with one straight run',
       () {
-        const form = TextMarker(1);
+        const form = TextMarker();
         const cardScreen = Offset(200, 50);
         const groundScreen = Offset(200, 300); // aligned in x
 
@@ -52,7 +51,7 @@ void main() {
       'a ground point beside the card, level with it, attaches to the near '
       'side edge rather than top or bottom',
       () {
-        const form = TextMarker(1);
+        const form = TextMarker();
         const cardScreen = Offset(200, 50);
         const groundScreen = Offset(500, 20); // clear of top/bottom, to the right
 
@@ -74,7 +73,7 @@ void main() {
       'a ground point above the card attaches to the top edge, not the '
       'bottom one a below-the-card case would pick',
       () {
-        const form = TextMarker(1);
+        const form = TextMarker();
         const cardScreen = Offset(200, 100);
         const groundScreen = Offset(200, -50); // above the card, aligned in x
 
@@ -100,7 +99,7 @@ void main() {
       () {
         // A square frame makes the bottom- and right-edge attachments exactly
         // equidistant from a point offset equally beyond their shared corner.
-        const form = PhotoMarker(0);
+        const form = PhotoMarker();
         const cardScreen = Offset(0, 0);
         const groundScreen = Offset(90, 50);
 
@@ -124,7 +123,7 @@ void main() {
       'a ground point inside the card own rect suppresses the connector '
       'entirely, matching the solver',
       () {
-        const form = TextMarker(1);
+        const form = TextMarker();
         const cardScreen = Offset(0, 0);
         const groundScreen = Offset(0, -20); // well inside the text frame
 
@@ -143,7 +142,7 @@ void main() {
 
   group('elbowPathFor', () {
     test('a straight run traces a path of exactly that length', () {
-      const form = TextMarker(1);
+      const form = TextMarker();
       const cardScreen = Offset(200, 50);
       const groundScreen = Offset(200, 300);
       final route = connectorRouteFor(form, cardScreen, groundScreen)!;
@@ -155,7 +154,7 @@ void main() {
       'a routed elbow with corners traces a path whose length matches its '
       'runs plus a quarter-circle arc per corner',
       () {
-        const form = PhotoMarker(0);
+        const form = PhotoMarker();
         const cardScreen = Offset(0, 0);
         const groundScreen = Offset(90, 50);
         final route = connectorRouteFor(form, cardScreen, groundScreen)!;
@@ -180,7 +179,7 @@ void main() {
       'the pointer sits centred on the card edge, protruding outward by the '
       'protrusion tunable, sized by the pointer width/height tunables',
       () {
-        const form = TextMarker(1);
+        const form = TextMarker();
         const cardScreen = Offset(200, 50);
         const groundScreen = Offset(200, 300); // straight below -> bottom edge
         final route = connectorRouteFor(form, cardScreen, groundScreen)!;

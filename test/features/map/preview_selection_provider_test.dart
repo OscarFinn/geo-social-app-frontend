@@ -129,7 +129,7 @@ void main() {
 
     final selection = container.read(previewSelectionProvider);
     expect(
-      selection.selected.map((c) => c.seed.id),
+      selection.map((c) => c.seed.id),
       unorderedEquals(['a', 'b']),
     );
   });
@@ -170,7 +170,7 @@ void main() {
     ]);
 
     final selection = container.read(previewSelectionProvider);
-    expect(selection.selected.map((c) => c.seed.id), ['in']);
+    expect(selection.map((c) => c.seed.id), ['in']);
   });
 
   test(
@@ -210,7 +210,7 @@ void main() {
       ]);
 
       final selection = container.read(previewSelectionProvider);
-      expect(selection.selected.map((c) => c.seed.id), ['in']);
+      expect(selection.map((c) => c.seed.id), ['in']);
     },
   );
 
@@ -278,7 +278,7 @@ void main() {
       ]);
 
       final selection = container.read(previewSelectionProvider);
-      expect(selection.selected.map((c) => c.seed.id), ['centre']);
+      expect(selection.map((c) => c.seed.id), ['centre']);
     },
   );
 
@@ -340,7 +340,7 @@ void main() {
     ]);
 
     final selection = container.read(previewSelectionProvider);
-    expect(selection.selected.map((c) => c.seed.id), ['vis']);
+    expect(selection.map((c) => c.seed.id), ['vis']);
   });
 
   test('a null pose passes no tiers, so a higher-count candidate wins '
@@ -382,10 +382,10 @@ void main() {
     ]);
 
     final selection = container.read(previewSelectionProvider);
-    expect(selection.selected.map((c) => c.seed.id), ['pad']);
+    expect(selection.map((c) => c.seed.id), ['pad']);
   });
 
-  test('slot stickiness persists across a reactive reselection', () {
+  test('incumbency stickiness persists across a reactive reselection', () {
     final fakeClusters = _FakeClusters();
     final container = ProviderContainer(
       overrides: [
@@ -410,16 +410,16 @@ void main() {
 
     fakeClusters.set([_cluster('incumbent', count: 5)]);
     final first = container.read(previewSelectionProvider);
-    expect(first.selected.map((c) => c.seed.id), ['incumbent']);
+    expect(first.map((c) => c.seed.id), ['incumbent']);
 
     // A marginal newcomer (deficit 1) shouldn't unseat the incumbent across
-    // this reactive rebuild — proves the notifier fed its own prior slots
-    // back into selectPreviewSlots rather than recomputing from scratch.
+    // this reactive rebuild — proves the notifier fed its own prior selection
+    // back in as incumbents rather than recomputing from scratch.
     fakeClusters.set([
       _cluster('incumbent', count: 5),
       _cluster('newcomer', count: 6),
     ]);
     final second = container.read(previewSelectionProvider);
-    expect(second.selected.map((c) => c.seed.id), ['incumbent']);
+    expect(second.map((c) => c.seed.id), ['incumbent']);
   });
 }

@@ -3,104 +3,9 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/map_render/feature_builders.dart';
-import 'package:geo_social/core/engines/map_render/map_sources.dart';
-import 'package:geo_social/core/engines/map_render/scene_marker.dart';
 import 'package:geo_social/core/engines/mercator.dart';
 
-SceneMarker _marker(
-  String id, {
-  ({double lat, double lng}) centroid = const (lat: 51.5, lng: -0.1),
-  ({double lat, double lng}) seed = const (lat: 51.5, lng: -0.1),
-  required MarkerForm form,
-  bool offscreen = false,
-}) => SceneMarker(
-  id: id,
-  centroidLat: centroid.lat,
-  centroidLng: centroid.lng,
-  seedLat: seed.lat,
-  seedLng: seed.lng,
-  form: form,
-  offscreen: offscreen,
-);
-
 void main() {
-  group('previewSlotName', () {
-    test('names a slot by its index', () {
-      expect(previewSlotName(0), 'preview-0');
-      expect(previewSlotName(7), 'preview-7');
-    });
-  });
-
-  group('cardFeature', () {
-    test('photo form sits at the centroid and carries its slot name as '
-        'iconImage, with the card part tag and no text property', () {
-      final m = _marker(
-        'a',
-        centroid: const (lat: 52.0, lng: -0.2),
-        form: const PhotoMarker(3),
-      );
-      final f = cardFeature(m);
-
-      expect(f['id'], 'a');
-      expect(f['geometry'], {
-        'type': 'Point',
-        'coordinates': [-0.2, 52.0],
-      });
-      expect(f['properties'], {
-        'iconImage': 'preview-3',
-        'part': 'card',
-        'offscreen': false,
-      });
-    });
-
-    test('photo form carries the offscreen flag it is given', () {
-      final m = _marker('a', form: const PhotoMarker(3), offscreen: true);
-      final f = cardFeature(m);
-
-      expect(f['properties']['offscreen'], isTrue);
-    });
-
-    test('resolved text form (a composed slot) sits at the centroid and '
-        "carries its slot's preview name, like a photo card", () {
-      final m = _marker(
-        'a',
-        centroid: const (lat: 52.0, lng: -0.2),
-        form: const TextMarker(5),
-      );
-      final f = cardFeature(m);
-
-      expect(f['id'], 'a');
-      expect(f['geometry'], {
-        'type': 'Point',
-        'coordinates': [-0.2, 52.0],
-      });
-      expect(f['properties'], {
-        'iconImage': 'preview-5',
-        'part': 'card',
-        'offscreen': false,
-      });
-    });
-
-    test('loading text form (null slot) carries the shared skeleton frame '
-        'image, not a preview slot name', () {
-      final m = _marker('a', form: const TextMarker(null));
-      final f = cardFeature(m);
-
-      expect(f['properties'], {
-        'iconImage': kMarkerFrameTextSkeletonImage,
-        'part': 'card',
-        'offscreen': false,
-      });
-    });
-
-    test('text form carries the offscreen flag it is given', () {
-      final m = _marker('a', form: const TextMarker(5), offscreen: true);
-      final f = cardFeature(m);
-
-      expect(f['properties']['offscreen'], isTrue);
-    });
-  });
-
   group('viewQuadFeature', () {
     test('closes the ring back to the first corner, in lng/lat order', () {
       final quad = [
@@ -178,26 +83,6 @@ void main() {
         _channelDistance(colours.first, near),
         lessThan(_channelDistance(colours.last, near)),
       );
-    });
-  });
-
-  group('dotFeature', () {
-    test('sits at the marker\'s seed coordinate, not the centroid, and '
-        'carries the dot part tag', () {
-      final m = _marker(
-        'a',
-        centroid: const (lat: 52.0, lng: -0.2),
-        seed: const (lat: 51.5, lng: -0.1),
-        form: const PhotoMarker(0),
-      );
-      final f = dotFeature(m);
-
-      expect(f['id'], 'a');
-      expect(f['geometry'], {
-        'type': 'Point',
-        'coordinates': [-0.1, 51.5],
-      });
-      expect(f['properties'], {'part': 'dot'});
     });
   });
 }

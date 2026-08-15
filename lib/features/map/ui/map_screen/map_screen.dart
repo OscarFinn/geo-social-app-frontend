@@ -501,7 +501,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
     _cacheDirFuture = (widget.cacheDirResolver ?? _defaultCacheDirResolver)();
     _markerGroup = MarkerGroup(
       controller: () => _controller,
-      selectedClusters: () => ref.read(previewSelectionProvider).selected,
+      selectedClusters: () => ref.read(previewSelectionProvider),
       contentInsets: () => _appliedContentInsets,
       devicePixelRatio: () => MediaQuery.of(context).devicePixelRatio,
     );
@@ -1091,7 +1091,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
         // later selection change or camera nudge.
         if (!_firstConnectorsPublished &&
             _connectorsSettled &&
-            ref.read(previewSelectionProvider).selected.isNotEmpty) {
+            ref.read(previewSelectionProvider).isNotEmpty) {
           _tryPublishConnectors();
         }
       }

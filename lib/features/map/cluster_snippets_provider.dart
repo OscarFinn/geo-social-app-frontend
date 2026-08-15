@@ -36,7 +36,7 @@ final clusterSnippetsApiProvider = Provider<ClusterSnippetsApi>(
 //
 // Background prefetch: whenever the preview selection changes, fetch the seed
 // Post objects for any of its seeds not yet in the cache. Keyed off
-// previewSelectionProvider's budgeted slot-holding set rather than every
+// previewSelectionProvider's budgeted selected set rather than every
 // cluster in the disc, which at high zoom can run into the thousands — far
 // more serial batches than a build should ever have to await. Cache is
 // additive — entries are never evicted mid-session.
@@ -59,7 +59,7 @@ class ClusterSnippetsNotifier extends AsyncNotifier<Map<String, Post>> {
 
   @override
   Future<Map<String, Post>> build() async {
-    final selected = ref.watch(previewSelectionProvider).selected;
+    final selected = ref.watch(previewSelectionProvider);
     final pos = ref.watch(lastKnownPositionProvider);
 
     if (pos == null || selected.isEmpty) return _result;

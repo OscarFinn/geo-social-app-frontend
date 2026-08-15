@@ -20,8 +20,8 @@ import '../../support/fixtures.dart';
 
 class _FakePreviewSelection extends PreviewSelectionNotifier {
   @override
-  PreviewSlotAssignment build() => (selected: const [], slots: const {});
-  void set(PreviewSlotAssignment v) => state = v;
+  List<MarkerCluster> build() => const [];
+  void set(List<MarkerCluster> v) => state = v;
 }
 
 class _FakeClusterSnippets extends ClusterSnippetsNotifier {
@@ -64,10 +64,9 @@ MarkerCluster _cluster(String seedId) => MarkerCluster(
   centroid: (lat: 0, lng: 0),
 );
 
-PreviewSlotAssignment _selectionOf(List<String> seedIds) => (
-  selected: [for (final id in seedIds) _cluster(id)],
-  slots: {for (var i = 0; i < seedIds.length; i++) seedIds[i]: i},
-);
+List<MarkerCluster> _selectionOf(List<String> seedIds) => [
+  for (final id in seedIds) _cluster(id),
+];
 
 ({
   ProviderContainer container,

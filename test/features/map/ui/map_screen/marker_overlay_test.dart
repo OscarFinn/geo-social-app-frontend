@@ -25,7 +25,7 @@ MarkerOverlayModel _modelOf(List<String> ids) => MarkerOverlayModel(
         // -marker) projections buffers, so a centroid lookup always culls --
         // these fixtures exercise the dot layer alone.
         centroidIdx: ids.length + i,
-        form: const PhotoMarker(0),
+        form: const PhotoMarker(),
       ),
   ],
 );
@@ -144,7 +144,7 @@ void main() {
       id: 'a',
       seedIdx: 0,
       centroidIdx: 1,
-      form: PhotoMarker(0),
+      form: PhotoMarker(),
     );
     final bounds = Rect.fromLTWH(0, 0, _kSize.width, _kSize.height);
 
@@ -191,7 +191,7 @@ void main() {
       id: 'a',
       seedIdx: 0,
       centroidIdx: 1,
-      form: PhotoMarker(0),
+      form: PhotoMarker(),
     );
     final bounds = Rect.fromLTWH(0, 0, _kSize.width, _kSize.height);
 
@@ -241,7 +241,7 @@ void main() {
         id: 'a',
         seedIdx: 5,
         centroidIdx: 1,
-        form: PhotoMarker(0),
+        form: PhotoMarker(),
       );
       final projections = Float64List.fromList([0, 0, 100, 200]);
 
@@ -369,7 +369,7 @@ void main() {
           id: 'a',
           seedIdx: 0,
           centroidIdx: 1,
-          form: TextMarker(1),
+          form: TextMarker(),
         );
         final model = MarkerOverlayModel(
           points: Float64List(4),
@@ -436,7 +436,7 @@ void main() {
           id: 'a',
           seedIdx: 0,
           centroidIdx: 1,
-          form: PhotoMarker(0),
+          form: PhotoMarker(),
         );
         final model = MarkerOverlayModel(
           points: Float64List(4),
@@ -469,7 +469,7 @@ void main() {
           id: 'a',
           seedIdx: 0,
           centroidIdx: 1,
-          form: TextMarker(1),
+          form: TextMarker(),
         );
         final model = MarkerOverlayModel(
           points: Float64List(4),
@@ -595,6 +595,7 @@ void main() {
         );
       },
     );
+
   });
 
   group('MarkerFlowDelegate geometry', () {
@@ -606,7 +607,7 @@ void main() {
           id: 'a',
           seedIdx: 0,
           centroidIdx: 1,
-          form: PhotoMarker(0),
+          form: PhotoMarker(),
         );
         final model = MarkerOverlayModel(
           points: Float64List(4),
@@ -640,7 +641,7 @@ void main() {
           id: 'a',
           seedIdx: 0,
           centroidIdx: 1,
-          form: PhotoMarker(0),
+          form: PhotoMarker(),
         );
         final model = MarkerOverlayModel(
           points: Float64List(4),
@@ -672,7 +673,7 @@ void main() {
           id: 'a',
           seedIdx: 0,
           centroidIdx: 1,
-          form: PhotoMarker(0),
+          form: PhotoMarker(),
         );
         final model = MarkerOverlayModel(
           points: Float64List(4),
@@ -699,7 +700,7 @@ void main() {
         id: 'a',
         seedIdx: 0,
         centroidIdx: 1,
-        form: PhotoMarker(0),
+        form: PhotoMarker(),
       );
       final model = MarkerOverlayModel(
         points: Float64List(4),
@@ -725,7 +726,7 @@ void main() {
           id: 'a',
           seedIdx: 0,
           centroidIdx: 1,
-          form: PhotoMarker(0),
+          form: PhotoMarker(),
         );
         final model = MarkerOverlayModel(
           points: Float64List(4),
@@ -846,7 +847,7 @@ void main() {
               id: 'a',
               seedIdx: 0,
               centroidIdx: 1,
-              form: PhotoMarker(3),
+              form: PhotoMarker(),
             ),
           ],
           previewImages: {'a': bytes!},
@@ -874,7 +875,7 @@ void main() {
       id: id,
       seedIdx: pairIndex * 2,
       centroidIdx: pairIndex * 2 + 1,
-      form: const PhotoMarker(0),
+      form: const PhotoMarker(),
     );
 
     test('ascending card-anchor screen-y -- lowest on screen paints last', () {
@@ -1045,14 +1046,14 @@ void main() {
     const screenSize = Size(400, 1000);
 
     test('a null anchor (never resolved this tick) earns full opacity', () {
-      expect(priorityOpacityFor(const PhotoMarker(0), null, screenSize), 1.0);
+      expect(priorityOpacityFor(const PhotoMarker(), null, screenSize), 1.0);
     });
 
     test('zero overhang -- the frame sits fully inside the window -- earns '
         'full opacity', () {
       expect(
         priorityOpacityFor(
-          const PhotoMarker(0),
+          const PhotoMarker(),
           const Offset(200, 300),
           screenSize,
         ),
@@ -1067,7 +1068,7 @@ void main() {
         // = 75; falloff = 1000*0.15 = 150; opacity = 1 - 0.85*(75/150) = 0.575.
         expect(
           priorityOpacityFor(
-            const PhotoMarker(0),
+            const PhotoMarker(),
             const Offset(200, 137),
             screenSize,
           ),
@@ -1080,7 +1081,7 @@ void main() {
       // Frame top = 12 - 80 - 32 = -100; overhang = 100 - (-100) = 200 >= 150.
       expect(
         priorityOpacityFor(
-          const PhotoMarker(0),
+          const PhotoMarker(),
           const Offset(200, 12),
           screenSize,
         ),
@@ -1090,12 +1091,12 @@ void main() {
 
     test('opacity changes continuously (no jump) as the anchor drifts', () {
       final a = priorityOpacityFor(
-        const PhotoMarker(0),
+        const PhotoMarker(),
         const Offset(200, 137),
         screenSize,
       );
       final b = priorityOpacityFor(
-        const PhotoMarker(0),
+        const PhotoMarker(),
         const Offset(200, 127),
         screenSize,
       );
@@ -1180,13 +1181,13 @@ void main() {
               id: 'a',
               seedIdx: 0,
               centroidIdx: 1,
-              form: PhotoMarker(0),
+              form: PhotoMarker(),
             ),
             MarkerEntry(
               id: 'b',
               seedIdx: 2,
               centroidIdx: 3,
-              form: PhotoMarker(0),
+              form: PhotoMarker(),
             ),
           ],
         );
@@ -1247,7 +1248,7 @@ void main() {
           id: 'a',
           seedIdx: 0,
           centroidIdx: 1,
-          form: PhotoMarker(0),
+          form: PhotoMarker(),
         );
         final after = MarkerOverlayModel(
           points: Float64List(4),
@@ -1294,7 +1295,7 @@ void main() {
           id: 'a',
           seedIdx: 0,
           centroidIdx: 1,
-          form: PhotoMarker(5),
+          form: PhotoMarker(),
         );
         final before = MarkerOverlayModel(
           points: Float64List(4),
@@ -1310,7 +1311,7 @@ void main() {
           id: 'b',
           seedIdx: 0,
           centroidIdx: 1,
-          form: PhotoMarker(5),
+          form: PhotoMarker(),
         );
         final after = MarkerOverlayModel(
           points: Float64List(4),
@@ -1351,7 +1352,7 @@ void main() {
           id: 'a',
           seedIdx: 0,
           centroidIdx: 1,
-          form: PhotoMarker(0),
+          form: PhotoMarker(),
         );
         final after = MarkerOverlayModel(
           points: Float64List(4),
@@ -1382,7 +1383,7 @@ void main() {
           id: 'a',
           seedIdx: 0,
           centroidIdx: 1,
-          form: TextMarker(1),
+          form: TextMarker(),
         );
         final after = MarkerOverlayModel(
           points: Float64List(4),
@@ -1433,19 +1434,19 @@ void main() {
           id: 'a',
           seedIdx: 0,
           centroidIdx: 1,
-          form: PhotoMarker(0),
+          form: PhotoMarker(),
         );
         const b = MarkerEntry(
           id: 'b',
           seedIdx: 0,
           centroidIdx: 1,
-          form: PhotoMarker(0),
+          form: PhotoMarker(),
         );
         const c = MarkerEntry(
           id: 'c',
           seedIdx: 0,
           centroidIdx: 1,
-          form: PhotoMarker(0),
+          form: PhotoMarker(),
         );
 
         final empty = MarkerOverlayModel(

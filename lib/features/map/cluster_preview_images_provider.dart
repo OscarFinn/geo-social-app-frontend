@@ -115,7 +115,7 @@ class ClusterPreviewImagesNotifier extends Notifier<Map<String, Uint8List>> {
       _forget(_lastInputs.keys.where((id) => !present.contains(id)).toSet());
     }
 
-    for (final cluster in selection.selected) {
+    for (final cluster in selection) {
       final id = cluster.seed.id;
 
       final _CompositionInputs inputs;

@@ -46,10 +46,8 @@ class MapScene {
   final String? primaryId;
 
   /// This frame's photo/text-form markers — a subset of [clusters], one
-  /// entry per seed holding a preview slot or resolving as a text-only card.
-  /// Feature builders cross-reference each against [clusters] by id to place
-  /// its symbol feature; a seed absent here still gets a ground dot, just no
-  /// card.
+  /// entry per seed the preview selection admitted (a photo seed only once
+  /// its bytes exist). A seed absent here draws no card.
   final List<SceneMarker> markers;
 
   /// Composed preview bitmaps, keyed by post id — already-PNG bytes assembled

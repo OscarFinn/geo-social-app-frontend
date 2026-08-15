@@ -98,7 +98,7 @@ class ClusterThumbnailNotifier extends Notifier<Map<String, Uint8List>> {
     final selection = ref.watch(previewSelectionProvider);
     final posts = ref.watch(clusterSnippetsProvider).value ?? const {};
 
-    for (final cluster in selection.selected) {
+    for (final cluster in selection) {
       final post = posts[cluster.seed.id];
       if (post == null) continue;
       final image = post.image;

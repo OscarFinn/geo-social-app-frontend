@@ -87,7 +87,7 @@ class _NullMapApi implements MapApi {
 
 class _FakePreviewSelectionNotifier extends PreviewSelectionNotifier {
   @override
-  PreviewSlotAssignment build() => (selected: const [], slots: const {});
+  List<MarkerCluster> build() => const [];
 }
 
 /// A directly-settable stand-in for [ClustersNotifier] — skips the real
