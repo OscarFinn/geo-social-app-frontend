@@ -33,28 +33,6 @@ extension ClusterIndexGeometry on ClusterIndex {
   double get centerLat => projection.centerLat;
 }
 
-// ── Hull shape gates ─────────────────────────────────────────────────────────
-
-/// A hull vertex whose removal changes the ring's area by less than this
-/// fraction of the whole hull's area doesn't count as a corner, so the corner
-/// gate sees through epsilon bevels and chamfers that inflate the raw vertex
-/// count of a shape still reading as a triangle.
-const double kMinHullCornerAreaFraction = 0.05;
-
-/// Minimum hull width-to-diameter ratio a hull must clear to render as a
-/// shape rather than a sliver; below this the cell falls back to no hull
-/// (the circle marker) regardless of size.
-const double kMinHullAspect = 0.35;
-
-/// Hull diameter floor, as a fraction of the pass's `radiusMetres`. A
-/// shape-sound hull below it is inflated for display rather than drawn at its
-/// real, unreadable size.
-const double kMinHullExtentFraction = 0.3;
-
-/// Ceiling on how far [kMinHullExtentFraction] may inflate a hull. Past it the
-/// cell falls back to no hull instead.
-const double kMaxHullInflation = 4.0;
-
 /// Traversal order and reverse-lookup for rank-seeded greedy.
 typedef RankOrder = ({
   List<int> order, // rank position → point index (highest-ranked first)
@@ -201,117 +179,6 @@ Int32List selectSites({
   });
 }
 
-/// True when [hull] keeps at least four vertices under effective-area
-/// simplification: repeatedly drops the vertex whose removal changes the
-/// ring's area least — for a convex ring, the triangle (prev, v, next), ties
-/// breaking to the lowest index — while that change stays below
-/// [areaThreshold]. Stops when the smallest change clears the threshold (true)
-/// or the ring would drop below four vertices (false). O(h²) worst case, on
-/// hull vertex counts that stay small.
-bool _hasFourSignificantCorners(
-  List<Point<double>> hull,
-  double areaThreshold,
-) {
-  final ring = [...hull];
-  while (true) {
-    var minIdx = 0;
-    var minArea = double.infinity;
-    for (var i = 0; i < ring.length; i++) {
-      final prev = ring[(i + ring.length - 1) % ring.length];
-      final v = ring[i];
-      final next = ring[(i + 1) % ring.length];
-      final area =
-          ((v.x - prev.x) * (next.y - prev.y) -
-                  (v.y - prev.y) * (next.x - prev.x))
-              .abs() /
-          2;
-      if (area < minArea) {
-        minArea = area;
-        minIdx = i;
-      }
-    }
-    if (minArea >= areaThreshold) return true;
-    if (ring.length == 4) return false;
-    ring.removeAt(minIdx);
-  }
-}
-
-/// Evaluates the three hull shape gates against [hull]'s vertices, in
-/// order, and returns the display scale a sound hull should be emitted at
-/// (`1.0` unless it's sound but too small, in which case it's inflated), or
-/// `null` when [hull] fails a gate and the cell must fall back to no hull:
-///
-/// 1. Corner gate: a hull needs 4 *significant* vertices. A raw count below
-///    4 fails immediately; otherwise [_hasFourSignificantCorners] decides,
-///    since `convexHull` drops only exactly-collinear points and a vertex
-///    epsilon off an edge still draws as a triangle. Its threshold base is
-///    the original hull area, fixed across drops. Simplification feeds the
-///    count alone — the emitted hull and the gates below use the full
-///    vertex set.
-/// 2. Aspect: `width / diameter < minHullAspect` reads as a sliver, where
-///    diameter is the farthest vertex pair (found brute-force; hull vertex
-///    counts don't warrant rotating calipers) and width is the spread of
-///    every vertex's signed perpendicular offset from the diameter line.
-/// 3. Extent floor: a hull shorter than `minHullExtentFraction *
-///    radiusMetres` is inflated up to that floor, capped at
-///    [maxHullInflation].
-double? _hullGateScale(
-  List<Point<double>> hull, {
-  required double radiusMetres,
-  required double minHullCornerAreaFraction,
-  required double minHullAspect,
-  required double minHullExtentFraction,
-  required double maxHullInflation,
-}) {
-  if (hull.length < 4) return null;
-
-  // Shoelace; convexHull's CCW contract makes the sum non-negative.
-  var doubleArea = 0.0;
-  for (var i = 0; i < hull.length; i++) {
-    final p0 = hull[i];
-    final p1 = hull[(i + 1) % hull.length];
-    doubleArea += p0.x * p1.y - p1.x * p0.y;
-  }
-  final areaThreshold = minHullCornerAreaFraction * doubleArea / 2;
-  if (!_hasFourSignificantCorners(hull, areaThreshold)) return null;
-
-  var maxDSq = 0.0;
-  var ai = 0, bi = 1;
-  for (var i = 0; i < hull.length; i++) {
-    for (var j = i + 1; j < hull.length; j++) {
-      final dx = hull[i].x - hull[j].x;
-      final dy = hull[i].y - hull[j].y;
-      final dSq = dx * dx + dy * dy;
-      if (dSq > maxDSq) {
-        maxDSq = dSq;
-        ai = i;
-        bi = j;
-      }
-    }
-  }
-  final diameter = sqrt(maxDSq);
-
-  final a = hull[ai];
-  final b = hull[bi];
-  final ux = (b.x - a.x) / diameter;
-  final uy = (b.y - a.y) / diameter;
-  var minOffset = double.infinity;
-  var maxOffset = -double.infinity;
-  for (final v in hull) {
-    // Signed perpendicular offset from the a→b line: (v - a) rotated onto
-    // the line's normal.
-    final offset = (v.x - a.x) * -uy + (v.y - a.y) * ux;
-    if (offset < minOffset) minOffset = offset;
-    if (offset > maxOffset) maxOffset = offset;
-  }
-  if ((maxOffset - minOffset) / diameter < minHullAspect) return null;
-
-  final floor = minHullExtentFraction * radiusMetres;
-  if (diameter >= floor) return 1.0;
-  final scale = floor / diameter;
-  return scale <= maxHullInflation ? scale : null;
-}
-
 /// Assigns every in-scope point to its nearest [siteRows] site and emits the
 /// resulting cells: the second of [greedyClusterRows]'s two sweeps.
 ///
@@ -327,28 +194,22 @@ double? _hullGateScale(
 /// which is not always the site itself; [ClusterRows.spreads] measures
 /// leader-to-farthest-member distance.
 ///
-/// Also computes each cell's convex hull and marker-label centroid. A cell
-/// with ≥ 3 non-collinear members takes its hull's area centroid
-/// ([polygonCentroid]) whether or not the hull clears [_hullGateScale], so the
-/// label sits at the mass even when the shape isn't drawn. A degenerate cell —
-/// too few members, or fully collinear — falls back to the plain mean of
-/// member points. A hull failing a shape gate emits an empty
-/// [ClusterRows.hullOffsets] slice, the same signal a degenerate cell
-/// produces.
+/// Also computes each cell's convex hull and marker-label centroid. The hull
+/// is always [convexHull]'s raw output — 1 point for a single member, 2 for
+/// two (or for any collinear run), ≥3 otherwise — with no shape gate deciding
+/// whether to keep it: what a cell's hull *looks like* is a render-side
+/// decision now (`hulls_binding.dart`), not this pass's. The centroid is the
+/// hull's area centroid ([polygonCentroid]) whenever it has ≥ 3 vertices, so
+/// the label sits at the mass; otherwise the plain mean of member points
+/// (too few members, or fully collinear, to bound an area).
 ///
 /// [scope] must be the same scope [siteRows] was selected under.
-/// [minHullCornerAreaFraction], [minHullAspect], [minHullExtentFraction] and
-/// [maxHullInflation] gate and scale each cell's hull — see [_hullGateScale].
 ClusterRows assignToNearestSite({
   required ClusterIndex index,
   required RankOrder rankOrder,
   required Int32List siteRows,
   required double radiusMetres,
   List<int>? scope,
-  double minHullCornerAreaFraction = kMinHullCornerAreaFraction,
-  double minHullAspect = kMinHullAspect,
-  double minHullExtentFraction = kMinHullExtentFraction,
-  double maxHullInflation = kMaxHullInflation,
 }) {
   return span('cluster.assign', () {
     final s = siteRows.length;
@@ -387,7 +248,6 @@ ClusterRows assignToNearestSite({
     final hullLats = <double>[];
     final hullLngs = <double>[];
     final hullOffsets = <int>[0];
-    final hullScales = <double>[];
     final centroidLats = <double>[];
     final centroidLngs = <double>[];
 
@@ -413,31 +273,11 @@ ClusterRows assignToNearestSite({
       final hull = convexHull(memberPts);
       Point<double> centroidProj;
       if (hull.length >= 3) {
-        // Taken before the shape gates, so the label stays at the mass's
-        // centre even when the hull falls back to a circle.
         centroidProj = polygonCentroid(hull);
-        final scale = _hullGateScale(
-          hull,
-          radiusMetres: radiusMetres,
-          minHullCornerAreaFraction: minHullCornerAreaFraction,
-          minHullAspect: minHullAspect,
-          minHullExtentFraction: minHullExtentFraction,
-          maxHullInflation: maxHullInflation,
-        );
-        if (scale != null) {
-          for (final v in hull) {
-            final ll = index.projection.unproject(v.x, v.y);
-            hullLats.add(ll.lat);
-            hullLngs.add(ll.lng);
-          }
-          hullScales.add(scale);
-        } else {
-          hullScales.add(1.0);
-        }
       } else {
         // Too few members, or fully collinear: no polygon area to take a
-        // centroid of. The mean covers every member point, not just the hull's
-        // two endpoints.
+        // centroid of. The mean covers every member point, not just the
+        // hull's own (possibly 1 or 2) vertices.
         var sumX = 0.0, sumY = 0.0;
         for (final p in memberPts) {
           sumX += p.x;
@@ -447,7 +287,13 @@ ClusterRows assignToNearestSite({
           sumX / memberPts.length,
           sumY / memberPts.length,
         );
-        hullScales.add(1.0);
+      }
+      // Emitted exactly as convexHull returns it — 1/2/≥3 vertices — with no
+      // shape decision here; the render end classifies what a hull draws as.
+      for (final v in hull) {
+        final ll = index.projection.unproject(v.x, v.y);
+        hullLats.add(ll.lat);
+        hullLngs.add(ll.lng);
       }
       hullOffsets.add(hullLats.length);
       final centroidLL = index.projection.unproject(
@@ -471,7 +317,6 @@ ClusterRows assignToNearestSite({
       hullLats: Float64List.fromList(hullLats),
       hullLngs: Float64List.fromList(hullLngs),
       hullOffsets: Int32List.fromList(hullOffsets),
-      hullScales: Float64List.fromList(hullScales),
       centroidLats: Float64List.fromList(centroidLats),
       centroidLngs: Float64List.fromList(centroidLngs),
     );
@@ -491,17 +336,12 @@ ClusterRows assignToNearestSite({
 /// sweeps the whole set.
 ///
 /// Callers must ensure [index] and [rankOrder] were built from the same point
-/// set. [minHullCornerAreaFraction], [minHullAspect], [minHullExtentFraction]
-/// and [maxHullInflation] pass through to [assignToNearestSite].
+/// set.
 ClusterRows greedyClusterRows({
   required ClusterIndex index,
   required RankOrder rankOrder,
   required double radiusMetres,
   List<int>? scope,
-  double minHullCornerAreaFraction = kMinHullCornerAreaFraction,
-  double minHullAspect = kMinHullAspect,
-  double minHullExtentFraction = kMinHullExtentFraction,
-  double maxHullInflation = kMaxHullInflation,
 }) {
   return span('cluster.greedy', () {
     final siteRows = selectSites(
@@ -516,10 +356,6 @@ ClusterRows greedyClusterRows({
       siteRows: siteRows,
       radiusMetres: radiusMetres,
       scope: scope,
-      minHullCornerAreaFraction: minHullCornerAreaFraction,
-      minHullAspect: minHullAspect,
-      minHullExtentFraction: minHullExtentFraction,
-      maxHullInflation: maxHullInflation,
     );
   });
 }

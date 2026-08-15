@@ -23,7 +23,6 @@ class ClusterRows {
     required this.hullLats,
     required this.hullLngs,
     required this.hullOffsets,
-    required this.hullScales,
     required this.centroidLats,
     required this.centroidLngs,
   });
@@ -51,19 +50,14 @@ class ClusterRows {
   final Float64List hullLngs;
 
   /// Length `seedRows.length + 1`; `hullOffsets[c]..hullOffsets[c + 1]`
-  /// bounds cluster `c`'s slice of [hullLats]/[hullLngs]. An empty slice
-  /// means a degenerate/fallback cell — too few members, fully collinear, or
-  /// a hull that failed a shape gate in `assignToNearestSite`.
+  /// bounds cluster `c`'s slice of [hullLats]/[hullLngs] — always ≥ 1 vertex,
+  /// exactly [convexHull]'s raw output for that cell's members. What shape a
+  /// vertex count of 1/2/≥3 draws as is a render-side decision
+  /// (`hulls_binding.dart`), not this pass's.
   final Int32List hullOffsets;
 
-  /// Each cluster's display-only hull inflation, cluster order — `1.0` when
-  /// the hull is shown at its real size or the cell has no hull to inflate.
-  /// Applied about the centroid, never baked into [hullLats]/[hullLngs]
-  /// themselves, so drill framing keeps sizing off the hull's real extent.
-  final Float64List hullScales;
-
   /// Each cluster's marker-label anchor: its hull's area centroid, or the
-  /// mean of member coordinates when the cell has no drawable hull.
+  /// mean of member coordinates when its hull has fewer than 3 vertices.
   final Float64List centroidLats;
 
   /// Parallel lngs to [centroidLats].
@@ -100,7 +94,6 @@ List<MarkerCluster> materializeClusters(
           for (var j = rows.hullOffsets[i]; j < rows.hullOffsets[i + 1]; j++)
             (lat: rows.hullLats[j], lng: rows.hullLngs[j]),
         ],
-        hullScale: rows.hullScales[i],
         centroid: (lat: rows.centroidLats[i], lng: rows.centroidLngs[i]),
       ),
   ];

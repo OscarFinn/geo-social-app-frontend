@@ -1,6 +1,5 @@
 import 'dart:math';
 
-import 'package:flutter/foundation.dart';
 import 'package:geo_social/core/models/near_point.dart';
 
 /// One rendered cluster marker emitted by the greedy pass.
@@ -21,7 +20,6 @@ class MarkerCluster {
     required this.memberIds,
     required this.hull,
     required this.centroid,
-    this.hullScale = 1.0,
   });
 
   /// Highest-ranked member; the drill/thumbnail anchor (the marker itself is
@@ -41,18 +39,17 @@ class MarkerCluster {
   /// Member post ids in sort order (seed first); kept for future drill-in.
   final List<String> memberIds;
 
-  /// The cell's convex-hull ring (CCW, not closed), in lat/lng — empty for a
-  /// degenerate/fallback cell (too few members, or fully collinear).
+  /// The cell's convex-hull ring (CCW, not closed), in lat/lng — always ≥ 1
+  /// vertex: `convexHull`'s raw output for the cell's members (1 for a
+  /// standalone marker, 2 for a pair or any collinear run, ≥3 otherwise).
+  /// What shape a given vertex count draws as is a render-side decision, not
+  /// this field's.
   final List<({double lat, double lng})> hull;
 
   /// Where the marker (count + post-type label) is drawn — [hull]'s area
-  /// centroid, or the plain mean of member coordinates when [hull] is empty.
+  /// centroid when it has ≥ 3 vertices, otherwise the plain mean of member
+  /// coordinates.
   final ({double lat, double lng}) centroid;
-
-  /// Display-only inflation applied to [hull] about [centroid] when a sound
-  /// hull is too small to read at its real size; `1.0` when unscaled or
-  /// [hull] is empty. [hull] itself always stays at real coordinates.
-  final double hullScale;
 
   double get density => count / (pi * radiusMetres * radiusMetres);
 }

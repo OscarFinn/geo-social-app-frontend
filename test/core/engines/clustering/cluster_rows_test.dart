@@ -75,7 +75,8 @@ void _expectWellFormed(ClusterRows rows) {
 
   // Hull/centroid arrays follow the same derived-non-row-data discipline as
   // spreads: one centroid per cluster, and a hullOffsets slice per cluster
-  // that's either empty (degenerate/fallback) or a real (>=3-vertex) polygon.
+  // that's always convexHull's raw output for that cell — 1, 2, or >= 3
+  // vertices, never empty (every cell has at least one member).
   expect(rows.centroidLats.length, c);
   expect(rows.centroidLngs.length, c);
   expect(rows.hullOffsets.length, c + 1);
@@ -92,29 +93,11 @@ void _expectWellFormed(ClusterRows rows) {
   for (var i = 0; i < c; i++) {
     final hullLen = rows.hullOffsets[i + 1] - rows.hullOffsets[i];
     expect(
-      hullLen == 0 || hullLen >= 3,
-      isTrue,
-      reason: 'cluster $i hull must be empty (degenerate) or a real polygon',
+      hullLen,
+      greaterThanOrEqualTo(1),
+      reason: 'cluster $i hull must never be empty — every cell has >= 1 '
+          'member',
     );
-  }
-
-  // hullScales is display-only inflation: never below 1.0, and pinned to
-  // exactly 1.0 whenever the cluster has no emitted hull to inflate.
-  expect(rows.hullScales.length, c);
-  for (var i = 0; i < c; i++) {
-    expect(
-      rows.hullScales[i],
-      greaterThanOrEqualTo(1.0),
-      reason: 'cluster $i hullScale must be >= 1.0',
-    );
-    final hullLen = rows.hullOffsets[i + 1] - rows.hullOffsets[i];
-    if (hullLen == 0) {
-      expect(
-        rows.hullScales[i],
-        1.0,
-        reason: 'cluster $i has no hull, so hullScale must be exactly 1.0',
-      );
-    }
   }
 }
 
@@ -163,8 +146,7 @@ void main() {
 
   group('materializeClusters — exact output', () {
     test('reproduces seed-first member order, offsets, and spread; the '
-        "hull-derived centroid survives even though 3 members can't clear "
-        'the hull vertex gate', () {
+        'hull-derived centroid matches the emitted triangle hull', () {
       final points = _threePointFixture();
       final index = buildClusterIndex(points, _baseLat, _baseLng);
       final order = buildRankOrder(points, ClusterSort.score);
@@ -172,10 +154,6 @@ void main() {
         index: index,
         rankOrder: order,
         radiusMetres: 50,
-        minHullCornerAreaFraction: 0.05,
-        minHullAspect: 0.3,
-        minHullExtentFraction: 0.15,
-        maxHullInflation: 2.0,
       );
 
       expect(rows.seedRows, [0]);
@@ -195,16 +173,12 @@ void main() {
       // covers).
       expect(clusters.single.spread, closeTo(20, 1e-6));
 
-      // a/b/c's convex hull is the full non-collinear triangle — but the
-      // vertex gate requires >= 4 vertices, which a 3-member cell can
-      // never produce, so no hull is emitted.
-      expect(rows.hullOffsets, [0, 0]);
-      expect(clusters.single.hull, isEmpty);
-      expect(clusters.single.hullScale, 1.0);
+      // a/b/c's convex hull is the full non-collinear triangle, emitted at
+      // all 3 vertices — the worker no longer judges hull shape.
+      expect(rows.hullOffsets, [0, 3]);
+      expect(clusters.single.hull, hasLength(3));
 
-      // The label still anchors to the triangle's own area centroid, not
-      // the plain member mean — centroid choice doesn't depend on
-      // whether the hull cleared the gate.
+      // The label anchors to the triangle's own area centroid.
       final proj = LocalProjection(_baseLat, _baseLng);
       final triangleMetres = [
         proj.project(points.lats[0], points.lngs[0]),
@@ -245,66 +219,4 @@ void main() {
     });
   });
 
-  group('hullScale — rows/materialize equivalence', () {
-    test('a hull-less cell carries hullScale 1.0 through materialize', () {
-      final points = _threePointFixture();
-      final index = buildClusterIndex(points, _baseLat, _baseLng);
-      final order = buildRankOrder(points, ClusterSort.score);
-      // a/b/c form a non-collinear triangle — 3 hull vertices fails the
-      // vertex gate regardless of the other two thresholds.
-      final rows = greedyClusterRows(
-        index: index,
-        rankOrder: order,
-        radiusMetres: 50,
-        minHullCornerAreaFraction: 0.05,
-        minHullAspect: 0.05,
-        minHullExtentFraction: 0.05,
-        maxHullInflation: 2.0,
-      );
-      final clusters = materializeClusters(points, rows, 50);
-
-      expect(rows.hullScales.single, 1.0);
-      expect(clusters.single.hullScale, 1.0);
-    });
-
-    test('an inflated hull carries its exact scale through materialize', () {
-      final points = NearPointColumns(
-        ids: const ['a', 'b', 'c', 'd'],
-        lats: Float64List.fromList([
-          _baseLat,
-          _baseLat,
-          _baseLat + 4 / _mPerDegLat,
-          _baseLat + 4 / _mPerDegLat,
-        ]),
-        lngs: Float64List.fromList([
-          _baseLng,
-          _baseLng + 4 / _mPerDegLng,
-          _baseLng + 4 / _mPerDegLng,
-          _baseLng,
-        ]),
-        scores: Int32List.fromList([100, 1, 1, 1]),
-        publishedAtTimestamps: Int64List.fromList([0, 0, 0, 0]),
-        flags: Uint8List(4),
-      );
-      final index = buildClusterIndex(points, _baseLat, _baseLng);
-      final order = buildRankOrder(points, ClusterSort.score);
-      // A 4x4 square is fat (aspect ~1.0) but its ~5.66m diagonal sits below
-      // a 10m floor (0.2 * 50), so the hull emits inflated rather than
-      // falling back.
-      final rows = greedyClusterRows(
-        index: index,
-        rankOrder: order,
-        radiusMetres: 50,
-        minHullCornerAreaFraction: 0.05,
-        minHullAspect: 0.3,
-        minHullExtentFraction: 0.2,
-        maxHullInflation: 2.0,
-      );
-      final clusters = materializeClusters(points, rows, 50);
-
-      expect(rows.hullOffsets[1] - rows.hullOffsets[0], 4);
-      expect(rows.hullScales.single, greaterThan(1.0));
-      expect(clusters.single.hullScale, rows.hullScales.single);
-    });
-  });
 }

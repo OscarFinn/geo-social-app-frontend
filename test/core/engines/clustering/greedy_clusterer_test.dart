@@ -580,41 +580,29 @@ void main() {
   });
 
   group('greedyClusterRows — determinism', () {
-    test(
-      'identical input yields byte-identical ClusterRows, including hullScales',
-      () {
-        final points = generateSyntheticNearPoints(n: 500, seed: 55);
-        final index = buildClusterIndex(points, _baseLat, _baseLng);
-        final order = buildRankOrder(points, ClusterSort.score);
-        final first = greedyClusterRows(
-          index: index,
-          rankOrder: order,
-          radiusMetres: 60,
-          minHullCornerAreaFraction: 0.03,
-          minHullAspect: 0.3,
-          minHullExtentFraction: 0.15,
-          maxHullInflation: 2.5,
-        );
-        final second = greedyClusterRows(
-          index: index,
-          rankOrder: order,
-          radiusMetres: 60,
-          minHullCornerAreaFraction: 0.03,
-          minHullAspect: 0.3,
-          minHullExtentFraction: 0.15,
-          maxHullInflation: 2.5,
-        );
+    test('identical input yields byte-identical ClusterRows', () {
+      final points = generateSyntheticNearPoints(n: 500, seed: 55);
+      final index = buildClusterIndex(points, _baseLat, _baseLng);
+      final order = buildRankOrder(points, ClusterSort.score);
+      final first = greedyClusterRows(
+        index: index,
+        rankOrder: order,
+        radiusMetres: 60,
+      );
+      final second = greedyClusterRows(
+        index: index,
+        rankOrder: order,
+        radiusMetres: 60,
+      );
 
-        expect(first.seedRows, second.seedRows);
-        expect(first.memberRows, second.memberRows);
-        expect(first.memberOffsets, second.memberOffsets);
-        expect(first.spreads, second.spreads);
-        expect(first.hullLats, second.hullLats);
-        expect(first.hullLngs, second.hullLngs);
-        expect(first.hullOffsets, second.hullOffsets);
-        expect(first.hullScales, second.hullScales);
-      },
-    );
+      expect(first.seedRows, second.seedRows);
+      expect(first.memberRows, second.memberRows);
+      expect(first.memberOffsets, second.memberOffsets);
+      expect(first.spreads, second.spreads);
+      expect(first.hullLats, second.hullLats);
+      expect(first.hullLngs, second.hullLngs);
+      expect(first.hullOffsets, second.hullOffsets);
+    });
   });
 
   group('assignToNearestSite / greedyClusterRows — site-relative bounds', () {
@@ -1205,10 +1193,6 @@ void main() {
   group('hull + centroid — disjointness', () {
     test("no member of one cell lies strictly inside another cell's hull "
         '(two well-separated, non-degenerate quads)', () {
-      // A 3-member triangle can never itself clear the hull vertex gate
-      // (>= 4 vertices), so disjointness here is pinned on two fat 25m
-      // squares — site plus 3 absorbed corners each — well clear of the
-      // aspect/extent gates too.
       final points = [
         _pt('A', east: 0, north: 0, score: 100),
         _pt('A1', east: 25, north: 0, score: 5),
@@ -1226,10 +1210,6 @@ void main() {
         index: index,
         rankOrder: order,
         radiusMetres: 40,
-        minHullCornerAreaFraction: 0.05,
-        minHullAspect: 0.3,
-        minHullExtentFraction: 0.15,
-        maxHullInflation: 2.0,
       );
       final clusters = materializeClusters(cols, rows, 40);
       expect(clusters, hasLength(2));
@@ -1257,19 +1237,21 @@ void main() {
     });
   });
 
-  group('hull + centroid — degenerate cells', () {
-    test('a 1-member cluster has an empty hull and centroid == the member\'s '
-        'own coord', () {
+  group('hull + centroid — small member counts', () {
+    test('a 1-member cluster has a 1-vertex hull at the member\'s own coord', () {
       final points = [_pt('solo', east: 0, north: 0, score: 5)];
       final clusters = _cluster(points, radiusMetres: 50);
       final c = clusters.single;
-      expect(c.hull, isEmpty);
+      expect(c.hull, hasLength(1));
+      expect(c.hull.single.lat, closeTo(points.single.lat, 1e-9));
+      expect(c.hull.single.lng, closeTo(points.single.lng, 1e-9));
       expect(c.centroid.lat, closeTo(points.single.lat, 1e-9));
       expect(c.centroid.lng, closeTo(points.single.lng, 1e-9));
     });
 
     test(
-      'a 2-member cluster has an empty hull and centroid == the midpoint',
+      'a 2-member cluster has a 2-vertex hull (both members) and centroid '
+      '== the midpoint',
       () {
         final points = [
           _pt('a', east: 0, north: 0, score: 10),
@@ -1278,9 +1260,12 @@ void main() {
         final clusters = _cluster(points, radiusMetres: 50);
         expect(clusters, hasLength(1));
         final c = clusters.single;
-        expect(c.hull, isEmpty);
+        expect(c.hull, hasLength(2));
 
         final proj = LocalProjection(_baseLat, _baseLng);
+        final hullXs = c.hull.map((v) => proj.project(v.lat, v.lng).x).toSet();
+        expect(hullXs, {closeTo(0, 1e-6), closeTo(20, 1e-6)});
+
         final centroidMetres = proj.project(c.centroid.lat, c.centroid.lng);
         expect(centroidMetres.x, closeTo(10, 1e-6));
         expect(centroidMetres.y, closeTo(0, 1e-6));
@@ -1288,7 +1273,8 @@ void main() {
     );
 
     test(
-      '3 collinear members have an empty hull and centroid == their mean',
+      '3 collinear members collapse to a 2-vertex hull (the extreme '
+      'endpoints) but centroid == the mean of all 3',
       () {
         final points = [
           _pt('a', east: 0, north: 0, score: 10),
@@ -1298,9 +1284,12 @@ void main() {
         final clusters = _cluster(points, radiusMetres: 50);
         expect(clusters, hasLength(1));
         final c = clusters.single;
-        expect(c.hull, isEmpty);
+        expect(c.hull, hasLength(2));
 
         final proj = LocalProjection(_baseLat, _baseLng);
+        final hullXs = c.hull.map((v) => proj.project(v.lat, v.lng).x).toSet();
+        expect(hullXs, {closeTo(0, 1e-6), closeTo(40, 1e-6)});
+
         final centroidMetres = proj.project(c.centroid.lat, c.centroid.lng);
         expect(centroidMetres.x, closeTo(20, 1e-6)); // mean of 0, 20, 40
         expect(centroidMetres.y, closeTo(0, 1e-6));
@@ -1308,58 +1297,50 @@ void main() {
     );
   });
 
-  group('hull shape gates', () {
-    group('corner gate', () {
-      test(
-        '4-member cell with one interior point (triangle hull) emits no '
-        "hull; centroid is the triangle's area centroid, not the member mean",
-        () {
-          final points = [
-            _pt('center', east: 10, north: 10, score: 100),
-            _pt('a', east: 0, north: 0, score: 1),
-            _pt('b', east: 60, north: 0, score: 1),
-            _pt('c', east: 0, north: 60, score: 1),
-          ];
-          final cols = _columns(points);
-          final index = buildClusterIndex(cols, _baseLat, _baseLng);
-          final order = buildRankOrder(cols, ClusterSort.score);
-          final rows = greedyClusterRows(
-            index: index,
-            rankOrder: order,
-            radiusMetres: 55,
-            minHullCornerAreaFraction: 0.05,
-            minHullAspect: 0.3,
-            minHullExtentFraction: 0.15,
-            maxHullInflation: 2.0,
-          );
-
-          expect(rows.seedRows, hasLength(1));
-          expect(rows.hullOffsets[1] - rows.hullOffsets[0], 0);
-          expect(rows.hullScales.single, 1.0);
-
-          // Triangle (0,0)-(60,0)-(0,60)'s area centroid is the mean of its
-          // 3 vertices — (20, 20) — distinct from the 4-member mean (which
-          // the interior point would pull toward (17.5, 17.5)).
-          final proj = LocalProjection(_baseLat, _baseLng);
-          final centroidMetres = proj.project(
-            rows.centroidLats.single,
-            rows.centroidLngs.single,
-          );
-          expect(centroidMetres.x, closeTo(20, 1e-6));
-          expect(centroidMetres.y, closeTo(20, 1e-6));
-        },
+  group('hull — always emitted at real coordinates (no shape gate)', () {
+    // These fixtures used to fail the worker's old corner/aspect/extent
+    // gates and fall back to an empty hull slice; the worker no longer
+    // judges shape at all, so each now emits convexHull's full, real-
+    // coordinate output regardless of how sliver-thin or bevel-cut it is.
+    test('a hull with an epsilon-off-edge fourth vertex keeps all 4', () {
+      final points = [
+        _pt('a', east: 0, north: 0, score: 100),
+        _pt('b', east: 60, north: 0, score: 1),
+        _pt('c', east: 0, north: 60, score: 1),
+        _pt('d', east: 30, north: -0.5, score: 1),
+      ];
+      final cols = _columns(points);
+      final index = buildClusterIndex(cols, _baseLat, _baseLng);
+      final order = buildRankOrder(cols, ClusterSort.score);
+      final rows = greedyClusterRows(
+        index: index,
+        rankOrder: order,
+        radiusMetres: 70,
       );
+      expect(rows.hullOffsets[1] - rows.hullOffsets[0], 4);
+    });
 
-      test('beveled triangle (4 vertices, one epsilon off an edge) → no hull '
-          'under an explicit corner-area fraction', () {
-        // d sits 0.5m outside edge a-b: a legal 4-vertex hull whose
-        // fourth vertex carves only 15m² of the ~1815m² hull — a triangle
-        // in everything but raw count.
+    test('a sliver quad (100x4, aspect ~0.08) keeps all 4 vertices', () {
+      final cols = _columns(_sliverQuadFixture());
+      final index = buildClusterIndex(cols, _baseLat, _baseLng);
+      final order = buildRankOrder(cols, ClusterSort.score);
+      final rows = greedyClusterRows(
+        index: index,
+        rankOrder: order,
+        radiusMetres: 110,
+      );
+      expect(rows.hullOffsets[1] - rows.hullOffsets[0], 4);
+    });
+
+    test(
+      'a near-coincident 1x1 quad against a 50m radiusMetres keeps all 4 '
+      'vertices at their true (uninflated) coordinates',
+      () {
         final points = [
           _pt('a', east: 0, north: 0, score: 100),
-          _pt('b', east: 60, north: 0, score: 1),
-          _pt('c', east: 0, north: 60, score: 1),
-          _pt('d', east: 30, north: -0.5, score: 1),
+          _pt('b', east: 1, north: 0, score: 1),
+          _pt('c', east: 1, north: 1, score: 1),
+          _pt('d', east: 0, north: 1, score: 1),
         ];
         final cols = _columns(points);
         final index = buildClusterIndex(cols, _baseLat, _baseLng);
@@ -1367,98 +1348,9 @@ void main() {
         final rows = greedyClusterRows(
           index: index,
           rankOrder: order,
-          radiusMetres: 70,
-          minHullCornerAreaFraction: 0.05,
-          minHullAspect: 0.3,
-          minHullExtentFraction: 0.15,
-          maxHullInflation: 2.0,
+          radiusMetres: 50,
         );
-
-        expect(rows.seedRows, hasLength(1));
-        expect(rows.hullOffsets[1] - rows.hullOffsets[0], 0);
-        expect(rows.hullScales.single, 1.0);
-      });
-
-      test('the same beveled fixture with fraction 0 → hull emitted (pins the '
-          'parameter, not the tuning)', () {
-        final points = [
-          _pt('a', east: 0, north: 0, score: 100),
-          _pt('b', east: 60, north: 0, score: 1),
-          _pt('c', east: 0, north: 60, score: 1),
-          _pt('d', east: 30, north: -0.5, score: 1),
-        ];
-        final cols = _columns(points);
-        final index = buildClusterIndex(cols, _baseLat, _baseLng);
-        final order = buildRankOrder(cols, ClusterSort.score);
-        final rows = greedyClusterRows(
-          index: index,
-          rankOrder: order,
-          radiusMetres: 70,
-          minHullCornerAreaFraction: 0.0,
-          minHullAspect: 0.3,
-          minHullExtentFraction: 0.15,
-          maxHullInflation: 2.0,
-        );
-
         expect(rows.hullOffsets[1] - rows.hullOffsets[0], 4);
-        expect(rows.hullScales.single, 1.0);
-      });
-
-      test('chamfered triangle (5 vertices, one corner cut by two '
-          'near-coincident vertices) → no hull', () {
-        // Corner (60,0) of triangle a-(60,0)-c is cut between p and r,
-        // with q bulging 0.3m outside the chamfer line — a legal
-        // 5-vertex hull. q's removal (~0.5m²) simplifies first, then p's
-        // (~79m²) is still under 5% of the ~1795m² hull with the ring at
-        // 4, so the shape counts as the triangle it reads as.
-        final points = [
-          _pt('a', east: 0, north: 0, score: 100),
-          _pt('p', east: 56, north: 0, score: 1),
-          _pt('q', east: 56.87, north: 1.30, score: 1),
-          _pt('r', east: 57.17, north: 2.83, score: 1),
-          _pt('c', east: 0, north: 60, score: 1),
-        ];
-        final cols = _columns(points);
-        final index = buildClusterIndex(cols, _baseLat, _baseLng);
-        final order = buildRankOrder(cols, ClusterSort.score);
-        final rows = greedyClusterRows(
-          index: index,
-          rankOrder: order,
-          radiusMetres: 70,
-          minHullCornerAreaFraction: 0.05,
-          minHullAspect: 0.3,
-          minHullExtentFraction: 0.15,
-          maxHullInflation: 2.0,
-        );
-
-        expect(rows.seedRows, hasLength(1));
-        expect(rows.hullOffsets[1] - rows.hullOffsets[0], 0);
-        expect(rows.hullScales.single, 1.0);
-      });
-
-      test('honest square under the same explicit fraction → hull emitted, '
-          'all vertices kept in the drawn ring', () {
-        final points = [
-          _pt('a', east: 0, north: 0, score: 100),
-          _pt('b', east: 40, north: 0, score: 1),
-          _pt('c', east: 40, north: 40, score: 1),
-          _pt('d', east: 0, north: 40, score: 1),
-        ];
-        final cols = _columns(points);
-        final index = buildClusterIndex(cols, _baseLat, _baseLng);
-        final order = buildRankOrder(cols, ClusterSort.score);
-        final rows = greedyClusterRows(
-          index: index,
-          rankOrder: order,
-          radiusMetres: 60,
-          minHullCornerAreaFraction: 0.05,
-          minHullAspect: 0.3,
-          minHullExtentFraction: 0.15,
-          maxHullInflation: 2.0,
-        );
-
-        expect(rows.hullOffsets[1] - rows.hullOffsets[0], 4);
-        expect(rows.hullScales.single, 1.0);
 
         final proj = LocalProjection(_baseLat, _baseLng);
         final hullMetres = [
@@ -1469,149 +1361,34 @@ void main() {
           (p) => (p.x - x).abs() < 1e-6 && (p.y - y).abs() < 1e-6,
         );
         expect(hasVertexNear(0, 0), isTrue);
-        expect(hasVertexNear(40, 0), isTrue);
-        expect(hasVertexNear(40, 40), isTrue);
-        expect(hasVertexNear(0, 40), isTrue);
-      });
-    });
+        expect(hasVertexNear(1, 0), isTrue);
+        expect(hasVertexNear(1, 1), isTrue);
+        expect(hasVertexNear(0, 1), isTrue);
+      },
+    );
 
-    group('aspect gate', () {
-      test('sliver quad below an explicit aspect threshold → no hull', () {
-        final cols = _columns(_sliverQuadFixture());
-        final index = buildClusterIndex(cols, _baseLat, _baseLng);
-        final order = buildRankOrder(cols, ClusterSort.score);
-        final rows = greedyClusterRows(
-          index: index,
-          rankOrder: order,
-          radiusMetres: 110,
-          minHullCornerAreaFraction: 0.05,
-          minHullAspect: 0.15,
-          minHullExtentFraction: 0.15,
-          maxHullInflation: 2.0,
-        );
-        expect(rows.hullOffsets[1] - rows.hullOffsets[0], 0);
-        expect(rows.hullScales.single, 1.0);
-      });
+    test('a scoped pass keeps the same always-emit behaviour', () {
+      final points = [
+        _pt('a', east: 0, north: 0, score: 100),
+        _pt('b', east: 4, north: 0, score: 1),
+        _pt('c', east: 4, north: 4, score: 1),
+        _pt('d', east: 0, north: 4, score: 1),
+        _pt('decoy', east: 2000, north: 0, score: 50),
+      ];
+      final cols = _columns(points);
+      final index = buildClusterIndex(cols, _baseLat, _baseLng);
+      final order = buildRankOrder(cols, ClusterSort.score);
+      final scope = [0, 1, 2, 3]; // excludes 'decoy'
 
-      test('the same fixture with a permissive explicit aspect threshold → '
-          'hull emitted (pins the parameter, not the tuning)', () {
-        final cols = _columns(_sliverQuadFixture());
-        final index = buildClusterIndex(cols, _baseLat, _baseLng);
-        final order = buildRankOrder(cols, ClusterSort.score);
-        final rows = greedyClusterRows(
-          index: index,
-          rankOrder: order,
-          radiusMetres: 110,
-          minHullCornerAreaFraction: 0.05,
-          minHullAspect: 0.05,
-          minHullExtentFraction: 0.15,
-          maxHullInflation: 2.0,
-        );
-        expect(rows.hullOffsets[1] - rows.hullOffsets[0], 4);
-      });
-    });
-
-    group('extent floor', () {
-      test('tiny fat quad below an explicit floor emits the hull at real '
-          'coordinates with hullScale == floor / diameter', () {
-        final points = [
-          _pt('a', east: 0, north: 0, score: 100),
-          _pt('b', east: 4, north: 0, score: 1),
-          _pt('c', east: 4, north: 4, score: 1),
-          _pt('d', east: 0, north: 4, score: 1),
-        ];
-        final cols = _columns(points);
-        final index = buildClusterIndex(cols, _baseLat, _baseLng);
-        final order = buildRankOrder(cols, ClusterSort.score);
-        final rows = greedyClusterRows(
-          index: index,
-          rankOrder: order,
-          radiusMetres: 50,
-          minHullCornerAreaFraction: 0.05,
-          minHullAspect: 0.3,
-          minHullExtentFraction: 0.2,
-          maxHullInflation: 2.0,
-        );
-
-        expect(rows.hullOffsets[1] - rows.hullOffsets[0], 4);
-        final diameter = sqrt(4 * 4.0 + 4 * 4.0); // a-c diagonal
-        final floor = 0.2 * 50;
-        expect(rows.hullScales.single, closeTo(floor / diameter, 1e-6));
-
-        // Stored at real coordinates — inflation is a display-only scale
-        // carried alongside, not baked into the emitted geometry.
-        final proj = LocalProjection(_baseLat, _baseLng);
-        final hullMetres = [
-          for (var j = rows.hullOffsets[0]; j < rows.hullOffsets[1]; j++)
-            proj.project(rows.hullLats[j], rows.hullLngs[j]),
-        ];
-        bool hasVertexNear(double x, double y) => hullMetres.any(
-          (p) => (p.x - x).abs() < 1e-6 && (p.y - y).abs() < 1e-6,
-        );
-        expect(hasVertexNear(0, 0), isTrue);
-        expect(hasVertexNear(4, 0), isTrue);
-        expect(hasVertexNear(4, 4), isTrue);
-        expect(hasVertexNear(0, 4), isTrue);
-      });
-
-      test(
-        'near-coincident quad whose required scale exceeds an explicit cap → no hull',
-        () {
-          final points = [
-            _pt('a', east: 0, north: 0, score: 100),
-            _pt('b', east: 1, north: 0, score: 1),
-            _pt('c', east: 1, north: 1, score: 1),
-            _pt('d', east: 0, north: 1, score: 1),
-          ];
-          final cols = _columns(points);
-          final index = buildClusterIndex(cols, _baseLat, _baseLng);
-          final order = buildRankOrder(cols, ClusterSort.score);
-          final rows = greedyClusterRows(
-            index: index,
-            rankOrder: order,
-            radiusMetres: 50,
-            minHullCornerAreaFraction: 0.05,
-            minHullAspect: 0.3,
-            minHullExtentFraction: 0.2, // floor = 10, diameter ~= 1.414
-            maxHullInflation: 2.0, // required scale ~= 7.07, far past the cap
-          );
-          expect(rows.hullOffsets[1] - rows.hullOffsets[0], 0);
-          expect(rows.hullScales.single, 1.0);
-        },
+      final rows = greedyClusterRows(
+        index: index,
+        rankOrder: order,
+        radiusMetres: 50,
+        scope: scope,
       );
-    });
 
-    group('scoped pass', () {
-      test('applies the same gates as the unscoped pass', () {
-        final points = [
-          _pt('a', east: 0, north: 0, score: 100),
-          _pt('b', east: 4, north: 0, score: 1),
-          _pt('c', east: 4, north: 4, score: 1),
-          _pt('d', east: 0, north: 4, score: 1),
-          _pt('decoy', east: 2000, north: 0, score: 50),
-        ];
-        final cols = _columns(points);
-        final index = buildClusterIndex(cols, _baseLat, _baseLng);
-        final order = buildRankOrder(cols, ClusterSort.score);
-        final scope = [0, 1, 2, 3]; // excludes 'decoy'
-
-        final rows = greedyClusterRows(
-          index: index,
-          rankOrder: order,
-          radiusMetres: 50,
-          scope: scope,
-          minHullCornerAreaFraction: 0.05,
-          minHullAspect: 0.3,
-          minHullExtentFraction: 0.2,
-          maxHullInflation: 2.0,
-        );
-
-        expect(rows.seedRows, hasLength(1));
-        expect(rows.hullOffsets[1] - rows.hullOffsets[0], 4);
-        final diameter = sqrt(4 * 4.0 + 4 * 4.0);
-        final floor = 0.2 * 50;
-        expect(rows.hullScales.single, closeTo(floor / diameter, 1e-6));
-      });
+      expect(rows.seedRows, hasLength(1));
+      expect(rows.hullOffsets[1] - rows.hullOffsets[0], 4);
     });
   });
 }
