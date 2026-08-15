@@ -35,11 +35,11 @@ class MapSceneRenderer {
 
   final GeoJsonSink _sink;
 
-  /// Forwarded to [clusterHullRingFeatures] for every hulled cell.
+  // patina-migration: cluster hulls/rings paint through the engine's native
+  // hull surface now (hulls_binding.dart's HullsBinding), not this GeoJSON
+  // pipeline — these four fields are unread by _send, kept as constructor
+  // parameters for the callers that still construct this renderer.
   final double hullRingStepFraction;
-
-  /// Ends of the ring colour ramp, and how many bands it spans before
-  /// saturating — all three forwarded to the feature builders.
   final ui.Color hullRingOuterColor;
   final ui.Color hullRingInnerColor;
   final int hullRingSpanBands;
@@ -47,10 +47,7 @@ class MapSceneRenderer {
   // Per-source applied state — updated after each successful send so a
   // partial failure leaves the next diff correct for the sources that did land.
   List<MarkerCluster> _appliedClusters = const [];
-  List<MarkerCluster> _appliedGhostClusters = const [];
   List<FarCell> _appliedFar = const [];
-  String? _appliedPrimaryId;
-  Set<String> _appliedHighlightIds = const {};
   double? _appliedPinLat;
   double? _appliedPinLng;
   double? _appliedPinAnchorLat;
@@ -83,66 +80,13 @@ class MapSceneRenderer {
   }
 
   Future<void> _send(MapScene scene) async {
+    // Cluster circles/hulls no longer paint through this GeoJSON pipeline —
+    // the engine's native hull surface renders them (`hulls_binding.dart`,
+    // `HullsBinding`). `clustersChanged` survives here only to gate the
+    // marker-card republish below, which still needs to know when the
+    // cluster set itself moved.
     final clustersChanged = !clustersSame(scene.clusters, _appliedClusters);
-    final highlightChanged = !highlightSame(
-      scene.primaryId,
-      _appliedPrimaryId,
-      scene.highlightIds,
-      _appliedHighlightIds,
-    );
-
-    if (clustersChanged || highlightChanged) {
-      await _publish(
-        kClustersSource,
-        () => scene.clusters.isEmpty
-            ? emptyFc()
-            : featureCollection([
-                for (final c in scene.clusters)
-                  clusterFeature(
-                    c,
-                    scene.centerLat,
-                    highlightIds: scene.highlightIds,
-                    primaryId: scene.primaryId,
-                    ringStepFraction: hullRingStepFraction,
-                    outerColor: hullRingOuterColor,
-                    innerColor: hullRingInnerColor,
-                    spanBands: hullRingSpanBands,
-                  ),
-              ]),
-      );
-      // The hull depends on the same inputs as the circle/label feature
-      // above, so it rides the same changed-check rather than a separate one.
-      await _publish(kClusterHullSource, () {
-        final hullFeatures = [
-          for (final c in scene.clusters)
-            if (c.hull.isNotEmpty) ...[
-              clusterHullFeature(
-                c,
-                highlightIds: scene.highlightIds,
-                primaryId: scene.primaryId,
-                outerColor: hullRingOuterColor,
-                innerColor: hullRingInnerColor,
-                spanBands: hullRingSpanBands,
-              ),
-              ...clusterHullRingFeatures(
-                c,
-                stepFraction: hullRingStepFraction,
-                outerColor: hullRingOuterColor,
-                innerColor: hullRingInnerColor,
-                spanBands: hullRingSpanBands,
-                highlightIds: scene.highlightIds,
-                primaryId: scene.primaryId,
-              ),
-            ],
-        ];
-        return hullFeatures.isEmpty
-            ? emptyFc()
-            : featureCollection(hullFeatures);
-      });
-      _appliedClusters = scene.clusters;
-      _appliedPrimaryId = scene.primaryId;
-      _appliedHighlightIds = scene.highlightIds;
-    }
+    if (clustersChanged) _appliedClusters = scene.clusters;
 
     // Slot registration precedes the card feature referencing it: a slot's
     // bytes only re-register when they actually changed, since the pooled
@@ -181,42 +125,6 @@ class MapSceneRenderer {
       );
     }
     _appliedMarkers = scene.markers;
-
-    // Ghosts carry no highlight state — they're never in the panel list or
-    // the card, so the plain feature (hl defaults to 0) is always correct.
-    if (!clustersSame(scene.ghostClusters, _appliedGhostClusters)) {
-      await _publish(
-        kGhostClustersSource,
-        () => scene.ghostClusters.isEmpty
-            ? emptyFc()
-            : featureCollection([
-                for (final c in scene.ghostClusters)
-                  clusterFeature(
-                    c,
-                    scene.centerLat,
-                    outerColor: hullRingOuterColor,
-                    innerColor: hullRingInnerColor,
-                    spanBands: hullRingSpanBands,
-                  ),
-              ]),
-      );
-      await _publish(kGhostClusterHullSource, () {
-        final ghostHullFeatures = [
-          for (final c in scene.ghostClusters)
-            if (c.hull.isNotEmpty)
-              clusterHullFeature(
-                c,
-                outerColor: hullRingOuterColor,
-                innerColor: hullRingInnerColor,
-                spanBands: hullRingSpanBands,
-              ),
-        ];
-        return ghostHullFeatures.isEmpty
-            ? emptyFc()
-            : featureCollection(ghostHullFeatures);
-      });
-      _appliedGhostClusters = scene.ghostClusters;
-    }
 
     if (!farSame(scene.far, _appliedFar)) {
       await _publish(

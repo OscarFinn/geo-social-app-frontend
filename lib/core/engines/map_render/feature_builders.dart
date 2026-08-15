@@ -1,129 +1,13 @@
 import 'dart:ui' as ui;
 
-import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/patina_render/oklch.dart';
 import 'package:geo_social/core/models/far_cell.dart';
 import 'package:geo_social/core/utils/geo_utils.dart';
-import 'package:geo_social/core/engines/map_render/hull_rings.dart';
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
 import 'package:geo_social/core/engines/map_render/radius_expression.dart';
 import 'package:geo_social/core/engines/map_render/scene_marker.dart';
 import 'package:geo_social/core/engines/map_render/view_quad.dart';
 import 'package:geo_social/core/engines/mercator.dart';
-
-/// hl values for the clusters/pins layer `circleColor` match expression.
-/// 0 = default, 1 = in list, 2 = primary (current card).
-const int hlDefault = 0;
-const int hlInList = 1;
-const int hlPrimary = 2;
-
-int _hlFor(String id, Set<String> highlightIds, String? primaryId) =>
-    id == primaryId
-    ? hlPrimary
-    : highlightIds.contains(id)
-    ? hlInList
-    : hlDefault;
-
-/// The cluster's circle/hull feature (and the fallback circle for a
-/// degenerate/hull-less cell) — drawn at the hull's centroid, not the seed,
-/// so it stays centred over the marker regardless of which member led.
-Map<String, dynamic> clusterFeature(
-  MarkerCluster c,
-  double centerLat, {
-  required ui.Color outerColor,
-  required ui.Color innerColor,
-  required int spanBands,
-  Set<String> highlightIds = const {},
-  String? primaryId,
-  double ringStepFraction = kDefaultHullRingStepFraction,
-}) {
-  final id = c.seed.id;
-  final hl = _hlFor(id, highlightIds, primaryId);
-  // A hulled cell draws its rings as scaled polygons; a hull-less one has only
-  // a circle, and a circle layer can't hold more than one radius — so each
-  // band's scale rides here as its own property for a layer to multiply the
-  // base radius by. Absent past the cell's own band count, which is what those
-  // layers filter on.
-  final ringBands = c.hull.isEmpty ? hullRingBandCount(c.count) : 0;
-  return {
-    'type': 'Feature',
-    'id': id,
-    'geometry': {
-      'type': 'Point',
-      'coordinates': [c.centroid.lng, c.centroid.lat],
-    },
-    'properties': {
-      'coverPx': coverPxFromMetres(c.spread, centerLat),
-      'hl': hl,
-      'hulled': c.hull.isNotEmpty,
-      // Ring 0 of the ramp, matching the hulled cells' outline.
-      'ringColor': _rampColorHex(
-        outerColor,
-        innerColor,
-        hullRingRampT(ring: 0, bands: ringBands, spanBands: spanBands),
-      ),
-      for (var band = 1; band <= ringBands; band++) ...{
-        'ringScale$band': hullRingScale(
-          band: band,
-          count: c.count,
-          stepFraction: ringStepFraction,
-        ),
-        // Per band, since a circle layer can't read a `band` off the feature
-        // the way the single hull ring layer does — same ramps either way.
-        'ringFrac$band': ringBands == 1 ? 1.0 : (band - 1) / (ringBands - 1),
-        'ringColor$band': _rampColorHex(
-          outerColor,
-          innerColor,
-          hullRingRampT(ring: band, bands: ringBands, spanBands: spanBands),
-        ),
-      },
-    },
-  };
-}
-
-/// The hull-fill marker itself — a closed `Polygon` from [c]'s hull ring,
-/// inflated about [MarkerCluster.centroid] by [MarkerCluster.hullScale]
-/// (a no-op at the default `1.0`). Only ever called for a cell with a
-/// non-empty hull; a degenerate cell has no polygon to draw and falls back
-/// to [clusterFeature]'s circle instead.
-Map<String, dynamic> clusterHullFeature(
-  MarkerCluster c, {
-  required ui.Color outerColor,
-  required ui.Color innerColor,
-  required int spanBands,
-  Set<String> highlightIds = const {},
-  String? primaryId,
-}) {
-  final id = c.seed.id;
-  return {
-    'type': 'Feature',
-    'id': id,
-    'geometry': {
-      'type': 'Polygon',
-      'coordinates': [_hullRing(c, c.hullScale)],
-    },
-    'properties': {
-      'hl': _hlFor(id, highlightIds, primaryId),
-      // Numeric, and present on every cell. [clusterFeature]'s own `count` is
-      // a string for a text field and omitted below 2, so the two are not
-      // interchangeable.
-      'count': c.count,
-      'density': c.density,
-      'radius': c.radiusMetres,
-      // The cell edge is ring 0 of the same ramp, so the outline carries the
-      // count in its hue exactly as the rings inside it do.
-      'ringColor': _rampColorHex(
-        outerColor,
-        innerColor,
-        hullRingRampT(
-          ring: 0,
-          bands: hullRingBandCount(c.count),
-          spanBands: spanBands,
-        ),
-      ),
-    },
-  };
-}
 
 /// The ring colour at [t] along the ramp — 0 is [outer], 1 is [inner] — as
 /// the `#RRGGBB` a layer property takes.
@@ -140,76 +24,6 @@ String _rampColorHex(ui.Color outer, ui.Color inner, double t) {
       (v * 255).round().clamp(0, 255).toRadixString(16).padLeft(2, '0');
   return '#${channel(colour.r)}${channel(colour.g)}${channel(colour.b)}'
       .toUpperCase();
-}
-
-/// [c]'s hull ring, closed, scaled about its centroid by [scale].
-List<List<double>> _hullRing(MarkerCluster c, double scale) {
-  List<double> lngLat(({double lat, double lng}) v) => [
-    c.centroid.lng + scale * (v.lng - c.centroid.lng),
-    c.centroid.lat + scale * (v.lat - c.centroid.lat),
-  ];
-  return [for (final v in c.hull) lngLat(v), lngLat(c.hull.first)];
-}
-
-typedef Ring = List<List<double>>;
-
-/// The inner rings for [c] — one shrunk copy of its hull per power of ten
-/// members past the first, each carrying the `band` its scale came from.
-///
-/// Band 1 is [clusterHullFeature]'s own ring and is not repeated here, so a
-/// cell under ten members emits nothing. The `band` property is what lets the
-/// fill and outline exclude these (`['!', ['has', 'band']]`) while the ring
-/// layer takes only them.
-List<Map<String, dynamic>> clusterHullRingFeatures(
-  MarkerCluster c, {
-  required double stepFraction,
-  required ui.Color outerColor,
-  required ui.Color innerColor,
-  required int spanBands,
-  Set<String> highlightIds = const {},
-  String? primaryId,
-}) {
-  final bands = hullRingBandCount(c.count);
-  final id = c.seed.id;
-  final hl = _hlFor(id, highlightIds, primaryId);
-  final List<Ring> rings = [];
-  for (var band = 0; band <= bands; band++) {
-    rings.add(
-      _hullRing(
-        c,
-        c.hullScale *
-            hullRingScale(
-              band: band,
-              count: c.count,
-              stepFraction: stepFraction,
-            ),
-      ),
-    );
-  }
-  return [
-    for (var ring = 1; ring < rings.length; ring++)
-      {
-        'type': 'Feature',
-        'id': id,
-        'geometry': {
-          'type': 'Polygon',
-          'coordinates': [rings[ring - 1], rings[ring]],
-        },
-        'properties': {
-          'hl': hl,
-          'ring': ring,
-          'count': c.count,
-          // A lone ring has no span to sit on, so it takes the far end rather
-          // than dividing by a zero span.
-          'ring_frac': bands == 1 ? 1.0 : (ring - 1) / (bands - 1),
-          'ringColor': _rampColorHex(
-            outerColor,
-            innerColor,
-            hullRingRampT(ring: ring, bands: bands, spanBands: spanBands),
-          ),
-        },
-      },
-  ];
 }
 
 Map<String, dynamic> farFeature(FarCell c) => {
@@ -247,8 +61,8 @@ Map<String, dynamic> pinRadiusFeature(double anchorLat, double anchorLng) => {
 /// `MapSceneRenderer`).
 String previewSlotName(int slot) => 'preview-$slot';
 
-/// The card symbol feature for [marker] — drawn at its centroid (matching
-/// [clusterFeature], not the seed). Every card form is a plain raster bitmap
+/// The card symbol feature for [marker] — drawn at its centroid, not the
+/// seed. Every card form is a plain raster bitmap
 /// now (photo cards and resolved text cards alike composed through the same
 /// pooled-slot pipeline, `previewSlotName`), so they all draw through one
 /// `iconImage` property on one layer and sort against each other by screen

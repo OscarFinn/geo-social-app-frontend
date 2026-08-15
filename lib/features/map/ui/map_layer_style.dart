@@ -53,10 +53,11 @@ class MapLayerStyle {
 
   // ── Live clusters ──────────────────────────────────────────────────────────
 
-  /// The three arms of the `hl` highlight ramp, shared by the hull outline
-  /// and the hull-less fallback circle so a highlight reads the same however
-  /// a cell happens to be drawn. Keyed by `hlDefault`/`hlInList`/`hlPrimary`
-  /// (`core/engines/map_render/feature_builders.dart`).
+  // patina-migration: the maplibre `hl` highlight ramp these three fed
+  // (default/in-list/primary) has no consumer left — cluster paint moved to
+  // the engine's native hull surface (hulls_binding.dart), which carries no
+  // per-cluster highlight state yet. Kept for whichever revival needs a
+  // highlight look again.
   final ui.Color clusterDefaultColor;
   final ui.Color clusterInListColor;
   final ui.Color clusterPrimaryColor;

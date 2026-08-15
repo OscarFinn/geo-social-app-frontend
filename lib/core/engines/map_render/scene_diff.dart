@@ -30,19 +30,6 @@ bool farSame(List<FarCell> a, List<FarCell>? b) {
   return true;
 }
 
-/// Returns true if the highlight state (primaryId + highlightIds) is unchanged.
-bool highlightSame(
-  String? primaryA,
-  String? primaryB,
-  Set<String> hlA,
-  Set<String> hlB,
-) {
-  if (primaryA != primaryB) return false;
-  if (hlA.length != hlB.length) return false;
-  if (identical(hlA, hlB)) return true;
-  return hlA.containsAll(hlB);
-}
-
 /// True if a marker list is unchanged, element-wise — same markers, same
 /// order (order is draw-order-relevant, so a reorder counts as a change).
 bool markersSame(List<SceneMarker> a, List<SceneMarker> b) {

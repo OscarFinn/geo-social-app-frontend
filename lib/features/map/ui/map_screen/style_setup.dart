@@ -6,8 +6,6 @@ import 'dart:ui' as ui;
 
 import 'package:maplibre_gl/maplibre_gl.dart';
 
-import 'package:geo_social/core/engines/map_render/feature_builders.dart'
-    show hlInList, hlPrimary;
 import 'package:geo_social/core/engines/map_render/map_sources.dart';
 import 'package:geo_social/core/engines/map_render/radius_expression.dart';
 import '../../map_debug.dart';
@@ -31,31 +29,6 @@ const kViewQuadBandOpacity = 0.45;
 /// to read as rejected at a glance, high enough to still be legible when the
 /// capture freeze brings it into view. Tunable.
 const kOffscreenMarkerOpacity = 0.3;
-
-/// The `hl` highlight ramp as a layer-property expression. Shared by the
-/// hull outline and the hull-less fallback circle so a highlight reads the
-/// same however a cell happens to be drawn.
-List<dynamic> highlightColorMatch() => [
-  Expressions.match,
-  [Expressions.get, 'hl'],
-  hlPrimary,
-  markerColorHex(kMapLayerStyle.clusterPrimaryColor),
-  hlInList,
-  markerColorHex(kMapLayerStyle.clusterInListColor),
-  markerColorHex(kMapLayerStyle.clusterDefaultColor),
-];
-
-/// Crisp at the outermost band, blurred at the innermost, over whichever
-/// property carries this feature's position in its cell's band run.
-List<dynamic> ringBlurExpression(String fracProperty) => [
-  Expressions.interpolate,
-  ['linear'],
-  [Expressions.get, fracProperty],
-  0,
-  0,
-  1,
-  kMapLayerStyle.clusterHullRingMaxBlurPx,
-];
 
 /// Fades a card whose cluster the camera cannot see, per the `offscreen`
 /// property every card feature carries.
@@ -118,167 +91,11 @@ Future<void> setUpMapStyle(
     ),
   );
 
-  await c.addGeoJsonSource(kGhostClusterHullSource, empty);
-  // Style paint order follows call order, so adding both ghost layers
-  // before both live ones keeps the whole ghost stratum underneath. The
-  // fill is interactive (a tap transfers the drill root); the outline is
-  // flat neutral, since ghosts carry no `hl` to match a highlight on.
-  await c.addFillLayer(
-    kGhostClusterHullSource,
-    kGhostClusterHullLayer,
-    FillLayerProperties(
-      fillColor: markerColorHex(kMapLayerStyle.ghostHullFillColor),
-      fillOpacity: kMapLayerStyle.ghostHullFillOpacity,
-    ),
-  );
-  await c.addLineLayer(
-    kGhostClusterHullSource,
-    kGhostClusterHullOutlineLayer,
-    LineLayerProperties(
-      lineColor: markerColorHex(kMapLayerStyle.ghostHullOutlineColor),
-      lineWidth: kMapLayerStyle.ghostHullOutlineWidthPx,
-    ),
-    enableInteraction: false,
-  );
-
-  await c.addGeoJsonSource(kGhostClustersSource, empty);
-  // The scoped-out context a drill leaves visible, painting under the live
-  // clusters layer. Interactive — a tap transfers the drill root — but the
-  // plugin resolves a tap to the single topmost interactive layer, so an
-  // overlapping tap reaches the live layer only.
-  await c.addCircleLayer(
-    kGhostClustersSource,
-    kGhostClustersLayer,
-    CircleLayerProperties(
-      circleRadius: clusterRadiusExpression(),
-      circleColor: markerColorHex(kMapLayerStyle.ghostCircleColor),
-      circleOpacity: kMapLayerStyle.ghostCircleOpacity,
-      circlePitchAlignment: 'map',
-      circlePitchScale: 'map',
-    ),
-    // Fallback-only: a hulled ghost cell's tap target is its hull fill,
-    // not this circle (mirrors kClustersLayer's own filter below).
-    filter: [
-      '!',
-      ['get', 'hulled'],
-    ],
-  );
-
-  await c.addGeoJsonSource(kClusterHullSource, empty);
-  // Added before kClustersLayer so both hull layers paint below it, with
-  // each marker on top of its own hull fill.
-  // The source carries the cell's own ring plus a shrunk copy per count
-  // band, so the fill and outline take only the unbanded one — a fill per
-  // ring would stack its own opacity on the same footprint.
-  const cellOnly = [
-    '!',
-    ['has', 'ring'],
-  ];
-  // Invisible on purpose, not dead: the ring fills own the hull's look but
-  // are non-interactive, so this transparent fill is the only thing a tap on
-  // a hulled cell can resolve against — remove it and hulled cells stop
-  // drilling.
-  await c.addFillLayer(
-    kClusterHullSource,
-    kClusterHullLayer,
-    const FillLayerProperties(fillColor: '#000000', fillOpacity: 0.0),
-    filter: cellOnly,
-  );
-
-  // A hard outline over the translucent fill, coloured like the circle so
-  // the in-list/primary highlight survives on hulled cells.
-  await c.addLineLayer(
-    kClusterHullSource,
-    kClusterHullOutlineLayer,
-    LineLayerProperties(
-      lineWidth: kMapLayerStyle.clusterHullOutlineWidthPx,
-      lineColor: [Expressions.get, 'ringColor'],
-      lineOpacity: kMapLayerStyle.clusterHullOutlineOpacity,
-    ),
-    filter: cellOnly,
-    enableInteraction: false,
-  );
-
-  // The inner rings, one per power of ten the cell's count reaches. Their
-  // inset is baked into the geometry, so this layer only paints.
-  await c.addLineLayer(
-    kClusterHullSource,
-    kClusterHullRingOutlineLayer,
-    LineLayerProperties(
-      lineWidth: kMapLayerStyle.clusterHullRingWidthPx,
-      lineColor: ['get', 'ringColor'],
-      lineOpacity: kMapLayerStyle.clusterHullRingOpacity,
-    ),
-    filter: ['has', 'ring'],
-    enableInteraction: false,
-  );
-  await c.addFillLayer(
-    kClusterHullSource,
-    kClusterHullRingLayer,
-    FillLayerProperties(
-      fillColor: ['get', 'ringColor'],
-      fillOpacity: [
-        Expressions.interpolate,
-        ['linear'],
-        [Expressions.get, 'ring_frac'],
-        0,
-        kMapLayerStyle.clusterHullFillOpacity,
-        1,
-        0.04,
-      ],
-    ),
-    filter: ['has', 'ring'],
-    enableInteraction: false,
-  );
-
-  await c.addGeoJsonSource(kClustersSource, empty);
-  // Smooth GPU circles laid flat on the map plane (pitch-alignment: map),
-  // so they foreshorten with tilt instead of billboarding at the camera.
-  await c.addCircleLayer(
-    kClustersSource,
-    kClustersLayer,
-    CircleLayerProperties(
-      circleRadius: clusterRadiusExpression(),
-      circleColor: markerColorHex(kMapLayerStyle.clusterHullFillColor),
-      circlePitchAlignment: 'map',
-      circlePitchScale: 'map',
-      circleStrokeWidth: kMapLayerStyle.clusterHullOutlineWidthPx,
-      circleStrokeColor: highlightColorMatch(),
-      circleOpacity: kMapLayerStyle.clusterHullFillOpacity,
-    ),
-    // Fallback-only: a hulled cell's tap target and paint are its hull
-    // fill (kClusterHullLayer), not this circle.
-    filter: [
-      '!',
-      ['get', 'hulled'],
-    ],
-  );
-
-  // The hull's rings as circles. Each band's scale rides on the feature,
-  // so a layer only multiplies the base radius by it; a band the cell
-  // never reached has no property, which is the filter.
-  for (
-    var band = 1;
-    band <= kMapLayerStyle.clusterHullRingCircleBands;
-    band++
-  ) {
-    await c.addCircleLayer(
-      kClustersSource,
-      clusterCircleRingLayer(band),
-      CircleLayerProperties(
-        circleRadius: clusterRingRadiusExpression('ringScale$band'),
-        circleOpacity: 0,
-        circleStrokeWidth: kMapLayerStyle.clusterHullRingWidthPx,
-        circleStrokeColor: [Expressions.get, 'ringColor\$band'],
-        circleStrokeOpacity: kMapLayerStyle.clusterHullRingOpacity,
-        circleBlur: ringBlurExpression('ringFrac$band'),
-        circlePitchAlignment: 'map',
-        circlePitchScale: 'map',
-      ),
-      filter: ['has', 'ringScale$band'],
-      enableInteraction: false,
-    );
-  }
+  // patina-migration: the hull/ring/ghost-hull/cluster-circle layer
+  // declarations that used to live here are gone — cluster hulls and
+  // circles now paint through the engine's native hull surface
+  // (`hulls_binding.dart`'s `HullsBinding`, `setHulls`/`setHullStyles`),
+  // not this maplibre GeoJSON pipeline.
 
   // The marker source is created here, ahead of kCardLayer further down,
   // purely so this dot layer — which must sit at this point in paint order,
@@ -413,9 +230,9 @@ Future<void> setUpMapStyle(
     enableInteraction: false,
   );
 
-  // Debug capture. Added last but anchored below the ghost stratum, so
-  // it sits over the basemap and the patina without covering any cluster
-  // layer, and a throw here cannot take an earlier layer's add with it.
+  // Debug capture. Added last but anchored below the marker stratum, so it
+  // sits over the basemap and the patina without covering a marker, and a
+  // throw here cannot take an earlier layer's add with it.
   if (kMapDebug) {
     await c.addGeoJsonSource(kCaptureQuadSource, empty);
     await c.addFillLayer(
@@ -425,7 +242,7 @@ Future<void> setUpMapStyle(
         fillColor: markerColorHex(kCaptureQuadColor),
         fillOpacity: kCaptureQuadFillOpacity,
       ),
-      belowLayerId: kGhostClusterHullLayer,
+      belowLayerId: kMarkerDotLayer,
       enableInteraction: false,
     );
     await c.addLineLayer(
@@ -435,13 +252,12 @@ Future<void> setUpMapStyle(
         lineColor: markerColorHex(kCaptureQuadColor),
         lineWidth: kCaptureQuadOutlineWidthPx,
       ),
-      belowLayerId: kGhostClusterHullLayer,
+      belowLayerId: kMarkerDotLayer,
       enableInteraction: false,
     );
 
-    // Bands sit above every cluster layer but below the connector and
-    // card layers, so a band reads against the markers standing on it
-    // rather than over them.
+    // Bands sit below the connector and card layers, so a band reads
+    // against the markers standing on it rather than over them.
     await c.addGeoJsonSource(kViewQuadBandSource, empty);
     await c.addFillLayer(
       kViewQuadBandSource,

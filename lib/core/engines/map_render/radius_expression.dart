@@ -28,8 +28,8 @@ const double kCoverCoeffMin = kClusterCoverFactor;
 final double kCoverCoeffMax = kCoverCoeffMin * pow(2, kMaxZoom - kMinZoom);
 
 /// MapLibre `circleRadius` expression for the pin-placement radius ring.
-/// Same zoom interpolation as [clusterRadiusExpression] but with no minimum-
-/// pixel floor — the ring must shrink to zero so it tracks ground metres only.
+/// No minimum-pixel floor — the ring must shrink to zero so it tracks
+/// ground metres only.
 List<dynamic> pinRadiusExpression() => [
   'interpolate',
   ['exponential', 2],
@@ -44,61 +44,6 @@ List<dynamic> pinRadiusExpression() => [
   [
     '*',
     kCoverCoeffMax,
-    ['get', 'coverPx'],
-  ],
-];
-
-/// MapLibre `circleRadius` expression for cluster markers.
-///
-/// Features must carry a `coverPx` property computed by [coverPxFromMetres].
-/// The expression interpolates with exponential base-2 (matching Mercator
-/// metre-per-pixel doubling) between [kMinZoom] and [kMaxZoom], so each marker
-/// covers a constant ground footprint and grows continuously with pinch-zoom at
-/// zero bridge traffic. Floored at [kClusterMinRadiusPx] for tap-target/visibility;
-/// no upper cap — markers are free to grow to cover their catchment disc.
-List<dynamic> clusterRadiusExpression() => [
-  'interpolate',
-  ['exponential', 2],
-  ['zoom'],
-  kMinZoom,
-  _stop(kCoverCoeffMin),
-  kMaxZoom,
-  _stop(kCoverCoeffMax),
-];
-
-/// [clusterRadiusExpression] scaled per feature by [scaleProperty] — the
-/// concentric ring radii for a hull-less cell.
-///
-/// The scale multiplies each zoom stop rather than wrapping the whole
-/// expression: `["zoom"]` may only be the input to a top-level `step` or
-/// `interpolate`, and nesting one inside an arithmetic operator throws at
-/// style load on iOS (Android accepts it, so this only shows on one platform).
-///
-/// The multiply sits outside [kClusterMinRadiusPx]'s floor, so a ring can be
-/// smaller than the tap-target minimum the base circle holds — otherwise every
-/// ring would clamp to the same radius on small markers and stack on the edge.
-List<dynamic> clusterRingRadiusExpression(String scaleProperty) => [
-  'interpolate',
-  ['exponential', 2],
-  ['zoom'],
-  kMinZoom,
-  _scaled(_stop(kCoverCoeffMin), scaleProperty),
-  kMaxZoom,
-  _scaled(_stop(kCoverCoeffMax), scaleProperty),
-];
-
-List<dynamic> _scaled(List<dynamic> stop, String scaleProperty) => [
-  '*',
-  stop,
-  ['get', scaleProperty],
-];
-
-List<dynamic> _stop(double coeff) => [
-  'max',
-  kClusterMinRadiusPx,
-  [
-    '*',
-    coeff,
     ['get', 'coverPx'],
   ],
 ];

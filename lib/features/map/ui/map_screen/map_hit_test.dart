@@ -1,25 +1,28 @@
-/// Pure, Riverpod-free hit-testing for a `MapPatina` tap against the app's
-/// own cluster/ghost state — the app-owned replacement for the old plugin's
-/// per-layer feature callback (`docs/map-engine-requirements.md`:
-/// "hit-testing owned by the app"). Every input is injected, so this tests
-/// without a widget tree, a container, or a live engine.
+/// Pure, Riverpod-free hit-testing for a `MapPatina` tap against the hulls
+/// `hulls_binding.dart`'s `HullsBinding` most recently pushed to the engine.
+/// Every input is injected, so this tests without a widget tree, a
+/// container, or a live engine.
+///
+/// Tests the drawn [Hull] directly rather than re-deriving a shape from
+/// [MarkerCluster] data: one source of truth for eye and finger, and any
+/// future display-shape change (inflation policy, rounding alignment)
+/// inherits tap correctness automatically.
 library;
 
-import 'dart:math' show Point, pow;
+import 'dart:math' show sqrt;
+import 'dart:typed_data' show Float64List;
+
+import 'package:map_patina/map_patina.dart' show Hull;
 
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
-import 'package:geo_social/core/engines/clustering/zoom_radius.dart'
-    show kClusterMinRadiusPx, kMaxZoom, kMinZoom;
-import 'package:geo_social/core/engines/map_render/camera_projection.dart';
-import 'package:geo_social/core/engines/map_render/radius_expression.dart'
-    show coverPxFromMetres, kCoverCoeffMax, kCoverCoeffMin;
-import 'package:geo_social/core/engines/map_render/view_quad.dart'
-    show ScreenPoint;
+import 'package:geo_social/core/engines/clustering/projection.dart'
+    show LocalProjection;
+import 'package:geo_social/core/utils/geo_utils.dart' show distanceMetres;
+import './hulls_binding.dart' show HullPush;
 
-/// What a tap resolved to, in the priority a caller's dispatch switches on —
-/// mirrors the old callback's `layerId` branch, now carrying the resolved
-/// [MarkerCluster] directly rather than an id the caller looked back up (so
-/// there is no id left to go stale between the tap and the lookup).
+/// What a tap resolved to, in the priority a caller's dispatch switches on.
+/// Carries the resolved [MarkerCluster] directly rather than an id — no id
+/// exists to go stale between the tap and the dispatch.
 sealed class MapTapHit {
   const MapTapHit();
 }
@@ -42,130 +45,117 @@ class NoMapHit extends MapTapHit {
   const NoMapHit();
 }
 
-/// Resolves a tap against [liveClusters] then [ghostClusters], in that
-/// priority order — a live cell always wins over a ghost sitting underneath
-/// it, matching the old plugin's implicit layer-declaration order stated
-/// explicitly here. [tapLat]/[tapLng] is the tap unprojected to ground
-/// coordinates; [tapScreen] is the same tap in screen space, needed only for
-/// a hull-less cell's circle fallback. [projection]/[centerLat] feed that
-/// fallback's radius the same inputs the layer expression it replaces drew
-/// with.
+/// Resolves a tap against [pushed] — [HullsBinding.lastPush]'s ordered
+/// (cluster, hull, isGhost) list — live entries taking priority over
+/// ghosts.
+/// [tapLat]/[tapLng] is the tap unprojected to ground coordinates.
 ///
-/// Each cluster is tested by its hull when it has one — scaled by
-/// [MarkerCluster.hullScale] about the centroid, the same inflation
-/// `feature_builders.dart`'s `clusterHullFeature` draws, so a tap lands
-/// exactly where the display ring visibly is rather than on the true
-/// (unscaled) membership boundary — or by its catchment circle otherwise.
-/// Within one list, a later entry wins over an earlier one it overlaps: the
-/// draw-order convention the renderer's own feature list follows (last
-/// feature on top).
+/// Each entry is tested against its own pushed [Hull] by vertex count — the
+/// same K = ring-point-count dispatch the engine itself uses (see
+/// `map_patina`'s `Hull` doc): 1 → distance-to-centre, 2 → distance-to-
+/// segment, both against [Hull.brushM]; ≥3 → point-in-convex-ring alone, no
+/// radius pad. The engine's own containment guarantee (inside align,
+/// adjusting fit, spread ≤ 1.0 — what every polygon hull here is built
+/// with) means the drawn ink never leaves [Hull.ring], so the ring itself
+/// is already the generous tap boundary: the data extent doubles as the
+/// touch target, and a corner may show less ink than the ring's true edge
+/// under adjusting fit without that shrinking what a tap resolves against.
+/// Within one ghost/live tier, a later entry wins over an earlier one it
+/// overlaps — the painter's-order convention [HullsBinding] itself pushes
+/// under.
 MapTapHit hitTestMapTap({
   required double tapLat,
   required double tapLng,
-  required ScreenPoint tapScreen,
-  required CameraProjection projection,
-  required double centerLat,
-  required List<MarkerCluster> liveClusters,
-  required List<MarkerCluster> ghostClusters,
+  required List<HullPush> pushed,
 }) {
-  final live = _topHit(
-    liveClusters,
-    tapLat: tapLat,
-    tapLng: tapLng,
-    tapScreen: tapScreen,
-    projection: projection,
-    centerLat: centerLat,
-  );
+  final live = _topHit(pushed, isGhost: false, tapLat: tapLat, tapLng: tapLng);
   if (live != null) return LiveClusterHit(live);
 
-  final ghost = _topHit(
-    ghostClusters,
-    tapLat: tapLat,
-    tapLng: tapLng,
-    tapScreen: tapScreen,
-    projection: projection,
-    centerLat: centerLat,
-  );
+  final ghost = _topHit(pushed, isGhost: true, tapLat: tapLat, tapLng: tapLng);
   if (ghost != null) return GhostClusterHit(ghost);
 
   return const NoMapHit();
 }
 
 MarkerCluster? _topHit(
-  List<MarkerCluster> clusters, {
+  List<HullPush> pushed, {
+  required bool isGhost,
   required double tapLat,
   required double tapLng,
-  required ScreenPoint tapScreen,
-  required CameraProjection projection,
-  required double centerLat,
 }) {
   MarkerCluster? hit;
-  for (final c in clusters) {
-    final hits = c.hull.isNotEmpty
-        ? _pointInInflatedHull(c, lat: tapLat, lng: tapLng)
-        : _pointInCatchmentCircle(
-            c,
-            tapScreen: tapScreen,
-            projection: projection,
-            centerLat: centerLat,
-          );
-    if (hits) hit = c;
+  for (final p in pushed) {
+    if (p.isGhost != isGhost) continue;
+    if (_hits(p.hull, tapLat: tapLat, tapLng: tapLng)) hit = p.cluster;
   }
   return hit;
 }
 
-/// Point-in-convex-polygon over [c.hull], scaled about [c.centroid] by
-/// [MarkerCluster.hullScale] (a no-op at the default `1.0`). Treats lng as x
-/// and lat as y, matching `convex_hull.dart`'s own convention — valid at the
-/// scale a single cluster spans (well under the readable disc's 500 m).
-bool _pointInInflatedHull(
-  MarkerCluster c, {
+/// Dispatches on [hull]'s vertex count, exactly as the engine's own `Hull`
+/// contract does: K=1 distance-to-centre against [Hull.brushM], K=2
+/// distance-to-segment against [Hull.brushM], K>=3 point-in-convex-ring —
+/// the ring alone, since the engine's containment guarantee (see
+/// [hitTestMapTap]'s doc) means the brush never paints past it.
+bool _hits(Hull hull, {required double tapLat, required double tapLng}) {
+  final k = hull.ring.length ~/ 2;
+  return switch (k) {
+    1 =>
+      distanceMetres(hull.ring[1], hull.ring[0], tapLat, tapLng) <= hull.brushM,
+    2 =>
+      _distanceToSegmentMetres(
+            tapLat: tapLat,
+            tapLng: tapLng,
+            aLat: hull.ring[1],
+            aLng: hull.ring[0],
+            bLat: hull.ring[3],
+            bLng: hull.ring[2],
+          ) <=
+          hull.brushM,
+    _ => _pointInConvexRing(hull.ring, lat: tapLat, lng: tapLng),
+  };
+}
+
+/// Point-in-convex-polygon over [ring] (flat lng/lat pairs, CCW — the
+/// engine's own ring convention, matching `convexHull`'s). Treats lng as x
+/// and lat as y, valid at the scale a single cluster spans (well under the
+/// readable disc's 500 m).
+bool _pointInConvexRing(
+  Float64List ring, {
   required double lat,
   required double lng,
 }) {
-  if (c.hull.length < 3) return false;
-  final scale = c.hullScale;
-  final cx = c.centroid.lng;
-  final cy = c.centroid.lat;
-  final ring = [
-    for (final v in c.hull)
-      Point<double>(cx + scale * (v.lng - cx), cy + scale * (v.lat - cy)),
-  ];
-  final p = Point<double>(lng, lat);
-  // convexHull returns a CCW ring; inside iff p is never right of an edge.
-  for (var i = 0; i < ring.length; i++) {
-    final a = ring[i];
-    final b = ring[(i + 1) % ring.length];
-    final cross = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+  final k = ring.length ~/ 2;
+  for (var i = 0; i < k; i++) {
+    final ax = ring[i * 2], ay = ring[i * 2 + 1];
+    final j = (i + 1) % k;
+    final bx = ring[j * 2], by = ring[j * 2 + 1];
+    final cross = (bx - ax) * (lat - ay) - (by - ay) * (lng - ax);
     if (cross < 0) return false;
   }
   return true;
 }
 
-bool _pointInCatchmentCircle(
-  MarkerCluster c, {
-  required ScreenPoint tapScreen,
-  required CameraProjection projection,
-  required double centerLat,
+/// Ground distance in metres from ([tapLat], [tapLng]) to the segment
+/// a→b — projected into a local metre plane about the tap itself (so the
+/// tap projects trivially to the origin) via the same flat-earth
+/// approximation the rest of the clustering/render code uses.
+double _distanceToSegmentMetres({
+  required double tapLat,
+  required double tapLng,
+  required double aLat,
+  required double aLng,
+  required double bLat,
+  required double bLng,
 }) {
-  final screen = projection.project(c.centroid.lat, c.centroid.lng);
-  if (screen == null) return false; // past the horizon — can't have been tapped
-  final dx = screen.sx - tapScreen.sx;
-  final dy = screen.sy - tapScreen.sy;
-  final r = _circleRadiusPx(c, projection.zoom, centerLat);
-  return dx * dx + dy * dy <= r * r;
-}
-
-/// Mirrors `radius_expression.dart`'s `clusterRadiusExpression` — the
-/// zoom-interpolated pixel radius a hull-less cell's catchment circle draws
-/// at (MapLibre's `interpolate`/`exponential` base-2 formula between the
-/// [kMinZoom]/[kMaxZoom] stops), evaluated directly since app-side hit
-/// testing has no layer expression to ask.
-double _circleRadiusPx(MarkerCluster c, double zoom, double centerLat) {
-  final coverPx = coverPxFromMetres(c.spread, centerLat);
-  final factor =
-      (pow(2, zoom - kMinZoom) - 1) / (pow(2, kMaxZoom - kMinZoom) - 1);
-  final coeff = kCoverCoeffMin + (kCoverCoeffMax - kCoverCoeffMin) * factor;
-  final r = coeff * coverPx;
-  return r < kClusterMinRadiusPx ? kClusterMinRadiusPx : r;
+  final proj = LocalProjection(tapLat, tapLng);
+  final a = proj.project(aLat, aLng);
+  final b = proj.project(bLat, bLng);
+  final abx = b.x - a.x, aby = b.y - a.y;
+  final abLenSq = abx * abx + aby * aby;
+  if (abLenSq == 0) return sqrt(a.x * a.x + a.y * a.y);
+  // Project the origin (the tap) onto the line, clamped to the segment.
+  var t = (-a.x * abx + -a.y * aby) / abLenSq;
+  t = t.clamp(0.0, 1.0);
+  final cx = a.x + t * abx, cy = a.y + t * aby;
+  return sqrt(cx * cx + cy * cy);
 }

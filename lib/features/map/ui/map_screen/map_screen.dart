@@ -14,7 +14,6 @@ import 'package:path_provider/path_provider.dart';
 
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
-import 'package:geo_social/core/engines/map_render/camera_projection.dart';
 import 'package:geo_social/core/engines/map_render/map_scene_renderer.dart';
 import 'package:geo_social/core/engines/map_render/feature_builders.dart'
     show emptyFc, featureCollection, viewQuadBandFeatures, viewQuadFeature;
@@ -62,7 +61,6 @@ import '../../preview_selection_provider.dart';
 import '../../settled_camera_pose_provider.dart';
 import '../../view_quad_provider.dart';
 import '../../drill_ghosts_provider.dart';
-import '../../last_known_position_provider.dart';
 import '../../map_fetch_provider.dart';
 import '../../map_scene_provider.dart';
 import '../../map_director_provider.dart';
@@ -73,8 +71,11 @@ import '../marker/connector_elbow.dart';
 import '../cluster_panel.dart';
 import '../filter_sheet.dart';
 import './geojson_sink.dart';
+import './hulls_binding.dart';
 import './map_hit_test.dart';
 import './marker_group.dart';
+import './marker_overlay.dart';
+import './marker_overlay_model.dart';
 import './style_setup.dart';
 import '../marker/marker_frame_images.dart';
 import '../patina_vector_binding.dart';
@@ -232,12 +233,13 @@ String _cardinalLabel(double bearingDeg) =>
     _kCardinalPoints[(bearingDeg / 45).round() % 8];
 
 /// Radius in metres from [c]'s centroid to its farthest member, which is what
-/// a drill fits the camera to. The farthest member is an extreme point and so
-/// a hull vertex, making the max centroid-to-vertex distance exact. A
-/// hull-less cell (1-2 members) falls back to [MarkerCluster.spread], where
-/// the fit floor dominates anyway.
+/// a drill fits the camera to. [MarkerCluster.hull] is always convexHull's
+/// raw output (never empty — every cell has >= 1 member), and the farthest
+/// member from any point is always a hull vertex, so looping over it against
+/// [MarkerCluster.centroid] is exact whatever the vertex count — true real-
+/// coordinate geometry, never the display-inflated ring `hulls_binding.dart`
+/// draws.
 double cellFitExtentMetres(MarkerCluster c) {
-  if (c.hull.isEmpty) return c.spread;
   var maxMetres = 0.0;
   for (final v in c.hull) {
     final d = distanceMetres(c.centroid.lat, c.centroid.lng, v.lat, v.lng);
@@ -276,8 +278,7 @@ Future<String> _defaultCacheDirResolver() async {
   return '${base.path}/$_kMapCacheDirName';
 }
 
-/// The map's fresh-boot pose — London, matching the old plugin's
-/// [CameraPosition] default this replaces. Only ever applied to a truly
+/// The map's fresh-boot pose — London. Only ever applied to a truly
 /// fresh first engine; a recreated engine resumes its own last pose instead
 /// (see [MapPatinaState.initialPose]'s doc).
 const _kInitialMapPose = MapPose(
@@ -334,11 +335,38 @@ class _MapScreenState extends ConsumerState<MapScreen>
   bool _styleLoaded = false;
   MapSceneRenderer? _renderer;
 
+  /// Pushes each scene's clusters/ghosts to the engine's native hull
+  /// surface (`setHulls`/`setHullStyles`) — independent of [_renderer]'s
+  /// GeoJSON pipeline and its [_styleLoaded] gate, since `MapPatina` has no
+  /// style-load event for that gate to ever satisfy.
+  final _hullsBinding = HullsBinding();
+
   /// Reaches the mounted [MapPatina]'s state — the camera write path
   /// ([MapPatinaState.setCamera]/[setInsets]) and the pose/settledPose
   /// listenables this screen's camera plumbing subscribes to (see
   /// `camera.dart`'s `_ensureMapPatinaListenersAttached`).
   final _mapPatinaKey = GlobalKey<MapPatinaState>();
+
+  /// The marker overlay's content-cadence model — rebuilt only where the
+  /// [mapSceneProvider] listener applies scene changes, never per frame.
+  /// Starts empty so the first frame (before any scene has arrived) paints
+  /// no dots.
+  MarkerOverlayModel _markerOverlayModel = markerOverlayModelFor(
+    MapScene.empty,
+  );
+
+  /// [MarkerOverlay]'s projections source before [MapPatina] has mounted
+  /// (the async cacheDir resolution gates that, see build()) — always null,
+  /// same content the overlay gets once a real engine exists but hasn't
+  /// ticked yet. Swapped for the mounted [MapPatinaState]'s own listenable
+  /// by [_ensureMarkerOverlayProjectionsAttached].
+  final _noProjections = ValueNotifier<MarkerProjection?>(null);
+
+  /// Guards [_ensureMarkerOverlayProjectionsAttached] so it forces the one
+  /// rebuild that swaps [_noProjections] for the mounted [MapPatinaState]'s
+  /// real projections listenable, exactly once per widget lifetime — same
+  /// retry idiom as `camera.dart`'s `_ensureMapPatinaListenersAttached`.
+  bool _markerOverlayProjectionsAttached = false;
 
   /// Guards [_ensureMapPatinaListenersAttached] so it wires up
   /// [MapPatinaState.pose]/[MapPatinaState.settledPose] exactly once per
@@ -483,6 +511,27 @@ class _MapScreenState extends ConsumerState<MapScreen>
       SchedulerBinding.instance.addTimingsCallback(_recordFrameTimings);
     }
     _ensureMapPatinaListenersAttached();
+    _ensureMarkerOverlayProjectionsAttached();
+  }
+
+  /// Swaps [_noProjections] for the mounted [MapPatinaState]'s real
+  /// [MapPatinaState.projections] listenable, the first time that state
+  /// exists — [_mapPatinaKey]'s target isn't available on the first frame or
+  /// two ([build]'s `MapPatina` mount is gated on the async cache-dir
+  /// resolution), so this re-arms itself via a post-frame callback until it
+  /// is, exactly as `camera.dart`'s `_ensureMapPatinaListenersAttached`
+  /// does for the pose listeners. One `setState` swap is enough: the
+  /// listenable object itself then drives every further frame, with no
+  /// further rebuild of this screen required.
+  void _ensureMarkerOverlayProjectionsAttached() {
+    if (_markerOverlayProjectionsAttached) return;
+    if (_mapPatinaKey.currentState == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _ensureMarkerOverlayProjectionsAttached();
+      });
+      return;
+    }
+    setState(() => _markerOverlayProjectionsAttached = true);
   }
 
   @override
@@ -500,6 +549,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
     _pinOffset.dispose();
     _invalidDrop.dispose();
     _invalidDropTimer?.cancel();
+    _noProjections.dispose();
     _markerGroup.dispose();
     super.dispose();
   }
@@ -750,12 +800,11 @@ class _MapScreenState extends ConsumerState<MapScreen>
   }
 
   /// Resolves [localPosition] against the live/ghost cluster sets via
-  /// [hitTestMapTap], then dispatches on the hit kind — the direct successor
-  /// of the old plugin's per-layer `onFeatureTapped`/`onMapClick` pair, now
-  /// one entry point for every tap regardless of source (see [build]'s
-  /// gesture-lock wrapper for why there are two callers). A no-op with no
-  /// live engine or pose yet ([_resolveMapTapHit] returns null) — nothing is
-  /// on screen to have been tapped.
+  /// [hitTestMapTap], then dispatches on the hit kind — one entry point for
+  /// every tap regardless of source (see [build]'s gesture-lock wrapper for
+  /// why there are two callers). A no-op with no live engine or pose yet
+  /// ([_resolveMapTapHit] returns null) — nothing is on screen to have been
+  /// tapped.
   void _onMapPatinaTap(Offset localPosition) {
     final hit = _resolveMapTapHit(localPosition);
     if (hit == null) return;
@@ -780,43 +829,23 @@ class _MapScreenState extends ConsumerState<MapScreen>
     }
   }
 
-  /// Unprojects [localPosition] and builds the live [CameraProjection], then
-  /// runs [hitTestMapTap] against the current cluster/ghost state. The
-  /// projection mirrors [_onSettledPoseChanged]'s own construction (same
-  /// pose/size/inset sources) so a circle hit test agrees with what the
-  /// renderer draws at the same instant.
+  /// Unprojects [localPosition] to ground coordinates, then runs
+  /// [hitTestMapTap] against [_hullsBinding]'s last pushed shapes — the
+  /// drawn geometry is the hit geometry by construction, so no camera
+  /// projection or separate cluster lookup is needed here any more, only
+  /// the unproject call.
   MapTapHit? _resolveMapTapHit(Offset localPosition) {
     final state = _mapPatinaKey.currentState;
-    final pose = state?.pose.value;
-    if (state == null || pose == null) return null;
+    if (state == null) return null;
     final unprojected = state.unprojectPoints(
       Float64List.fromList([localPosition.dx, localPosition.dy]),
     );
     if (unprojected == null || unprojected.isEmpty) return null;
 
-    final viewportSize = MediaQuery.of(context).size;
-    final projection = CameraProjection(
-      targetLat: pose.lat,
-      targetLng: pose.lng,
-      zoom: pose.zoom,
-      bearingDegrees: pose.bearing,
-      tiltDegrees: pose.pitch,
-      viewportWidth: viewportSize.width,
-      viewportHeight: viewportSize.height,
-      insetTop: _appliedContentInsets.top,
-      insetBottom: _appliedContentInsets.bottom,
-      insetLeft: _appliedContentInsets.left,
-      insetRight: _appliedContentInsets.right,
-    );
-
     return hitTestMapTap(
       tapLat: unprojected[1],
       tapLng: unprojected[0],
-      tapScreen: (sx: localPosition.dx, sy: localPosition.dy),
-      projection: projection,
-      centerLat: ref.read(lastKnownPositionProvider)?.lat ?? 0.0,
-      liveClusters: ref.read(clustersProvider),
-      ghostClusters: ref.read(drillGhostTopLevelProvider),
+      pushed: _hullsBinding.lastPush,
     );
   }
 
@@ -1118,7 +1147,17 @@ class _MapScreenState extends ConsumerState<MapScreen>
     });
 
     ref.listen(mapSceneProvider, (_, scene) {
-      if (!_styleLoaded || _captureFrozen) return;
+      if (_captureFrozen) return;
+      setState(() => _markerOverlayModel = markerOverlayModelFor(scene));
+      final mapPatinaState = _mapPatinaKey.currentState;
+      if (mapPatinaState != null) {
+        _hullsBinding.apply(
+          scene,
+          setHulls: mapPatinaState.setHulls,
+          setHullStyles: mapPatinaState.setHullStyles,
+        );
+      }
+      if (!_styleLoaded) return;
       _renderer?.apply(scene);
     });
 
@@ -1360,11 +1399,25 @@ class _MapScreenState extends ConsumerState<MapScreen>
                     key: _mapPatinaKey,
                     cacheDir: cacheDir,
                     apiKey: apiKey,
+                    markerPoints: _markerOverlayModel.points,
                     initialPose: _kInitialMapPose,
                     onTap: _onMapPatinaTap,
                   );
                 },
               ),
+            ),
+          ),
+          // Ground dots only (Job 1 of the marker migration) — the card and
+          // connector layers mount here in later jobs, inside the same
+          // overlay. IgnorePointer keeps tap authority with MapPatina.onTap
+          // above; the dots track [MapPatinaState.projections] directly, no
+          // rebuild on this screen per frame.
+          IgnorePointer(
+            child: MarkerOverlay(
+              model: _markerOverlayModel,
+              projections: _markerOverlayProjectionsAttached
+                  ? _mapPatinaKey.currentState!.projections
+                  : _noProjections,
             ),
           ),
           if (kMapDebug)
