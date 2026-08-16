@@ -38,7 +38,7 @@ const double kCapsuleLevelFrac = 0.1;
 /// Width-to-diameter ratio below which a ≥3-vertex hull draws as a capsule
 /// instead of a polygon — a sliver's inscribed pen is near-invisible, a
 /// capsule guarantees width. Tunable.
-const double kMinHullAspect = 0.35;
+const double kMinHullAspect = 0.2;
 
 /// Hull diameter floor as a fraction of `radiusMetres`, inflating tiny
 /// polygons for display only — the true ring drill framing uses is never

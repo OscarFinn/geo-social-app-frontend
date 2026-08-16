@@ -93,7 +93,7 @@ enum _Purpose {
 class ClustersNotifier extends Notifier<List<MarkerCluster>> {
   ClustersNotifier({
     int? maxMemoEntries,
-    this.subdivisionDivisor = 4.5,
+    this.subdivisionDivisor = 1.5,
     double? subdivisionFloorMetres,
   }) : maxMemoEntries =
            maxMemoEntries ?? kClusterBinBoundariesMetres.length + 2,
