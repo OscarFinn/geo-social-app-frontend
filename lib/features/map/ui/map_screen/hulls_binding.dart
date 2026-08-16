@@ -72,23 +72,25 @@ const int kGhostHullStyle = 1;
 
 /// Edge alpha for style entry 0 — the style's master opacity (rim, rings and
 /// border scale by it). High so the stroke work reads clearly. Tunable.
-const double kHullEdgeAlpha = 0.9;
+const double kHullEdgeAlpha = 0.6;
 
 /// Interior alpha for style entry 0 — 0 fades the body to nothing past the
 /// edge gradient. Tunable.
-const double kHullInteriorAlpha = 0.0;
+const double kHullInteriorAlpha = 0.1;
 
 /// Fraction of the strip the edge→interior gradient runs over before the
 /// interior colour holds. Tunable.
-const double kHullStyleSpan = 0.8;
+const double kHullStyleSpan = 0.5;
 
 /// Default style table: entry 0 live, entry 1 ghost, hues from
 /// [kMapLayerStyle] so the app keeps one colour authority. A parameter on
 /// [HullsBinding.new] so a density-tier scheme can replace it wholesale.
 List<HullStyle> defaultHullStyles() => [
   HullStyle(
-    edge: kMapLayerStyle.clusterHullFillColor.withValues(alpha: kHullEdgeAlpha),
-    interior: kMapLayerStyle.clusterHullFillColor.withValues(
+    edge: kMapLayerStyle.clusterHullRingOuterColor.withValues(
+      alpha: kHullEdgeAlpha,
+    ),
+    interior: kMapLayerStyle.clusterHullRingInnerColor.withValues(
       alpha: kHullInteriorAlpha,
     ),
     span: kHullStyleSpan,

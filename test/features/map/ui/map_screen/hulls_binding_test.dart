@@ -338,10 +338,10 @@ void main() {
     });
 
     test(
-      'entry 0 derives its hue from kMapLayerStyle.clusterHullFillColor',
+      'entry 0 rim derives its hue from kMapLayerStyle.clusterHullRingOuterColor',
       () {
         final edge = defaultHullStyles()[0].edge;
-        final source = kMapLayerStyle.clusterHullFillColor;
+        final source = kMapLayerStyle.clusterHullRingOuterColor;
         expect(edge.r, closeTo(source.r, 1e-6));
         expect(edge.g, closeTo(source.g, 1e-6));
         expect(edge.b, closeTo(source.b, 1e-6));
@@ -349,13 +349,18 @@ void main() {
       },
     );
 
-    test('entry 0 interior shares the edge hue at a distinct, solid alpha', () {
-      final style = defaultHullStyles()[0];
-      expect(style.interior.r, closeTo(style.edge.r, 1e-6));
-      expect(style.interior.g, closeTo(style.edge.g, 1e-6));
-      expect(style.interior.b, closeTo(style.edge.b, 1e-6));
-      expect(style.interior.a, closeTo(kHullInteriorAlpha, 1e-6));
-    });
+    test(
+      'entry 0 depths derive from kMapLayerStyle.clusterHullRingInnerColor, '
+      'so the ramp walks outer to inner as the rings sample it',
+      () {
+        final interior = defaultHullStyles()[0].interior;
+        final source = kMapLayerStyle.clusterHullRingInnerColor;
+        expect(interior.r, closeTo(source.r, 1e-6));
+        expect(interior.g, closeTo(source.g, 1e-6));
+        expect(interior.b, closeTo(source.b, 1e-6));
+        expect(interior.a, closeTo(kHullInteriorAlpha, 1e-6));
+      },
+    );
 
     test('entry 0 span carries kHullStyleSpan, not a copied literal', () {
       expect(defaultHullStyles()[0].span, kHullStyleSpan);

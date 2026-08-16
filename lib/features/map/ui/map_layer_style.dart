@@ -29,15 +29,15 @@ class MapLayerStyle {
     this.clusterHullRingWidthPx = 3.0,
     this.clusterHullRingOpacity = 0.15,
     this.clusterHullRingMaxBlurPx = 3.0,
-    this.clusterHullRingOuterColor = const ui.Color.fromARGB(255, 90, 58, 217),
-    this.clusterHullRingInnerColor = const ui.Color.fromARGB(255, 139, 226, 57),
+    this.clusterHullRingOuterColor = const ui.Color.fromARGB(255, 23, 94, 170),
+    this.clusterHullRingInnerColor = const ui.Color.fromARGB(255, 42, 255, 163),
     this.clusterHullRingSpanBands = kDefaultHullRingSpanBands,
     this.clusterHullRingCircleBands = 3,
     this.clusterLabelColor = const ui.Color(0xFFFFFFFF),
     this.clusterLabelSizePx = 12.0,
     this.ghostHullFillColor = const ui.Color(0xFF111111),
     this.ghostHullFillOpacity = 0.10,
-    this.ghostHullOutlineColor = const ui.Color(0xFF666666),
+    this.ghostHullOutlineColor = const ui.Color.fromARGB(255, 61, 83, 107),
     this.ghostHullOutlineWidthPx = 2.0,
     this.ghostCircleColor = const ui.Color(0xFF111111),
     this.ghostCircleOpacity = 0.35,
@@ -81,14 +81,9 @@ class MapLayerStyle {
   /// to hull rings and circle rings alike.
   final double clusterHullRingMaxBlurPx;
 
-  /// Ends of the ring colour ramp, walked in OKLCH so the arc holds its
-  /// chroma instead of passing through grey.
-  ///
-  /// The innermost ring of any cell is [clusterHullRingInnerColor], and each
-  /// ring outward steps toward [clusterHullRingOuterColor] — so a cell with
-  /// one band is entirely the inner colour and a deep one reaches the outer
-  /// colour at its edge. Hue then reads as count on its own, before the rings
-  /// are counted.
+  /// Ends of the hull ramp, OKLCH-walked so the arc holds chroma instead of
+  /// passing through grey: rim [clusterHullRingOuterColor], depths
+  /// [clusterHullRingInnerColor]. Hue reads as count before rings are counted.
   final ui.Color clusterHullRingOuterColor;
   final ui.Color clusterHullRingInnerColor;
 
