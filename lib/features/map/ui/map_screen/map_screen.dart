@@ -776,12 +776,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _reframeToFocal(fraction);
   }
 
-  /// [build]'s outer gesture-lock GestureDetector's tap entry: a no-op unless
-  /// the map is actually locked, since an unlocked tap already reaches
-  /// [_onMapPatinaTap] through [MapPatina]'s own `onTap` — both firing for
-  /// the same physical tap would dispatch it twice.
+  /// [build]'s outer gesture-lock GestureDetector's tap entry, mounted only
+  /// while the map is locked (see [build]) — so it owns the whole gesture or
+  /// none of it, and cannot double-dispatch one alongside [MapPatina]'s own
+  /// `onTap`. Deliberately unguarded: whichever path received the pointer
+  /// down must finish the tap even if the lock flips mid-gesture.
   void _onLockedMapTapUp(TapUpDetails details) {
-    if (!ref.read(mapDirectorProvider).locked) return;
     _onMapPatinaTap(details.localPosition);
   }
 
@@ -1375,9 +1375,15 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           // have) and is this dispatch's second entry point for exactly that
           // gap — a no-op whenever unlocked, since MapPatina's own onTap
           // already owns that case and both firing would double-dispatch.
+          // The tap handler is mounted only while locked, so it and the
+          // IgnorePointer below read director.locked from this one build and
+          // cannot disagree. Handing it a null callback builds no tap
+          // recogniser at all, so a pointer that went down on an unlocked map
+          // can never be claimed here later — the drill's own push flips the
+          // lock mid-gesture, which a callback-time guard would read too late.
           GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTapUp: _onLockedMapTapUp,
+            onTapUp: director.locked ? _onLockedMapTapUp : null,
             child: IgnorePointer(
               ignoring: director.locked,
               child: FutureBuilder<String>(
