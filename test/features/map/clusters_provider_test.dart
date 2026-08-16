@@ -1042,11 +1042,23 @@ void main() {
       'bin A → B → A with unchanged data: two calls, the third is instant',
       () async {
         final (:container, :points, :compute) = _setup();
+        // A gap the coarsest bin merges and the finest pinned-table bin
+        // splits — midway between the two bins' production radii, so a bin
+        // retune can't silently land both bins on the same cluster count.
+        final fineBin = kMinZoomBin + _pinnedBoundaries.length;
+        final gapMetres =
+            (absorptionRadiusForBin(kMinZoomBin) +
+                absorptionRadiusForBin(fineBin)) /
+            2;
+        final p2 = LocalProjection(
+          _centre.latitude,
+          _centre.longitude,
+        ).unproject(0, gapMetres);
         points.set(
           _state(
             points: [
               _point(id: 'p1'),
-              _point(id: 'p2', lat: 51.5009),
+              _point(id: 'p2', lat: p2.lat, lng: p2.lng),
             ],
             sweepPosition: _centre,
           ),
@@ -1563,12 +1575,11 @@ void main() {
       final notifier = container.read(clustersProvider.notifier);
       notifier.markCameraIdle();
 
-      // Bin 16 sits in the middle of the full production 13..20 ladder,
-      // so the outward order (both neighbours before widening) is
-      // actually observable: 15, 17, 14, 18, 13, 19, 20.
-      container
-          .read(clusterBinProvider.notifier)
-          .update(_dEffForBin(kMinZoomBin + 3));
+      // The pinned table's finest bin sits strictly inside the production
+      // ladder, so the outward order (both neighbours before widening) is
+      // actually observable rather than one-sided.
+      const center = kMinZoomBin + 3;
+      container.read(clusterBinProvider.notifier).update(_dEffForBin(center));
       points.set(
         _state(
           points: [_point(id: 'p1')],
@@ -1585,13 +1596,24 @@ void main() {
 
       // Each iteration's dispatched request is the previous iteration's
       // warm landing kicking the next one — order[0] is already in
-      // flight by the time the loop starts.
-      final order = [15, 17, 14, 18, 13, 19, 20];
+      // flight by the time the loop starts. Derived rather than listed so
+      // the ladder's size can be retuned: outward from center, both sides
+      // before widening, clipped to the ladder.
+      final order = [
+        for (
+          var step = 1;
+          center - step >= kMinZoomBin || center + step <= kMaxZoomBin;
+          step++
+        ) ...[
+          if (center - step >= kMinZoomBin) center - step,
+          if (center + step <= kMaxZoomBin) center + step,
+        ],
+      ];
       for (var i = 0; i < order.length; i++) {
         expect(
           compute.requests.last.radiusMetres,
           absorptionRadiusForBin(order[i]),
-          reason: 'warming bin ${order[i]} next, outward from 16',
+          reason: 'warming bin ${order[i]} next, outward from $center',
         );
         expect(
           container.read(clustersProvider),
@@ -1673,17 +1695,18 @@ void main() {
 
       await _drainFully(compute); // mine's ladder drains undisturbed
       final fullLadderCount = compute.callCount;
+      final ladderBins = kMaxZoomBin - kMinZoomBin + 1;
       expect(
         notifier.debugMemoLength,
-        9,
+        1 + ladderBins,
         reason:
-            'default-filter bin 13 plus mine\'s full 8-bin ladder — '
-            'exactly at the cap, nothing evicted yet',
+            "default-filter bin 13 plus mine's full $ladderBins-bin ladder "
+            '— exactly at the cap, nothing evicted yet',
       );
 
       // Toggle back: bin 13's default-filter entry survived (cap never
-      // exceeded), so this is a memo hit with no camera event — yet bins
-      // 14..20 for the default filter were never warmed.
+      // exceeded), so this is a memo hit with no camera event — yet the
+      // default filter's finer bins were never warmed.
       container.read(filterProvider.notifier).reset();
       container.read(clustersProvider);
 

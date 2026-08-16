@@ -103,7 +103,7 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
   /// Cap on cached [_MemoEntry]s per point-set generation, LRU-evicted on
   /// insert (a hit refreshes recency too). Defaults to the full bin ladder
   /// plus one drill slot ([kClusterBinBoundariesMetres]'s length + 2 —
-  /// currently 8 browse bins + 1 drill), so a fully warmed ladder (see
+  /// currently 14 browse bins + 1 drill), so a fully warmed ladder (see
   /// [warm]) never has to evict its own entries — never hand-pinned to a
   /// number the table can drift from. Tests that need eviction pin their
   /// own small explicit value instead.

@@ -90,8 +90,10 @@ const double kClusterBinMaxMetres = 4000.0;
 /// Nearest (finest) boundary in metres — see [kClusterBinMaxMetres].
 const double kClusterBinMinMetres = 62.5;
 
-/// Ratio between consecutive boundaries — see [kClusterBinMaxMetres].
-const double kClusterBinRatio = 2.0;
+/// Ratio between consecutive boundaries — see [kClusterBinMaxMetres]. Also
+/// sets the on-screen cluster density swing within one bin (ratio² between a
+/// bin's edges): √2 halves the 4× swing the original 2.0 had.
+const double kClusterBinRatio = sqrt2;
 
 /// Generates a descending boundary table from [maxMetres] down to and
 /// including [minMetres], each step dividing the previous by [ratio]. The stop
