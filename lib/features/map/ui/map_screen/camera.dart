@@ -148,6 +148,9 @@ extension _CameraSection on _MapScreenState {
     _mapPatinaListenersAttached = true;
     state.pose.addListener(_onPoseChanged);
     state.settledPose.addListener(_onSettledPoseChanged);
+    // Far cells change only on a fetch, so a list that landed before this
+    // state existed would never reach the engine on the watch alone.
+    state.setPatinaCells(patinaCellsFor(ref.read(mapDataProvider).far));
   }
 
   void _detachMapPatinaListeners() {

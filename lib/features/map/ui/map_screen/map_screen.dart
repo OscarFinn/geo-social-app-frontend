@@ -75,6 +75,7 @@ import './geojson_sink.dart';
 import './hulls_binding.dart';
 import './map_hit_test.dart';
 import './marker_group.dart';
+import './patina_cells.dart';
 import './marker_overlay.dart';
 import './marker_overlay_model.dart';
 import './style_setup.dart';
@@ -1172,6 +1173,13 @@ class _MapScreenState extends ConsumerState<MapScreen>
       }
       if (!_styleLoaded) return;
       _renderer?.apply(scene);
+    });
+
+    // Pre-mask far cells, not the scene's disc-masked slice: patina renders
+    // everywhere. The engine re-applies its own last-set cells across engine
+    // recreation, so only a genuine change needs pushing here.
+    ref.listen(mapDataProvider.select((s) => s.far), (_, far) {
+      _mapPatinaKey.currentState?.setPatinaCells(patinaCellsFor(far));
     });
 
     // The connector is a function of pose and selection alike, but only
