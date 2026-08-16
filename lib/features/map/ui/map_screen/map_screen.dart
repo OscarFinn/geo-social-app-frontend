@@ -148,6 +148,18 @@ const kCullTriggerMarginFraction = 0.1;
 /// Tunable.
 const _kCameraEaseDuration = Duration(milliseconds: 300);
 
+/// Whether opening a cluster drill eases the camera flat (pitch → 0) and
+/// restores the pitch on close. Bearing is never touched either way — a drill
+/// reframes, it does not re-aim.
+///
+/// On, because keeping the pitch needs fit work first: judged on device
+/// 2026-08-16, a pitched drill at the middle detent puts the cluster wider
+/// than the screen, since [_drillFitZoom]'s pixel-radius fit assumes a
+/// top-down view and its pitch term only compounds that. Turn this off once
+/// the fit frames the real pitched ground quad — a drill that only pans and
+/// zooms is the better behaviour, it just isn't usable yet.
+const bool kDrillFlattensPitch = true;
+
 /// One [MapPatinaState.unprojectPoints] capture of the viewport's four screen
 /// corners: the ground/screen pairs [viewQuadProvider] publishes, and the
 /// lat/lng bounding box the cull providers key on — both come from the same
@@ -445,7 +457,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   // them — cluster panels "stay" on close, only the viewing angle reverts.
   // A partial setCamera write only ever needs these two fields (see the
   // panelStackProvider listener in build()).
-  ({double bearing, double pitch})? _preClusterCamera;
+  /// Pitch held while a drill is open, restored on close — see
+  /// [kDrillFlattensPitch]. Null whenever no drill is open.
+  double? _preDrillPitch;
 
   // ── Panel sheet ────────────────────────────────────────────────────────────
 
@@ -1220,40 +1234,25 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       }
     });
 
-    // Drill-in is unified onto shells as a top-down pose (see clustersProvider),
-    // so the camera itself goes birdseye while a cluster panel is open — snapshot
-    // pitch/bearing on open, restore on close. Position/zoom are left wherever
-    // the panel leaves them (cluster panels "stay" on close); only the viewing
-    // angle reverts. Self-contained to this panel type — doesn't reach into the
-    // separate drill-stack rework.
-    ref.listen(panelStackProvider.select((s) => s.isEmpty ? null : s.last), (
-      prev,
-      curr,
+    // A drill reframes the camera (position/zoom, via _reframeToFocal) but
+    // never re-aims it: bearing is untouched in both directions, and pitch
+    // only if kDrillFlattensPitch. Keyed on drillScope rather than the top
+    // panel entry, so a post detail pushed over a drill — or one drill
+    // replacing another — is not mistaken for a close.
+    ref.listen(mapDirectorProvider.select((d) => d.drillScope != null), (
+      wasDrilled,
+      isDrilled,
     ) {
-      final wasCluster = prev is ClusterEntry;
-      final isCluster = curr is ClusterEntry;
-      if (!wasCluster && isCluster) {
-        // Target/zoom are left alone by construction — a partial setCamera
-        // write only ever touches bearing/pitch here, so there's nothing to
-        // read back for them.
-        final pose = _mapPatinaKey.currentState?.pose.value;
-        _preClusterCamera = pose == null
-            ? null
-            : (bearing: pose.bearing, pitch: pose.pitch);
-        _mapPatinaKey.currentState?.setCamera(
-          bearing: 0,
-          pitch: 0,
-          ease: _kCameraEaseDuration,
-        );
-      } else if (wasCluster && !isCluster) {
-        final snap = _preClusterCamera;
-        _preClusterCamera = null;
-        if (snap != null) {
-          _mapPatinaKey.currentState?.setCamera(
-            bearing: snap.bearing,
-            pitch: snap.pitch,
-            ease: _kCameraEaseDuration,
-          );
+      if (!kDrillFlattensPitch || wasDrilled == isDrilled) return;
+      final state = _mapPatinaKey.currentState;
+      if (isDrilled) {
+        _preDrillPitch = state?.pose.value?.pitch;
+        state?.setCamera(pitch: 0, ease: _kCameraEaseDuration);
+      } else {
+        final pitch = _preDrillPitch;
+        _preDrillPitch = null;
+        if (pitch != null) {
+          state?.setCamera(pitch: pitch, ease: _kCameraEaseDuration);
         }
       }
     });
