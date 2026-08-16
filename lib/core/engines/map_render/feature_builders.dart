@@ -1,6 +1,6 @@
 import 'dart:ui' as ui;
 
-import 'package:geo_social/core/engines/patina_render/oklch.dart';
+import 'package:geo_social/core/engines/oklch.dart';
 import 'package:geo_social/core/models/far_cell.dart';
 import 'package:geo_social/core/utils/geo_utils.dart';
 import 'package:geo_social/core/engines/map_render/radius_expression.dart';

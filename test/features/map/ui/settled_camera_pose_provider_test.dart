@@ -28,12 +28,10 @@ import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/network/health.dart';
 import 'package:geo_social/features/map/map_api.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
-import 'package:geo_social/features/map/patina_vector_overlay_provider.dart';
 import 'package:geo_social/features/map/preview_selection_provider.dart';
 import 'package:geo_social/features/map/settled_camera_pose_provider.dart';
 import 'package:geo_social/features/map/ui/map_screen/map_screen.dart';
 
-import '../../../support/fake_patina_vector_notifier.dart';
 import '../../../support/pump_map_patina.dart';
 
 /// Mirrors `connector_publish_triggers_test.dart`'s own null map API — these
@@ -142,9 +140,6 @@ Future<ProviderContainer> _pumpMapScreen(WidgetTester tester) async {
       ),
       getCurrentPositionProvider.overrideWithValue(() async => _pos(0, 0)),
       locationProvider.overrideWith((ref) => const Stream<Position>.empty()),
-      patinaVectorOverlayProvider.overrideWith(
-        () => FakePatinaVectorNotifier(),
-      ),
       previewSelectionProvider.overrideWith(
         () => FakePreviewSelectionNotifier(),
       ),

@@ -30,11 +30,9 @@ import 'package:geo_social/core/network/health.dart';
 import 'package:geo_social/features/map/clusters_provider.dart';
 import 'package:geo_social/features/map/map_api.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
-import 'package:geo_social/features/map/patina_vector_overlay_provider.dart';
 import 'package:geo_social/features/map/preview_selection_provider.dart';
 import 'package:geo_social/features/map/ui/map_screen/map_screen.dart';
 
-import '../../../../support/fake_patina_vector_notifier.dart';
 import '../../../../support/pump_map_patina.dart';
 
 class _NullMapApi implements MapApi {
@@ -163,7 +161,6 @@ Future<_FakeClustersNotifier> _pumpMapScreen(WidgetTester tester) async {
         () async => (statusCode: 200, rttMs: 1.0),
       ),
       locationProvider.overrideWith((ref) => const Stream<Position>.empty()),
-      patinaVectorOverlayProvider.overrideWith(() => FakePatinaVectorNotifier()),
       previewSelectionProvider.overrideWith(() => _FakePreviewSelectionNotifier()),
       clustersProvider.overrideWith(() => fakeClusters),
     ],

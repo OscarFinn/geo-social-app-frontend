@@ -32,7 +32,6 @@ import 'package:geo_social/features/posts/ui/post_detail_panel.dart';
 import 'package:geo_social/features/map/map_api.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
 import 'package:geo_social/features/map/map_focus_provider.dart';
-import 'package:geo_social/features/map/patina_vector_overlay_provider.dart';
 import 'package:geo_social/features/map/ui/map_screen/map_screen.dart';
 import 'package:geo_social/features/social/friend_graph_provider.dart';
 import 'package:geo_social/features/social/friend_request_view.dart';
@@ -42,7 +41,6 @@ import 'package:geo_social/features/social/user_profile.dart';
 import 'package:geo_social/features/social/user_profile_provider.dart';
 
 import '../../../support/fixtures.dart';
-import '../../../support/fake_patina_vector_notifier.dart';
 import '../../../support/pump_map_patina.dart';
 
 /// Resolves every call immediately with an empty payload — the widget tests
@@ -211,7 +209,6 @@ ProviderContainer _containerWithLocation(
       getCurrentPositionProvider.overrideWithValue(() async => _pos(lat, lng)),
       locationProvider.overrideWith((ref) => Stream.value(_pos(lat, lng))),
       mapApiProvider.overrideWithValue(_NullMapApi()),
-      patinaVectorOverlayProvider.overrideWith(FakePatinaVectorNotifier.new),
       pagedPostsApiProvider.overrideWithValue(
         pagedPostsApi ?? _NullPagedPostsApi(),
       ),
@@ -355,9 +352,6 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
-              patinaVectorOverlayProvider.overrideWith(
-                FakePatinaVectorNotifier.new,
-              ),
             ],
             child: const MaterialApp(home: MapScreen()),
           ),
@@ -372,9 +366,6 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
-              patinaVectorOverlayProvider.overrideWith(
-                FakePatinaVectorNotifier.new,
-              ),
             ],
             child: const MaterialApp(home: MapScreen()),
           ),
@@ -389,9 +380,6 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
-              patinaVectorOverlayProvider.overrideWith(
-                FakePatinaVectorNotifier.new,
-              ),
             ],
             child: const MaterialApp(home: MapScreen()),
           ),
@@ -405,9 +393,6 @@ void main() {
       ) async {
         final container = ProviderContainer(
           overrides: [
-            patinaVectorOverlayProvider.overrideWith(
-              FakePatinaVectorNotifier.new,
-            ),
           ],
         );
         addTearDown(container.dispose);
@@ -435,9 +420,6 @@ void main() {
           await tester.pumpWidget(
             ProviderScope(
               overrides: [
-                patinaVectorOverlayProvider.overrideWith(
-                  FakePatinaVectorNotifier.new,
-                ),
               ],
               child: const MaterialApp(home: MapScreen()),
             ),
@@ -457,9 +439,6 @@ void main() {
         (tester) async {
           final container = ProviderContainer(
             overrides: [
-              patinaVectorOverlayProvider.overrideWith(
-                FakePatinaVectorNotifier.new,
-              ),
             ],
           );
           addTearDown(container.dispose);
@@ -494,9 +473,6 @@ void main() {
           await tester.pumpWidget(
             ProviderScope(
               overrides: [
-                patinaVectorOverlayProvider.overrideWith(
-                  FakePatinaVectorNotifier.new,
-                ),
               ],
               child: const MaterialApp(home: MapScreen()),
             ),
@@ -520,9 +496,6 @@ void main() {
           await tester.pumpWidget(
             ProviderScope(
               overrides: [
-                patinaVectorOverlayProvider.overrideWith(
-                  FakePatinaVectorNotifier.new,
-                ),
               ],
               child: const MaterialApp(home: MapScreen()),
             ),
@@ -572,9 +545,6 @@ void main() {
           await tester.pumpWidget(
             ProviderScope(
               overrides: [
-                patinaVectorOverlayProvider.overrideWith(
-                  FakePatinaVectorNotifier.new,
-                ),
               ],
               child: const MaterialApp(home: MapScreen()),
             ),
@@ -618,9 +588,6 @@ void main() {
           await tester.pumpWidget(
             ProviderScope(
               overrides: [
-                patinaVectorOverlayProvider.overrideWith(
-                  FakePatinaVectorNotifier.new,
-                ),
               ],
               child: const MaterialApp(home: MapScreen()),
             ),
@@ -648,9 +615,6 @@ void main() {
         (tester) async {
           final container = ProviderContainer(
             overrides: [
-              patinaVectorOverlayProvider.overrideWith(
-                FakePatinaVectorNotifier.new,
-              ),
             ],
           );
           addTearDown(container.dispose);
@@ -677,9 +641,6 @@ void main() {
         (tester) async {
           final container = ProviderContainer(
             overrides: [
-              patinaVectorOverlayProvider.overrideWith(
-                FakePatinaVectorNotifier.new,
-              ),
             ],
           );
           addTearDown(container.dispose);
@@ -714,9 +675,6 @@ void main() {
 
         final container = ProviderContainer(
           overrides: [
-            patinaVectorOverlayProvider.overrideWith(
-              FakePatinaVectorNotifier.new,
-            ),
           ],
         );
         addTearDown(container.dispose);
@@ -797,9 +755,6 @@ void main() {
               ),
               // Ambient stream empty → no last-known fallback.
               locationProvider.overrideWith((ref) => const Stream.empty()),
-              patinaVectorOverlayProvider.overrideWith(
-                FakePatinaVectorNotifier.new,
-              ),
             ],
           );
           addTearDown(container.dispose);
@@ -824,9 +779,6 @@ void main() {
       ) async {
         final container = ProviderContainer(
           overrides: [
-            patinaVectorOverlayProvider.overrideWith(
-              FakePatinaVectorNotifier.new,
-            ),
           ],
         );
         addTearDown(container.dispose);
@@ -850,9 +802,6 @@ void main() {
       ) async {
         final container = ProviderContainer(
           overrides: [
-            patinaVectorOverlayProvider.overrideWith(
-              FakePatinaVectorNotifier.new,
-            ),
           ],
         );
         addTearDown(container.dispose);
@@ -924,9 +873,6 @@ void main() {
       ) async {
         final container = ProviderContainer(
           overrides: [
-            patinaVectorOverlayProvider.overrideWith(
-              FakePatinaVectorNotifier.new,
-            ),
           ],
         );
         addTearDown(container.dispose);

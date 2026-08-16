@@ -1,9 +1,8 @@
-/// Web Mercator coordinate conversions, shared by every engine that works in
-/// the `[0, 1]` ground fraction space — `map_render`'s view quad and
-/// `patina_render`'s cell/tile geometry alike. Lives at the engines root
-/// rather than inside either one because both depend on it and neither owns
-/// it; anything built *on* the fraction space (tile enumeration, compositor
-/// boxes, MVT frames) stays with the engine that uses it.
+/// Web Mercator coordinate conversions for the `[0, 1]` ground fraction
+/// space — `map_render`'s view quad and the clusterer's centroid projections
+/// alike. Lives at the engines root rather than inside either because both
+/// depend on it and neither owns it; anything built *on* the fraction space
+/// stays with the engine that uses it.
 library;
 
 import 'dart:math';

@@ -18,11 +18,9 @@ import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/network/health.dart';
 import 'package:geo_social/features/map/map_api.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
-import 'package:geo_social/features/map/patina_vector_overlay_provider.dart';
 import 'package:geo_social/features/map/ui/map_screen/map_screen.dart';
 
 import '../../../support/fake_maplibre_platform.dart';
-import '../../../support/fake_patina_vector_notifier.dart';
 
 /// Mirrors `patina_vector_binding_test.dart`'s own null map API — these tests
 /// don't care about fetched content, only the style-load registration calls.
@@ -112,11 +110,9 @@ Future<void> _pumpReadyMapScreen(
       ),
       getCurrentPositionProvider.overrideWithValue(() async => _pos(0, 0)),
       locationProvider.overrideWith((ref) => const Stream<Position>.empty()),
-      patinaVectorOverlayProvider.overrideWith(FakePatinaVectorNotifier.new),
     ],
   );
   addTearDown(container.dispose);
-  container.read(patinaVectorOverlayProvider);
 
   await tester.pumpWidget(
     UncontrolledProviderScope(

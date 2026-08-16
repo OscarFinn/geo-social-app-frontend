@@ -31,13 +31,11 @@ import 'package:geo_social/features/map/camera_viewport_provider.dart';
 import 'package:geo_social/features/map/cluster_bin_provider.dart';
 import 'package:geo_social/features/map/map_api.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
-import 'package:geo_social/features/map/patina_vector_overlay_provider.dart';
 import 'package:geo_social/features/map/preview_selection_provider.dart';
 import 'package:geo_social/features/map/ui/camera_control_glyphs.dart';
 import 'package:geo_social/features/map/ui/map_screen/map_screen.dart';
 import 'package:geo_social/features/map/view_quad_provider.dart';
 
-import '../../../support/fake_patina_vector_notifier.dart';
 import '../../../support/pump_map_patina.dart';
 
 class _NullMapApi implements MapApi {
@@ -147,9 +145,6 @@ Future<ProviderContainer> _pumpMapScreen(
       getCurrentPositionProvider.overrideWithValue(() async => _pos(0, 0)),
       locationProvider.overrideWith(
         (ref) => locationStream ?? const Stream<Position>.empty(),
-      ),
-      patinaVectorOverlayProvider.overrideWith(
-        () => FakePatinaVectorNotifier(),
       ),
       previewSelectionProvider.overrideWith(
         () => _FakePreviewSelectionNotifier(),

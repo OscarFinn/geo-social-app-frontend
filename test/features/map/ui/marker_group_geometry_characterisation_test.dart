@@ -27,12 +27,10 @@ import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/core/network/health.dart';
 import 'package:geo_social/features/map/map_api.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
-import 'package:geo_social/features/map/patina_vector_overlay_provider.dart';
 import 'package:geo_social/features/map/preview_selection_provider.dart';
 import 'package:geo_social/features/map/ui/map_screen/map_screen.dart';
 
 import '../../../support/fake_maplibre_platform.dart';
-import '../../../support/fake_patina_vector_notifier.dart';
 
 /// Mirrors `connector_publish_triggers_test.dart`'s own null map API — these
 /// tests never touch fetched near/far content, only the connector geometry
@@ -190,9 +188,6 @@ Future<ProviderContainer> _pumpMapScreen(
         () async => _pos(_targetLat, _targetLng),
       ),
       locationProvider.overrideWith((ref) => const Stream<Position>.empty()),
-      patinaVectorOverlayProvider.overrideWith(
-        () => FakePatinaVectorNotifier(),
-      ),
       previewSelectionProvider.overrideWith(() => previewNotifier),
     ],
   );

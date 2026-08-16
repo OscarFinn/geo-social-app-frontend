@@ -66,7 +66,6 @@ import '../../map_fetch_provider.dart';
 import '../../map_scene_provider.dart';
 import '../../map_director_provider.dart';
 import '../../map_focus_provider.dart';
-import '../../patina_vector_overlay_provider.dart';
 import '../camera_control_glyphs.dart';
 import '../marker/connector_elbow.dart';
 import '../cluster_panel.dart';
@@ -80,7 +79,6 @@ import './marker_overlay.dart';
 import './marker_overlay_model.dart';
 import './style_setup.dart';
 import '../marker/marker_frame_images.dart';
-import '../patina_vector_binding.dart';
 import '../../../profile/ui/drafts_screen.dart';
 import '../../../profile/ui/edit_profile_screen.dart';
 import '../../../social/ui/friends_screen.dart';
@@ -331,8 +329,7 @@ class MapScreen extends ConsumerStatefulWidget {
   ConsumerState<MapScreen> createState() => _MapScreenState();
 }
 
-class _MapScreenState extends ConsumerState<MapScreen>
-    with WidgetsBindingObserver {
+class _MapScreenState extends ConsumerState<MapScreen> {
   MapLibreMapController? _controller;
   bool _styleLoaded = false;
   MapSceneRenderer? _renderer;
@@ -394,7 +391,6 @@ class _MapScreenState extends ConsumerState<MapScreen>
   /// Whether the whole marker stack is hidden, so the bands underneath can be
   /// read without cards standing on them.
   bool _markersHidden = false;
-  PatinaVectorBinding? _patinaVectorBinding;
   // Composed once and reused across every style (re)load — none of its
   // inputs change at runtime, only the registration calls need repeating.
   Future<MarkerFrameImageSet>? _markerFrameImagesFuture;
@@ -508,7 +504,6 @@ class _MapScreenState extends ConsumerState<MapScreen>
       devicePixelRatio: () => MediaQuery.of(context).devicePixelRatio,
     );
     _sheetController.addListener(_onSheetSizeChanged);
-    WidgetsBinding.instance.addObserver(this);
     if (settleProfiler.enabled) {
       SchedulerBinding.instance.addTimingsCallback(_recordFrameTimings);
     }
@@ -542,7 +537,6 @@ class _MapScreenState extends ConsumerState<MapScreen>
     if (settleProfiler.enabled) {
       SchedulerBinding.instance.removeTimingsCallback(_recordFrameTimings);
     }
-    WidgetsBinding.instance.removeObserver(this);
     _sheetController.dispose();
     _pitchNotifier.dispose();
     _distNotifier.dispose();
@@ -566,13 +560,6 @@ class _MapScreenState extends ConsumerState<MapScreen>
         rasterMs: timing.rasterDuration.inMicroseconds / 1000,
       );
     }
-  }
-
-  /// Shrinks the vector patina pipeline's geometry cache under system memory
-  /// pressure.
-  @override
-  void didHaveMemoryPressure() {
-    ref.read(patinaVectorOverlayProvider.notifier).onMemoryPressure();
   }
 
   /// Defers [write] to end-of-frame unless the scheduler is already idle. The
@@ -759,9 +746,6 @@ class _MapScreenState extends ConsumerState<MapScreen>
       hullRingOuterColor: kMapLayerStyle.clusterHullRingOuterColor,
       hullRingInnerColor: kMapLayerStyle.clusterHullRingInnerColor,
       hullRingSpanBands: kMapLayerStyle.clusterHullRingSpanBands,
-    );
-    _patinaVectorBinding = PatinaVectorBinding(
-      readPublished: () => ref.read(patinaVectorOverlayProvider),
     );
     // Feature taps route through app-side hit-testing now (map_hit_test.dart)
     // — no plugin `onFeatureTapped` callback left to wire here.
@@ -1074,11 +1058,7 @@ class _MapScreenState extends ConsumerState<MapScreen>
       );
 
       // Style load awaits real image composition before reaching here, so
-      // the screen can be gone by now — and the binding reads providers off
-      // a container that would already be disposed.
-      if (!mounted) return;
-      await _patinaVectorBinding?.onStyleLoaded(c);
-
+      // the screen can be gone by now.
       if (mounted) {
         setState(() => _styleLoaded = true);
         final scene = ref.read(mapSceneProvider);
@@ -1368,17 +1348,6 @@ class _MapScreenState extends ConsumerState<MapScreen>
           : EdgeInsets.only(top: MediaQuery.of(context).padding.top);
 
       _mapPatinaKey.currentState?.setInsets(_appliedContentInsets);
-    });
-
-    ref.listen(patinaVectorOverlayProvider, (previous, next) {
-      if (!_styleLoaded) return;
-      final controller = _controller;
-      if (controller == null) return;
-      _patinaVectorBinding?.onPublishedFramesChanged(
-        controller,
-        previous ?? const {},
-        next,
-      );
     });
 
     return Scaffold(

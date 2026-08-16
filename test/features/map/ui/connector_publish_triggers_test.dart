@@ -19,12 +19,10 @@ import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/core/network/health.dart';
 import 'package:geo_social/features/map/map_api.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
-import 'package:geo_social/features/map/patina_vector_overlay_provider.dart';
 import 'package:geo_social/features/map/preview_selection_provider.dart';
 import 'package:geo_social/features/map/ui/map_screen/map_screen.dart';
 
 import '../../../support/fake_maplibre_platform.dart';
-import '../../../support/fake_patina_vector_notifier.dart';
 
 /// Mirrors `patina_vector_binding_test.dart`'s own null map API — these tests
 /// don't care about fetched near/far content (previewSelectionProvider is
@@ -92,8 +90,7 @@ Position _pos(double lat, double lng) => Position(
 
 /// A directly-publishable stand-in for [PreviewSelectionNotifier] — skips the
 /// real clusters/viewport pipeline so a test can assert on a selection change
-/// in isolation, mirroring `FakePatinaVectorNotifier`'s role for the vector
-/// overlay. [_initial] lets a test control whether the selection is already
+/// in isolation. [_initial] lets a test control whether the selection is already
 /// non-empty by the time `map_screen` first builds, since that ordering is
 /// exactly what distinguishes the style-loaded/selection-ready trigger from
 /// the ordinary selection-changed one.
@@ -160,9 +157,6 @@ Future<ProviderContainer> _pumpMapScreen(
       ),
       getCurrentPositionProvider.overrideWithValue(() async => _pos(0, 0)),
       locationProvider.overrideWith((ref) => const Stream<Position>.empty()),
-      patinaVectorOverlayProvider.overrideWith(
-        () => FakePatinaVectorNotifier(),
-      ),
       previewSelectionProvider.overrideWith(() => previewNotifier),
     ],
   );

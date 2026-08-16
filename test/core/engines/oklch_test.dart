@@ -2,7 +2,7 @@ import 'dart:math';
 import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geo_social/core/engines/patina_render/oklch.dart';
+import 'package:geo_social/core/engines/oklch.dart';
 
 // Reference values from Björn Ottosson's OKLab model (the standard M1/M2
 // matrices this file implements against) — same numbers widely cited by
