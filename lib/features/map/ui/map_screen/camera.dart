@@ -151,6 +151,10 @@ extension _CameraSection on _MapScreenState {
     // Far cells change only on a fetch, so a list that landed before this
     // state existed would never reach the engine on the watch alone.
     state.setPatinaCells(patinaCellsFor(ref.read(mapDataProvider).far));
+    // The package hook stays unwired (and free) when logging is off --
+    // cameraLog.enabled is the same on/off switch main.dart's sink wiring
+    // uses.
+    if (cameraLog.enabled) state.onDiagnostics = cameraLog.recordEngine;
   }
 
   void _detachMapPatinaListeners() {
@@ -215,6 +219,19 @@ extension _CameraSection on _MapScreenState {
     if (pose == null) return;
     settleProfiler.beginSettle(zoom: pose.zoom);
     _cameraSettled = true;
+
+    if (ref.read(mapDirectorProvider).drillScope != null) {
+      final requested = _lastDrillFitRequest;
+      cameraLog.recordDrillSettle(
+        poseLat: pose.lat,
+        poseLng: pose.lng,
+        poseZoom: pose.zoom,
+        requestedStage: requested?.stage,
+        deltaLat: requested == null ? null : pose.lat - requested.lat,
+        deltaLng: requested == null ? null : pose.lng - requested.lng,
+        deltaZoom: requested == null ? null : pose.zoom - requested.zoom,
+      );
+    }
 
     final viewportSize = MediaQuery.of(context).size;
     ref.read(settledCameraPoseProvider.notifier).update((
@@ -287,6 +304,31 @@ extension _CameraSection on _MapScreenState {
     final pose = _mapPatinaKey.currentState?.pose.value;
     if (pose == null) return;
     _maybeCentreOnUser();
+    final previousPose = _lastObservedPose;
+    _lastObservedPose = pose;
+    // Only the settled->moving flip logs -- previousPose is the pose this
+    // camera was resting at, so its diff against the new one is what
+    // poisoned the settle. Null on the very first pose tick ever (nothing
+    // to diff against yet).
+    if (_cameraSettled && previousPose != null) {
+      cameraLog.recordCameraBusy(
+        prevLat: previousPose.lat,
+        prevLng: previousPose.lng,
+        prevZoom: previousPose.zoom,
+        prevBearing: previousPose.bearing,
+        prevPitch: previousPose.pitch,
+        poseLat: pose.lat,
+        poseLng: pose.lng,
+        poseZoom: pose.zoom,
+        poseBearing: pose.bearing,
+        posePitch: pose.pitch,
+        deltaLat: pose.lat - previousPose.lat,
+        deltaLng: pose.lng - previousPose.lng,
+        deltaZoom: pose.zoom - previousPose.zoom,
+        deltaBearing: pose.bearing - previousPose.bearing,
+        deltaPitch: pose.pitch - previousPose.pitch,
+      );
+    }
     _cameraSettled = false;
     // patina-migration: phase 4 (markers) adds _markerGroup.hide() here.
     _bearingNotifier.value = pose.bearing;

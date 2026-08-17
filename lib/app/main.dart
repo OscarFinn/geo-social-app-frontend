@@ -8,11 +8,14 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'package:geo_social/core/observability/camera_log.dart';
+import 'package:geo_social/core/observability/drill_log_file.dart';
+import 'package:geo_social/core/observability/drill_profile.dart';
 import 'package:geo_social/core/observability/fault_log.dart';
 import 'package:geo_social/core/observability/fault_observer.dart';
 import 'package:geo_social/core/observability/fault_sink.dart';
 import 'package:geo_social/core/observability/instrumentation.dart';
-import 'package:geo_social/core/observability/settle_log_file.dart';
+import 'package:geo_social/core/observability/map_log_file.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
 import 'package:geo_social/app/router.dart';
 
@@ -25,11 +28,11 @@ Future<File> _faultLogFile() async {
   return File('${dir.path}/$_kFaultLogFileName');
 }
 
-/// Directory for the on-device settle-profile file.
+/// Directory for the on-device profile files (settle and drill).
 /// `getExternalStorageDirectory` is adb-pullable with no `run-as` on
 /// Android; other platforms have no matching public-storage concept, so they
 /// fall back to the same documents directory the fault log uses.
-Future<Directory> _settleLogDirectory() async {
+Future<Directory> _profileLogDirectory() async {
   if (Platform.isAndroid) {
     final dir = await getExternalStorageDirectory();
     if (dir != null) return dir;
@@ -37,13 +40,13 @@ Future<Directory> _settleLogDirectory() async {
   return getApplicationDocumentsDirectory();
 }
 
-/// `settle-<yyyyMMdd-HHmmss>.jsonl`, stamped once so every settle in this
+/// `<prefix>-<yyyyMMdd-HHmmss>.jsonl`, stamped once so every record in this
 /// run lands in the same file.
-String _settleLogFileName(DateTime now) {
+String _profileLogFileName(String prefix, DateTime now) {
   String two(int n) => n.toString().padLeft(2, '0');
   final date = '${now.year}${two(now.month)}${two(now.day)}';
   final time = '${two(now.hour)}${two(now.minute)}${two(now.second)}';
-  return 'settle-$date-$time.jsonl';
+  return '$prefix-$date-$time.jsonl';
 }
 
 /// Prints the previous run's fault file, if any, then truncates it so this
@@ -99,13 +102,25 @@ void main() {
 
       // Compile-time gated so a release build tree-shakes the whole path,
       // path_provider call included.
-      if (kSettleProfiling) {
-        final dir = await _settleLogDirectory();
-        final settleFile = File(
-          '${dir.path}/${_settleLogFileName(DateTime.now())}',
+      if (kMapLog) {
+        final dir = await _profileLogDirectory();
+        final mapFile = File(
+          '${dir.path}/${_profileLogFileName('map', DateTime.now())}',
         );
-        settleProfiler.onSettleClosed = SettleLogFile(settleFile).receive;
-        debugPrint('${SettleProfiler.logPrefix} file=${settleFile.path}');
+        final mapLog = MapLogFile(mapFile);
+        settleProfiler.onSettleClosed = mapLog.receiveSettle;
+        cameraLog.onEvent = mapLog.receiveCamera;
+        cameraLog.onEngineEvent = mapLog.receiveEngine;
+        debugPrint('${MapLogFile.logPrefix} file=${mapFile.path}');
+      }
+
+      if (kDrillProfiling) {
+        final dir = await _profileLogDirectory();
+        final drillFile = File(
+          '${dir.path}/${_profileLogFileName('drill', DateTime.now())}',
+        );
+        drillProfiler.onTripClosed = DrillLogFile(drillFile).receive;
+        debugPrint('${DrillProfiler.logPrefix} file=${drillFile.path}');
       }
 
       await dotenv.load();

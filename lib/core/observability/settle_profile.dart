@@ -11,12 +11,12 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show debugPrint;
 
-/// Enable via `--dart-define=SETTLE_PROFILING=true`. Seeds [SettleProfiler]'s
-/// default `enabled` only — call sites (and [SettleProfiler] itself) check
-/// [SettleProfiler.enabled] on the shared [settleProfiler] instance rather
-/// than this constant, so a test can force instrumentation on
-/// (`SettleProfiler(enabled: true)`) without the compile-time define.
-const kSettleProfiling = bool.fromEnvironment('SETTLE_PROFILING');
+/// Enable via `--dart-define=MAP_LOG=true`. Seeds both [SettleProfiler]'s and
+/// `CameraLog`'s default `enabled`, gating the merged map log (settle samples
+/// here, camera-drill events in `camera_log.dart`) as one whole. Call sites
+/// check [SettleProfiler.enabled] on the shared [settleProfiler] instance
+/// rather than this constant, so a test can force it on independently.
+const kMapLog = bool.fromEnvironment('MAP_LOG');
 
 /// Settles kept before the oldest is dropped from [SettleProfiler.records].
 /// Tunable.
@@ -521,12 +521,12 @@ class _SettleAccumulator {
 /// never need their own guard beyond the one already needed around
 /// genuinely extra work a call site does purely for measurement (an RSS
 /// read, a throwaway re-encode) — those check [enabled] directly rather than
-/// [kSettleProfiling], so a test can flip instrumentation on independent of
-/// the compile-time define. Mirrors `ProfilingObserver`'s `enabled`
-/// constructor parameter for the same reason.
+/// [kMapLog], so a test can flip instrumentation on independent of the
+/// compile-time define. Mirrors `ProfilingObserver`'s `enabled` constructor
+/// parameter for the same reason.
 class SettleProfiler {
   SettleProfiler({
-    this.enabled = kSettleProfiling,
+    this.enabled = kMapLog,
     this.maxHistory = kDefaultMaxSettleHistory,
     this.maxSamplesPerSettle = kDefaultMaxSamplesPerSettle,
   });
@@ -541,7 +541,7 @@ class SettleProfiler {
 
   /// Called from [_finalizeCurrent] with each settle's frozen record, after
   /// the summary line prints — the file channel's attach point (see
-  /// `settle_log_file.dart`). Mutable like [settleProfiler] itself: bootstrap
+  /// `map_log_file.dart`). Mutable like [settleProfiler] itself: bootstrap
   /// attaches it once, and a test that swaps in its own profiler instance is
   /// unaffected.
   void Function(SettleRecord)? onSettleClosed;
