@@ -33,6 +33,7 @@ import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/core/location/location_provider.dart';
+import 'package:geo_social/core/observability/camera_log.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
 import 'package:geo_social/core/auth/auth_provider.dart';
 import 'package:geo_social/core/utils/geo_utils.dart';
@@ -71,6 +72,7 @@ import '../marker/connector_elbow.dart';
 import '../cluster_panel.dart';
 import '../filter_sheet.dart';
 import './geojson_sink.dart';
+import './drill_fit.dart';
 import './hulls_binding.dart';
 import './map_hit_test.dart';
 import './marker_group.dart';
@@ -115,22 +117,16 @@ const kViewQuadBandCount = 10;
 /// the ring.
 const _invalidDropFlash = Duration(milliseconds: 800);
 
-/// Breathing room around a drill's extent circle when the camera fits it, so
-/// members at the edge of the spread aren't flush against the band edge.
-/// Tunable.
-const _kDrillFitPaddingFactor = 1.2;
+/// Floor under the extent a drill's capture move frames to, so a tiny or
+/// single-post cluster (extentMetres == 0) is framed as though it had this
+/// spread rather than handing the fit a box with no span. Tunable.
+const _kDrillCaptureFloorMetres = 3.0;
 
-/// Floor under the extent a drill fit frames to, acting as the effective zoom
-/// clamp: a tiny or single-post cluster (extentMetres == 0) fits as though it
-/// had this spread rather than slamming the camera to its closest zoom.
+/// How long the drill's second, framing move eases over. Slower than
+/// [_kCameraEaseDuration]: it starts from rest once the capture has landed,
+/// and should read as a settling adjustment rather than a second jump.
 /// Tunable.
-const _kDrillFitFloorMetres = 3.0;
-
-/// Weight on the drill fit's pitch compensation, `log2(1/cos(tilt))` — a
-/// pitched camera sees more ground than the top-down fit accounts for, so
-/// the fit lands needlessly far out. At 1.0 the boost reaches a full zoom
-/// level at 60° tilt; 0 disables it. Tunable.
-const _kDrillFitPitchZoomFactor = 1.0;
+const _kDrillFrameEaseDuration = Duration(milliseconds: 450);
 
 /// How far past the visible region the viewport cull's pad extends, as a
 /// fraction of the region's own span. Covers how far the camera travels
@@ -461,6 +457,18 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   /// [kDrillFlattensPitch]. Null whenever no drill is open.
   double? _preDrillPitch;
 
+  /// Whether `clustersProvider` currently holds the open drill's *own*
+  /// clusters, not the level it was opened from — needed because
+  /// `ClustersNotifier.build` returns its last-good list while the worker
+  /// recomputes. Cleared on open/close, set when the worker's reply lands.
+  bool _drillClustersLanded = false;
+
+  /// Diagnostic only — the pose [_applyDrillFit] last solved and wrote, and
+  /// which of the drill's two stages produced it. [_onSettledPoseChanged]
+  /// reads this to log the settle's delta from what was asked for, via
+  /// `cameraLog`. Cleared when the drill closes. Nothing else may read this.
+  ({String stage, double lat, double lng, double zoom})? _lastDrillFitRequest;
+
   // ── Panel sheet ────────────────────────────────────────────────────────────
 
   final _sheetController = DraggableScrollableController();
@@ -481,6 +489,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   // publish (see _onStyleLoaded) isn't held hostage to an idle event that
   // may never come before the user's first gesture.
   bool _cameraSettled = true;
+
+  // Pose _onPoseChanged last saw, updated every call — read back on the
+  // settled->moving flip to log what actually moved (see cameraLog's
+  // recordCameraBusy call there). Null until the first pose tick.
+  MapPose? _lastObservedPose;
 
   // Counts concurrently active camera holds (compass/pitch hold-adjust, and
   // any future control reporting into the same latch). A hold's own
@@ -850,6 +863,17 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   }
 
   void _dispatchLiveClusterHit(MarkerCluster cluster) {
+    final pose = _mapPatinaKey.currentState?.pose.value;
+    cameraLog.recordDrillTap(
+      kind: 'live',
+      seedId: cluster.seed.id,
+      memberCount: cluster.memberIds.length,
+      poseLat: pose?.lat,
+      poseLng: pose?.lng,
+      poseZoom: pose?.zoom,
+      poseBearing: pose?.bearing,
+      posePitch: pose?.pitch,
+    );
     final pos = ref.read(locationProvider).value;
     if (pos == null) return;
     _pushDrillEntry(
@@ -885,6 +909,17 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   }
 
   void _dispatchGhostClusterHit(MarkerCluster ghost) {
+    final pose = _mapPatinaKey.currentState?.pose.value;
+    cameraLog.recordDrillTap(
+      kind: 'ghost',
+      seedId: ghost.seed.id,
+      memberCount: ghost.memberIds.length,
+      poseLat: pose?.lat,
+      poseLng: pose?.lng,
+      poseZoom: pose?.zoom,
+      poseBearing: pose?.bearing,
+      posePitch: pose?.pitch,
+    );
     final pos = ref.read(locationProvider).value;
     if (pos == null) return;
     _transferDrillRoot(
@@ -998,50 +1033,176 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _reframeToFocal(fraction);
   }
 
-  /// Reapplies panel insets for the given band, then re-centres on the
+  /// Reapplies panel insets for the given band, then re-frames on the
   /// director's focal point so the camera stays framed after the band changes.
-  /// A focal carrying an extent (a cluster drill) also fits the zoom to its
-  /// spread — see [_drillFitZoom].
+  ///
+  /// A focal carrying an extent is a cluster drill, which frames in two moves
+  /// (see [_captureDrillFrame]): this runs the capture immediately, and the
+  /// tighter fit follows once the drill's own sub-clusters land. A focal
+  /// without one just centres.
   void _reframeToFocal(double fraction) {
     _applyPanelInsets(fraction);
     final director = ref.read(mapDirectorProvider);
     final lat = director.focalLat;
     final lng = director.focalLng;
     if (lat == null || lng == null) return;
+
     final extent = director.focalExtentMetres;
-    _mapPatinaKey.currentState?.setCamera(
-      lng: lng,
+    if (extent == null) {
+      _mapPatinaKey.currentState?.setCamera(
+        lng: lng,
+        lat: lat,
+        ease: _kCameraEaseDuration,
+      );
+      return;
+    }
+
+    // Once the drill's own clusters have landed, re-framing means framing
+    // them. Before that, `clustersProvider` still holds the level being
+    // drilled *out* of (`build` returns its last good list on a miss), which
+    // is why this reads an explicit flag rather than the list itself.
+    if (_drillClustersLanded) {
+      _frameDrillClusters();
+      return;
+    }
+    _captureDrillFrame(lat: lat, lng: lng, extentMetres: extent);
+  }
+
+  /// The drill's first move: frames a box of [extentMetres] around the focal
+  /// point with stand-in cards, since the real sub-clusters haven't come
+  /// back from the cluster worker yet. [_frameDrillClusters] tightens the
+  /// frame in afterwards rather than backing out from something too tight.
+  void _captureDrillFrame({
+    required double lat,
+    required double lng,
+    required double extentMetres,
+  }) {
+    final state = _mapPatinaKey.currentState;
+    if (state == null) return;
+    final bounds = _boundsAround(
       lat: lat,
-      zoom: extent == null ? null : _drillFitZoom(extent, lat, fraction),
+      lng: lng,
+      metres: max(extentMetres, _kDrillCaptureFloorMetres),
+    );
+    _applyDrillFit(
+      state,
+      stage: 'capture',
+      bounds: bounds,
+      cards: drillCaptureCards(bounds),
       ease: _kCameraEaseDuration,
     );
   }
 
-  /// The zoom at which a circle of [extentMetres] radius around [latDeg],
-  /// padded by [_kDrillFitPaddingFactor], fills the smaller dimension of the
-  /// band left visible above the panel at [bottomFraction], putting a drilled
-  /// cluster's whole spread on screen. Frames via [zoomForPixelRadius],
-  /// calibrated against the pin-placement ring, rather than the cluster-bin
-  /// model's separately calibrated metresPerPixel.
-  double _drillFitZoom(
-    double extentMetres,
-    double latDeg,
-    double bottomFraction,
-  ) {
-    final size = MediaQuery.of(context).size;
-    final topInset = MediaQuery.of(context).padding.top;
-    final bandHeightPx = size.height - topInset - size.height * bottomFraction;
-    final availableRadiusPx = min(size.width, bandHeightPx) / 2;
-    final framedMetres =
-        max(extentMetres, _kDrillFitFloorMetres) * _kDrillFitPaddingFactor;
-    // The pixel-radius fit assumes a top-down view; compensate for the extra
-    // ground a pitched camera covers (see _kDrillFitPitchZoomFactor).
-    final tiltDeg = _mapPatinaKey.currentState?.pose.value?.pitch ?? 0.0;
-    final pitchBoost =
-        _kDrillFitPitchZoomFactor * (log(1 / cos(tiltDeg * pi / 180)) / ln2);
-    return (zoomForPixelRadius(framedMetres, availableRadiusPx, latDeg) +
-            pitchBoost)
-        .clamp(kMinZoom, kMaxZoom);
+  /// The drill's second move: frames its sub-clusters exactly, marker cards
+  /// included. Writes immediately, even mid-flight — the animator's retarget
+  /// carries the in-flight track's own velocity into the new one, so the
+  /// join reads as continuous motion rather than a stall-and-relaunch.
+  void _frameDrillClusters() {
+    final state = _mapPatinaKey.currentState;
+    if (state == null) return;
+
+    final clusters = ref.read(clustersProvider);
+    if (clusters.isEmpty) return;
+    // Live hulls only. `hullsFor` also returns the ghost stack — the level
+    // being drilled out of — which would put the whole parent level in the
+    // box and frame every drill identically.
+    final pushes = hullPushesFor(ref.read(mapSceneProvider));
+    final bounds = drillFitBounds(
+      hulls: [for (final push in pushes) if (!push.isGhost) push.hull],
+      clusters: clusters,
+    );
+    if (bounds == null) return;
+    _applyDrillFit(
+      state,
+      stage: 'frame',
+      bounds: bounds,
+      cards: drillFitCards(clusters),
+      ease: _kDrillFrameEaseDuration,
+      hullCounts: (
+        live: pushes.where((p) => !p.isGhost).length,
+        ghost: pushes.where((p) => p.isGhost).length,
+      ),
+    );
+  }
+
+  /// Solves and applies one of the drill's two moves, recording what it
+  /// asked for and what came back to [cameraLog].
+  ///
+  /// The record is here rather than at the call sites because a fit that
+  /// returns null and a camera write the engine drops are both silent
+  /// otherwise, and they look identical on device: the camera simply
+  /// doesn't move.
+  void _applyDrillFit(
+    MapPatinaState state, {
+    required String stage,
+    required FitBounds bounds,
+    required List<FitCardBox> cards,
+    required Duration ease,
+    ({int live, int ghost})? hullCounts,
+  }) {
+    final fit = state.cameraToFit(
+      bounds: bounds,
+      cards: cards,
+      padding: kDrillPaddingPx,
+      insets: _appliedContentInsets,
+      // The drill eases pitch to 0 alongside this write, so the fit must be
+      // told the pitch it is moving to — reading the in-flight one would
+      // solve against a tilt that is being deleted as it computes.
+      pitch: 0,
+    );
+    int? status;
+    if (fit != null) {
+      status = state.setCamera(
+        lng: fit.lng,
+        lat: fit.lat,
+        zoom: fit.zoom,
+        ease: ease,
+      );
+      _lastDrillFitRequest = (
+        stage: stage,
+        lat: fit.lat,
+        lng: fit.lng,
+        zoom: fit.zoom,
+      );
+    }
+    cameraLog.recordDrillFit(
+      stage: stage,
+      minLng: bounds.minLng,
+      minLat: bounds.minLat,
+      maxLng: bounds.maxLng,
+      maxLat: bounds.maxLat,
+      cardCount: cards.length,
+      liveHulls: hullCounts?.live,
+      ghostHulls: hullCounts?.ghost,
+      insetTop: _appliedContentInsets.top,
+      insetRight: _appliedContentInsets.right,
+      insetBottom: _appliedContentInsets.bottom,
+      insetLeft: _appliedContentInsets.left,
+      settled: _cameraSettled,
+      fitLat: fit?.lat,
+      fitLng: fit?.lng,
+      fitZoom: fit?.zoom,
+      status: status,
+    );
+  }
+
+  /// A square lng/lat box of [metres] half-width around a point. Longitude
+  /// degrees shorten with latitude, so the two axes take different deltas.
+  FitBounds _boundsAround({
+    required double lat,
+    required double lng,
+    required double metres,
+  }) {
+    const metresPerLatDegree = 111320.0;
+    final dLat = metres / metresPerLatDegree;
+    final cosLat = cos(lat * pi / 180).abs();
+    final dLng = cosLat < 1e-6 ? dLat : dLat / cosLat;
+    return FitBounds(
+      minLng: lng - dLng,
+      minLat: lat - dLat,
+      maxLng: lng + dLng,
+      maxLat: lat + dLat,
+    );
   }
 
   // patina-migration: superseded across phases 3 (hulls), 4 (markers) and 5
@@ -1232,6 +1393,38 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               director.focalExtentMetres != prev?.focalExtentMetres)) {
         _reframeToFocal(_fractionForCurrentDetent());
       }
+    });
+
+    // A drill opening or closing invalidates whatever clusters are in hand:
+    // until the worker answers, `clustersProvider` still holds the level being
+    // left. Cleared here so the capture move runs off the tapped cluster and
+    // nothing frames the wrong level.
+    ref.listen(mapDirectorProvider.select((d) => d.drillScope), (prev, next) {
+      cameraLog.recordDrillTrigScope(
+        prevSeedId: prev?.seedId,
+        nextSeedId: next?.seedId,
+        landed: _drillClustersLanded,
+      );
+      _drillClustersLanded = false;
+      _lastDrillFitRequest = null;
+    });
+
+    // The drill's second move: its sub-clusters arriving from the worker is
+    // the first moment their hulls and cards can be framed exactly. Guarded on
+    // the drill still being open — a reply can land late (measured at up to
+    // 654ms on a Pixel 3), and a late one must not re-frame a drill the user
+    // has already left.
+    ref.listen(clustersProvider, (_, next) {
+      final drillScope = ref.read(mapDirectorProvider).drillScope;
+      cameraLog.recordDrillTrigClusters(
+        clusterCount: next.length,
+        hasDrillScope: drillScope != null,
+        landed: _drillClustersLanded,
+        settled: _cameraSettled,
+      );
+      if (drillScope == null) return;
+      _drillClustersLanded = true;
+      _frameDrillClusters();
     });
 
     // A drill reframes the camera (position/zoom, via _reframeToFocal) but
