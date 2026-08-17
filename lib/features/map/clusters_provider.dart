@@ -16,6 +16,7 @@ import 'package:geo_social/core/filter/filter_provider.dart';
 import 'package:geo_social/core/filter/filter_scope.dart';
 import 'package:geo_social/core/filter/filter_state.dart';
 import 'package:geo_social/core/models/near_point_columns.dart';
+import 'package:geo_social/core/observability/drill_profile.dart';
 import 'package:geo_social/core/observability/fault_log.dart';
 import 'package:geo_social/core/observability/instrumentation.dart';
 import 'package:geo_social/core/observability/memory_probe_provider.dart';
@@ -143,6 +144,10 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
 
   _ClusterKey? _inFlightKey;
 
+  /// The drill scope [drillProfiler] currently has a trip open for, so a
+  /// rebuild that changes nothing about the drill doesn't restart its clock.
+  ClusterDrillScope? _profiledDrillScope;
+
   /// The single coalescing slot: at most one worker call is ever in flight,
   /// so a desired key that arrives while busy overwrites whatever was
   /// waiting here rather than queuing — a burst of rapid input changes
@@ -225,6 +230,17 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
     );
     _desired = key;
 
+    // Trip clock starts here rather than at the panel push: this is the first
+    // moment the drill is a thing the cluster pipeline owes an answer for.
+    if (drillScope != _profiledDrillScope) {
+      _profiledDrillScope = drillScope;
+      if (drillScope == null) {
+        drillProfiler.abandonTrip();
+      } else {
+        drillProfiler.beginTrip(memberCount: drillScope.memberIds.length);
+      }
+    }
+
     final cached = _memo.remove(key);
     if (cached != null) {
       _memo[key] = cached; // reinsert refreshes LRU recency on hit too
@@ -234,6 +250,9 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
         cached.radiusMetres,
         memoHit: true,
       );
+      if (drillScope != null) {
+        drillProfiler.completeTrip(clustersOut: list.length, memoHit: true);
+      }
       _lastGood = list;
       // A memo hit dispatches nothing itself, so it's otherwise invisible
       // to the drain — without this kick, a combination that hits the memo
@@ -322,9 +341,12 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
     final Int32List? scopeRows;
     final double radiusMetres;
     if (drillScope != null) {
+      drillProfiler.beginDispatch();
       final rows = _resolveDrillRows(drillScope, near, filterRows);
+      drillProfiler.recordRowsResolved();
       scopeRows = rows;
       radiusMetres = _drillRadiusMetres(drillScope, near, rows);
+      drillProfiler.recordDispatch(scopeRows: rows.length);
     } else {
       scopeRows = filterRows;
       radiusMetres = absorptionRadiusForBin(key.bin);
@@ -359,9 +381,17 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
     NearPointColumns near,
     Int32List? filterRows,
   ) {
-    final rowForId = _idToRow ??= <String, int>{
-      for (var i = 0; i < near.ids.length; i++) near.ids[i]: i,
-    };
+    var rowForId = _idToRow;
+    if (rowForId == null) {
+      final stopwatch = Stopwatch()..start();
+      rowForId = _idToRow = <String, int>{
+        for (var i = 0; i < near.ids.length; i++) near.ids[i]: i,
+      };
+      drillProfiler.recordIdMapBuild(
+        durationMs: stopwatch.elapsedMicroseconds / 1000,
+        entries: near.ids.length,
+      );
+    }
     final rows = <int>[for (final id in scope.memberIds) ?rowForId[id]];
     if (filterRows == null) {
       rows.sort();
@@ -444,6 +474,18 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
       disposition = 'served-stale';
     }
 
+    if (requestKey.drillScope != null) {
+      final t = reply.timings;
+      // assignMs is deliberately absent: greedyMs is already the two-sweep
+      // total that contains it (see ClusterTimings), so adding it counts the
+      // second sweep twice.
+      drillProfiler.recordReply(
+        projectTreeMs: t.projectTreeMs,
+        sortMs: t.sortMs,
+        greedyMs: t.greedyMs,
+      );
+    }
+
     if (matchesIntent) {
       final list = _materialize(
         requestNear,
@@ -453,6 +495,9 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
       );
       _lastGood = list;
       state = list;
+      if (requestKey.drillScope != null) {
+        drillProfiler.completeTrip(clustersOut: list.length, memoHit: false);
+      }
     }
 
     if (kProfiling) {
