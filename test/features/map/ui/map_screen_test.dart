@@ -29,6 +29,7 @@ import 'package:geo_social/features/posts/create_post_provider.dart';
 import 'package:geo_social/features/posts/paged_posts_provider.dart';
 import 'package:geo_social/features/posts/ui/post_compose_form.dart';
 import 'package:geo_social/features/posts/ui/post_detail_panel.dart';
+import 'package:geo_social/features/map/drill_focal_provider.dart';
 import 'package:geo_social/features/map/map_api.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
 import 'package:geo_social/features/map/map_focus_provider.dart';
@@ -243,6 +244,15 @@ void _setPortraitViewport(WidgetTester tester) {
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
+}
+
+/// Unmounts the tree within this test's own body -- flutter_test otherwise
+/// defers that to the next test's setup -- and pumps past
+/// [kFocalMarkerRestMs], settling any drill-focal debounce timer here
+/// rather than tripping the next test's pending-timer check.
+Future<void> _settleFocalDebounce(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox());
+  await tester.pump(const Duration(milliseconds: kFocalMarkerRestMs));
 }
 
 /// Same fixture bytes as post_card_test.dart — a decodable 1x1 PNG so
@@ -1094,6 +1104,7 @@ void main() {
             await tester.pump();
 
             expect(container.read(mapFocusProvider).primaryId, 'b');
+            await _settleFocalDebounce(tester);
           },
         );
 
@@ -1153,6 +1164,7 @@ void main() {
             await tester.pump();
 
             expect(container.read(mapFocusProvider).primaryId, isNull);
+            await _settleFocalDebounce(tester);
           },
         );
       },
@@ -1724,6 +1736,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(container.read(panelDetentProvider), PanelDetent.medium);
+        await _settleFocalDebounce(tester);
       });
 
       testWidgets('a step at large leaves the detent at large', (
@@ -1738,6 +1751,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(container.read(panelDetentProvider), PanelDetent.large);
+        await _settleFocalDebounce(tester);
       });
     });
 
@@ -1806,6 +1820,7 @@ void main() {
           // The list's own scroll position is untouched by the tab drag —
           // only the sheet's detent moved.
           expect(listController.offset, scrollOffsetBeforeTabDrag);
+          await _settleFocalDebounce(tester);
         },
       );
     });

@@ -1275,6 +1275,67 @@ void main() {
       // 10px further overhang -> 0.85 * (10/150) less opacity.
       expect(a - b, closeTo(0.85 * (10 / 150), 1e-9));
     });
+
+    test('bypass earns full opacity regardless of overhang', () {
+      expect(
+        priorityOpacityFor(
+          const PhotoMarker(),
+          const Offset(200, 12),
+          screenSize,
+          bypass: true,
+        ),
+        1.0,
+      );
+    });
+  });
+
+  group('orderedPaintEntries focalId', () {
+    MarkerEntry entryAt(String id, int pairIndex) => MarkerEntry(
+      id: id,
+      seedIdx: pairIndex * 2,
+      centroidIdx: pairIndex * 2 + 1,
+      form: const PhotoMarker(),
+    );
+
+    // Screen-y: a=300 (naturally paints last/on top already), b=100
+    // (naturally paints first/under), c=200 (middle) — natural order is
+    // [b, c, a].
+    final model = MarkerOverlayModel(
+      points: Float64List(0),
+      entries: [entryAt('a', 0), entryAt('b', 1), entryAt('c', 2)],
+    );
+    final projections = Float64List.fromList([
+      0, 0, 0, 300, // a
+      0, 0, 0, 100, // b
+      0, 0, 0, 200, // c
+    ]);
+    List<String> orderIds({String? focalId}) => orderedPaintEntries(
+      model,
+      const [],
+      projections,
+      const {},
+      Duration.zero,
+      focalId: focalId,
+    ).map((e) => e.id).toList();
+
+    test('a null focalId is plain y-order', () {
+      expect(orderIds(), ['b', 'c', 'a']);
+    });
+
+    test('the focal entry sorts last (paints on top) even though it would '
+        'naturally paint under both its neighbours', () {
+      expect(orderIds(focalId: 'b'), ['c', 'a', 'b']);
+    });
+
+    test('a focalId matching nothing this tick is a no-op', () {
+      expect(orderIds(focalId: 'nope'), ['b', 'c', 'a']);
+    });
+
+    test('the elevation restores to plain y-order once focalId goes null '
+        'again', () {
+      expect(orderIds(focalId: 'b'), ['c', 'a', 'b']);
+      expect(orderIds(), ['b', 'c', 'a']);
+    });
   });
 
   group('joinAppearanceOpacity', () {

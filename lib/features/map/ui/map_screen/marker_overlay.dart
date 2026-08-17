@@ -211,10 +211,18 @@ Offset? cardAnchorOffset(
 /// as it overhangs the top or bottom edge, reaching the floor at
 /// [kMarkerFadeFalloffScreenFraction] of [screenSize]'s height. A null
 /// [anchor] (never resolved this tick) earns full opacity — the window
-/// never saw the marker, so it is not the window's place to fade it. Shared
-/// verbatim by [MarkerFlowDelegate] and [MarkerGroundPainter] so a card's
-/// fade and its own connector/dot's fade can never disagree.
-double priorityOpacityFor(MarkerForm form, Offset? anchor, Size screenSize) {
+/// never saw the marker, so it is not the window's place to fade it.
+/// [bypass] forces full opacity unconditionally, for a drill's markers,
+/// where dimming would read as broken rather than deprioritised. Shared
+/// verbatim by [MarkerFlowDelegate] and [MarkerGroundPainter] so a
+/// card's fade and its own connector/dot's fade can never disagree.
+double priorityOpacityFor(
+  MarkerForm form,
+  Offset? anchor,
+  Size screenSize, {
+  bool bypass = false,
+}) {
+  if (bypass) return 1.0;
   if (anchor == null) return 1.0;
   final frameSize = cardFrameSizeFor(form);
   final frameRect = Rect.fromLTWH(
@@ -324,16 +332,19 @@ class MarkerPaintEntry {
 /// (including an anchor that never resolved, sorted as if infinitely far)
 /// broken by insertion order: live entries in [model] order, then leaving
 /// entries in [leaving] order, so an overlapped pair never flaps frame to
-/// frame. The one ordering [MarkerFlowDelegate] and [MarkerGroundPainter]
-/// both walk, so a card and its own connector/dot can never fall out of
-/// depth agreement.
+/// frame. [focalId], when it matches an entry's id, forces that entry to
+/// sort last regardless of its own y — restoring to plain y-order the
+/// instant a different id (or null) is passed. The one ordering
+/// [MarkerFlowDelegate] and [MarkerGroundPainter] both walk, so a card and
+/// its own connector/dot can never fall out of depth agreement.
 List<MarkerPaintEntry> orderedPaintEntries(
   MarkerOverlayModel model,
   List<LeavingMarker> leaving,
   Float64List projections,
   Map<String, Duration> joinStarts,
-  Duration now,
-) {
+  Duration now, {
+  String? focalId,
+}) {
   final items = <MarkerPaintEntry>[
     for (var i = 0; i < model.entries.length; i++)
       MarkerPaintEntry(
@@ -359,6 +370,9 @@ List<MarkerPaintEntry> orderedPaintEntries(
   ];
   final order = List<int>.generate(items.length, (i) => i)
     ..sort((a, b) {
+      final aFocal = focalId != null && items[a].id == focalId;
+      final bFocal = focalId != null && items[b].id == focalId;
+      if (aFocal != bFocal) return aFocal ? 1 : -1;
       final ya = items[a].cardAnchor?.dy ?? double.infinity;
       final yb = items[b].cardAnchor?.dy ?? double.infinity;
       final cmp = ya.compareTo(yb);
@@ -393,6 +407,8 @@ class MarkerGroundPainter extends CustomPainter {
     this.leaving = const [],
     this.joinStarts = const {},
     this.now = _zeroNow,
+    this.focalId,
+    this.fadeBypass = false,
     Listenable? repaint,
   }) : super(repaint: repaint ?? projections);
 
@@ -400,6 +416,14 @@ class MarkerGroundPainter extends CustomPainter {
   final ValueListenable<Float64List?> projections;
   final List<LeavingMarker> leaving;
   final Map<String, Duration> joinStarts;
+
+  /// See [orderedPaintEntries]'s `focalId` — the marker (if any) forced to
+  /// paint last, on top of every other marker, this tick.
+  final String? focalId;
+
+  /// See [priorityOpacityFor]'s `bypass` — full opacity for every marker
+  /// this tick, drill-open policy rather than a per-marker decision.
+  final bool fadeBypass;
 
   /// This tick's clock reading for appearance-fade progress — a closure
   /// (rather than a plain [Duration]) because this same delegate instance
@@ -436,11 +460,12 @@ class MarkerGroundPainter extends CustomPainter {
       points,
       joinStarts,
       now(),
+      focalId: focalId,
     );
     for (final item in order) {
       final opacity =
           item.appearanceOpacity *
-          priorityOpacityFor(item.form, item.cardAnchor, size);
+          priorityOpacityFor(item.form, item.cardAnchor, size, bypass: fadeBypass);
       final anchors = _connectorAnchorsFromRaw(
         item.cardAnchor,
         item.seedAnchor,
@@ -475,7 +500,9 @@ class MarkerGroundPainter extends CustomPainter {
       oldDelegate.model != model ||
       oldDelegate.projections != projections ||
       !identical(oldDelegate.leaving, leaving) ||
-      !identical(oldDelegate.joinStarts, joinStarts);
+      !identical(oldDelegate.joinStarts, joinStarts) ||
+      oldDelegate.focalId != focalId ||
+      oldDelegate.fadeBypass != fadeBypass;
 }
 
 /// Positions each [model] and [leaving] entry's card child horizontally
@@ -497,6 +524,8 @@ class MarkerFlowDelegate extends FlowDelegate {
     this.leaving = const [],
     this.joinStarts = const {},
     this.now = _zeroNow,
+    this.focalId,
+    this.fadeBypass = false,
     Listenable? repaint,
   }) : super(repaint: repaint ?? projections);
 
@@ -504,6 +533,12 @@ class MarkerFlowDelegate extends FlowDelegate {
   final ValueListenable<Float64List?> projections;
   final List<LeavingMarker> leaving;
   final Map<String, Duration> joinStarts;
+
+  /// See [MarkerGroundPainter.focalId].
+  final String? focalId;
+
+  /// See [MarkerGroundPainter.fadeBypass].
+  final bool fadeBypass;
 
   /// See [MarkerGroundPainter.now] — the same live clock reading, shared so
   /// the two paint paths never disagree on a marker's appearance progress.
@@ -529,6 +564,7 @@ class MarkerFlowDelegate extends FlowDelegate {
       points,
       joinStarts,
       now(),
+      focalId: focalId,
     );
     for (final item in order) {
       final anchor = item.cardAnchor;
@@ -537,7 +573,7 @@ class MarkerFlowDelegate extends FlowDelegate {
       if (size == null) continue;
       final opacity =
           item.appearanceOpacity *
-          priorityOpacityFor(item.form, anchor, context.size);
+          priorityOpacityFor(item.form, anchor, context.size, bypass: fadeBypass);
       context.paintChild(
         item.childIndex,
         transform: Matrix4.translationValues(
@@ -555,7 +591,9 @@ class MarkerFlowDelegate extends FlowDelegate {
       oldDelegate.model != model ||
       oldDelegate.projections != projections ||
       !identical(oldDelegate.leaving, leaving) ||
-      !identical(oldDelegate.joinStarts, joinStarts);
+      !identical(oldDelegate.joinStarts, joinStarts) ||
+      oldDelegate.focalId != focalId ||
+      oldDelegate.fadeBypass != fadeBypass;
 
   @override
   bool shouldRelayout(covariant MarkerFlowDelegate oldDelegate) =>
@@ -583,10 +621,21 @@ class MarkerOverlay extends StatefulWidget {
     super.key,
     required this.model,
     required this.projections,
+    this.focalMarkerId,
+    this.bypassPriorityFade = false,
   });
 
   final MarkerOverlayModel model;
   final ValueListenable<MarkerProjection?> projections;
+
+  /// The marker id (a cluster's seed id) that paints above every other
+  /// marker this build — see [orderedPaintEntries]'s `focalId`. Null is
+  /// plain y-order.
+  final String? focalMarkerId;
+
+  /// Bypasses the priority fade for every marker this build — see
+  /// [priorityOpacityFor]'s `bypass`.
+  final bool bypassPriorityFade;
 
   @override
   State<MarkerOverlay> createState() => _MarkerOverlayState();
@@ -800,6 +849,8 @@ class _MarkerOverlayState extends State<MarkerOverlay>
             leaving: leaving,
             joinStarts: joinStarts,
             now: now,
+            focalId: widget.focalMarkerId,
+            fadeBypass: widget.bypassPriorityFade,
             repaint: repaint,
           ),
         ),
@@ -817,6 +868,8 @@ class _MarkerOverlayState extends State<MarkerOverlay>
             leaving: leaving,
             joinStarts: joinStarts,
             now: now,
+            focalId: widget.focalMarkerId,
+            fadeBypass: widget.bypassPriorityFade,
             repaint: repaint,
           ),
           clipBehavior: Clip.none,

@@ -8,6 +8,7 @@ import 'package:geo_social/core/navigation/panel_scaffold.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 import '../../map/map_focus_provider.dart';
+import '../focal_post_provider.dart';
 import '../paged_posts_provider.dart';
 import 'card_stack.dart';
 import 'detail_dots.dart';
@@ -82,6 +83,9 @@ class _PostDetailPanelState extends ConsumerState<PostDetailPanel> {
     // load in flight.
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
+      // The drill list beneath this is unmounted, so it can't publish focal
+      // itself; this panel does instead while it's on top.
+      ref.read(focalPostProvider.notifier).publish(widget.entry.postId);
       final PagedPostsState loaded;
       try {
         loaded = await ref.read(pagedPostsProvider.future);
@@ -118,6 +122,7 @@ class _PostDetailPanelState extends ConsumerState<PostDetailPanel> {
     ref
         .read(mapFocusProvider.notifier)
         .centreOnPosition(next.lat, next.lng, postId: next.id);
+    ref.read(focalPostProvider.notifier).publish(next.id);
   }
 
   @override

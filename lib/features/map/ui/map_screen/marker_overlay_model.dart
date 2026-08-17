@@ -29,7 +29,7 @@ class MarkerEntry {
   /// a card floats apart from its own ground dot.
   final int centroidIdx;
 
-  /// Ground-tie dot's point index — the seed's real GPS position.
+  /// Ground-tie dot's point index — see [SceneMarker.seedLat].
   final int seedIdx;
 
   /// Which content the overlay's card renders for this marker — see

@@ -13,6 +13,7 @@ import './camera_viewport_provider.dart';
 import './card_bodies_provider.dart';
 import './cluster_preview_images_provider.dart';
 import './clusters_provider.dart';
+import './drill_focal_provider.dart';
 import './drill_ghosts_provider.dart';
 import './last_known_position_provider.dart';
 import './map_debug.dart' show kMapDebug;
@@ -128,6 +129,7 @@ final mapSceneProvider = Provider<MapScene>((ref) {
   final selectedIds = {for (final c in selection) c.seed.id};
   final photoImages = ref.watch(clusterPreviewImagesProvider);
   final cardBodies = ref.watch(cardBodiesProvider);
+  final displayPosts = ref.watch(clusterDisplayPostsProvider);
   // Debug-only marking of which selected markers the camera can't actually
   // see (the unpadded quad, not the padded cull above) — the debug capture
   // freeze renders these translucent.
@@ -140,6 +142,9 @@ final mapSceneProvider = Provider<MapScene>((ref) {
   // A marker exists as soon as its seed is selected, for either form; its
   // card resolves real content vs. its own loading skeleton independently
   // (marker_card.dart), so a marker's existence never waits on decoded bytes.
+  // Form and ground-dot position both follow the display post, falling
+  // back to the seed's own until one resolves — a sticky leader's card,
+  // connector and dot all move together, never just the card content.
   final markers = [
     for (final c in clusters)
       if (selectedIds.contains(c.seed.id))
@@ -147,9 +152,10 @@ final mapSceneProvider = Provider<MapScene>((ref) {
           id: c.seed.id,
           centroidLat: c.centroid.lat,
           centroidLng: c.centroid.lng,
-          seedLat: c.seed.lat,
-          seedLng: c.seed.lng,
-          form: c.seed.postType == PostType.textOnly
+          seedLat: displayPosts[c.seed.id]?.lat ?? c.seed.lat,
+          seedLng: displayPosts[c.seed.id]?.lng ?? c.seed.lng,
+          form: (displayPosts[c.seed.id]?.postType ?? c.seed.postType) ==
+                  PostType.textOnly
               ? const TextMarker()
               : const PhotoMarker(),
           offscreen: offscreenSeeds.contains(c.seed.id),

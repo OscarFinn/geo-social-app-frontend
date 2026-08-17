@@ -9,8 +9,8 @@ import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
 import 'ui/marker/cluster_preview_image.dart';
-import './cluster_snippets_provider.dart';
 import './cluster_thumbnail_provider.dart';
+import './drill_focal_provider.dart';
 import './map_fetch_provider.dart';
 import './preview_selection_provider.dart';
 
@@ -25,10 +25,10 @@ const int kPreviewImageCacheCap = 256;
 
 /// Decodes the preview bitmap for every photo-form post
 /// [previewSelectionProvider] currently selects, from
-/// [clusterSnippetsProvider] (fetched image keys) and
-/// [clusterThumbnailProvider] (photo bytes), keyed by post id. A text-only
-/// seed's card gets its content from `cardBodiesProvider` instead — nothing
-/// here composes for it.
+/// [clusterDisplayPostsProvider] (the post to show — a sticky leader or the
+/// seed, and its image key) and [clusterThumbnailProvider] (photo bytes),
+/// keyed by the cluster's seed id. A text-form display post's card gets its
+/// content from `cardBodiesProvider` instead — nothing here composes for it.
 ///
 /// Bitmaps outlive selection. Decoding is the expensive part, while holding
 /// the finished image is cheap, so a post that drops out of selection and
@@ -82,7 +82,7 @@ class ClusterPreviewImagesNotifier extends Notifier<Map<String, ui.Image>> {
   @override
   Map<String, ui.Image> build() {
     final selection = ref.watch(previewSelectionProvider);
-    final posts = ref.watch(clusterSnippetsProvider).value ?? const {};
+    final displayPosts = ref.watch(clusterDisplayPostsProvider);
     final thumbnails = ref.watch(clusterThumbnailProvider);
     final near = ref.watch(mapDataProvider.select((s) => s.near));
 
@@ -93,10 +93,10 @@ class ClusterPreviewImagesNotifier extends Notifier<Map<String, ui.Image>> {
     }
 
     for (final cluster in selection) {
-      if (cluster.seed.postType == PostType.textOnly) continue;
       final id = cluster.seed.id;
-      final post = posts[id];
-      final bytes = post?.image != null ? thumbnails[post!.image!.key] : null;
+      final post = displayPosts[id];
+      if (post == null || post.postType == PostType.textOnly) continue;
+      final bytes = post.image != null ? thumbnails[post.image!.key] : null;
       // No bytes yet: nothing to decode, and no entry here is exactly what
       // makes the card render its skeleton.
       if (bytes == null) continue;

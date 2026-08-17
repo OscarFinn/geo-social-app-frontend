@@ -57,6 +57,7 @@ import '../../camera_viewport_provider.dart';
 import '../../cluster_bin_provider.dart';
 import '../map_layer_style.dart';
 import '../../clusters_provider.dart';
+import '../../drill_focal_provider.dart';
 import '../../map_debug.dart';
 import '../../map_debug_readout.dart';
 import '../../preview_selection_provider.dart';
@@ -631,7 +632,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           () => ref.read(panelDetentProvider.notifier).settle(d),
         );
         if (detentChanged) {
-          _reframeToFocal(fraction);
+          _reframeToFocal(d, fraction);
         } else {
           _applyPanelInsets(fraction);
         }
@@ -802,7 +803,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       _sheetController.jumpTo(fraction);
     }
     ref.read(panelDetentProvider.notifier).settle(PanelDetent.medium);
-    _reframeToFocal(fraction);
+    _reframeToFocal(PanelDetent.medium, fraction);
   }
 
   /// [build]'s outer gesture-lock GestureDetector's tap entry, mounted only
@@ -1032,7 +1033,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     }
     if (!mounted) return;
     ref.read(panelDetentProvider.notifier).settle(target);
-    _reframeToFocal(fraction);
+    _reframeToFocal(target, fraction);
   }
 
   /// Live-updates the sheet's size as the pull tab is dragged, converting
@@ -1073,14 +1074,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _animateAndSettle(nearest, top);
   }
 
-  /// Reapplies panel insets for the given band, then re-frames on the
-  /// director's focal point so the camera stays framed after the band changes.
-  ///
-  /// A focal carrying an extent is a cluster drill, which frames in two moves
-  /// (see [_captureDrillFrame]): this runs the capture immediately, and the
-  /// tighter fit follows once the drill's own sub-clusters land. A focal
-  /// without one just centres.
-  void _reframeToFocal(double fraction) {
+  /// Reapplies panel insets for [fraction], then re-frames on the director's
+  /// focal point. A drill (a focal carrying an extent) never fits at
+  /// [PanelDetent.large] — only pans (see [_panToFocalCluster]); any other
+  /// detent frames in two moves (see [_captureDrillFrame]). A focal without
+  /// an extent just centres.
+  void _reframeToFocal(PanelDetent detent, double fraction) {
     _applyPanelInsets(fraction);
     final director = ref.read(mapDirectorProvider);
     final lat = director.focalLat;
@@ -1097,6 +1096,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       return;
     }
 
+    if (detent == PanelDetent.large) {
+      _panToFocalCluster();
+      return;
+    }
+
     // Once the drill's own clusters have landed, re-framing means framing
     // them. Before that, `clustersProvider` still holds the level being
     // drilled *out* of (`build` returns its last good list on a miss), which
@@ -1106,6 +1110,37 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       return;
     }
     _captureDrillFrame(lat: lat, lng: lng, extentMetres: extent);
+  }
+
+  /// Eases to [debouncedFocalClusterIdProvider]'s current cluster centroid,
+  /// lat/lng only. A no-op with no rested focal cluster, or one no longer
+  /// in [clustersProvider].
+  void _panToFocalCluster() {
+    final clusterId = ref.read(debouncedFocalClusterIdProvider);
+    if (clusterId == null) return;
+    final cluster = ref
+        .read(clustersProvider)
+        .where((c) => c.seed.id == clusterId)
+        .firstOrNull;
+    if (cluster == null) return;
+    _mapPatinaKey.currentState?.setCamera(
+      lng: cluster.centroid.lng,
+      lat: cluster.centroid.lat,
+      ease: _kCameraEaseDuration,
+    );
+  }
+
+  /// The fixed insets a drill fit always solves against — medium's own,
+  /// regardless of the detent actually applied (large's own insets would
+  /// zoom out past what medium already framed).
+  EdgeInsets _drillFitInsets() {
+    final fraction = ref
+        .read(panelUxPolicyProvider)
+        .fractionFor(PanelDetent.medium);
+    return EdgeInsets.only(
+      top: MediaQuery.of(context).padding.top,
+      bottom: MediaQuery.of(context).size.height * fraction,
+    );
   }
 
   /// The drill's first move: frames a box of [extentMetres] around the focal
@@ -1184,7 +1219,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       bounds: bounds,
       cards: cards,
       padding: kDrillPaddingPx,
-      insets: _appliedContentInsets,
+      insets: _drillFitInsets(),
       // The drill eases pitch to 0 alongside this write, so the fit must be
       // told the pitch it is moving to — reading the in-flight one would
       // solve against a tilt that is being deleted as it computes.
@@ -1325,6 +1360,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final createPost = ref.watch(createPostProvider);
     final active = createPost.active;
     final director = ref.watch(mapDirectorProvider);
+    final debouncedFocalClusterId = ref.watch(debouncedFocalClusterIdProvider);
 
     ref.listen(sessionExpiredProvider, (_, expired) {
       if (expired && mounted) {
@@ -1431,7 +1467,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           (director.focalLat != prev?.focalLat ||
               director.focalLng != prev?.focalLng ||
               director.focalExtentMetres != prev?.focalExtentMetres)) {
-        _reframeToFocal(_fractionForCurrentDetent());
+        _reframeToFocal(ref.read(panelDetentProvider), _fractionForCurrentDetent());
       }
     });
 
@@ -1488,6 +1524,14 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           state?.setCamera(pitch: pitch, ease: _kCameraEaseDuration);
         }
       }
+    });
+
+    // Large-detent drill focal pan (see [_panToFocalCluster]); medium never
+    // reacts here — its own fit already frames everything.
+    ref.listen(debouncedFocalClusterIdProvider, (prev, next) {
+      if (next == null || next == prev) return;
+      if (ref.read(panelDetentProvider) != PanelDetent.large) return;
+      _panToFocalCluster();
     });
 
     // Camera choreography: a push applies the new top's focal point; a pop
@@ -1646,6 +1690,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               projections: _markerOverlayProjectionsAttached
                   ? _mapPatinaKey.currentState!.projections
                   : _noProjections,
+              focalMarkerId: debouncedFocalClusterId,
+              bypassPriorityFade: director.drillScope != null,
             ),
           ),
           if (kMapDebug)

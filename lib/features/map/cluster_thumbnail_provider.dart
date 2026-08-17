@@ -9,7 +9,7 @@ import 'package:geo_social/core/media/post_image_resolver.dart';
 import 'package:geo_social/core/models/signed_media.dart';
 import 'package:geo_social/core/observability/memory_probe_provider.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
-import './cluster_snippets_provider.dart';
+import './drill_focal_provider.dart';
 import './preview_selection_provider.dart';
 
 /// Byte-level fetch seam for preview thumbnails. Separate from
@@ -62,13 +62,10 @@ final clusterThumbnailApiProvider = Provider<ClusterThumbnailApi>(
 /// selection rebuild may re-attempt it. Tunable.
 const Duration kDefaultThumbnailRetryAfter = Duration(seconds: 15);
 
-/// Background fetch: whenever [previewSelectionProvider]'s selected set
-/// changes, fetches postThumb/avatarThumb bytes for any of its seeds' media
-/// keys not yet cached. The cache is additive and keyed by media key —
-/// entries are never evicted mid-session. A failed key is re-attempted by
-/// the first rebuild at least [retryAfter] after the failure (rebuilds ride
-/// selection changes, so retry cadence tracks camera activity rather than a
-/// timer), and stays in its loading state until an attempt succeeds.
+/// Fetches uncached thumb bytes for every display post's media keys —
+/// sticky leaders included, not just cluster seeds. The cache is additive,
+/// keyed by media key, never evicted mid-session; a failed key retries on
+/// the first rebuild at least [retryAfter] after the failure.
 class ClusterThumbnailNotifier extends Notifier<Map<String, Uint8List>> {
   ClusterThumbnailNotifier({
     this.retryAfter = kDefaultThumbnailRetryAfter,
@@ -96,10 +93,10 @@ class ClusterThumbnailNotifier extends Notifier<Map<String, Uint8List>> {
           .registerGauge('clusterThumbnailCacheBytes', () => totalCacheBytes);
     }
     final selection = ref.watch(previewSelectionProvider);
-    final posts = ref.watch(clusterSnippetsProvider).value ?? const {};
+    final displayPosts = ref.watch(clusterDisplayPostsProvider);
 
     for (final cluster in selection) {
-      final post = posts[cluster.seed.id];
+      final post = displayPosts[cluster.seed.id];
       if (post == null) continue;
       final image = post.image;
       if (image != null) _maybeFetch(image, MediaVariant.postThumb);

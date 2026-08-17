@@ -7,7 +7,9 @@ import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/features/map/card_bodies_provider.dart';
 import 'package:geo_social/features/map/cluster_snippets_provider.dart';
+import 'package:geo_social/features/map/drill_focal_provider.dart';
 import 'package:geo_social/features/map/preview_selection_provider.dart';
+import 'package:geo_social/features/posts/paged_posts_provider.dart';
 
 import '../../support/fixtures.dart';
 
@@ -23,6 +25,20 @@ class _FakeClusterSnippets extends ClusterSnippetsNotifier {
   @override
   Future<Map<String, Post>> build() async => _posts;
   void set(Map<String, Post> v) => state = AsyncData(v);
+}
+
+class _FakeStickyLeaders extends DrillStickyLeadersNotifier {
+  @override
+  Map<String, String> build() => const {};
+  void set(Map<String, String> v) => state = v;
+}
+
+class _FakePagedPosts extends PagedPostsNotifier {
+  _FakePagedPosts(this._posts);
+  final List<Post> _posts;
+  @override
+  Future<PagedPostsState> build() async =>
+      PagedPostsState(posts: _posts, totalCount: _posts.length);
 }
 
 MarkerCluster _cluster(String id, {PostType postType = PostType.textOnly}) =>
@@ -113,4 +129,41 @@ void main() {
     selection.set(const []);
     expect(container.read(cardBodiesProvider), isEmpty);
   });
+
+  test(
+    "a sticky leader post's body reaches cardBodiesProvider under its "
+    "cluster's seed id, not the seed's own body",
+    () async {
+      final seedPost = buildPost(id: 'a', body: 'seed body');
+      final stickyPost = buildPost(id: 'a2', body: 'sticky body');
+      final fakeSelection = _FakePreviewSelection();
+      final fakeSticky = _FakeStickyLeaders();
+      final container = ProviderContainer(
+        overrides: [
+          previewSelectionProvider.overrideWith(() => fakeSelection),
+          clusterSnippetsProvider.overrideWith(
+            () => _FakeClusterSnippets({'a': seedPost}),
+          ),
+          drillStickyLeadersProvider.overrideWith(() => fakeSticky),
+          pagedPostsProvider.overrideWith(
+            () => _FakePagedPosts([seedPost, stickyPost]),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      // Pins the autoDispose pagedPostsProvider alive -- a mounted panel
+      // does this in the real app by watching it.
+      container.listen(pagedPostsProvider, (_, _) {});
+      await container.read(clusterSnippetsProvider.future);
+      await container.read(pagedPostsProvider.future);
+      // Forces build() on both fakes before any .set() call below.
+      container.read(drillStickyLeadersProvider);
+      container.read(previewSelectionProvider);
+
+      fakeSticky.set({'a': 'a2'});
+      fakeSelection.set([_cluster('a')]);
+
+      expect(container.read(cardBodiesProvider), {'a': 'sticky body'});
+    },
+  );
 }

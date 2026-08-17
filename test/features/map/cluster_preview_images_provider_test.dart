@@ -15,8 +15,10 @@ import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/features/map/cluster_preview_images_provider.dart';
 import 'package:geo_social/features/map/cluster_snippets_provider.dart';
 import 'package:geo_social/features/map/cluster_thumbnail_provider.dart';
+import 'package:geo_social/features/map/drill_focal_provider.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
 import 'package:geo_social/features/map/preview_selection_provider.dart';
+import 'package:geo_social/features/posts/paged_posts_provider.dart';
 
 import '../../support/fixtures.dart';
 
@@ -42,6 +44,20 @@ class _FakeClusterThumbnail extends ClusterThumbnailNotifier {
   @override
   Map<String, Uint8List> build() => const {};
   void set(Map<String, Uint8List> v) => state = {...state, ...v};
+}
+
+class _FakeStickyLeaders extends DrillStickyLeadersNotifier {
+  @override
+  Map<String, String> build() => const {};
+  void set(Map<String, String> v) => state = v;
+}
+
+class _FakePagedPosts extends PagedPostsNotifier {
+  _FakePagedPosts(this._posts);
+  final List<Post> _posts;
+  @override
+  Future<PagedPostsState> build() async =>
+      PagedPostsState(posts: _posts, totalCount: _posts.length);
 }
 
 class _FakeMapNotifier extends MapNotifier {
@@ -642,4 +658,50 @@ void main() {
       },
     );
   });
+
+  test(
+    "a sticky leader post's photo decodes and lands under its cluster's "
+    "seed id",
+    () async {
+      final seedPost = _photoPost('a');
+      final stickyPost = _photoPost('a2');
+      final fakeSelection = _FakePreviewSelection();
+      final fakeSticky = _FakeStickyLeaders();
+      final fakeThumbnails = _FakeClusterThumbnail();
+      final container = ProviderContainer(
+        overrides: [
+          previewSelectionProvider.overrideWith(() => fakeSelection),
+          clusterSnippetsProvider.overrideWith(
+            () => _FakeClusterSnippets({'a': seedPost}),
+          ),
+          clusterThumbnailProvider.overrideWith(() => fakeThumbnails),
+          mapDataProvider.overrideWith(() => _FakeMapNotifier()),
+          drillStickyLeadersProvider.overrideWith(() => fakeSticky),
+          pagedPostsProvider.overrideWith(
+            () => _FakePagedPosts([seedPost, stickyPost]),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(pagedPostsProvider, (_, _) {});
+      await container.read(clusterSnippetsProvider.future);
+      await container.read(pagedPostsProvider.future);
+      container.read(drillStickyLeadersProvider);
+      container.read(previewSelectionProvider);
+      container.listen(
+        clusterPreviewImagesProvider,
+        (_, _) {},
+        fireImmediately: true,
+      );
+
+      fakeThumbnails.set({
+        'a2-img': await _solidPng(40, const ui.Color(0xFF3366CC)),
+      });
+      fakeSticky.set({'a': 'a2'});
+      fakeSelection.set(_selectionOf(['a']));
+      await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+
+      expect(container.read(clusterPreviewImagesProvider)['a'], isNotNull);
+    },
+  );
 }

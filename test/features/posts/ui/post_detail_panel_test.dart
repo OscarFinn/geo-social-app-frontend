@@ -15,6 +15,7 @@ import 'package:geo_social/core/navigation/panel_detent_provider.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 import 'package:geo_social/features/posts/comments_provider.dart';
+import 'package:geo_social/features/posts/focal_post_provider.dart';
 import 'package:geo_social/features/posts/paged_posts_provider.dart';
 import 'package:geo_social/features/posts/ui/post_detail_panel.dart';
 
@@ -230,6 +231,25 @@ void main() {
     );
 
     testWidgets(
+      'mounting publishes the entry post as focal',
+      (tester) async {
+        final container = await _pump(
+          tester,
+          posts: [buildPost(id: 'p1', body: 'first')],
+          entry: const PostDetailEntry(
+            hasPhoto: false,
+            postId: 'p1',
+            siblingIds: ['p1'],
+            lat: 51.5,
+            lng: -0.1,
+          ),
+        );
+
+        expect(container.read(focalPostProvider), 'p1');
+      },
+    );
+
+    testWidgets(
       'posts already loaded (list→detail path): mounting does not refetch',
       (tester) async {
         final api = _FakePagedPostsApi([
@@ -438,6 +458,31 @@ void main() {
         expect(find.text('second'), findsOneWidget);
       },
     );
+
+    testWidgets('paging republishes the sibling landed on as focal', (
+      tester,
+    ) async {
+      final container = await _pump(
+        tester,
+        posts: [
+          buildPost(id: 'p1', body: 'first', lat: 51.5, lng: -0.1),
+          buildPost(id: 'p2', body: 'second', lat: 51.6, lng: -0.2),
+        ],
+        entry: const PostDetailEntry(
+          hasPhoto: false,
+          postId: 'p1',
+          siblingIds: ['p1', 'p2'],
+          lat: 51.5,
+          lng: -0.1,
+        ),
+      );
+      expect(container.read(focalPostProvider), 'p1');
+
+      await tester.fling(find.text('first'), const Offset(-300, 0), 1000);
+      await tester.pumpAndSettle();
+
+      expect(container.read(focalPostProvider), 'p2');
+    });
 
     testWidgets('depth below threshold: no back arrow', (tester) async {
       await _pump(

@@ -55,7 +55,8 @@ class SceneMarker {
   final double centroidLat;
   final double centroidLng;
 
-  /// Ground-tie dot coordinate — the seed's real GPS position.
+  /// Ground-tie dot coordinate — the displayed post's real GPS position
+  /// (the cluster's sticky leader once it has one, otherwise its seed).
   final double seedLat;
   final double seedLng;
 

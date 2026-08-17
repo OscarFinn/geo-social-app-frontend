@@ -1,7 +1,8 @@
-/// Resolved body text for every text-only post [previewSelectionProvider]
-/// currently selects, straight off [clusterSnippetsProvider]'s post cache.
+/// Resolved body text for every text-form post [previewSelectionProvider]
+/// currently selects, straight off [clusterDisplayPostsProvider] — a
+/// cluster's sticky leader post once it has one, its seed post otherwise.
 /// Unlike [clusterPreviewImagesProvider]'s photo bitmaps, this needs no
-/// decode step and no retention of its own: `clusterSnippetsProvider`
+/// decode step and no retention of its own: the underlying post cache
 /// already keeps a fetched post for the rest of the session, so recomputing
 /// this map on every rebuild costs nothing more than a dict comprehension. A
 /// seed absent from the result hasn't resolved yet; its card renders the
@@ -11,15 +12,15 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:geo_social/core/models/post_type.dart';
-import './cluster_snippets_provider.dart';
+import './drill_focal_provider.dart';
 import './preview_selection_provider.dart';
 
 final cardBodiesProvider = Provider<Map<String, String>>((ref) {
   final selection = ref.watch(previewSelectionProvider);
-  final posts = ref.watch(clusterSnippetsProvider).value ?? const {};
+  final displayPosts = ref.watch(clusterDisplayPostsProvider);
   return {
     for (final cluster in selection)
-      if (cluster.seed.postType == PostType.textOnly)
-        if (posts[cluster.seed.id] case final post?) cluster.seed.id: post.body,
+      if (displayPosts[cluster.seed.id] case final post?)
+        if (post.postType == PostType.textOnly) cluster.seed.id: post.body,
   };
 }, name: 'cardBodies');

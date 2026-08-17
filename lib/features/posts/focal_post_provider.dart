@@ -3,8 +3,9 @@
 /// nearest-above and first-post fallback when nothing straddles it, and a
 /// rest-at-top exception so the list opens on the first post rather than
 /// whatever nominally sits under the line before any real scrolling has
-/// happened. [PostList] is the sole writer (see its scroll/build wiring);
-/// this file only holds the geometry rule and the published signal.
+/// happened. [PostList] and `PostDetailPanel` both publish here, never
+/// mounted together — this file only holds the geometry rule and the
+/// published signal.
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -53,9 +54,8 @@ String? computeFocalPostId({
   return nearestAbove?.postId ?? items.first.postId;
 }
 
-/// Holds the drill list's focal post id — null whenever no drill list is on
-/// screen (before first measurement, and whenever [PostList] unmounts,
-/// including the drill closing).
+/// Holds the drill list's (or, while topmost, post detail's) focal post id
+/// — null before first measurement and once neither is on screen.
 class FocalPostNotifier extends Notifier<String?> {
   @override
   String? build() => null;
