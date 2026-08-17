@@ -16,13 +16,9 @@ const _kChromeClearance = 56.0;
 /// Panel content for a drilled-into cluster: loads the member posts on mount
 /// and renders them as a [PostPanel] list. Tapping an item pushes a
 /// [PostDetailEntry] — post detail is a separate stack entry, not internal
-/// list/card state.
-///
-/// Camera centring is wired via [mapFocusProvider]. Pagination for clusters >
-/// [kPostsByIdsLimit] members is supported via the list's own trailing
-/// "Load more" row (see [PostPanel.hasMore]); the full [memberIds] list is
-/// passed to the notifier and paged client-side. A ∨ stepper floats over the
-/// list advancing [focalPostProvider] post-by-post — see [_buildContent].
+/// list/card state. Camera centring is wired via [mapFocusProvider];
+/// clusters over [kPostsByIdsLimit] members page client-side over the full
+/// [memberIds] list via [PostPanel.hasMore]'s trailing "Load more" row.
 class ClusterPanel extends ConsumerStatefulWidget {
   const ClusterPanel({
     super.key,
@@ -47,10 +43,9 @@ class ClusterPanel extends ConsumerStatefulWidget {
 class _ClusterPanelState extends ConsumerState<ClusterPanel> {
   /// Snapshot of "where the user last was" at mount, not watched — a fresh
   /// [ClusterPanel] State is created every time this becomes the top panel
-  /// entry again (see [PanelRegion]), and this is only meaningful as a
-  /// one-time restore target, not something that should re-fire the jump if
-  /// [mapFocusProvider] changes later while this panel happens to stay
-  /// mounted.
+  /// entry again, so this is a one-time restore target only, not something
+  /// that should re-fire if [mapFocusProvider] changes later while this
+  /// panel stays mounted.
   late final String? _initialScrollPostId;
 
   @override
@@ -69,9 +64,9 @@ class _ClusterPanelState extends ConsumerState<ClusterPanel> {
     });
   }
 
-  // X always collapses the whole stack — a cluster drill can sit under other
-  // entries (e.g. tapping a cluster while browsing Friends), and closing it
-  // must return to browse, not reveal what's under.
+  /// X always collapses the whole stack — a cluster drill can sit under
+  /// other entries (e.g. tapping a cluster while browsing Friends), and
+  /// closing it must return to browse, not reveal what's under.
   void _dismiss() {
     ref.read(mapFocusProvider.notifier).clear();
     ref.read(panelStackProvider.notifier).collapse();

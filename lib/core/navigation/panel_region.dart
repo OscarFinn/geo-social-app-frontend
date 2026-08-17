@@ -4,17 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 
-/// Renders the panel stack over the map — the **top** entry only, with
-/// system-back forwarded to [panelStackProvider].
-///
-/// The provider is the single source of truth for the stack; this widget just
-/// reflects its top. Empty stack → nothing (browse). Deliberately **no nested
-/// `Navigator`**: rendering only the top means there is no second stack to
-/// keep in sync, so back handling is a single `PopScope` → `pop()` with no
-/// dual-state ambiguity. Per-entry state that must survive a return — e.g. a
-/// list's scroll position — is reconstructed from providers, not preserved
-/// off-screen.
-
 /// Padding above the grabber pill glyph itself.
 const _kGrabberTopPadding = 8.0;
 
@@ -26,6 +15,12 @@ const _kGrabberPillHeight = 4.0;
 /// alignment) reads this instead of duplicating the tab's own padding/height.
 const kGrabberPillFootprint = _kGrabberTopPadding + _kGrabberPillHeight;
 
+/// Renders the panel stack over the map — the **top** entry only, with
+/// system-back forwarded to [panelStackProvider]. Deliberately no nested
+/// `Navigator`: a single `PopScope` → `pop()` keeps back handling
+/// unambiguous. Per-entry state that must survive a return (e.g. a list's
+/// scroll position) is reconstructed from providers, not preserved
+/// off-screen.
 class PanelRegion extends ConsumerWidget {
   const PanelRegion({
     super.key,
@@ -102,9 +97,8 @@ class PanelRegion extends ConsumerWidget {
 /// Floating grip affordance at a sheet's top edge — chrome layered over
 /// whatever the panel renders, never a structural header row that would
 /// displace content. A real drag surface for the sheet (see
-/// [PanelRegion.onGrabberDragUpdate]/[onGrabberDragEnd]): unlike the list's
-/// own scroll-edge handoff, it drives the sheet from any list scroll
-/// position. Drag only — deliberately wires no tap handler.
+/// [PanelRegion.onGrabberDragUpdate]/[onGrabberDragEnd]), driving it from
+/// any list scroll position. Drag only — wires no tap handler.
 class _GrabberPill extends StatelessWidget {
   const _GrabberPill({this.onDragUpdate, this.onDragEnd});
 

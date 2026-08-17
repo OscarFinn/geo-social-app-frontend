@@ -1035,12 +1035,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _reframeToFocal(fraction);
   }
 
-  /// Live-updates the sheet's size as the pull tab is dragged, converting the
-  /// frame's pixel delta with the same [DraggableScrollableController]
-  /// pixel↔size math a direct sheet drag uses internally. Unlike the list's
-  /// own scroll-edge handoff (only live once the list is scrolled to its
-  /// top), this gesture is wired straight to the controller, so it moves the
-  /// sheet from any list scroll position — the tab's whole purpose.
+  /// Live-updates the sheet's size as the pull tab is dragged, converting
+  /// the frame's pixel delta with the same [DraggableScrollableController]
+  /// pixel↔size math a direct sheet drag uses internally. Wired straight to
+  /// the controller, so it moves the sheet from any list scroll position —
+  /// unlike the list's own scroll-edge handoff, which only engages once the
+  /// list is scrolled to its top.
   void _onGrabberDragUpdate(double deltaDy) {
     if (!_sheetController.isAttached) return;
     final target =
@@ -1049,13 +1049,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _sheetController.jumpTo(target);
   }
 
-  /// Snaps to the nearest supported detent on release. [DraggableScrollableController.jumpTo]
-  /// leaves `hasDragged` false (see its docs), so the sheet's own built-in
-  /// snap never fires for this gesture — this picks the nearest of the top
-  /// entry's supported detents by fraction distance and lands on it via
-  /// [_animateAndSettle], the same landing path every other programmatic
-  /// sheet move already uses, so a tab drag settles exactly like a direct
-  /// sheet drag would.
+  /// Snaps to the nearest supported detent on release: [DraggableScrollableController.jumpTo]
+  /// leaves `hasDragged` false, so the sheet's own built-in snap never fires
+  /// for this gesture. Picks the nearest of the top entry's supported
+  /// detents by fraction distance and lands on it via [_animateAndSettle],
+  /// the same landing path every other programmatic sheet move uses.
   void _onGrabberDragEnd() {
     if (!_sheetController.isAttached) return;
     final stack = ref.read(panelStackProvider);
