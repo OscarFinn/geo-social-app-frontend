@@ -187,6 +187,15 @@ class ClusterEntry extends PanelEntry {
   @override
   AnchorMode get anchorMode => AnchorMode.scene;
 
+  // Large is the eventual detent for a drill, but its behaviour there is
+  // still incomplete — medium is the entry contract until that lands, fixed
+  // rather than adaptive to whatever detent the previous panel remembered.
+  @override
+  PanelDetent get initialDetent => PanelDetent.medium;
+
+  @override
+  bool get honoursRememberedDetent => false;
+
   // Identity is seedId plus the member set: re-tapping the same subdivision
   // (same seed, same members) is still a no-op, but the greedy pass seeds by
   // rank, so the sub-cluster a drill subdivides into often inherits its own

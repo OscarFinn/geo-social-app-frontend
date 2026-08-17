@@ -496,18 +496,24 @@ void main() {
   group('PanelEntry.initialDetent', () {
     test('defaults to the last supported detent', () {
       expect(const FriendsEntry().initialDetent, PanelDetent.large);
-      expect(
-        const ClusterEntry(
-          seedId: 's',
-          memberIds: [],
-          lat: 0,
-          lng: 0,
-          seedLat: 0,
-          seedLng: 0,
-        ).initialDetent,
-        PanelDetent.large,
-      );
     });
+
+    test(
+      'ClusterEntry opens at medium (large drill behaviour is incomplete)',
+      () {
+        expect(
+          const ClusterEntry(
+            seedId: 's',
+            memberIds: [],
+            lat: 0,
+            lng: 0,
+            seedLat: 0,
+            seedLng: 0,
+          ).initialDetent,
+          PanelDetent.medium,
+        );
+      },
+    );
 
     test('fresh CreatePostEntry opens at compose (large)', () {
       expect(const CreatePostEntry().initialDetent, PanelDetent.large);
@@ -548,17 +554,6 @@ void main() {
     test('defaults to true', () {
       expect(const FriendsEntry().honoursRememberedDetent, isTrue);
       expect(
-        const ClusterEntry(
-          seedId: 's',
-          memberIds: [],
-          lat: 0,
-          lng: 0,
-          seedLat: 0,
-          seedLng: 0,
-        ).honoursRememberedDetent,
-        isTrue,
-      );
-      expect(
         const PostDetailEntry(
           hasPhoto: false,
           postId: 'p1',
@@ -569,6 +564,24 @@ void main() {
         isTrue,
       );
     });
+
+    test(
+      'ClusterEntry does not honour remembered detent (medium is a fixed '
+      'entry contract)',
+      () {
+        expect(
+          const ClusterEntry(
+            seedId: 's',
+            memberIds: [],
+            lat: 0,
+            lng: 0,
+            seedLat: 0,
+            seedLng: 0,
+          ).honoursRememberedDetent,
+          isFalse,
+        );
+      },
+    );
 
     test(
       'fresh CreatePostEntry ignores remembered detent (must peek first)',
