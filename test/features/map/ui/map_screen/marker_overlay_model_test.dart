@@ -40,7 +40,8 @@ void main() {
 
       expect(model.points, isEmpty);
       expect(model.entries, isEmpty);
-      expect(model.previewImages, isEmpty);
+      expect(model.photoImages, isEmpty);
+      expect(model.cardBodies, isEmpty);
     });
 
     test('one marker becomes two lng/lat pairs: seed, then centroid', () {
@@ -160,16 +161,28 @@ void main() {
       ]);
     });
 
-    test('previewImages passes through from the scene unchanged', () async {
+    test('photoImages passes through from the scene unchanged', () async {
       final images = {'a': await _tinyImage()};
       final scene = MapScene(
         markers: [_marker('a', form: const PhotoMarker())],
-        previewImages: images,
+        photoImages: images,
       );
 
       final model = markerOverlayModelFor(scene);
 
-      expect(model.previewImages, same(images));
+      expect(model.photoImages, same(images));
+    });
+
+    test('cardBodies passes through from the scene unchanged', () {
+      const bodies = {'a': 'hello world'};
+      final scene = MapScene(
+        markers: [_marker('a', form: const TextMarker())],
+        cardBodies: bodies,
+      );
+
+      final model = markerOverlayModelFor(scene);
+
+      expect(model.cardBodies, same(bodies));
     });
 
     test('no previous builds fresh, same as today', () {
@@ -185,21 +198,21 @@ void main() {
   group('markerOverlayModelFor reuse against previous', () {
     test(
       'the same markers twice reuse points and entries by reference, '
-      'carrying the new previewImages',
+      'carrying the new photoImages',
       () async {
         final scene1 = MapScene(markers: [_marker('a'), _marker('b')]);
         final model1 = markerOverlayModelFor(scene1);
         final images = {'a': await _tinyImage()};
         final scene2 = MapScene(
           markers: [_marker('a'), _marker('b')],
-          previewImages: images,
+          photoImages: images,
         );
 
         final model2 = markerOverlayModelFor(scene2, previous: model1);
 
         expect(identical(model2.points, model1.points), isTrue);
         expect(identical(model2.entries, model1.entries), isTrue);
-        expect(model2.previewImages, same(images));
+        expect(model2.photoImages, same(images));
       },
     );
 

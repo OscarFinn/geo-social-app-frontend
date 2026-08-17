@@ -42,14 +42,15 @@ class MarkerEntry {
 /// and [entries], one per marker in scene order. Index correspondence is a
 /// construction guarantee, not a runtime check — see [markerOverlayModelFor].
 ///
-/// [previewImages] is the composed card bitmaps by post id, carried alongside
-/// so a card can resolve its own content ([MarkerEntry.id]) without a second
-/// lookup into [MapScene].
+/// [photoImages]/[cardBodies] are the card content by post id, carried
+/// alongside so a card can resolve its own content ([MarkerEntry.id])
+/// without a second lookup into [MapScene].
 class MarkerOverlayModel {
   const MarkerOverlayModel({
     required this.points,
     required this.entries,
-    this.previewImages = const {},
+    this.photoImages = const {},
+    this.cardBodies = const {},
   });
 
   /// Never mutated after construction — [markerOverlayModelFor] hands this
@@ -58,7 +59,8 @@ class MarkerOverlayModel {
   /// painting from.
   final Float64List points;
   final List<MarkerEntry> entries;
-  final Map<String, ui.Image> previewImages;
+  final Map<String, ui.Image> photoImages;
+  final Map<String, String> cardBodies;
 }
 
 /// Derives [scene]'s overlay model: two (lng, lat) pairs per [SceneMarker] —
@@ -70,7 +72,7 @@ class MarkerOverlayModel {
 /// when nothing changed unpairs every publish in flight for nothing. When
 /// [scene]'s markers match what [previous] was built from, its points (and,
 /// if forms also match, its entries) carry over by reference and only
-/// [MapScene.previewImages] is taken fresh; any geometry difference rebuilds
+/// [MapScene.photoImages]/[MapScene.cardBodies] are taken fresh; any geometry difference rebuilds
 /// from scratch.
 MarkerOverlayModel markerOverlayModelFor(
   MapScene scene, {
@@ -102,7 +104,8 @@ MarkerOverlayModel markerOverlayModelFor(
         return MarkerOverlayModel(
           points: previous.points,
           entries: previous.entries,
-          previewImages: scene.previewImages,
+          photoImages: scene.photoImages,
+          cardBodies: scene.cardBodies,
         );
       }
       return MarkerOverlayModel(
@@ -116,7 +119,8 @@ MarkerOverlayModel markerOverlayModelFor(
             form: markers[i].form,
           );
         }),
-        previewImages: scene.previewImages,
+        photoImages: scene.photoImages,
+        cardBodies: scene.cardBodies,
       );
     }
   }
@@ -140,6 +144,7 @@ MarkerOverlayModel markerOverlayModelFor(
   return MarkerOverlayModel(
     points: points,
     entries: entries,
-    previewImages: scene.previewImages,
+    photoImages: scene.photoImages,
+    cardBodies: scene.cardBodies,
   );
 }

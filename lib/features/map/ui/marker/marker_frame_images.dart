@@ -92,8 +92,7 @@ ui.RRect textFrameRRect(ui.Size size, MarkerStyle style) =>
 /// with alpha holding [roundedRectSignedDistance] run through
 /// [encodeSdfAlpha] at every pixel.
 ///
-/// [scale] multiplies the output's pixel dimensions, matching
-/// `composeClusterPreviewImage`'s own convention — `addImage` carries no
+/// [scale] multiplies the output's pixel dimensions — `addImage` carries no
 /// pixel-ratio metadata, so composing at the device pixel ratio keeps the
 /// registered image crisp on high-density displays.
 Future<Uint8List> composeMarkerFrameSdfImage({

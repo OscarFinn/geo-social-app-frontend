@@ -261,17 +261,19 @@ double leaveAppearanceOpacity(Duration start, Duration now) {
 }
 
 /// One marker no longer present in the live model but still fading out —
-/// retained with the screen position and bitmap it held the instant it
+/// retained with the screen position and content it held the instant it
 /// left, since its old point indices no longer address anything in a
-/// projections buffer now sized for the current model, and its image can
+/// projections buffer now sized for the current model, and its content can
 /// already have been dropped from the live map by the time this one finishes
-/// fading.
+/// fading. Exactly one of [image]/[body] is ever non-null, matching [entry]'s
+/// own [MarkerForm].
 class LeavingMarker {
   LeavingMarker({
     required this.entry,
     required this.cardAnchor,
     required this.seedAnchor,
     required this.image,
+    required this.body,
     required this.start,
   });
 
@@ -279,6 +281,7 @@ class LeavingMarker {
   final Offset? cardAnchor;
   final Offset? seedAnchor;
   final ui.Image? image;
+  final String? body;
   final Duration start;
 }
 
@@ -726,7 +729,8 @@ class _MarkerOverlayState extends State<MarkerOverlay>
           seedAnchor: oldPositions == null
               ? null
               : _rawSeedOffset(entry, oldPositions),
-          image: oldModel.previewImages[entry.id],
+          image: oldModel.photoImages[entry.id],
+          body: oldModel.cardBodies[entry.id],
           start: now,
         ),
       );
@@ -823,7 +827,8 @@ class _MarkerOverlayState extends State<MarkerOverlay>
                 child: MarkerCard(
                   id: entry.id,
                   form: entry.form,
-                  previewImages: model.previewImages,
+                  photoImages: model.photoImages,
+                  cardBodies: model.cardBodies,
                 ),
               ),
             for (final l in leaving)
@@ -833,6 +838,7 @@ class _MarkerOverlayState extends State<MarkerOverlay>
                   id: l.entry.id,
                   form: l.entry.form,
                   image: l.image,
+                  body: l.body,
                 ),
               ),
           ],

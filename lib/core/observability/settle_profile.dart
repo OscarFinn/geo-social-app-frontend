@@ -766,7 +766,7 @@ class SettleProfiler {
 /// Shared instance every instrumented call site feeds — one per process, so
 /// every phase's samples land in the same per-settle record, whether the
 /// call site holds a Riverpod `ref` or not (`MapSceneRenderer` and
-/// `composeClusterPreviewImage` are plain Dart, no Riverpod in scope).
+/// `decodeMarkerPhoto` are plain Dart, no Riverpod in scope).
 /// Deliberately mutable, like `debugPrint`: a test swaps in its own
 /// `SettleProfiler(enabled: true)` for the call sites it can't inject one
 /// into directly, then restores the original in `addTearDown`.

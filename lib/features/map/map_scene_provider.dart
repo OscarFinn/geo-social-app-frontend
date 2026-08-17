@@ -10,6 +10,7 @@ import 'package:geo_social/core/models/far_cell.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
 import './camera_viewport_provider.dart';
+import './card_bodies_provider.dart';
 import './cluster_preview_images_provider.dart';
 import './clusters_provider.dart';
 import './drill_ghosts_provider.dart';
@@ -125,7 +126,8 @@ final mapSceneProvider = Provider<MapScene>((ref) {
     );
   }
   final selectedIds = {for (final c in selection) c.seed.id};
-  final previewImages = ref.watch(clusterPreviewImagesProvider);
+  final photoImages = ref.watch(clusterPreviewImagesProvider);
+  final cardBodies = ref.watch(cardBodiesProvider);
   // Debug-only marking of which selected markers the camera can't actually
   // see (the unpadded quad, not the padded cull above) — the debug capture
   // freeze renders these translucent.
@@ -135,33 +137,21 @@ final mapSceneProvider = Provider<MapScene>((ref) {
           for (final c in partitionClustersByQuad(selection, quad).outside)
             c.seed.id,
         };
-  // A text-only seed always renders — its composed bitmap once
-  // `ClusterPreviewImagesNotifier` has one, the loading skeleton until then.
-  // A photo seed renders only once its bytes exist: unlike a text card, a
-  // photo has no static fallback frame to show meanwhile.
+  // A marker exists as soon as its seed is selected, for either form; its
+  // card resolves real content vs. its own loading skeleton independently
+  // (marker_card.dart), so a marker's existence never waits on decoded bytes.
   final markers = [
     for (final c in clusters)
-      if (c.seed.postType == PostType.textOnly &&
-          selectedIds.contains(c.seed.id))
+      if (selectedIds.contains(c.seed.id))
         SceneMarker(
           id: c.seed.id,
           centroidLat: c.centroid.lat,
           centroidLng: c.centroid.lng,
           seedLat: c.seed.lat,
           seedLng: c.seed.lng,
-          form: const TextMarker(),
-          offscreen: offscreenSeeds.contains(c.seed.id),
-        )
-      else if (c.seed.postType != PostType.textOnly &&
-          selectedIds.contains(c.seed.id) &&
-          previewImages.containsKey(c.seed.id))
-        SceneMarker(
-          id: c.seed.id,
-          centroidLat: c.centroid.lat,
-          centroidLng: c.centroid.lng,
-          seedLat: c.seed.lat,
-          seedLng: c.seed.lng,
-          form: const PhotoMarker(),
+          form: c.seed.postType == PostType.textOnly
+              ? const TextMarker()
+              : const PhotoMarker(),
           offscreen: offscreenSeeds.contains(c.seed.id),
         ),
   ];
@@ -173,6 +163,7 @@ final mapSceneProvider = Provider<MapScene>((ref) {
     highlightIds: director.highlightIds,
     primaryId: director.primaryId,
     markers: markers,
-    previewImages: previewImages,
+    photoImages: photoImages,
+    cardBodies: cardBodies,
   );
 }, name: 'mapScene');

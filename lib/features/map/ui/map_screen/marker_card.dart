@@ -1,8 +1,8 @@
-/// Card content for one marker, switched on its [MarkerForm] -- the parity
-/// first cut: a composed bitmap for a resolved form, a flat skeleton for a
-/// post still resolving. Positioning is the [Flow] delegate's job
-/// (`marker_overlay.dart`); this widget only ever renders at its own natural
-/// size.
+/// Card content for one marker, switched on its [MarkerForm]. A photo's
+/// decoded pixels are the only raster asset; frame, border, body text and
+/// skeleton are plain widget layout. Positioning is the [Flow] delegate's
+/// job (`marker_overlay.dart`); this widget only ever renders at its own
+/// frame size ([cardFrameSizeFor]).
 library;
 
 import 'dart:ui' as ui;
@@ -11,124 +11,184 @@ import 'package:flutter/widgets.dart';
 
 import 'package:geo_social/core/engines/map_render/scene_marker.dart';
 
+import 'marker_connector_path.dart' show cardFrameSizeFor;
 import '../marker/marker_style.dart';
 
-/// Renders [id]'s composed bitmap from [previewImages], laid out per [form].
-/// A [PhotoMarker] and a [TextMarker] both read their bitmap the same
-/// way -- both are composed upstream into an already-framed [ui.Image], so
-/// neither needs its own layout logic here.
+/// Renders [id]'s content from [photoImages]/[cardBodies], laid out per
+/// [form] at exactly [cardFrameSizeFor]'s size -- the same dimensions
+/// [drill_fit.dart] and the connector solver route against, so sizing can
+/// never disagree between the two.
 ///
-/// The two forms differ in what shows before content. A photo's very first
-/// image is already a composed skeleton frame, so a photo card with no image
-/// yet renders nothing and every later change is a provider swap on a live
-/// image. A text card is the one path that starts on a widget-drawn
-/// skeleton, so that skeleton must stay visible until an image lands in
-/// [previewImages] -- [RawImage] paints synchronously, with no codec decode
-/// to stay covered through, so that is the only pre-content window left --
-/// or the card visibly blanks between skeleton and content. Hence the text
-/// path passes the skeleton as [_MarkerCardBitmap.underlay] rather than
-/// switching widgets on resolve.
+/// The two forms differ in what shows before content resolves: [_PhotoCard]
+/// shows a flat gradient panel until [photoImages] holds a decoded bitmap,
+/// and [_TextCard] shows grey line-bar placeholders until [cardBodies] holds
+/// a body string.
 class MarkerCard extends StatelessWidget {
   const MarkerCard({
     super.key,
     required this.id,
     required this.form,
-    required this.previewImages,
+    required this.photoImages,
+    required this.cardBodies,
   }) : _retainedImage = null,
+       _retainedBody = null,
        _isRetained = false;
 
-  /// A leaving/retained card: paints exactly [image] — captured the instant
-  /// this marker left the overlay's model — instead of resolving against a
-  /// live [previewImages] map, which is free to drop this post's image as
-  /// soon as it is no longer in the model.
+  /// A leaving/retained card: paints exactly [image]/[body] — captured the
+  /// instant this marker left the overlay's model — instead of resolving
+  /// against a live map, which is free to drop this post's content as soon
+  /// as it is no longer in the model.
   const MarkerCard.retained({
     super.key,
     required this.id,
     required this.form,
     ui.Image? image,
-  }) : previewImages = const {},
+    String? body,
+  }) : photoImages = const {},
+       cardBodies = const {},
        _retainedImage = image,
+       _retainedBody = body,
        _isRetained = true;
 
-  /// Seed post id — the key this card's own image is held under.
+  /// Seed post id — the key this card's own content is held under.
   final String id;
 
   final MarkerForm form;
-  final Map<String, ui.Image> previewImages;
+  final Map<String, ui.Image> photoImages;
+  final Map<String, String> cardBodies;
   final ui.Image? _retainedImage;
+  final String? _retainedBody;
   final bool _isRetained;
 
   @override
   Widget build(BuildContext context) {
-    final image = _isRetained ? _retainedImage : previewImages[id];
-    return switch (form) {
-      PhotoMarker() => _MarkerCardBitmap(image: image),
-      TextMarker() => _MarkerCardBitmap(
-        image: image,
-        underlay: const _MarkerCardSkeleton(),
+    final size = cardFrameSizeFor(form);
+    final content = switch (form) {
+      PhotoMarker() => _PhotoCard(
+        image: _isRetained ? _retainedImage : photoImages[id],
+      ),
+      TextMarker() => _TextCard(
+        body: _isRetained ? _retainedBody : cardBodies[id],
       ),
     };
+    return SizedBox(width: size.width, height: size.height, child: content);
   }
 }
 
-/// Paints [image] at its authored logical size, or nothing while it
-/// hasn't landed yet.
-///
-/// [RawImage.scale] is the reverse of the same math the card composers apply
-/// going in (`text_card_image.dart`, `cluster_preview_image.dart`): compose
-/// at [scale] physical pixels per logical pixel, then let the display side
-/// divide back out by the same factor, so the card lands at its logical size
-/// regardless of the composing/display device's ratio. Reading the ratio
-/// here rather than baking in a card-family size keeps this correct for any
-/// composer this grows to cover.
-class _MarkerCardBitmap extends StatelessWidget {
-  const _MarkerCardBitmap({required this.image, this.underlay});
-
+/// A photo card's frame: square corners, [MarkerStyle.photoFrameBorderWidthPx]
+/// of solid [MarkerStyle.photoFrameBorderColor] border. Fills with [image]
+/// cover-cropped to the frame, or [_PhotoSkeleton] while it hasn't landed
+/// yet.
+class _PhotoCard extends StatelessWidget {
+  const _PhotoCard({required this.image});
   final ui.Image? image;
-
-  /// Painted beneath the image (and alone while [image] is null), so the
-  /// card always shows it until real content covers it. [RawImage] paints
-  /// synchronously the instant it has an image, so there is no decode
-  /// window to stay covered through here -- only the window before [image]
-  /// itself lands. Null -- no pre-content stand-in: absence renders nothing.
-  final Widget? underlay;
 
   @override
   Widget build(BuildContext context) {
+    final style = kMarkerStyle;
     final image = this.image;
-    final underlay = this.underlay;
-    if (image == null) return underlay ?? const SizedBox.shrink();
-    final raw = RawImage(
-      image: image,
-      scale: MediaQuery.devicePixelRatioOf(context),
+    return Container(
+      clipBehavior: Clip.hardEdge,
+      decoration: BoxDecoration(
+        border: Border.all(
+          color: style.photoFrameBorderColor,
+          width: style.photoFrameBorderWidthPx,
+        ),
+      ),
+      child: image == null
+          ? const _PhotoSkeleton()
+          : RawImage(image: image, fit: BoxFit.cover),
     );
-    if (underlay == null) return raw;
-    return Stack(children: [underlay, raw]);
   }
 }
 
-/// Loading-state stand-in for a [TextMarker] whose post hasn't resolved (or
-/// whose bitmap hasn't landed) yet -- a flat panel at the text card's own
-/// frame size, so the layout doesn't jump when the real bitmap arrives.
-///
-/// The composed skeleton bitmap (gradient, avatar circle, text bars) needs an
-/// async raster pass with nothing synchronous to reuse per build, so this is
-/// a plain box rather than that composition -- filled with the same palette
-/// ([MarkerStyle]'s own skeleton tokens, not the unrelated map-layer one) so
-/// retuning the loading look stays one place regardless of which route draws
-/// it.
-class _MarkerCardSkeleton extends StatelessWidget {
-  const _MarkerCardSkeleton();
+/// Loading-state stand-in for a [PhotoMarker] whose bytes haven't decoded
+/// yet — a flat gradient panel at the card's own frame size, so the layout
+/// never jumps when the real bitmap arrives.
+class _PhotoSkeleton extends StatelessWidget {
+  const _PhotoSkeleton();
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
-      color: kMarkerStyle.skeletonGradientTopColor,
-      borderRadius: BorderRadius.circular(kMarkerStyle.cornerRadiusPx),
+      gradient: LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          kMarkerStyle.skeletonGradientTopColor,
+          kMarkerStyle.skeletonGradientBottomColor,
+        ],
+      ),
     ),
-    child: SizedBox(
-      width: kMarkerStyle.textSize.width,
-      height: kMarkerStyle.textSize.height,
-    ),
+  );
+}
+
+/// A text card's frame: square corners plus a subtle border, so overlapping
+/// cards read clearly against each other and against the map beneath.
+/// [MarkerStyle.textGutterWidthPx] of empty space precedes the content —
+/// reserved avatar real estate, taken out of the body's own available width
+/// rather than the frame's.
+class _TextCard extends StatelessWidget {
+  const _TextCard({required this.body});
+  final String? body;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = kMarkerStyle;
+    final body = this.body;
+    return Container(
+      clipBehavior: Clip.hardEdge,
+      decoration: BoxDecoration(
+        color: style.frameColor,
+        border: Border.all(
+          color: style.textFrameBorderColor,
+          width: style.textFrameBorderWidthPx,
+        ),
+      ),
+      padding: EdgeInsets.only(
+        left: style.textGutterWidthPx,
+        right: style.textInsetPx,
+      ),
+      alignment: Alignment.centerLeft,
+      child: body == null
+          ? _TextSkeletonBars(style: style)
+          : Text(
+              body,
+              maxLines: style.textMaxLines,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: style.textColor,
+                fontSize: style.textFontSizePx,
+                height: style.textLineHeightMultiple,
+              ),
+            ),
+    );
+  }
+}
+
+/// Grey line-bar placeholders standing in for [TextMarker]'s body until it
+/// resolves — one bar per [MarkerStyle.skeletonBarWidthFractions] entry,
+/// stacked inside the same frame padding the real body renders in, so
+/// swapping to content never reflows the card.
+class _TextSkeletonBars extends StatelessWidget {
+  const _TextSkeletonBars({required this.style});
+  final MarkerStyle style;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      for (var i = 0; i < style.skeletonBarWidthFractions.length; i++) ...[
+        if (i > 0) SizedBox(height: style.skeletonBarGapPx),
+        FractionallySizedBox(
+          widthFactor: style.skeletonBarWidthFractions[i],
+          child: ColoredBox(
+            color: style.skeletonBarColor,
+            child: SizedBox(height: style.skeletonBarHeightPx),
+          ),
+        ),
+      ],
+    ],
   );
 }

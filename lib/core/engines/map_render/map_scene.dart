@@ -13,7 +13,8 @@ class MapScene {
     this.highlightIds = const {},
     this.primaryId,
     this.markers = const [],
-    this.previewImages = const {},
+    this.photoImages = const {},
+    this.cardBodies = const {},
     this.pinLat,
     this.pinLng,
     this.pinAnchorLat,
@@ -50,12 +51,14 @@ class MapScene {
   /// its bytes exist). A seed absent here draws no card.
   final List<SceneMarker> markers;
 
-  /// Composed preview bitmaps, keyed by post id — already-rasterised images
-  /// assembled upstream from thumbnail bytes and post metadata. A card
-  /// resolves its own content out of here by its [SceneMarker.id]; entries
-  /// for posts with no marker this frame are retained content, not a
-  /// mismatch.
-  final Map<String, ui.Image> previewImages;
+  /// Decoded photo bitmaps, keyed by post id. A [PhotoMarker] card resolves
+  /// its own content out of here by its [SceneMarker.id]; entries for posts
+  /// with no marker this frame are retained content, not a mismatch.
+  final Map<String, ui.Image> photoImages;
+
+  /// Resolved body text for [TextMarker] cards, keyed by post id — unbroken;
+  /// wrapping and truncation are the card widget's own layout job.
+  final Map<String, String> cardBodies;
 
   static const empty = MapScene();
 }

@@ -5,10 +5,13 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:geo_social/core/engines/map_render/scene_marker.dart';
 import 'package:geo_social/features/map/ui/map_screen/marker_card.dart';
+import 'package:geo_social/features/map/ui/map_screen/marker_connector_path.dart'
+    show cardFrameSizeFor;
+import 'package:geo_social/features/map/ui/marker/marker_style.dart';
 
 /// A minimal, deterministic bitmap of exactly [width]x[height] physical
-/// pixels -- independent of any real card composer, so a sizing assertion
-/// here checks [MarkerCard]'s own arithmetic rather than a composer's.
+/// pixels -- independent of any real photo decode, so a rendering assertion
+/// here checks [MarkerCard]'s own layout rather than a decoder's.
 Future<ui.Image> _imageOfSize(int width, int height) async {
   final recorder = ui.PictureRecorder();
   final canvas = ui.Canvas(recorder);
@@ -25,35 +28,112 @@ Widget _harness(Widget child) => Directionality(
   child: Center(child: child),
 );
 
+BoxDecoration _decorationOf(WidgetTester tester, Finder finder) =>
+    tester.widget<Container>(finder).decoration! as BoxDecoration;
+
 void main() {
-  group('MarkerCard form switching', () {
-    testWidgets('a PhotoMarker renders the bitmap held under its own id', (
+  group('MarkerCard sizing', () {
+    testWidgets(
+      "a resolved PhotoMarker renders at exactly cardFrameSizeFor's answer, "
+      'regardless of the decoded bitmap\'s own pixel size',
+      (tester) async {
+        final image = await tester.runAsync(() => _imageOfSize(300, 40));
+        await tester.pumpWidget(
+          _harness(
+            MarkerCard(
+              id: 'a',
+              form: const PhotoMarker(),
+              photoImages: {'a': image!},
+              cardBodies: const {},
+            ),
+          ),
+        );
+
+        expect(
+          tester.getSize(find.byType(MarkerCard)),
+          cardFrameSizeFor(const PhotoMarker()),
+        );
+      },
+    );
+
+    testWidgets('an unresolved PhotoMarker skeleton is the same size', (
       tester,
     ) async {
+      await tester.pumpWidget(
+        _harness(
+          const MarkerCard(
+            id: 'a',
+            form: PhotoMarker(),
+            photoImages: {},
+            cardBodies: {},
+          ),
+        ),
+      );
+
+      expect(
+        tester.getSize(find.byType(MarkerCard)),
+        cardFrameSizeFor(const PhotoMarker()),
+      );
+    });
+
+    testWidgets(
+      "a resolved TextMarker renders at exactly cardFrameSizeFor's answer, "
+      'even with a body far too long to fit',
+      (tester) async {
+        await tester.pumpWidget(
+          _harness(
+            MarkerCard(
+              id: 'a',
+              form: const TextMarker(),
+              photoImages: const {},
+              cardBodies: {
+                'a':
+                    'a very long body that will not possibly fit inside the '
+                    'card frame at its authored size no matter how it wraps '
+                    'or how many lines are allowed to render',
+              },
+            ),
+          ),
+        );
+
+        expect(
+          tester.getSize(find.byType(MarkerCard)),
+          cardFrameSizeFor(const TextMarker()),
+        );
+      },
+    );
+
+    testWidgets('an unresolved TextMarker skeleton is the same size', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _harness(
+          const MarkerCard(
+            id: 'a',
+            form: TextMarker(),
+            photoImages: {},
+            cardBodies: {},
+          ),
+        ),
+      );
+
+      expect(
+        tester.getSize(find.byType(MarkerCard)),
+        cardFrameSizeFor(const TextMarker()),
+      );
+    });
+  });
+
+  group('PhotoMarker content', () {
+    testWidgets('renders the bitmap held under its own id', (tester) async {
       final image = await tester.runAsync(() => _imageOfSize(20, 20));
       await tester.pumpWidget(
         _harness(
           MarkerCard(
             id: 'a',
             form: const PhotoMarker(),
-            previewImages: {'a': image!},
-          ),
-        ),
-      );
-
-      expect(find.byType(RawImage), findsOneWidget);
-    });
-
-    testWidgets('a TextMarker renders the bitmap held under its own id', (
-      tester,
-    ) async {
-      final image = await tester.runAsync(() => _imageOfSize(20, 20));
-      await tester.pumpWidget(
-        _harness(
-          MarkerCard(
-            id: 'a',
-            form: const TextMarker(),
-            previewImages: {'a': image!},
+            photoImages: {'a': image!},
+            cardBodies: const {},
           ),
         ),
       );
@@ -70,7 +150,8 @@ void main() {
           MarkerCard(
             id: 'a',
             form: const PhotoMarker(),
-            previewImages: {'b': image!},
+            photoImages: {'b': image!},
+            cardBodies: const {},
           ),
         ),
       );
@@ -79,124 +160,390 @@ void main() {
     });
 
     testWidgets(
-      'a photo card whose bytes have not landed yet renders nothing -- a '
-      'normal transient, not an error',
+      'a photo card whose bytes have not landed yet shows the skeleton, not '
+      'the real image -- a content swap, not an image swap',
       (tester) async {
         await tester.pumpWidget(
           _harness(
             const MarkerCard(
               id: 'a',
               form: PhotoMarker(),
-              previewImages: {},
+              photoImages: {},
+              cardBodies: {},
             ),
           ),
         );
 
         expect(find.byType(RawImage), findsNothing);
-        expect(
-          find.byWidgetPredicate(
-            (w) => w.runtimeType.toString() == '_MarkerCardSkeleton',
-          ),
-          findsNothing,
-        );
+        final gradients = tester
+            .widgetList<DecoratedBox>(find.byType(DecoratedBox))
+            .map((box) => box.decoration)
+            .whereType<BoxDecoration>()
+            .where((decoration) => decoration.gradient != null);
+        expect(gradients, hasLength(1));
       },
     );
 
-    testWidgets(
-      'a text card whose bytes have not landed yet keeps the skeleton -- the '
-      'card never blanks between skeleton and content',
-      (tester) async {
-        await tester.pumpWidget(
-          _harness(
-            const MarkerCard(id: 'a', form: TextMarker(), previewImages: {}),
-          ),
-        );
+    testWidgets('square corners -- no ClipRRect, resolved and unresolved '
+        'alike', (tester) async {
+      final image = await tester.runAsync(() => _imageOfSize(20, 20));
 
-        expect(find.byType(RawImage), findsNothing);
-        expect(
-          find.byWidgetPredicate(
-            (w) => w.runtimeType.toString() == '_MarkerCardSkeleton',
+      await tester.pumpWidget(
+        _harness(
+          const MarkerCard(
+            id: 'a',
+            form: PhotoMarker(),
+            photoImages: {},
+            cardBodies: {},
           ),
-          findsOneWidget,
-        );
-      },
-    );
+        ),
+      );
+      expect(find.byType(ClipRRect), findsNothing);
+      final unresolvedRadius = _decorationOf(
+        tester,
+        find.byType(Container),
+      ).borderRadius;
+
+      await tester.pumpWidget(
+        _harness(
+          MarkerCard(
+            id: 'a',
+            form: const PhotoMarker(),
+            photoImages: {'a': image!},
+            cardBodies: const {},
+          ),
+        ),
+      );
+      expect(find.byType(ClipRRect), findsNothing);
+      final resolvedRadius = _decorationOf(
+        tester,
+        find.byType(Container),
+      ).borderRadius;
+
+      expect(unresolvedRadius, isNull);
+      expect(resolvedRadius, isNull);
+    });
+
+    testWidgets('carries the border tunables, resolved and unresolved alike', (
+      tester,
+    ) async {
+      final image = await tester.runAsync(() => _imageOfSize(20, 20));
+      final expectedBorder = Border.all(
+        color: kMarkerStyle.photoFrameBorderColor,
+        width: kMarkerStyle.photoFrameBorderWidthPx,
+      );
+
+      await tester.pumpWidget(
+        _harness(
+          const MarkerCard(
+            id: 'a',
+            form: PhotoMarker(),
+            photoImages: {},
+            cardBodies: {},
+          ),
+        ),
+      );
+      expect(
+        _decorationOf(tester, find.byType(Container)).border,
+        expectedBorder,
+      );
+
+      await tester.pumpWidget(
+        _harness(
+          MarkerCard(
+            id: 'a',
+            form: const PhotoMarker(),
+            photoImages: {'a': image!},
+            cardBodies: const {},
+          ),
+        ),
+      );
+      expect(
+        _decorationOf(tester, find.byType(Container)).border,
+        expectedBorder,
+      );
+    });
 
     testWidgets(
-      'a text bitmap keeps the skeleton painted beneath it once it lands',
+      "the border's own width never grows the card past cardFrameSizeFor's "
+      'answer',
       (tester) async {
         final image = await tester.runAsync(() => _imageOfSize(20, 20));
         await tester.pumpWidget(
           _harness(
             MarkerCard(
               id: 'a',
-              form: const TextMarker(),
-              previewImages: {'a': image!},
+              form: const PhotoMarker(),
+              photoImages: {'a': image!},
+              cardBodies: const {},
             ),
           ),
         );
 
-        expect(find.byType(RawImage), findsOneWidget);
         expect(
-          find.byWidgetPredicate(
-            (w) => w.runtimeType.toString() == '_MarkerCardSkeleton',
-          ),
-          findsOneWidget,
+          tester.getSize(find.byType(Container)),
+          cardFrameSizeFor(const PhotoMarker()),
         );
       },
     );
   });
 
-  group('MarkerCard device-pixel-ratio sizing', () {
-    testWidgets(
-      'a bitmap composed at 3x physical pixels renders at its logical size',
-      (tester) async {
-        final image = await tester.runAsync(() => _imageOfSize(300, 150));
+  group('TextMarker content', () {
+    testWidgets('renders the body held under its own id', (tester) async {
+      await tester.pumpWidget(
+        _harness(
+          const MarkerCard(
+            id: 'a',
+            form: TextMarker(),
+            photoImages: {},
+            cardBodies: {'a': 'hello world'},
+          ),
+        ),
+      );
 
+      expect(find.text('hello world'), findsOneWidget);
+    });
+
+    testWidgets("another post's body is never reachable from this card", (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _harness(
+          const MarkerCard(
+            id: 'a',
+            form: TextMarker(),
+            photoImages: {},
+            cardBodies: {'b': 'hello world'},
+          ),
+        ),
+      );
+
+      expect(find.byType(Text), findsNothing);
+    });
+
+    testWidgets(
+      'a body too long to fit truncates via maxLines/ellipsis, not a '
+      'pre-broken string',
+      (tester) async {
+        const body =
+            'one two three four five six seven eight nine ten eleven '
+            'twelve thirteen fourteen';
         await tester.pumpWidget(
-          MediaQuery(
-            data: const MediaQueryData(devicePixelRatio: 3.0),
-            child: _harness(
-              MarkerCard(
-                id: 'a',
-                form: const PhotoMarker(),
-                previewImages: {'a': image!},
-              ),
+          _harness(
+            const MarkerCard(
+              id: 'a',
+              form: TextMarker(),
+              photoImages: {},
+              cardBodies: {'a': body},
             ),
           ),
         );
 
-        expect(tester.getSize(find.byType(RawImage)), const Size(100, 50));
+        final text = tester.widget<Text>(find.text(body));
+        expect(text.maxLines, kMarkerStyle.textMaxLines);
+        expect(text.overflow, TextOverflow.ellipsis);
       },
     );
 
-    testWidgets(
-      'the same bitmap at devicePixelRatio 1 renders at its physical size '
-      '-- proving the size is computed, not a fixed constant',
-      (tester) async {
-        final image = await tester.runAsync(() => _imageOfSize(300, 150));
+    testWidgets('square corners -- no ClipRRect, unlike the photo frame', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _harness(
+          const MarkerCard(
+            id: 'a',
+            form: TextMarker(),
+            photoImages: {},
+            cardBodies: {'a': 'hi'},
+          ),
+        ),
+      );
 
+      expect(find.byType(ClipRRect), findsNothing);
+      final decoration = _decorationOf(tester, find.byType(Container));
+      expect(decoration.borderRadius, isNull);
+    });
+
+    testWidgets('carries the subtle border tunables', (tester) async {
+      await tester.pumpWidget(
+        _harness(
+          const MarkerCard(
+            id: 'a',
+            form: TextMarker(),
+            photoImages: {},
+            cardBodies: {'a': 'hi'},
+          ),
+        ),
+      );
+
+      final decoration = _decorationOf(tester, find.byType(Container));
+      expect(
+        decoration.border,
+        Border.all(
+          color: kMarkerStyle.textFrameBorderColor,
+          width: kMarkerStyle.textFrameBorderWidthPx,
+        ),
+      );
+    });
+
+    testWidgets(
+      "the gutter reserves textGutterWidthPx before the body's own left edge",
+      (tester) async {
         await tester.pumpWidget(
-          MediaQuery(
-            data: const MediaQueryData(devicePixelRatio: 1.0),
-            child: _harness(
-              MarkerCard(
-                id: 'a',
-                form: const PhotoMarker(),
-                previewImages: {'a': image!},
-              ),
+          _harness(
+            const MarkerCard(
+              id: 'a',
+              form: TextMarker(),
+              photoImages: {},
+              cardBodies: {'a': 'hi'},
             ),
           ),
         );
 
-        expect(tester.getSize(find.byType(RawImage)), const Size(300, 150));
+        final cardLeft = tester.getTopLeft(find.byType(MarkerCard)).dx;
+        final textLeft = tester.getTopLeft(find.text('hi')).dx;
+        // Container also reserves the border's own stroke width so content
+        // never paints under it -- on top of the gutter itself.
+        expect(
+          textLeft - cardLeft,
+          kMarkerStyle.textGutterWidthPx + kMarkerStyle.textFrameBorderWidthPx,
+        );
       },
     );
+
+    testWidgets(
+      'skeleton bars sit at the same left edge the gutter reserves for real '
+      'text',
+      (tester) async {
+        await tester.pumpWidget(
+          _harness(
+            const MarkerCard(
+              id: 'a',
+              form: TextMarker(),
+              photoImages: {},
+              cardBodies: {},
+            ),
+          ),
+        );
+
+        final cardLeft = tester.getTopLeft(find.byType(MarkerCard)).dx;
+        final barLeft = tester
+            .getTopLeft(find.byType(FractionallySizedBox).first)
+            .dx;
+        expect(
+          barLeft - cardLeft,
+          kMarkerStyle.textGutterWidthPx + kMarkerStyle.textFrameBorderWidthPx,
+        );
+      },
+    );
+
+    testWidgets(
+      'an unresolved slot shows one grey bar per skeletonBarWidthFractions '
+      'entry, and no body text',
+      (tester) async {
+        await tester.pumpWidget(
+          _harness(
+            const MarkerCard(
+              id: 'a',
+              form: TextMarker(),
+              photoImages: {},
+              cardBodies: {},
+            ),
+          ),
+        );
+
+        expect(find.byType(Text), findsNothing);
+        expect(
+          find.byType(FractionallySizedBox),
+          findsNWidgets(kMarkerStyle.skeletonBarWidthFractions.length),
+        );
+      },
+    );
+
+    testWidgets(
+      'a resolved slot shows body text and no skeleton bars -- a content '
+      'swap, not an image swap',
+      (tester) async {
+        await tester.pumpWidget(
+          _harness(
+            const MarkerCard(
+              id: 'a',
+              form: TextMarker(),
+              photoImages: {},
+              cardBodies: {'a': 'hello world'},
+            ),
+          ),
+        );
+
+        expect(find.text('hello world'), findsOneWidget);
+        expect(find.byType(FractionallySizedBox), findsNothing);
+      },
+    );
+  });
+
+  group('skeleton -> content swap', () {
+    testWidgets('a PhotoMarker swaps from skeleton to bitmap once its id '
+        'lands in photoImages', (tester) async {
+      final image = await tester.runAsync(() => _imageOfSize(20, 20));
+
+      await tester.pumpWidget(
+        _harness(
+          const MarkerCard(
+            id: 'a',
+            form: PhotoMarker(),
+            photoImages: {},
+            cardBodies: {},
+          ),
+        ),
+      );
+      expect(find.byType(RawImage), findsNothing);
+
+      await tester.pumpWidget(
+        _harness(
+          MarkerCard(
+            id: 'a',
+            form: const PhotoMarker(),
+            photoImages: {'a': image!},
+            cardBodies: const {},
+          ),
+        ),
+      );
+      expect(find.byType(RawImage), findsOneWidget);
+    });
+
+    testWidgets('a TextMarker swaps from skeleton bars to body text once its '
+        'id lands in cardBodies', (tester) async {
+      await tester.pumpWidget(
+        _harness(
+          const MarkerCard(
+            id: 'a',
+            form: TextMarker(),
+            photoImages: {},
+            cardBodies: {},
+          ),
+        ),
+      );
+      expect(find.byType(FractionallySizedBox), findsWidgets);
+      expect(find.byType(Text), findsNothing);
+
+      await tester.pumpWidget(
+        _harness(
+          const MarkerCard(
+            id: 'a',
+            form: TextMarker(),
+            photoImages: {},
+            cardBodies: {'a': 'hello world'},
+          ),
+        ),
+      );
+      expect(find.byType(FractionallySizedBox), findsNothing);
+      expect(find.text('hello world'), findsOneWidget);
+    });
   });
 
   group('MarkerCard.retained', () {
     testWidgets(
-      'a PhotoMarker paints exactly the given image, never a previewImages '
+      'a PhotoMarker paints exactly the given image, never a photoImages '
       'lookup',
       (tester) async {
         final image = await tester.runAsync(() => _imageOfSize(20, 20));
@@ -216,9 +563,24 @@ void main() {
       },
     );
 
+    testWidgets('a TextMarker paints exactly the given body, never a '
+        'cardBodies lookup', (tester) async {
+      await tester.pumpWidget(
+        _harness(
+          const MarkerCard.retained(
+            id: 'a',
+            form: TextMarker(),
+            body: 'retained body',
+          ),
+        ),
+      );
+
+      expect(find.text('retained body'), findsOneWidget);
+    });
+
     testWidgets(
-      'a TextMarker paints the given image over the skeleton underlay, same '
-      'as the live constructor does for a resolved slot',
+      'still renders its retained content once the live maps it never reads '
+      'have moved on -- the source data dropping this id changes nothing',
       (tester) async {
         final image = await tester.runAsync(() => _imageOfSize(20, 20));
 
@@ -226,25 +588,34 @@ void main() {
           _harness(
             MarkerCard.retained(
               id: 'a',
-              form: const TextMarker(),
+              form: const PhotoMarker(),
               image: image,
             ),
           ),
         );
-
         expect(find.byType(RawImage), findsOneWidget);
-        expect(
-          find.byWidgetPredicate(
-            (w) => w.runtimeType.toString() == '_MarkerCardSkeleton',
+
+        // A live sibling card for the same id, with empty maps -- the "source
+        // data dropped" case -- would render nothing; the retained card is
+        // wholly unaffected because it never reads those maps.
+        await tester.pumpWidget(
+          _harness(
+            MarkerCard.retained(
+              id: 'a',
+              form: const PhotoMarker(),
+              image: image,
+            ),
           ),
-          findsOneWidget,
         );
+        expect(find.byType(RawImage), findsOneWidget);
+        final raw = tester.widget<RawImage>(find.byType(RawImage));
+        expect(raw.image, same(image));
       },
     );
 
     testWidgets(
-      'null image renders the same as an unresolved live card would: nothing '
-      'for a PhotoMarker, the skeleton alone for a TextMarker',
+      'null content renders the same as an unresolved live card would: the '
+      'skeleton for both forms',
       (tester) async {
         await tester.pumpWidget(
           _harness(const MarkerCard.retained(id: 'a', form: PhotoMarker())),
@@ -254,12 +625,10 @@ void main() {
         await tester.pumpWidget(
           _harness(const MarkerCard.retained(id: 'a', form: TextMarker())),
         );
-        expect(find.byType(RawImage), findsNothing);
+        expect(find.byType(Text), findsNothing);
         expect(
-          find.byWidgetPredicate(
-            (w) => w.runtimeType.toString() == '_MarkerCardSkeleton',
-          ),
-          findsOneWidget,
+          find.byType(FractionallySizedBox),
+          findsNWidgets(kMarkerStyle.skeletonBarWidthFractions.length),
         );
       },
     );

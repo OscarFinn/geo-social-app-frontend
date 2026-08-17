@@ -1,16 +1,7 @@
-/// Every value governing how a cluster marker looks, in one place.
-///
-/// These used to sit in five files, several of them load-bearing against each
-/// other: text broken at one font size and rendered at another moves every
-/// wrap point, and skeleton bars that don't start where real text starts make
-/// the marker jump when its post resolves. That agreement was held by doc
-/// comments asking callers to keep values in sync, which is a promise rather
-/// than a mechanism.
-///
-/// Here the dependent values are **getters, not fields** — [textMaxWidthEms],
-/// [textOffsetEms] and [skeletonBarLeftPx] cannot be set independently of what
-/// they derive from, so retuning the look is one file and the cross-file
-/// agreement holds structurally.
+/// Every value governing how a cluster marker looks, in one place. Dependent
+/// values are **getters, not fields** — [textMaxWidthEms], [textOffsetEms]
+/// and [skeletonBarLeftPx] cannot be set independently of what they derive
+/// from, so retuning the look keeps their cross-value agreement structurally.
 ///
 /// Deliberately excluded: `kSdfEdgeByte` (`rounded_rect_sdf.dart`) is
 /// MapLibre's shader threshold rather than a tunable, and the preview budget
@@ -21,7 +12,6 @@ library;
 import 'dart:ui' as ui;
 
 import 'package:geo_social/core/engines/map_render/connector_geometry.dart';
-import 'package:geo_social/core/utils/text_layout_utils.dart';
 
 /// The shipped look. Every consumer takes a [MarkerStyle] defaulting to this,
 /// so a test can pin the values its assertion depends on rather than
@@ -39,12 +29,16 @@ class MarkerStyle {
     this.textSize = const ui.Size(176, 56),
     this.cornerRadiusPx = 8.0,
     this.frameColor = const ui.Color(0xFFFFFFFF),
+    this.photoFrameBorderColor = const ui.Color(0xFFFFFFFF),
+    this.photoFrameBorderWidthPx = 2.0,
     this.textInsetPx = 16.0,
     this.textFontSizePx = 12.0,
     this.textLineHeightMultiple = 1.2,
     this.textMaxLines = 2,
-    this.textWidthMarginFraction = kDefaultMarkerTextWidthMarginFraction,
     this.textColor = const ui.Color(0xFF111111),
+    this.textGutterWidthPx = 24.0,
+    this.textFrameBorderColor = const ui.Color(0x33000000),
+    this.textFrameBorderWidthPx = 1.0,
     this.skeletonGradientTopColor = const ui.Color(0xFFE6E6E6),
     this.skeletonGradientBottomColor = const ui.Color(0xFFCCCCCC),
     this.skeletonBarColor = const ui.Color(0xFFCCCCCC),
@@ -86,23 +80,35 @@ class MarkerStyle {
   /// and take this through `icon-color`; the text skeleton paints it directly.
   final ui.Color frameColor;
 
+  /// Photo frame's border. The widget border consumes its own width rather
+  /// than adding to it, so this cannot grow the frame past [photoSize] —
+  /// its outer edge always sits exactly on the frame's own bounds.
+  final ui.Color photoFrameBorderColor;
+  final double photoFrameBorderWidthPx;
+
   // ── Text ─────────────────────────────────────────────────────────────────
 
   /// Distance from the frame's left edge to where body text starts. The
   /// skeleton's bars derive from it ([skeletonBarLeftPx]) so the two can't
-  /// drift.
+  /// drift. The card widget also reuses this as its content area's right-edge
+  /// padding, on the far side of [textGutterWidthPx].
   final double textInsetPx;
 
   final double textFontSizePx;
   final double textLineHeightMultiple;
   final int textMaxLines;
 
-  /// Slack [breakBody] wraps against, absorbing the difference between the
-  /// font `TextPainter` measures and the one the map style renders. Shrinks
-  /// once both name the same typeface.
-  final double textWidthMarginFraction;
-
   final ui.Color textColor;
+
+  /// Empty space reserved at a text card's left edge before its content area
+  /// -- avatar real estate, nothing drawn there yet. Comes out of the body
+  /// text's own available width; the frame's outer size is unaffected.
+  final double textGutterWidthPx;
+
+  /// Text frame's outline. Subtle by design -- its only job is keeping
+  /// overlapping cards, and a card against the map beneath it, readable.
+  final ui.Color textFrameBorderColor;
+  final double textFrameBorderWidthPx;
 
   // ── Skeletons ────────────────────────────────────────────────────────────
 
@@ -230,21 +236,6 @@ class MarkerStyle {
   /// field: bars that don't begin where real text begins make the marker jump
   /// the moment its post resolves.
   double get skeletonBarLeftPx => textInsetPx;
-
-  /// [body] broken and ellipsised to exactly what the text-marker layer's
-  /// `textField` should render.
-  ///
-  /// The one place the five values governing line breaking are read together,
-  /// so a caller cannot break at one font size while the layer renders at
-  /// another.
-  String breakBody(String body) => breakMarkerText(
-    body: body,
-    width: textSize.width,
-    fontSize: textFontSizePx,
-    lineHeightMultiple: textLineHeightMultiple,
-    maxLines: textMaxLines,
-    widthMarginFraction: textWidthMarginFraction,
-  );
 
   /// This style's connector-geometry tunables alone, resolved to the plain
   /// values `core/engines/map_render/connector_geometry.dart`'s engine-side

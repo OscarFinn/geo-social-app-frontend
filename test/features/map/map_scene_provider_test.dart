@@ -617,18 +617,21 @@ void main() {
       final scene = container.read(mapSceneProvider);
       expect(scene.markers.single.id, 'a');
       expect(scene.markers.single.form, isA<PhotoMarker>());
-      expect(scene.previewImages, {'a': image});
+      expect(scene.photoImages, {'a': image});
     });
 
-    test('a selected photo cluster with no bytes yet is withheld — it has no '
-        'fallback frame to draw', () {
+    test('a selected photo cluster with no bytes yet still gets its marker, '
+        'with no bytes for the card to find', () {
       final (:container, :clusters, :selection) = setupWithImages(const {});
 
       final a = _cluster('a', postType: PostType.camera);
       clusters.set([a]);
       selection.set([a]);
 
-      expect(container.read(mapSceneProvider).markers, isEmpty);
+      final scene = container.read(mapSceneProvider);
+      expect(scene.markers.single.id, 'a');
+      expect(scene.markers.single.form, isA<PhotoMarker>());
+      expect(scene.photoImages.containsKey('a'), isFalse);
     });
 
     test('a photo cluster holding retained bytes but no selection entry '
@@ -642,7 +645,7 @@ void main() {
 
       final scene = container.read(mapSceneProvider);
       expect(scene.markers, isEmpty);
-      expect(scene.previewImages, {'a': image});
+      expect(scene.photoImages, {'a': image});
     });
   });
 
@@ -682,7 +685,7 @@ void main() {
     }
 
     test('a selected text-only cluster with no resolved post yet still gets '
-        'its marker, with no bytes for the card to find', () async {
+        'its marker, with no body for the card to find', () async {
       final (:container, :clusters, :selection) = setupWithPosts(const {});
       await container.read(clusterSnippetsProvider.future);
       final a = _cluster('a', postType: PostType.textOnly);
@@ -692,11 +695,11 @@ void main() {
       final scene = container.read(mapSceneProvider);
       expect(scene.markers.single.id, 'a');
       expect(scene.markers.single.form, isA<TextMarker>());
-      expect(scene.previewImages.containsKey('a'), isFalse);
+      expect(scene.cardBodies.containsKey('a'), isFalse);
     });
 
-    test('a selected text-only cluster with a resolved post carries the '
-        "image provider's composed bytes once composition lands", () async {
+    test('a selected text-only cluster with a resolved post carries its body '
+        'onto the scene', () async {
       final posts = {
         'a': buildPost(
           id: 'a',
@@ -709,11 +712,10 @@ void main() {
       final a = _cluster('a', postType: PostType.textOnly);
       clusters.set([a]);
       selection.set([a]);
-      await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
 
       final scene = container.read(mapSceneProvider);
       expect(scene.markers.single.form, isA<TextMarker>());
-      expect(scene.previewImages['a'], isNotNull);
+      expect(scene.cardBodies['a'], 'hello world');
     });
 
     test(
@@ -733,7 +735,7 @@ void main() {
         selection.set([a]);
 
         final scene = container.read(mapSceneProvider);
-        expect(scene.markers, isEmpty);
+        expect(scene.markers.single.form, isA<PhotoMarker>());
       },
     );
   });

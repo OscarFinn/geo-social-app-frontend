@@ -1021,7 +1021,7 @@ void main() {
               form: PhotoMarker(),
             ),
           ],
-          previewImages: {'a': image!},
+          photoImages: {'a': image!},
         );
         final projections = ValueNotifier<MarkerProjection?>(
           _coherent(model, [0, 0, 50, 60]),
@@ -1471,7 +1471,7 @@ void main() {
         final before = MarkerOverlayModel(
           points: Float64List(4),
           entries: const [leavingEntry],
-          previewImages: {'a': imageOld!},
+          photoImages: {'a': imageOld!},
         );
         projections.value = _coherent(before, [200, 280, 200, 200]);
         await tester.pumpWidget(_harness(before, projections));
@@ -1487,7 +1487,7 @@ void main() {
         final after = MarkerOverlayModel(
           points: Float64List(4),
           entries: const [joiningEntry],
-          previewImages: {'b': imageNew!},
+          photoImages: {'b': imageNew!},
         );
         projections.value = _coherent(after, [200, 280, 200, 200]);
         await tester.pumpWidget(_harness(after, projections));
@@ -1499,6 +1499,59 @@ void main() {
           ),
         );
         expect(leavingImage.image, same(imageOld));
+
+        await tester.pump(kMarkerAppearanceFadeDuration);
+        await tester.pump();
+
+        expect(find.byKey(const ValueKey(('leaving', 'a'))), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'a leaving TextMarker keeps painting its retained body, unaffected by '
+      'the live map dropping it from cardBodies entirely',
+      (tester) async {
+        final projections = ValueNotifier<MarkerProjection?>(null);
+        addTearDown(projections.dispose);
+
+        const leavingEntry = MarkerEntry(
+          id: 'a',
+          seedIdx: 0,
+          centroidIdx: 1,
+          form: TextMarker(),
+        );
+        final before = MarkerOverlayModel(
+          points: Float64List(4),
+          entries: const [leavingEntry],
+          cardBodies: const {'a': 'old body'},
+        );
+        projections.value = _coherent(before, [200, 280, 200, 200]);
+        await tester.pumpWidget(_harness(before, projections));
+
+        // 'a' leaves and its body goes with it -- the model's own map no
+        // longer carries the id at all, exactly as a real selection change
+        // would drop it once the post leaves the point set.
+        const joiningEntry = MarkerEntry(
+          id: 'b',
+          seedIdx: 0,
+          centroidIdx: 1,
+          form: TextMarker(),
+        );
+        final after = MarkerOverlayModel(
+          points: Float64List(4),
+          entries: const [joiningEntry],
+          cardBodies: const {'b': 'new body'},
+        );
+        projections.value = _coherent(after, [200, 280, 200, 200]);
+        await tester.pumpWidget(_harness(after, projections));
+
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey(('leaving', 'a'))),
+            matching: find.text('old body'),
+          ),
+          findsOneWidget,
+        );
 
         await tester.pump(kMarkerAppearanceFadeDuration);
         await tester.pump();
