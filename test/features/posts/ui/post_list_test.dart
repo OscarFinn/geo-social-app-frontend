@@ -1,8 +1,14 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geo_social/core/media/media_paths.dart';
+import 'package:geo_social/core/media/post_image_resolver.dart';
 import 'package:geo_social/core/models/post.dart';
+import 'package:geo_social/core/models/signed_media.dart';
+import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 import 'package:geo_social/features/posts/focal_post_provider.dart';
 import 'package:geo_social/features/posts/ui/post_list.dart';
 import 'package:geo_social/features/posts/ui/post_list_item.dart';
@@ -11,6 +17,35 @@ import '../../../support/fixtures.dart';
 
 List<Post> _posts(int n) =>
     List.generate(n, (i) => buildPost(id: 'p$i', body: 'body $i'));
+
+/// Same as [_posts], but the item at [photoIndex] carries an image — a
+/// stand-in for a tall photo card among otherwise plain text-run posts.
+List<Post> _postsWithPhotoAt(int n, int photoIndex) => List.generate(
+  n,
+  (i) => buildPost(
+    id: 'p$i',
+    body: 'body $i',
+    image: i == photoIndex ? media('posts/photo.jpg') : null,
+  ),
+);
+
+/// The smallest possible valid PNG: a 1x1 transparent pixel — real bytes for
+/// [MemoryImage] to decode without touching the network (mirrors
+/// post_list_item_test.dart's fixture for the same purpose).
+const _kTransparentPixelBytes = <int>[
+  0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, //
+  0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, //
+  0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, //
+  0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, //
+  0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, //
+  0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00, //
+  0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, //
+  0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, //
+  0x42, 0x60, 0x82, //
+];
+
+ImageProvider _fakeImage(SignedMedia media, MediaVariant variant) =>
+    MemoryImage(Uint8List.fromList(_kTransparentPixelBytes));
 
 Future<ProviderContainer> _pump(
   WidgetTester tester, {
@@ -37,6 +72,47 @@ Future<ProviderContainer> _pump(
               hasMore: hasMore,
               isLoadingMore: isLoadingMore,
               onLoadMore: onLoadMore,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  return container;
+}
+
+/// Same as [_pump], but fakes the image resolver (so a photo post's [Image]
+/// decodes without touching the network) and pins the test surface's own
+/// size, since a photo card's height is driven by [MediaQuery]'s screen
+/// height, not the [PostList] viewport's own — see
+/// [PostListItem._photoHeight].
+Future<ProviderContainer> _pumpWithPhotoSupport(
+  WidgetTester tester, {
+  required List<Post> posts,
+  required ScrollController scrollController,
+  required double height,
+  required Size surfaceSize,
+}) async {
+  tester.view.physicalSize = surfaceSize;
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+
+  final container = ProviderContainer(
+    overrides: [postImageResolverProvider.overrideWithValue(_fakeImage)],
+  );
+  addTearDown(container.dispose);
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            height: height,
+            child: PostList(
+              posts: posts,
+              scrollController: scrollController,
+              onTap: (_) {},
             ),
           ),
         ),
@@ -269,22 +345,27 @@ void main() {
 
   group('post stepper (postStepRequestProvider)', () {
     testWidgets(
-      "a step request scrolls the list so the target post's top edge lands "
-      'at kStepperLandingOffset',
+      'a tall card seats at the ceiling: its top edge lands at '
+      'kStepperLandingOffset, tall enough that it still contains the line '
+      'from there',
       (tester) async {
         final controller = ScrollController();
         addTearDown(controller.dispose);
-        final container = await _pump(
+        // A very tall screen exaggerates the photo block's derived height
+        // (MediaQuery height × mediumFraction × kListPhotoViewportFraction)
+        // so it comfortably clears the ceiling-to-line distance regardless
+        // of exact policy/fraction values — the point under test is the
+        // landing formula, not the photo sizing rule.
+        const surfaceSize = Size(400, 2400);
+        final container = await _pumpWithPhotoSupport(
           tester,
-          posts: _posts(10),
+          posts: _postsWithPhotoAt(10, 3),
           scrollController: controller,
+          height: 400,
+          surfaceSize: surfaceSize,
         );
         await tester.pumpAndSettle();
 
-        // p3's estimated top (3 item-heights down) sits within the default
-        // 400px viewport, so it's already laid out — the step below takes
-        // the measured-geometry path, landing exactly on the constant
-        // rather than an index-estimated approximation.
         container.read(postStepRequestProvider.notifier).request('p3');
         await tester.pumpAndSettle();
 
@@ -300,6 +381,105 @@ void main() {
         expect(itemTop - viewportTop, moreOrLessEquals(kStepperLandingOffset));
       },
     );
+
+    testWidgets(
+      'a short card seats at the line clearance: landing it at the ceiling '
+      "would push its bottom above the line, so it stops kStepperLineClearancePx "
+      'short of the ceiling instead',
+      (tester) async {
+        final controller = ScrollController();
+        addTearDown(controller.dispose);
+        // A tall list viewport pushes the reading line far enough down that
+        // an ordinary (2-line-clamped) text card can never reach it from
+        // kStepperLandingOffset — the floor branch is the only one that can
+        // apply here, for any plausible card height. The test surface itself
+        // is sized to match so the SizedBox below isn't clipped by the
+        // default (much shorter) test window.
+        const viewportHeight = 1800.0;
+        tester.view.physicalSize = const Size(400, viewportHeight + 200);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final container = await _pump(
+          tester,
+          posts: _posts(20),
+          scrollController: controller,
+          height: viewportHeight,
+        );
+        await tester.pumpAndSettle();
+
+        container.read(postStepRequestProvider.notifier).request('p8');
+        await tester.pumpAndSettle();
+
+        final viewportTop = tester.getTopLeft(find.byType(PostList)).dy;
+        final itemTop = tester
+            .getTopLeft(
+              find.ancestor(
+                of: find.text('body 8'),
+                matching: find.byType(PostListItem),
+              ),
+            )
+            .dy;
+        final line = viewportHeight * kFocalLineFraction;
+        expect(
+          itemTop - viewportTop,
+          moreOrLessEquals(line - kStepperLineClearancePx),
+        );
+      },
+    );
+
+    group('only-upward invariant', () {
+      /// Scrolls forward, requests a step to an already-passed post (so its
+      /// computed landing spot sits below where it currently is — the
+      /// scroll delta needed to reach that spot is negative), and asserts
+      /// the list is left where it was rather than scrolling backward to
+      /// push the post down to it.
+      Future<void> expectNoBackwardScroll(
+        WidgetTester tester,
+        double viewportHeight,
+      ) async {
+        final controller = ScrollController();
+        addTearDown(controller.dispose);
+        final container = await _pump(
+          tester,
+          posts: _posts(30),
+          scrollController: controller,
+          height: viewportHeight,
+        );
+        await tester.pumpAndSettle();
+
+        controller.jumpTo(controller.position.maxScrollExtent * 0.6);
+        await tester.pump();
+        await tester.pump();
+        final offsetBeforeStep = controller.offset;
+
+        container.read(postStepRequestProvider.notifier).request('p0');
+        await tester.pumpAndSettle();
+
+        expect(controller.offset, greaterThanOrEqualTo(offsetBeforeStep));
+      }
+
+      const policy = PanelUxPolicy();
+      const screenHeight = 800.0;
+
+      testWidgets('never scrolls backward at the medium detent', (
+        tester,
+      ) async {
+        await expectNoBackwardScroll(
+          tester,
+          screenHeight * policy.mediumFraction,
+        );
+      });
+
+      testWidgets('never scrolls backward at the large detent', (
+        tester,
+      ) async {
+        await expectNoBackwardScroll(
+          tester,
+          screenHeight * policy.largeFraction,
+        );
+      });
+    });
 
     testWidgets(
       'clears the request even when the target id is not in the list',

@@ -21,9 +21,8 @@ const kListPhotoViewportFraction = 2 / 3;
 /// either can be retuned independently.
 const kFocalHighlightColor = Colors.blue;
 
-/// Opacity [kFocalHighlightColor] renders at behind the focal item. Kept
-/// subtle by design; the marker pass layers richer feedback (camera
-/// centring, sticky leaders) onto the same [focalPostProvider] signal.
+/// Opacity [kFocalHighlightColor] renders at behind the focal item — kept
+/// subtle by design.
 const kFocalHighlightOpacity = 0.06;
 
 class PostListItem extends ConsumerWidget {
@@ -99,7 +98,11 @@ class PostListItem extends ConsumerWidget {
                 ),
               ],
               const SizedBox(height: 4),
-              PostActionBar(post: post, onDeleted: onDeleted, onEdited: onEdited),
+              PostActionBar(
+                post: post,
+                onDeleted: onDeleted,
+                onEdited: onEdited,
+              ),
             ],
           ),
         ),
@@ -115,7 +118,8 @@ class PostListItem extends ConsumerWidget {
     final mediumFraction = ref.watch(
       panelUxPolicyProvider.select((policy) => policy.mediumFraction),
     );
-    final listViewportHeight = MediaQuery.of(context).size.height * mediumFraction;
+    final listViewportHeight =
+        MediaQuery.of(context).size.height * mediumFraction;
     return listViewportHeight * kListPhotoViewportFraction;
   }
 }

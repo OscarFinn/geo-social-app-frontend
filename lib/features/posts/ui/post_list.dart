@@ -24,15 +24,21 @@ const _kStepAnimationDuration = Duration(milliseconds: 250);
 const _kStepAnimationCurve = Curves.easeOut;
 
 /// Breathing room below the floating pull tab so a stepped-to post's top
-/// edge doesn't land flush against it — Oscar's alignment spec for the ∨
-/// stepper: "just below the pull tab, a slight gap for cleanliness."
+/// edge doesn't land flush against it.
 const kStepperLandingGap = 8.0;
 
 /// Where a stepped-to post's top edge lands, in the list's own viewport
 /// coordinates (0 = the list's top edge) — [kGrabberPillFootprint] plus
 /// [kStepperLandingGap], since the pull tab floats in that same coordinate
-/// frame directly above this list.
+/// frame directly above this list. The ceiling; see [kStepperLineClearancePx]
+/// for the floor.
 const kStepperLandingOffset = kGrabberPillFootprint + kStepperLandingGap;
+
+/// Minimum gap kept between a stepped-to post's top edge and the reading
+/// line ([kFocalLineFraction]) when [kStepperLandingOffset] would seat it
+/// too high for the card's own height to still reach the line — the
+/// landing floor for short cards.
+const kStepperLineClearancePx = 12.0;
 
 class PostList extends ConsumerStatefulWidget {
   const PostList({
@@ -130,16 +136,11 @@ class _PostListState extends ConsumerState<PostList> {
   @override
   void dispose() {
     widget.scrollController.removeListener(_onScroll);
-    // No drill list showing once this unmounts (drill closed, or a detail
-    // panel covered it) — the signal must not point at a post nothing is
-    // rendering as focal any more. Deferred a tick: Riverpod forbids
-    // notifying providers synchronously from dispose (elements are torn
-    // down inside Flutter's own build/finalize pass) — a fresh PostList
-    // mounting in the same frame still publishes its own focal id right
-    // after, since that happens on the next post-frame callback. Guarded:
-    // the container itself can be gone by the time this runs (app/test
-    // teardown racing the deferred clear), in which case there is nothing
-    // left to clear.
+    // Clears the focal signal so it doesn't keep pointing at a post nothing
+    // renders as focal any more. Deferred: Riverpod forbids notifying
+    // providers synchronously from dispose. Guarded: the container can
+    // already be torn down by the time this runs (app/test teardown racing
+    // the deferred clear).
     Future.microtask(() {
       try {
         _focalPostNotifier.publish(null);
@@ -177,12 +178,12 @@ class _PostListState extends ConsumerState<PostList> {
   }
 
   /// Handles a [postStepRequestProvider] bid: animates the list so
-  /// [postId]'s top edge lands at [kStepperLandingOffset]. Prefers the
-  /// item's actually-measured position when it's currently laid out, falling
-  /// back to [_estimatedTopFromStart] otherwise — either way this only ever
-  /// calls [ScrollController.animateTo] on the list's own controller, never
-  /// touching sheet size (see the invariant on the stepper in
-  /// cluster_panel.dart).
+  /// [postId]'s top edge lands at [kStepperLandingOffset], or — if the card
+  /// is too short to still reach the reading line from there — at
+  /// [kStepperLineClearancePx] above the line instead. Never scrolls
+  /// backward past the target's current position. Touches only the list's
+  /// own [ScrollController], never sheet size (see the invariant on the
+  /// stepper in cluster_panel.dart).
   void _stepTo(String postId) {
     final controller = widget.scrollController;
     if (!controller.hasClients || !controller.position.hasContentDimensions) {
@@ -195,15 +196,26 @@ class _PostListState extends ConsumerState<PostList> {
         _viewportKey.currentContext?.findRenderObject() as RenderBox?;
     final itemBox =
         _itemKeys[postId]?.currentContext?.findRenderObject() as RenderBox?;
-    final currentTop = (viewportBox != null &&
-            viewportBox.attached &&
-            itemBox != null &&
-            itemBox.attached)
+    final attached =
+        viewportBox != null &&
+        viewportBox.attached &&
+        itemBox != null &&
+        itemBox.attached;
+    final currentTop = attached
         ? itemBox.localToGlobal(Offset.zero, ancestor: viewportBox).dy
         : _estimatedTopFromStart(index) - controller.offset;
+    final itemHeight = attached ? itemBox.size.height : _kEstimatedItemExtent;
 
-    final target = (controller.offset + currentTop - kStepperLandingOffset)
-        .clamp(0.0, controller.position.maxScrollExtent);
+    final line = controller.position.viewportDimension * kFocalLineFraction;
+    final fitsAtCeiling = kStepperLandingOffset + itemHeight > line;
+    final targetTop = fitsAtCeiling
+        ? kStepperLandingOffset
+        : line - kStepperLineClearancePx;
+
+    final target = (controller.offset + currentTop - targetTop).clamp(
+      controller.offset,
+      controller.position.maxScrollExtent,
+    );
     controller.animateTo(
       target,
       duration: _kStepAnimationDuration,
@@ -211,25 +223,26 @@ class _PostListState extends ConsumerState<PostList> {
     );
   }
 
-  // Deferred to a post-frame callback: a scroll position change (like a
-  // build) fires before the render tree's own layout pass has applied it —
-  // reading item geometry synchronously here would see the previous frame's
-  // positions.
+  /// Deferred to a post-frame callback: a scroll position change (like a
+  /// build) fires before the render tree's own layout pass has applied it —
+  /// reading item geometry synchronously here would see the previous
+  /// frame's positions.
   void _onScroll() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _updateFocalPost();
     });
   }
 
-  // Scans the currently-attached items (in list order) for their position
-  // relative to the viewport and publishes the topmost unoccluded one. Run
-  // after every scroll notification and once per build (see build() below)
-  // so a scroll gesture, initial layout, and a loadMore-grown list are all
-  // covered without requiring an actual drag.
+  /// Scans the currently-attached items (in list order) for their position
+  /// relative to the viewport and publishes the one the reading line rule
+  /// picks out. Run after every scroll notification and once per build so a
+  /// scroll gesture, initial layout, and a loadMore-grown list are all
+  /// covered without requiring an actual drag.
   void _updateFocalPost() {
     final viewportBox =
         _viewportKey.currentContext?.findRenderObject() as RenderBox?;
     if (viewportBox == null || !viewportBox.attached) return;
+    if (!widget.scrollController.hasClients) return;
 
     final items = <PostItemGeometry>[];
     for (final post in widget.posts) {
@@ -245,7 +258,10 @@ class _PostListState extends ConsumerState<PostList> {
 
     final focalId = computeFocalPostId(
       items: items,
-      occlusionThreshold: kFocalOcclusionFraction,
+      viewportHeight: viewportBox.size.height,
+      lineFraction: kFocalLineFraction,
+      scrollOffset: widget.scrollController.offset,
+      restScrollTolerance: kFocalRestScrollTolerancePx,
     );
     ref.read(focalPostProvider.notifier).publish(focalId);
   }
@@ -297,9 +313,8 @@ class _PostListState extends ConsumerState<PostList> {
 
 /// The list's own trailing row while more members remain unloaded — rendered
 /// only via [PostList.hasMore], so it's reachable by scrolling (or stepping)
-/// to the end of what's already loaded rather than floating as a permanent
-/// panel-bottom fixture. Manual tap only: no auto-load, by product intent
-/// (see cluster_panel.dart).
+/// to the end of what's already loaded, not a permanent panel-bottom
+/// fixture. Manual tap only: no auto-load, by design.
 class _LoadMoreRow extends StatelessWidget {
   const _LoadMoreRow({required this.loading, required this.onTap});
   final bool loading;
