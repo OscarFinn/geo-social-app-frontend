@@ -18,6 +18,9 @@ class PostPanel extends StatefulWidget {
     this.scrollController,
     this.topPadding = 0,
     this.initialScrollPostId,
+    this.hasMore = false,
+    this.isLoadingMore = false,
+    this.onLoadMore,
   });
 
   final List<Post> posts;
@@ -41,6 +44,11 @@ class PostPanel extends StatefulWidget {
 
   /// Forwarded to [PostList.initialScrollPostId] — see there.
   final String? initialScrollPostId;
+
+  /// Forwarded to [PostList.hasMore]/[isLoadingMore]/[onLoadMore] — see there.
+  final bool hasMore;
+  final bool isLoadingMore;
+  final VoidCallback? onLoadMore;
 
   @override
   State<PostPanel> createState() => _PostPanelState();
@@ -90,6 +98,9 @@ class _PostPanelState extends State<PostPanel> {
               onPostEdited: widget.onPostEdited,
               onAuthorTap: widget.onAuthorTap,
               initialScrollPostId: widget.initialScrollPostId,
+              hasMore: widget.hasMore,
+              isLoadingMore: widget.isLoadingMore,
+              onLoadMore: widget.onLoadMore,
             ),
     );
   }

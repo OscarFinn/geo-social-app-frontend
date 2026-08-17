@@ -224,6 +224,79 @@ void main() {
       expect(find.byKey(const Key('panel-grabber')), findsNothing);
     });
   });
+
+  // ── Grabber pill drag ───────────────────────────
+  //
+  // A real drag surface for the host's sheet (map_screen.dart owns what the
+  // callbacks actually do) — this only pins the wiring: drag reports deltas
+  // and an end signal, a plain tap reports nothing.
+  group('grabber pill drag', () {
+    Future<ProviderContainer> pumpDraggable(
+      WidgetTester tester, {
+      required void Function(double) onGrabberDragUpdate,
+      required VoidCallback onGrabberDragEnd,
+    }) async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: PanelRegion(
+              builder: _testBuilder,
+              onGrabberDragUpdate: onGrabberDragUpdate,
+              onGrabberDragEnd: onGrabberDragEnd,
+            ),
+          ),
+        ),
+      );
+      container.read(panelStackProvider.notifier).push(const ProfileEntry());
+      await tester.pumpAndSettle();
+      return container;
+    }
+
+    testWidgets('a vertical drag reports its cumulative delta and one end '
+        'signal', (tester) async {
+      var totalDelta = 0.0;
+      var endCalls = 0;
+      await pumpDraggable(
+        tester,
+        onGrabberDragUpdate: (delta) => totalDelta += delta,
+        onGrabberDragEnd: () => endCalls++,
+      );
+
+      await tester.drag(
+        find.byKey(const Key('panel-grabber')),
+        const Offset(0, 50),
+      );
+
+      expect(totalDelta, moreOrLessEquals(50));
+      expect(endCalls, 1);
+    });
+
+    testWidgets(
+      'a plain tap (no movement) never reports a size-changing delta — no '
+      'distinct tap behaviour is wired',
+      (tester) async {
+        var updateCalls = 0;
+        await pumpDraggable(
+          tester,
+          onGrabberDragUpdate: (_) => updateCalls++,
+          onGrabberDragEnd: () {},
+        );
+
+        await tester.tap(find.byKey(const Key('panel-grabber')));
+        await tester.pump();
+
+        // No onVerticalDragUpdate ever fires for a zero-distance gesture, so
+        // the host never resizes the sheet from a tap — the drag end signal
+        // may still fire (a bare vertical-drag recognizer accepts a trivial
+        // zero-movement gesture), but with nothing having moved, the host's
+        // own nearest-detent snap is a no-op back onto wherever it already was.
+        expect(updateCalls, 0);
+      },
+    );
+  });
 }
 
 class _InitProbe extends StatefulWidget {

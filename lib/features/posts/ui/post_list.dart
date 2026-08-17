@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:geo_social/core/models/post.dart';
+import 'package:geo_social/core/navigation/panel_region.dart' show kGrabberPillFootprint;
 import '../focal_post_provider.dart';
 import 'post_list_item.dart';
 
@@ -16,6 +17,23 @@ const _kEstimatedItemExtent = 120.0;
 /// accounts for it.
 const _kDividerHeight = 1.0;
 
+/// Duration/curve for the ∨ stepper's animated scroll — matches the sheet
+/// host's own programmatic-move tunables (map_screen.dart's
+/// `_animateAndSettle`) so a step reads as the same class of motion.
+const _kStepAnimationDuration = Duration(milliseconds: 250);
+const _kStepAnimationCurve = Curves.easeOut;
+
+/// Breathing room below the floating pull tab so a stepped-to post's top
+/// edge doesn't land flush against it — Oscar's alignment spec for the ∨
+/// stepper: "just below the pull tab, a slight gap for cleanliness."
+const kStepperLandingGap = 8.0;
+
+/// Where a stepped-to post's top edge lands, in the list's own viewport
+/// coordinates (0 = the list's top edge) — [kGrabberPillFootprint] plus
+/// [kStepperLandingGap], since the pull tab floats in that same coordinate
+/// frame directly above this list.
+const kStepperLandingOffset = kGrabberPillFootprint + kStepperLandingGap;
+
 class PostList extends ConsumerStatefulWidget {
   const PostList({
     super.key,
@@ -28,6 +46,9 @@ class PostList extends ConsumerStatefulWidget {
     this.onAuthorTap,
     this.padding = EdgeInsets.zero,
     this.initialScrollPostId,
+    this.hasMore = false,
+    this.isLoadingMore = false,
+    this.onLoadMore,
   });
 
   final List<Post> posts;
@@ -48,6 +69,18 @@ class PostList extends ConsumerStatefulWidget {
   /// where the user left off when this list is remounted fresh after a
   /// post-detail pop. Null, not found, or already-first-item skips the jump.
   final String? initialScrollPostId;
+
+  /// Whether more members remain beyond [posts] — renders the load-more row
+  /// as the list's own trailing item, reachable only by scrolling (or
+  /// stepping) to the end of what's already loaded.
+  final bool hasMore;
+
+  /// Whether a [onLoadMore] request is in flight — the row shows a spinner.
+  final bool isLoadingMore;
+
+  /// Fires on a manual tap of the load-more row. Required whenever [hasMore]
+  /// is true.
+  final VoidCallback? onLoadMore;
 
   @override
   ConsumerState<PostList> createState() => _PostListState();
@@ -129,10 +162,52 @@ class _PostListState extends ConsumerState<PostList> {
       return;
     }
 
-    final top = widget.padding.resolve(TextDirection.ltr).top;
-    final estimated = top + index * (_kEstimatedItemExtent + _kDividerHeight);
     controller.jumpTo(
-      estimated.clamp(0.0, controller.position.maxScrollExtent),
+      _estimatedTopFromStart(index).clamp(0.0, controller.position.maxScrollExtent),
+    );
+  }
+
+  /// A post's estimated top, measured from the unscrolled start of the list
+  /// content (offset 0) — the same estimate [_jumpToInitialScrollTarget]
+  /// uses, factored out so the stepper can fall back to it for a post not
+  /// currently laid out (just outside the list's cache extent).
+  double _estimatedTopFromStart(int index) {
+    final top = widget.padding.resolve(TextDirection.ltr).top;
+    return top + index * (_kEstimatedItemExtent + _kDividerHeight);
+  }
+
+  /// Handles a [postStepRequestProvider] bid: animates the list so
+  /// [postId]'s top edge lands at [kStepperLandingOffset]. Prefers the
+  /// item's actually-measured position when it's currently laid out, falling
+  /// back to [_estimatedTopFromStart] otherwise — either way this only ever
+  /// calls [ScrollController.animateTo] on the list's own controller, never
+  /// touching sheet size (see the invariant on the stepper in
+  /// cluster_panel.dart).
+  void _stepTo(String postId) {
+    final controller = widget.scrollController;
+    if (!controller.hasClients || !controller.position.hasContentDimensions) {
+      return;
+    }
+    final index = widget.posts.indexWhere((post) => post.id == postId);
+    if (index == -1) return;
+
+    final viewportBox =
+        _viewportKey.currentContext?.findRenderObject() as RenderBox?;
+    final itemBox =
+        _itemKeys[postId]?.currentContext?.findRenderObject() as RenderBox?;
+    final currentTop = (viewportBox != null &&
+            viewportBox.attached &&
+            itemBox != null &&
+            itemBox.attached)
+        ? itemBox.localToGlobal(Offset.zero, ancestor: viewportBox).dy
+        : _estimatedTopFromStart(index) - controller.offset;
+
+    final target = (controller.offset + currentTop - kStepperLandingOffset)
+        .clamp(0.0, controller.position.maxScrollExtent);
+    controller.animateTo(
+      target,
+      duration: _kStepAnimationDuration,
+      curve: _kStepAnimationCurve,
     );
   }
 
@@ -181,14 +256,31 @@ class _PostListState extends ConsumerState<PostList> {
       if (mounted) _updateFocalPost();
     });
 
+    // A one-shot bid from the ∨ stepper (cluster_panel.dart) — cleared here
+    // regardless of outcome so a stale/unresolvable id (e.g. a post that
+    // dropped out of the list between the tap and this rebuild) can never
+    // wedge the provider non-null.
+    ref.listen(postStepRequestProvider, (_, requested) {
+      if (requested == null) return;
+      ref.read(postStepRequestProvider.notifier).clear();
+      _stepTo(requested);
+    });
+
+    final itemCount = widget.posts.length + (widget.hasMore ? 1 : 0);
     return ListView.separated(
       key: _viewportKey,
       controller: widget.scrollController,
       physics: widget.physics,
       padding: widget.padding,
-      itemCount: widget.posts.length,
+      itemCount: itemCount,
       separatorBuilder: (_, _) => const Divider(height: _kDividerHeight),
       itemBuilder: (context, index) {
+        if (index >= widget.posts.length) {
+          return _LoadMoreRow(
+            loading: widget.isLoadingMore,
+            onTap: widget.onLoadMore ?? () {},
+          );
+        }
         final post = widget.posts[index];
         return PostListItem(
           key: _keyFor(post.id),
@@ -201,4 +293,31 @@ class _PostListState extends ConsumerState<PostList> {
       },
     );
   }
+}
+
+/// The list's own trailing row while more members remain unloaded — rendered
+/// only via [PostList.hasMore], so it's reachable by scrolling (or stepping)
+/// to the end of what's already loaded rather than floating as a permanent
+/// panel-bottom fixture. Manual tap only: no auto-load, by product intent
+/// (see cluster_panel.dart).
+class _LoadMoreRow extends StatelessWidget {
+  const _LoadMoreRow({required this.loading, required this.onTap});
+  final bool loading;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 12),
+    child: loading
+        ? const SizedBox(
+            height: 36,
+            child: Center(
+              child: SizedBox.square(
+                dimension: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
+          )
+        : TextButton(onPressed: onTap, child: const Text('Load more')),
+  );
 }

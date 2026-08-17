@@ -1660,5 +1660,154 @@ void main() {
         },
       );
     });
+
+    group('post stepper invariant', () {
+      // The stepper's programmatic scroll must never trip the sheet's own
+      // scroll-drag coupling — it moves the list only, at any detent.
+      Future<ProviderContainer> pushClusterAtDetent(
+        WidgetTester tester,
+        PanelDetent detent,
+      ) async {
+        _setPortraitViewport(tester);
+        final posts = [
+          buildPost(id: 'p1', body: 'first'),
+          buildPost(id: 'p2', body: 'second'),
+          buildPost(id: 'p3', body: 'third'),
+        ];
+        final container = _containerWithLocation(
+          51.5,
+          -0.1,
+          pagedPostsApi: _FakePagedPostsApi(posts),
+        );
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(home: MapScreen()),
+          ),
+        );
+        await tester.pump();
+
+        container
+            .read(panelStackProvider.notifier)
+            .push(
+              const ClusterEntry(
+                seedId: 's',
+                memberIds: ['p1', 'p2', 'p3'],
+                lat: 51.5,
+                lng: -0.1,
+                seedLat: 51.5,
+                seedLng: -0.1,
+              ),
+            );
+        await tester.pumpAndSettle();
+        expect(container.read(panelDetentProvider), PanelDetent.medium);
+
+        if (detent == PanelDetent.large) {
+          container
+              .read(panelDetentRequestProvider.notifier)
+              .request(PanelDetent.large);
+          await tester.pumpAndSettle();
+          expect(container.read(panelDetentProvider), PanelDetent.large);
+        }
+        return container;
+      }
+
+      testWidgets('a step at medium leaves the detent at medium', (
+        tester,
+      ) async {
+        final container = await pushClusterAtDetent(
+          tester,
+          PanelDetent.medium,
+        );
+
+        await tester.tap(find.byKey(const Key('post-stepper')));
+        await tester.pumpAndSettle();
+
+        expect(container.read(panelDetentProvider), PanelDetent.medium);
+      });
+
+      testWidgets('a step at large leaves the detent at large', (
+        tester,
+      ) async {
+        final container = await pushClusterAtDetent(
+          tester,
+          PanelDetent.large,
+        );
+
+        await tester.tap(find.byKey(const Key('post-stepper')));
+        await tester.pumpAndSettle();
+
+        expect(container.read(panelDetentProvider), PanelDetent.large);
+      });
+    });
+
+    group('pull tab drag', () {
+      testWidgets(
+        'reaches medium from a mid-list large-detent scroll position and '
+        'snaps',
+        (tester) async {
+          _setPortraitViewport(tester);
+          final posts = List.generate(
+            20,
+            (i) => buildPost(id: 'p$i', body: 'body $i'),
+          );
+          final container = _containerWithLocation(
+            51.5,
+            -0.1,
+            pagedPostsApi: _FakePagedPostsApi(posts),
+          );
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const MaterialApp(home: MapScreen()),
+            ),
+          );
+          await tester.pump();
+
+          container
+              .read(panelStackProvider.notifier)
+              .push(
+                ClusterEntry(
+                  seedId: 's',
+                  memberIds: [for (final p in posts) p.id],
+                  lat: 51.5,
+                  lng: -0.1,
+                  seedLat: 51.5,
+                  seedLng: -0.1,
+                ),
+              );
+          await tester.pumpAndSettle();
+
+          container
+              .read(panelDetentRequestProvider.notifier)
+              .request(PanelDetent.large);
+          await tester.pumpAndSettle();
+          expect(container.read(panelDetentProvider), PanelDetent.large);
+
+          // Scroll the list well away from its top — today's only way down
+          // from large is scrolling back to the top first, then pulling.
+          await tester.drag(find.byType(ListView), const Offset(0, -300));
+          await tester.pump();
+          final listController = tester
+              .widget<ListView>(find.byType(ListView))
+              .controller!;
+          final scrollOffsetBeforeTabDrag = listController.offset;
+          expect(scrollOffsetBeforeTabDrag, greaterThan(0));
+
+          // Drag the pull tab itself, not the list — this is the tab's whole
+          // purpose: it drives the sheet from any list scroll position.
+          await tester.drag(
+            find.byKey(const Key('panel-grabber')),
+            const Offset(0, 300),
+          );
+          await tester.pumpAndSettle();
+
+          expect(container.read(panelDetentProvider), PanelDetent.medium);
+          // The list's own scroll position is untouched by the tab drag —
+          // only the sheet's detent moved.
+          expect(listController.offset, scrollOffsetBeforeTabDrag);
+        },
+      );
+    });
   });
 }

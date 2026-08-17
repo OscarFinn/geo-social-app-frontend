@@ -55,3 +55,21 @@ final focalPostProvider = NotifierProvider<FocalPostNotifier, String?>(
   FocalPostNotifier.new,
   name: 'focalPost',
 );
+
+/// The ∨ stepper's one-shot bid to scroll the drill list to a given post —
+/// [PostList] is the sole consumer, clearing the request once handled, so
+/// the state is null between bids rather than "the last requested post" (see
+/// [PanelDetentRequestNotifier] for the same shape).
+class PostStepRequestNotifier extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void request(String postId) => state = postId;
+
+  void clear() => state = null;
+}
+
+final postStepRequestProvider = NotifierProvider<PostStepRequestNotifier, String?>(
+  PostStepRequestNotifier.new,
+  name: 'postStepRequest',
+);

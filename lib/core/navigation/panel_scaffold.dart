@@ -101,6 +101,11 @@ class PanelScaffold extends ConsumerWidget {
   }
 }
 
+/// Opacity a disabled [PanelChromeButton] renders at — dimmed rather than
+/// removed, since the control (e.g. the post stepper at the end of the list)
+/// stays in place as a stable landmark even with nothing to advance to.
+const kChromeButtonDisabledOpacity = 0.4;
+
 /// The floating scrim-circle chrome vocabulary: a translucent circle over
 /// content, standing in for the structural header bars this app doesn't use.
 /// Shared by non-scaffold panels (cluster/detail reuse it next).
@@ -110,11 +115,16 @@ class PanelChromeButton extends ConsumerWidget {
     required this.icon,
     required this.onPressed,
     this.tooltip,
+    this.enabled = true,
   });
 
   final IconData icon;
   final VoidCallback onPressed;
   final String? tooltip;
+
+  /// False renders the same circle dimmed and inert (see
+  /// [kChromeButtonDisabledOpacity]) instead of hiding it.
+  final bool enabled;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -122,13 +132,16 @@ class PanelChromeButton extends ConsumerWidget {
     final button = Material(
       color: Colors.black.withValues(alpha: policy.chromeScrimOpacity),
       shape: const CircleBorder(),
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: onPressed,
-        child: SizedBox(
-          width: 40,
-          height: 40,
-          child: Icon(icon, color: Colors.white),
+      child: Opacity(
+        opacity: enabled ? 1.0 : kChromeButtonDisabledOpacity,
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: enabled ? onPressed : null,
+          child: SizedBox(
+            width: 40,
+            height: 40,
+            child: Icon(icon, color: Colors.white),
+          ),
         ),
       ),
     );

@@ -5,6 +5,7 @@ import '../map_focus_provider.dart';
 import 'package:geo_social/core/navigation/panel_scaffold.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/core/navigation/panel_ux_policy.dart';
+import '../../posts/focal_post_provider.dart';
 import '../../posts/paged_posts_provider.dart';
 import '../../posts/ui/post_panel.dart';
 
@@ -18,8 +19,10 @@ const _kChromeClearance = 56.0;
 /// list/card state.
 ///
 /// Camera centring is wired via [mapFocusProvider]. Pagination for clusters >
-/// [kPostsByIdsLimit] members is supported via a "Load more" footer; the full
-/// [memberIds] list is passed to the notifier and paged client-side.
+/// [kPostsByIdsLimit] members is supported via the list's own trailing
+/// "Load more" row (see [PostPanel.hasMore]); the full [memberIds] list is
+/// passed to the notifier and paged client-side. A ∨ stepper floats over the
+/// list advancing [focalPostProvider] post-by-post — see [_buildContent].
 class ClusterPanel extends ConsumerStatefulWidget {
   const ClusterPanel({
     super.key,
@@ -108,7 +111,21 @@ class _ClusterPanelState extends ConsumerState<ClusterPanel> {
     );
   }
 
+  void _requestStep(String postId) =>
+      ref.read(postStepRequestProvider.notifier).request(postId);
+
   Widget _buildContent(PagedPostsState s, {required bool showsBack}) {
+    // The post after the current focal — null (and the stepper disabled)
+    // whenever focal is unset (not yet measured) or is already the last
+    // loaded post, including the "landed on the load-more row" end state:
+    // stepping resumes on its own once loadMore grows s.posts past it.
+    final focalId = ref.watch(focalPostProvider);
+    final focalIndex = focalId == null
+        ? -1
+        : s.posts.indexWhere((post) => post.id == focalId);
+    final nextIndex = focalIndex + 1;
+    final canStep = focalIndex != -1 && nextIndex < s.posts.length;
+
     return Stack(
       children: [
         Column(
@@ -123,10 +140,11 @@ class _ClusterPanelState extends ConsumerState<ClusterPanel> {
                 onAuthorTap: (userId) => ref
                     .read(panelStackProvider.notifier)
                     .push(UserProfileEntry(userId)),
+                hasMore: s.hasMore,
+                isLoadingMore: s.isLoadingMore,
+                onLoadMore: _loadMore,
               ),
             ),
-            if (s.hasMore)
-              _LoadMoreFooter(loading: s.isLoadingMore, onTap: _loadMore),
           ],
         ),
         if (showsBack)
@@ -148,29 +166,23 @@ class _ClusterPanelState extends ConsumerState<ClusterPanel> {
             onPressed: _dismiss,
           ),
         ),
+        // Hidden rather than disabled when there's nothing to ever step
+        // through — a lone post (or an empty list, though that state never
+        // reaches _buildContent).
+        if (s.posts.length > 1)
+          Positioned(
+            right: 8,
+            bottom: 8 + MediaQuery.of(context).padding.bottom,
+            child: PanelChromeButton(
+              key: const Key('post-stepper'),
+              icon: Icons.expand_more,
+              enabled: canStep,
+              onPressed: canStep
+                  ? () => _requestStep(s.posts[nextIndex].id)
+                  : () {},
+            ),
+          ),
       ],
     );
   }
-}
-
-class _LoadMoreFooter extends StatelessWidget {
-  const _LoadMoreFooter({required this.loading, required this.onTap});
-  final bool loading;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: loading
-        ? const SizedBox(
-            height: 36,
-            child: Center(
-              child: SizedBox.square(
-                dimension: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-            ),
-          )
-        : TextButton(onPressed: onTap, child: const Text('Load more')),
-  );
 }
