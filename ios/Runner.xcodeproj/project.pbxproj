@@ -209,6 +209,7 @@
 			buildConfigurationList = 97C147051CF9000F007C117D /* Build configuration list for PBXNativeTarget "Runner" */;
 			buildPhases = (
 				E1A2C4343F0EF035EA5D5EB6 /* [CP] Check Pods Manifest.lock */,
+				FE04FE04FE04FE04FE04FE04 /* Build map-ffi (Rust) */,
 				9740EEB61CF901F6004384FC /* Run Script */,
 				97C146EA1CF9000F007C117D /* Sources */,
 				97C146EB1CF9000F007C117D /* Frameworks */,
@@ -293,6 +294,22 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		FE04FE04FE04FE04FE04FE04 /* Build map-ffi (Rust) */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Build map-ffi (Rust)";
+			outputPaths = (
+				"$(SRCROOT)/Frameworks/libmap_ffi.a",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -euo pipefail\n\n# Xcode's script build phase doesn't source shell rc files, so the\n# cargo/rustup install from rustup.rs isn't on PATH by default.\nexport PATH=\"$HOME/.cargo/bin:$PATH\"\n\nMAP_PATINA_ROOT=\"${SRCROOT}/../../map-patina\"\n\ncase \"${PLATFORM_NAME}\" in\n  iphonesimulator) RUST_TARGET=\"aarch64-apple-ios-sim\" ;;\n  iphoneos) RUST_TARGET=\"aarch64-apple-ios\" ;;\n  *)\n    echo \"error: unsupported PLATFORM_NAME=${PLATFORM_NAME}\" >&2\n    exit 1\n    ;;\nesac\n\n# Always release -- for a Rust-debug session, hand-edit these two lines\n# temporarily rather than wiring a Debug/Release Xcode switch for it.\nCARGO_PROFILE_FLAG=\"--release\"\nPROFILE_DIR=\"release\"\n\necho \"Adding Rust target ${RUST_TARGET} (idempotent)...\"\nrustup target add \"${RUST_TARGET}\"\n\necho \"Building map-ffi (release) for target=${RUST_TARGET}...\"\ncargo build -p map-ffi ${CARGO_PROFILE_FLAG} --target \"${RUST_TARGET}\" --manifest-path \"${MAP_PATINA_ROOT}/Cargo.toml\"\n\nBUILT_LIB=\"${MAP_PATINA_ROOT}/target/${RUST_TARGET}/${PROFILE_DIR}/libmap_ffi.a\"\nif [ ! -f \"${BUILT_LIB}\" ]; then\n  echo \"error: expected build output not found at ${BUILT_LIB}\" >&2\n  exit 1\nfi\n\nmkdir -p \"${SRCROOT}/Frameworks\"\ncp \"${BUILT_LIB}\" \"${SRCROOT}/Frameworks/libmap_ffi.a\"\n";
+		};
 		3786C574677B3CDBCF84D139 /* [CP] Embed Pods Frameworks */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;
@@ -506,6 +523,7 @@
 				// produces -- leaving Runner a non-functional stub. map-patina's Rust
 				// symbols must land in the actual running image either way.
 				ENABLE_DEBUG_DYLIB = NO;
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
 				HEADER_SEARCH_PATHS = (
 					"$(inherited)",
 					"$(SRCROOT)/../../map-patina/platform/ios",
@@ -518,12 +536,12 @@
 				"OTHER_LDFLAGS[sdk=iphoneos*]" = (
 					"$(inherited)",
 					"-force_load",
-					"$(SRCROOT)/../../map-patina/platform/ios/out/MapFfi.xcframework/ios-arm64/libmap_ffi.a",
+					"$(SRCROOT)/Frameworks/libmap_ffi.a",
 				);
 				"OTHER_LDFLAGS[sdk=iphonesimulator*]" = (
 					"$(inherited)",
 					"-force_load",
-					"$(SRCROOT)/../../map-patina/platform/ios/out/MapFfi.xcframework/ios-arm64-simulator/libmap_ffi.a",
+					"$(SRCROOT)/Frameworks/libmap_ffi.a",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.ofinn.patina;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -713,6 +731,7 @@
 				// produces -- leaving Runner a non-functional stub. map-patina's Rust
 				// symbols must land in the actual running image either way.
 				ENABLE_DEBUG_DYLIB = NO;
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
 				HEADER_SEARCH_PATHS = (
 					"$(inherited)",
 					"$(SRCROOT)/../../map-patina/platform/ios",
@@ -725,12 +744,12 @@
 				"OTHER_LDFLAGS[sdk=iphoneos*]" = (
 					"$(inherited)",
 					"-force_load",
-					"$(SRCROOT)/../../map-patina/platform/ios/out/MapFfi.xcframework/ios-arm64/libmap_ffi.a",
+					"$(SRCROOT)/Frameworks/libmap_ffi.a",
 				);
 				"OTHER_LDFLAGS[sdk=iphonesimulator*]" = (
 					"$(inherited)",
 					"-force_load",
-					"$(SRCROOT)/../../map-patina/platform/ios/out/MapFfi.xcframework/ios-arm64-simulator/libmap_ffi.a",
+					"$(SRCROOT)/Frameworks/libmap_ffi.a",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.ofinn.patina;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -756,6 +775,7 @@
 				// produces -- leaving Runner a non-functional stub. map-patina's Rust
 				// symbols must land in the actual running image either way.
 				ENABLE_DEBUG_DYLIB = NO;
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
 				HEADER_SEARCH_PATHS = (
 					"$(inherited)",
 					"$(SRCROOT)/../../map-patina/platform/ios",
@@ -768,12 +788,12 @@
 				"OTHER_LDFLAGS[sdk=iphoneos*]" = (
 					"$(inherited)",
 					"-force_load",
-					"$(SRCROOT)/../../map-patina/platform/ios/out/MapFfi.xcframework/ios-arm64/libmap_ffi.a",
+					"$(SRCROOT)/Frameworks/libmap_ffi.a",
 				);
 				"OTHER_LDFLAGS[sdk=iphonesimulator*]" = (
 					"$(inherited)",
 					"-force_load",
-					"$(SRCROOT)/../../map-patina/platform/ios/out/MapFfi.xcframework/ios-arm64-simulator/libmap_ffi.a",
+					"$(SRCROOT)/Frameworks/libmap_ffi.a",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.ofinn.patina;
 				PRODUCT_NAME = "$(TARGET_NAME)";
