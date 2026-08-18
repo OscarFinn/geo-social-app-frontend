@@ -458,14 +458,15 @@ void main() {
     );
 
     test(
-      'fresh CreatePostEntry only supports large (pill handles pre-compose stage)',
+      'fresh CreatePostEntry only supports large (the caption fills whatever '
+      'the photo leaves, so a shorter detent buys nothing)',
       () {
         expect(const CreatePostEntry().supportedDetents, [PanelDetent.large]);
       },
     );
 
     test(
-      'draft-edit CreatePostEntry only supports large (no peek, no pin step)',
+      'draft-edit CreatePostEntry only supports large, same as a fresh one',
       () {
         expect(CreatePostEntry(draft: buildPost(id: 'd1')).supportedDetents, [
           PanelDetent.large,
@@ -584,14 +585,16 @@ void main() {
     );
 
     test(
-      'fresh CreatePostEntry ignores remembered detent (must peek first)',
+      'fresh CreatePostEntry ignores remembered detent (always opens on the '
+      'floor)',
       () {
         expect(const CreatePostEntry().honoursRememberedDetent, isFalse);
       },
     );
 
     test(
-      'draft-edit CreatePostEntry does not honour remembered detent (always opens at large)',
+      'draft-edit CreatePostEntry does not honour remembered detent (always '
+      'opens on the floor)',
       () {
         expect(
           CreatePostEntry(draft: buildPost(id: 'd1')).honoursRememberedDetent,

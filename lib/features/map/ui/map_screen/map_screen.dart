@@ -746,6 +746,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   Widget _buildDraggablePanel(PanelEntry top) {
     final policy = ref.read(panelUxPolicyProvider);
+    // The whole screen, keyboard included: a panel holds its height while
+    // the keyboard is up. Whatever must clear the keyboard pads itself.
     final screenHeight = MediaQuery.of(context).size.height;
     double fractionOf(PanelDetent d) => _fractionFor(d, top);
 
@@ -1668,6 +1670,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
     return Scaffold(
       key: const Key('map-screen'),
+      // The keyboard moves neither the map nor the panel over it; inputs
+      // that must clear it pad against the inset themselves.
+      resizeToAvoidBottomInset: false,
       body: Stack(
         children: [
           // patina-migration: the engine mount itself. cacheDir must be a
@@ -2158,11 +2163,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       // Adjust-pin only for fresh creates; drafts have a locked location.
       onAdjustPin: draft == null ? _onAdjustPin : null,
       isSubmitting: ref.watch(createPostProvider.select((s) => s.submitting)),
-      scrollController: scrollController,
       // Camera controls: capture only available on fresh compose, not edit-draft.
       onCapturePhoto: draft == null ? capturePhoto : null,
       hasPhoto: hasPhoto,
       onRemovePhoto: hasPhoto ? notifier.clearPhoto : null,
+      scrollController: scrollController,
     );
   }
 }

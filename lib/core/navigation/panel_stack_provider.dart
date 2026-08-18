@@ -256,10 +256,9 @@ class AuthGateEntry extends PanelEntry {
   int get hashCode => runtimeType.hashCode;
 }
 
-/// The create-post compose panel. Always opens at the compose (large) detent —
-/// there is no compact peek since the pill handles the pre-compose stage.
-/// [draft] null = fresh create (pin already placed via pill); non-null =
-/// edit the supplied draft in the same compose UI.
+/// The create-post compose panel. Always opens at large — the caption fills
+/// whatever the photo leaves, so a shorter detent buys nothing. [draft] null
+/// = fresh create; non-null = edit that draft in the same compose UI.
 class CreatePostEntry extends PanelEntry {
   const CreatePostEntry({this.draft});
 

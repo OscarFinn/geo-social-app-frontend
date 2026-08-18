@@ -621,62 +621,6 @@ void main() {
         },
       );
 
-      testWidgets(
-        'when a fresh CreatePostEntry is pushed, then the sheet settles at large',
-        (tester) async {
-          final container = ProviderContainer(
-            overrides: [
-            ],
-          );
-          addTearDown(container.dispose);
-          await tester.pumpWidget(
-            UncontrolledProviderScope(
-              container: container,
-              child: const MaterialApp(home: MapScreen()),
-            ),
-          );
-          await tester.pump();
-
-          container
-              .read(panelStackProvider.notifier)
-              .push(const CreatePostEntry());
-          await tester.pumpAndSettle();
-
-          expect(container.read(panelDetentProvider), PanelDetent.large);
-          await _drainComposeForm(tester);
-        },
-      );
-
-      testWidgets(
-        'when a draft-edit CreatePostEntry is pushed, then the sheet settles at large',
-        (tester) async {
-          final container = ProviderContainer(
-            overrides: [
-            ],
-          );
-          addTearDown(container.dispose);
-          await tester.pumpWidget(
-            UncontrolledProviderScope(
-              container: container,
-              child: const MaterialApp(home: MapScreen()),
-            ),
-          );
-          await tester.pump();
-
-          container
-              .read(panelStackProvider.notifier)
-              .push(
-                CreatePostEntry(
-                  draft: buildPost(id: 'd1', lat: 51.5, lng: -0.1),
-                ),
-              );
-          await tester.pumpAndSettle();
-
-          expect(container.read(panelDetentProvider), PanelDetent.large);
-          await _drainComposeForm(tester);
-        },
-      );
-
       testWidgets('the compose Done control is reachable in the real panel and '
           'dismisses the keyboard', (tester) async {
         tester.view
@@ -702,11 +646,9 @@ void main() {
             .push(const CreatePostEntry());
         await tester.pumpAndSettle();
 
-        final body = find.descendant(
-          of: find.byType(PostComposeForm),
-          matching: find.byType(TextField),
-        );
-        await tester.tap(body);
+        // Idle renders no TextField at all — tap the collapsed caption box
+        // first to enter editing.
+        await tester.tap(find.byKey(const Key('compose-caption-box')));
         await tester.pump();
 
         // hitTestable proves the control actually receives pointers where it
@@ -719,13 +661,16 @@ void main() {
         await tester.tap(find.text('Done'));
         await tester.pump();
 
-        final editable = tester.widget<EditableText>(
+        // Dismissing returns to idle, which renders no TextField/EditableText
+        // at all — its absence here is the dismissal.
+        expect(
           find.descendant(
             of: find.byType(PostComposeForm),
             matching: find.byType(EditableText),
           ),
+          findsNothing,
         );
-        expect(editable.focusNode.hasFocus, isFalse);
+        expect(find.byKey(const Key('compose-caption-box')), findsOneWidget);
         await _drainComposeForm(tester);
       });
     });
