@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/widgets/hold_adjust_control.dart';
@@ -51,6 +53,36 @@ void main() {
   });
 
   group('CompassGlyph', () {
+    testWidgets(
+      // 90, not 180: a mirrored rotation is indistinguishable at 180.
+      'given a camera bearing, then the needle rotates by its inverse so the '
+      'red tip points at north',
+      (tester) async {
+        const bearingDeg = 90.0;
+        final bearing = ValueNotifier<double>(bearingDeg);
+        addTearDown(bearing.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(body: CompassGlyph(bearingDegrees: bearing)),
+          ),
+        );
+
+        final rotation = tester.widget<Transform>(
+          find.descendant(
+            of: find.byType(CompassGlyph),
+            matching: find.byType(Transform),
+          ),
+        );
+        // Transform.rotate builds a z-rotation matrix; its [0][1] entry is
+        // sin(angle), which carries the sign the [1][1] cos entry loses.
+        expect(
+          rotation.transform.storage[1],
+          closeTo(math.sin(-bearingDeg * math.pi / 180), 1e-9),
+        );
+      },
+    );
+
     testWidgets(
       'when rendered as a HoldAdjustControl icon, then it paints inside '
       'the button',

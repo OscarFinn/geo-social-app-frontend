@@ -11,6 +11,7 @@ library;
 import 'dart:async';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/gestures.dart' show kLongPressTimeout;
 import 'package:flutter/material.dart' hide Visibility;
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -198,6 +199,47 @@ void main() {
       // bin crossing, not just "some write happened".
       expect(container.read(clusterBinProvider), isNot(beforeBin));
     });
+  });
+
+  group('compass hold', () {
+    testWidgets(
+      // A zero-delta drag isolates the start value: whatever the hold config
+      // makes of a real drag, at no movement the emitted value IS the start,
+      // so nothing here restates a tunable.
+      'given a live pose bearing, when a hold begins and moves nowhere, then '
+      'the camera write asks for exactly that bearing',
+      (tester) async {
+        const poseBearing = 135.0;
+        await _pumpMapScreen(tester);
+        final bindings = _ScriptedMapBindings()
+          ..queueTick(
+            1, // active — a pose tick is what gives _bearingHoldStart a value
+            const MapPose(
+              lng: 0,
+              lat: 0,
+              zoom: 16,
+              bearing: poseBearing,
+              pitch: 0,
+            ),
+          );
+        await attachMapPatinaEngine(tester, bindings: bindings);
+        bindings.calls.clear();
+
+        final gesture = await tester.startGesture(
+          tester.getCenter(find.byKey(const Key('control-compass'))),
+        );
+        await tester.pump(kLongPressTimeout + const Duration(milliseconds: 20));
+        await gesture.moveBy(Offset.zero);
+        await tester.pump();
+        await gesture.up();
+        await tester.pump();
+
+        final write = bindings.calls.lastWhere(
+          (c) => c.method == 'mapSetCamera',
+        );
+        expect(write.args['bearing'], closeTo(poseBearing, 1e-9));
+      },
+    );
   });
 
   group('settle fan-out', () {

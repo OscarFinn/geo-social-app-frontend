@@ -420,6 +420,11 @@ extension _CameraSection on _MapScreenState {
   void _onZoomDrag(double zoom) =>
       _mapPatinaKey.currentState?.setCamera(zoom: zoom, ease: null);
 
+  /// Start value for the compass hold — see [_pitchHoldStart]'s doc on why no
+  /// target pinning is needed here either.
+  double _bearingHoldStart() =>
+      _mapPatinaKey.currentState?.pose.value?.bearing ?? 0.0;
+
   /// Live camera write during a compass hold-drag. [bearing] is the engine's
   /// unbounded accumulated value (can exceed 0-360 in either direction);
   /// normalised before it reaches the camera write.

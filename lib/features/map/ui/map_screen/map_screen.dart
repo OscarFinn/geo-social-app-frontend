@@ -1819,8 +1819,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                     // from. Turn off before shipping.
                     showZoneLabel: false,
                     config: _compassHoldConfig,
-                    getStartValue: () =>
-                        _controller?.cameraPosition?.bearing ?? 0.0,
+                    getStartValue: _bearingHoldStart,
                     onHoldBegin: _onCameraHoldBegin,
                     onHoldEnd: _onCameraHoldEnd,
                   ),

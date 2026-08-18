@@ -37,6 +37,9 @@ Rect cameraGlyphSquare(Size size, {double scale = 1.0}) {
 class CompassGlyph extends StatelessWidget {
   const CompassGlyph({super.key, required this.bearingDegrees, this.size = 20});
 
+  /// The camera bearing — the compass direction screen-up points. The needle
+  /// paints its inverse: at bearing 90 (east up) north is screen-left, so the
+  /// glyph rotates -90.
   final ValueListenable<double> bearingDegrees;
   final double size;
 
@@ -46,7 +49,7 @@ class CompassGlyph extends StatelessWidget {
     return ValueListenableBuilder<double>(
       valueListenable: bearingDegrees,
       builder: (context, bearing, child) =>
-          Transform.rotate(angle: bearing * math.pi / 180, child: child),
+          Transform.rotate(angle: -bearing * math.pi / 180, child: child),
       child: CustomPaint(
         size: Size(size, size),
         painter: _CompassNeedlePainter(
