@@ -118,6 +118,28 @@ const kViewQuadBandCount = 10;
 /// the ring.
 const _invalidDropFlash = Duration(milliseconds: 800);
 
+/// Placement pin glyph size, logical px.
+const _kPinGlyphSize = 40.0;
+
+/// How far down its own box the pin glyph's point sits, as a fraction of
+/// [_kPinGlyphSize]. Material's `location_on` leaves clear space below the
+/// point, so anchoring at the box's bottom edge floats the pin above the
+/// spot it marks. Tune on device.
+const _kPinGlyphTipFraction = 0.92;
+
+/// Placement ring stroke, logical px. Heavy enough to cover the seam where
+/// the pin meets the ring at the top of the circle.
+const _kPinRingStrokeWidth = 3.0;
+
+/// Tolerances for "the camera already is the placement framing", the check
+/// that keeps [_PinCaptureSection._flyToPlacementFraming] from waiting on a
+/// settle the engine has no reason to emit. Sized to be tighter than any
+/// difference a user could see and looser than float noise: 1e-7 degrees is
+/// roughly a centimetre of ground.
+const _kPlacementLatLngEpsilon = 1e-7;
+const _kPlacementZoomEpsilon = 1e-3;
+const _kPlacementPitchEpsilonDegrees = 1e-3;
+
 /// Floor under the extent a drill's capture move frames to, so a tiny or
 /// single-post cluster (extentMetres == 0) is framed as though it had this
 /// spread rather than handing the fit a box with no span. Tunable.
@@ -448,7 +470,16 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   // Bearing the placement camera was set to, captured once in _beginPlacement
   // so the camera call and _pinLatLng() can't diverge on it.
   double _placementBearing = 0;
-  CameraPosition? _preCaptureCamera;
+
+  /// Pose the camera held before placement opened, restored when the surface
+  /// closes. Null once consumed, or whenever no engine was live to read one.
+  MapPose? _preCaptureCamera;
+
+  /// Whether the camera has arrived at the placement framing. The pin, ring
+  /// and options bar stay off screen until it has — they are pixel geometry
+  /// read against [_placementZoom]/[_placementBearing], which only describe
+  /// the map once the ease lands.
+  bool _placementSettled = false;
   // Pitch/bearing snapshotted when a cluster panel opens (drill-in is always
   // birdseye), restored on close. Position/zoom are left as the panel leaves
   // them — cluster panels "stay" on close, only the viewing angle reverts.
@@ -1045,8 +1076,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   void _onGrabberDragUpdate(double deltaDy) {
     if (!_sheetController.isAttached) return;
     final target =
-        (_sheetController.size - _sheetController.pixelsToSize(deltaDy))
-            .clamp(0.0, 1.0);
+        (_sheetController.size - _sheetController.pixelsToSize(deltaDy)).clamp(
+          0.0,
+          1.0,
+        );
     _sheetController.jumpTo(target);
   }
 
@@ -1183,7 +1216,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     // box and frame every drill identically.
     final pushes = hullPushesFor(ref.read(mapSceneProvider));
     final bounds = drillFitBounds(
-      hulls: [for (final push in pushes) if (!push.isGhost) push.hull],
+      hulls: [
+        for (final push in pushes)
+          if (!push.isGhost) push.hull,
+      ],
       clusters: clusters,
     );
     if (bounds == null) return;
@@ -1400,6 +1436,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           scene,
           setHulls: mapPatinaState.setHulls,
           setHullStyles: mapPatinaState.setHullStyles,
+          opacity: ref.read(mapDirectorProvider).contentOpacity,
         );
       }
       if (!_styleLoaded) return;
@@ -1427,23 +1464,19 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     ref.listen(mapDirectorProvider, (prev, director) {
       // Transition: composing → placing (user tapped "Adjust pin"). Restore the
       // placement framing; the pixel overlay resumes on the preserved _pinOffset.
-      final wasComposing =
-          prev != null && !prev.contentVisible && prev.pinLat != null;
-      final nowPlacing = !director.contentVisible && director.pinLat == null;
+      // pinLat is exposed only while composing, and returnOnClose only while
+      // the surface is open at all — so the pair distinguishes compose from
+      // placement without a second flag saying the same thing.
+      final wasComposing = prev != null && prev.pinLat != null;
+      final nowPlacing = director.returnOnClose && director.pinLat == null;
       if (wasComposing && nowPlacing) {
         // Zero insets before the isEmpty listener fires to avoid a redundant call.
         _lastAppliedInsetBottom = 0;
         _appliedContentInsets = EdgeInsets.zero;
         _mapPatinaKey.currentState?.setInsets(EdgeInsets.zero);
-        // patina-migration: phase 6 (pin placement) rewires this — restoring
-        // the placement pose is pin_capture.dart's own concern, left dormant
-        // here.
-        _controller?.animateCamera(
-          CameraUpdate.newLatLngZoom(
-            LatLng(_anchorLat, _anchorLng),
-            _placementZoom,
-          ),
-        );
+        // Same write, and the same settle gate, as opening placement — the
+        // overlay resumes on the preserved _pinOffset once the camera lands.
+        _flyToPlacementFraming();
         return;
       }
 
@@ -1453,11 +1486,15 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         final cam = _preCaptureCamera;
         _preCaptureCamera = null;
         if (cam != null) {
-          // patina-migration: phase 6 (pin placement) rewires this —
-          // restoring the pre-capture camera is pin_capture.dart's own
-          // concern.
-          _controller?.animateCamera(
-            CameraUpdate.newLatLngZoom(cam.target, cam.zoom),
+          // Every field: placement flattened the pitch, so restoring
+          // position alone would leave the viewing angle behind.
+          _mapPatinaKey.currentState?.setCamera(
+            lng: cam.lng,
+            lat: cam.lat,
+            zoom: cam.zoom,
+            bearing: cam.bearing,
+            pitch: cam.pitch,
+            ease: _kCameraEaseDuration,
           );
         }
       }
@@ -1467,7 +1504,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           (director.focalLat != prev?.focalLat ||
               director.focalLng != prev?.focalLng ||
               director.focalExtentMetres != prev?.focalExtentMetres)) {
-        _reframeToFocal(ref.read(panelDetentProvider), _fractionForCurrentDetent());
+        _reframeToFocal(
+          ref.read(panelDetentProvider),
+          _fractionForCurrentDetent(),
+        );
       }
     });
 
@@ -1685,13 +1725,19 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           // above; the dots track [MapPatinaState.projections] directly, no
           // rebuild on this screen per frame.
           IgnorePointer(
-            child: MarkerOverlay(
-              model: _markerOverlayModel,
-              projections: _markerOverlayProjectionsAttached
-                  ? _mapPatinaKey.currentState!.projections
-                  : _noProjections,
-              focalMarkerId: debouncedFocalClusterId,
-              bypassPriorityFade: director.drillScope != null,
+            // One Opacity over the whole overlay rather than a factor
+            // threaded into every painter: dots, cards and connectors all
+            // have to fade together, and they are already one subtree.
+            child: Opacity(
+              opacity: director.contentOpacity,
+              child: MarkerOverlay(
+                model: _markerOverlayModel,
+                projections: _markerOverlayProjectionsAttached
+                    ? _mapPatinaKey.currentState!.projections
+                    : _noProjections,
+                focalMarkerId: debouncedFocalClusterId,
+                bypassPriorityFade: director.drillScope != null,
+              ),
             ),
           ),
           if (kMapDebug)
@@ -1908,19 +1954,22 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             ),
           ],
           // ── Pin placement overlays (pixel space) ──────────────────────────
-          // Gate on active && panel empty so the overlays hide once compose opens.
-          if (active && panelStack.isEmpty) ...[
+          // Gate on active && panel empty so the overlays hide once compose
+          // opens, and on the placement settle so nothing draws against a
+          // camera still flying to the framing (see [_placementSettled]).
+          if (active && panelStack.isEmpty && _placementSettled) ...[
             IgnorePointer(
               child: Center(
                 child: Container(
+                  key: const Key('pin-ring'),
                   width: _ringRadiusPx * 2,
                   height: _ringRadiusPx * 2,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: const Color(0x224A90E2),
+                    color: const Color.fromARGB(36, 0, 207, 166),
                     border: Border.all(
-                      color: const Color(0x994A90E2),
-                      width: 1.5,
+                      color: const Color.fromARGB(239, 0, 196, 157),
+                      width: _kPinRingStrokeWidth,
                     ),
                   ),
                 ),
@@ -1940,15 +1989,20 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                 child: ValueListenableBuilder<Offset>(
                   valueListenable: _pinOffset,
                   builder: (_, off, _) => Transform.translate(
-                    offset: off - const Offset(20, 40),
+                    offset:
+                        off -
+                        const Offset(
+                          _kPinGlyphSize / 2,
+                          _kPinGlyphSize * _kPinGlyphTipFraction,
+                        ),
                     child: Align(
                       alignment: Alignment.topLeft,
-                      child: Icon(
+                      // Provisional: white is what the map's own objects
+                      // already use. The glyph itself is undesigned.
+                      child: const Icon(
                         Icons.location_on,
-                        size: 40,
-                        color: _dragging
-                            ? const Color(0xFFE05C5C)
-                            : const Color(0xFFC0392B),
+                        size: _kPinGlyphSize,
+                        color: Color(0xFFFFFFFF),
                       ),
                     ),
                   ),

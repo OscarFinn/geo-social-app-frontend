@@ -338,7 +338,7 @@ class HullsBinding {
 
   List<Hull> _lastHulls = const [];
   List<HullPush> _lastPush = const [];
-  bool _stylesPushed = false;
+  double? _pushedOpacity;
 
   /// The (cluster, shape) pairs behind the most recent [apply] call, in
   /// push order — what `map_hit_test.dart` hit-tests against. Refreshed on
@@ -355,10 +355,15 @@ class HullsBinding {
     MapScene scene, {
     required void Function(List<Hull>) setHulls,
     required void Function(List<HullStyle>) setHullStyles,
+    double opacity = 1.0,
   }) {
-    if (!_stylesPushed) {
-      setHullStyles(styles);
-      _stylesPushed = true;
+    if (_pushedOpacity != opacity) {
+      setHullStyles(
+        opacity == 1.0
+            ? styles
+            : [for (final s in styles) _fade(s, opacity)],
+      );
+      _pushedOpacity = opacity;
     }
     final pushes = hullPushesFor(scene);
     _lastPush = pushes;
@@ -368,6 +373,17 @@ class HullsBinding {
     _lastHulls = hulls;
   }
 }
+
+/// [style] with every alpha scaled by [factor]. Edge alpha is the style's
+/// master — rim, rings and border all scale by it — so fading both edge and
+/// interior fades the whole shape evenly.
+HullStyle _fade(HullStyle style, double factor) => HullStyle(
+  edge: style.edge.withValues(alpha: style.edge.a * factor),
+  interior: style.interior.withValues(alpha: style.interior.a * factor),
+  curve: style.curve,
+  hueDirection: style.hueDirection,
+  span: style.span,
+);
 
 bool _hullsEqual(List<Hull> a, List<Hull> b) {
   if (a.length != b.length) return false;

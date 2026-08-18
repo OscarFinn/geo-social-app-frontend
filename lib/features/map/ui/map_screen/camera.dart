@@ -220,6 +220,13 @@ extension _CameraSection on _MapScreenState {
     settleProfiler.beginSettle(zoom: pose.zoom);
     _cameraSettled = true;
 
+    // Un-gates the placement overlays once the camera has actually reached
+    // the framing they are drawn against (see [_placementSettled]). Guarded
+    // so an ordinary browse settle never rebuilds this screen for nothing.
+    if (!_placementSettled && ref.read(createPostProvider).active) {
+      _setState(() => _placementSettled = true);
+    }
+
     if (ref.read(mapDirectorProvider).drillScope != null) {
       final requested = _lastDrillFitRequest;
       cameraLog.recordDrillSettle(

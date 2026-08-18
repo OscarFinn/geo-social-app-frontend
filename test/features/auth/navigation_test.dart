@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,6 +20,9 @@ import 'package:geo_social/features/social/user_profile_provider.dart';
 import 'package:geo_social/core/auth/auth_provider.dart';
 import 'package:geo_social/features/social/ui/user_profile_screen.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+
+import '../../support/pump_map_patina.dart';
 
 Position _pos(double lat, double lng) => Position(
   latitude: lat,
@@ -116,9 +121,17 @@ class _StubUsersApi implements UsersApi {
   }) async => (<Post>[], <String, PostStats>{});
 }
 
+class _FakePathProviderPlatform extends PathProviderPlatform {
+  @override
+  Future<String?> getApplicationCachePath() async => Directory.systemTemp.path;
+}
+
 void main() {
   setUpAll(() async {
     await dotenv.load(fileName: '.env');
+    // MapScreen gates its MapPatina mount on a resolved cache dir, and pin
+    // placement needs that engine's pose — without this the map never mounts.
+    PathProviderPlatform.instance = _FakePathProviderPlatform();
   });
 
   group('Navigation', () {
@@ -166,6 +179,10 @@ void main() {
             ),
           );
           await tester.pumpAndSettle();
+          // Placement refuses without a live pose to snapshot, and its
+          // overlays only mount once the camera settles on the framing.
+          await attachMapPatinaEngine(tester);
+          await tester.pump(); // one render tick, so a pose exists to snapshot
           await tester.tap(find.byKey(const Key('fab-create')));
           await tester.pumpAndSettle();
           expect(find.byKey(const Key('pin-cancel')), findsOneWidget);

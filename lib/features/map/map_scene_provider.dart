@@ -56,15 +56,6 @@ const double kSceneCullQuadPaddingFactor = kDefaultCandidacyQuadPaddingFactor;
 final mapSceneProvider = Provider<MapScene>((ref) {
   final director = ref.watch(mapDirectorProvider);
 
-  // During the create-post surface the director hides clusters to cut
-  // visual noise. During placement the pin is a pixel overlay, so the
-  // scene is fully empty. During compose the committed pin is a map feature
-  // (pinLat/pinLng are non-null) so the renderer shows it above the cleared
-  // cluster layer without the form needing a grey location header.
-  if (!director.contentVisible) {
-    return MapScene(pinLat: director.pinLat, pinLng: director.pinLng);
-  }
-
   final origin = ref.watch(lastKnownPositionProvider);
   final far = ref.watch(mapDataProvider.select((s) => s.far));
   // No origin means no disc on screen yet, hence nothing to mask.
@@ -171,5 +162,7 @@ final mapSceneProvider = Provider<MapScene>((ref) {
     markers: markers,
     photoImages: photoImages,
     cardBodies: cardBodies,
+    pinLat: director.pinLat,
+    pinLng: director.pinLng,
   );
 }, name: 'mapScene');

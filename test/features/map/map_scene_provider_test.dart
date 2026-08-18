@@ -274,21 +274,24 @@ void main() {
     });
 
     group('create-post surface active', () {
-      test('placing (no panel) → clusters cleared, no pin in scene', () {
+      test('placing (no panel) keeps the clusters in the scene', () {
         final (:container, :clusters, map: _) = _setup();
         clusters.set([_cluster('p1')]);
         expect(container.read(mapSceneProvider).clusters, hasLength(1));
 
         container.read(createPostProvider.notifier).beginCreate();
 
+        // The surface fades its content rather than removing it (see
+        // MapDirector.contentOpacity) — a scene emptied mid-flight would
+        // leave the last markers frozen where the camera left them.
         final scene = container.read(mapSceneProvider);
-        expect(scene.clusters, isEmpty);
+        expect(scene.clusters, hasLength(1));
         expect(scene.pinLat, isNull);
         expect(scene.pinLng, isNull);
       });
 
       test(
-        'composing (panel open, pin committed) → pin shown, clusters still cleared',
+        'composing (panel open, pin committed) puts the pin in the scene',
         () {
           final (:container, :clusters, map: _) = _setup();
           clusters.set([_cluster('p1')]);
@@ -300,21 +303,26 @@ void main() {
               .push(const CreatePostEntry());
 
           final scene = container.read(mapSceneProvider);
-          expect(scene.clusters, isEmpty);
+          expect(scene.clusters, hasLength(1));
           expect(scene.pinLat, 51.5);
           expect(scene.pinLng, -0.1);
         },
       );
 
-      test('cancel restores clusters', () {
+      test('cancelling takes the pin back out of the scene', () {
         final (:container, :clusters, map: _) = _setup();
         clusters.set([_cluster('p1')]);
         final notifier = container.read(createPostProvider.notifier);
         notifier.beginCreate();
-        expect(container.read(mapSceneProvider).clusters, isEmpty);
+        notifier.commitPin(51.5, -0.1);
+        container
+            .read(panelStackProvider.notifier)
+            .push(const CreatePostEntry());
+        expect(container.read(mapSceneProvider).pinLat, 51.5);
 
         notifier.cancel();
         final scene = container.read(mapSceneProvider);
+        expect(scene.pinLat, isNull);
         expect(scene.clusters, hasLength(1));
       });
     });
@@ -350,7 +358,7 @@ void main() {
       });
 
       test(
-        'create-post surface clears far cells with the rest of the scene',
+        'the create-post surface leaves far cells in the scene',
         () {
           final (:container, clusters: _, :map) = _setup();
           map.set(MapState.initial().copyWith(far: [_farCell('a')]));
@@ -358,7 +366,7 @@ void main() {
 
           container.read(createPostProvider.notifier).beginCreate();
 
-          expect(container.read(mapSceneProvider).far, isEmpty);
+          expect(container.read(mapSceneProvider).far, hasLength(1));
         },
       );
     });

@@ -6,6 +6,11 @@ import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 import 'package:geo_social/features/posts/create_post_provider.dart';
 import './map_focus_provider.dart';
 
+/// How strongly the map's own content draws while the create-post surface is
+/// open. Low enough to sit behind the pin, high enough to still show what is
+/// around the spot being pinned. Tunable.
+const double kPlacementContentOpacity = 0.15;
+
 /// What tapping bare map (not a rendered feature) does for the active surface.
 enum EmptyMapTap {
   /// Default — bare-map taps are ignored.
@@ -51,7 +56,7 @@ class MapTapPolicy {
 class MapDirector {
   const MapDirector({
     this.locked = false,
-    this.contentVisible = true,
+    this.contentOpacity = 1.0,
     this.focalLat,
     this.focalLng,
     this.focalExtentMetres,
@@ -67,9 +72,13 @@ class MapDirector {
   /// Map gestures are disabled — any panel open, or the create-post surface active.
   final bool locked;
 
-  /// Clusters and discovery are drawn. False while the create-post surface is
-  /// active (placement or compose), where the map shows only the pin.
-  final bool contentVisible;
+  /// How strongly clusters and discovery are drawn. Drops to
+  /// [kPlacementContentOpacity] while the create-post surface is active, so
+  /// the ground the pin is being placed on still reads without competing with
+  /// it. Never zero: removing the content instead of fading it leaves the
+  /// last markers frozen wherever they were, since the camera then has
+  /// nothing to carry off screen.
+  final double contentOpacity;
 
   final double? focalLat;
   final double? focalLng;
@@ -106,7 +115,7 @@ class MapDirector {
   bool operator ==(Object other) =>
       other is MapDirector &&
       other.locked == locked &&
-      other.contentVisible == contentVisible &&
+      other.contentOpacity == contentOpacity &&
       other.focalLat == focalLat &&
       other.focalLng == focalLng &&
       other.focalExtentMetres == focalExtentMetres &&
@@ -121,7 +130,7 @@ class MapDirector {
   @override
   int get hashCode => Object.hash(
     locked,
-    contentVisible,
+    contentOpacity,
     focalLat,
     focalLng,
     focalExtentMetres,
@@ -230,7 +239,7 @@ final mapDirectorProvider = Provider<MapDirector>((ref) {
     locked:
         active ||
         (top != null && !policy.mapGesturesLive(top.anchorMode, detent)),
-    contentVisible: !active,
+    contentOpacity: active ? kPlacementContentOpacity : 1.0,
     focalLat: placing ? null : (composing ? createPost.lat : focus.lat),
     focalLng: placing ? null : (composing ? createPost.lng : focus.lng),
     // Compose has no extent concept — never a drill focal — so it stays

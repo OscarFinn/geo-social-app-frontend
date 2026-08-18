@@ -30,6 +30,7 @@ import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/network/health.dart';
 import 'package:geo_social/features/map/camera_viewport_provider.dart';
 import 'package:geo_social/features/map/cluster_bin_provider.dart';
+import 'package:geo_social/features/posts/create_post_provider.dart';
 import 'package:geo_social/features/map/map_api.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
 import 'package:geo_social/features/map/preview_selection_provider.dart';
@@ -238,6 +239,107 @@ void main() {
           (c) => c.method == 'mapSetCamera',
         );
         expect(write.args['bearing'], closeTo(poseBearing, 1e-9));
+      },
+    );
+  });
+
+  group('pin placement framing', () {
+    testWidgets(
+      'the placement overlays stay off screen until the camera settles on '
+      'the framing they are drawn against',
+      (tester) async {
+        final container = await _pumpMapScreen(tester);
+        final bindings = _ScriptedMapBindings()
+          ..queueTick(
+            1, // moving — the camera is still easing to the framing
+            const MapPose(lng: 0, lat: 0, zoom: 16, bearing: 30, pitch: 45),
+          );
+        await attachMapPatinaEngine(tester, bindings: bindings);
+
+        await tester.tap(find.byKey(const Key('fab-create')));
+        await tester.pump(); // resolves the location fix, opens the surface
+
+        expect(container.read(createPostProvider).active, isTrue);
+        expect(find.byKey(const Key('pin-overlay')), findsNothing);
+        expect(find.byKey(const Key('pin-cancel')), findsNothing);
+
+        // The write itself: pitch flattened, zoom fitted, bearing untouched.
+        final write = bindings.calls.lastWhere((c) => c.method == 'mapSetCamera');
+        expect(write.args['pitch'], 0);
+        expect(write.args['bearing'], 30);
+        expect(write.args['zoom'], isNot(16));
+
+        bindings.queueTick(
+          0, // settled
+          const MapPose(lng: 0, lat: 0, zoom: 18, bearing: 30, pitch: 0),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.byKey(const Key('pin-overlay')), findsOneWidget);
+        expect(find.byKey(const Key('pin-cancel')), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'placement zeroes the content insets so the camera centre is the '
+      'geometric screen centre the overlay is measured against',
+      (tester) async {
+        await _pumpMapScreen(tester);
+        final bindings = _ScriptedMapBindings()
+          ..queueTick(
+            1,
+            const MapPose(lng: 0, lat: 0, zoom: 16, bearing: 0, pitch: 0),
+          );
+        await attachMapPatinaEngine(tester, bindings: bindings);
+        bindings.calls.clear();
+
+        await tester.tap(find.byKey(const Key('fab-create')));
+        await tester.pump();
+
+        final insets = bindings.calls.lastWhere(
+          (c) => c.method == 'mapSetInsets',
+        );
+        expect(insets.args['top'], 0);
+        expect(insets.args['bottom'], 0);
+        expect(insets.args['left'], 0);
+        expect(insets.args['right'], 0);
+      },
+    );
+
+    testWidgets(
+      'cancelling restores every field of the pose placement replaced, pitch '
+      'included',
+      (tester) async {
+        await _pumpMapScreen(tester);
+        const before = MapPose(
+          lng: 1.5,
+          lat: 52.5,
+          zoom: 16.25,
+          bearing: 30,
+          pitch: 45,
+        );
+        final bindings = _ScriptedMapBindings()..queueTick(1, before);
+        await attachMapPatinaEngine(tester, bindings: bindings);
+
+        await tester.tap(find.byKey(const Key('fab-create')));
+        await tester.pump();
+        bindings.queueTick(0, before); // settle, un-gating the options bar
+        await tester.pump();
+        await tester.pump();
+        bindings.calls.clear();
+
+        await tester.tap(find.byKey(const Key('pin-cancel')));
+        await tester.pump();
+
+        final restore = bindings.calls.lastWhere(
+          (c) => c.method == 'mapSetCamera',
+        );
+        expect(restore.args['lng'], before.lng);
+        expect(restore.args['lat'], before.lat);
+        expect(restore.args['zoom'], before.zoom);
+        expect(restore.args['bearing'], before.bearing);
+        expect(restore.args['pitch'], before.pitch);
       },
     );
   });

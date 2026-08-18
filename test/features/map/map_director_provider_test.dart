@@ -19,7 +19,7 @@ void main() {
         final director = container.read(mapDirectorProvider);
 
         expect(director.locked, isFalse);
-        expect(director.contentVisible, isTrue);
+        expect(director.contentOpacity, 1.0);
         expect(director.focalLat, isNull);
         expect(director.returnOnClose, isFalse);
       });
@@ -33,7 +33,7 @@ void main() {
         final director = container.read(mapDirectorProvider);
 
         expect(director.locked, isTrue);
-        expect(director.contentVisible, isFalse);
+        expect(director.contentOpacity, kPlacementContentOpacity);
         expect(director.returnOnClose, isTrue);
       });
 
@@ -46,7 +46,7 @@ void main() {
         final director = container.read(mapDirectorProvider);
 
         expect(director.locked, isTrue);
-        expect(director.contentVisible, isTrue);
+        expect(director.contentOpacity, 1.0);
         expect(director.returnOnClose, isFalse);
       });
     });

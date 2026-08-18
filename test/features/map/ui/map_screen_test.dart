@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:map_patina/map_patina.dart';
+import 'package:map_patina/testing.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:geo_social/core/codec/wire_types.dart';
 import 'package:geo_social/core/widgets/hold_adjust_control.dart';
@@ -729,6 +730,16 @@ void main() {
       });
     });
 
+    /// Opens pin placement the way the app does: attach a live engine (the
+    /// FAB refuses without a pose to snapshot), tap the FAB, and pump through
+    /// the placement camera's ease — the pin, ring and options bar only mount
+    /// once that settles.
+    Future<void> openPinPlacement(WidgetTester tester) async {
+      await attachMapPatinaEngine(tester);
+      await tester.tap(find.byKey(const Key('fab-create')));
+      await tester.pumpAndSettle();
+    }
+
     group('create-post pin capture', () {
       testWidgets(
         'tapping the pin FAB activates the surface and shows options bar',
@@ -742,8 +753,7 @@ void main() {
           );
           await tester.pump();
 
-          await tester.tap(find.byKey(const Key('fab-create')));
-          await tester.pumpAndSettle();
+          await openPinPlacement(tester);
 
           expect(container.read(createPostProvider).active, isTrue);
           expect(container.read(panelStackProvider), isEmpty);
@@ -807,14 +817,10 @@ void main() {
         expect(find.byKey(const Key('fab-create')), findsNothing);
       });
 
-      testWidgets('pin overlay is shown while active (before placed)', (
+      testWidgets('pin overlay takes drags once placement is open', (
         tester,
       ) async {
-        final container = ProviderContainer(
-          overrides: [
-          ],
-        );
-        addTearDown(container.dispose);
+        final container = _containerWithLocation(51.5, -0.1);
         await tester.pumpWidget(
           UncontrolledProviderScope(
             container: container,
@@ -824,15 +830,12 @@ void main() {
         await tester.pump();
         expect(find.byKey(const Key('pin-overlay')), findsNothing);
 
-        container.read(createPostProvider.notifier).beginCreate();
-        await tester.pump();
+        await openPinPlacement(tester);
 
         final gd = tester.widget<GestureDetector>(
           find.byKey(const Key('pin-overlay')),
         );
         expect(gd.onPanUpdate, isNotNull);
-        // Options bar hidden — not yet placed.
-        expect(find.byKey(const Key('pin-cancel')), findsNothing);
       });
 
       testWidgets('Cancel exits the surface and hides the overlay', (
@@ -847,8 +850,7 @@ void main() {
         );
         await tester.pump();
 
-        await tester.tap(find.byKey(const Key('fab-create')));
-        await tester.pumpAndSettle();
+        await openPinPlacement(tester);
         expect(find.byKey(const Key('pin-cancel')), findsOneWidget);
 
         await tester.tap(find.byKey(const Key('pin-cancel')));
@@ -868,8 +870,7 @@ void main() {
         );
         await tester.pump();
 
-        await tester.tap(find.byKey(const Key('fab-create')));
-        await tester.pumpAndSettle();
+        await openPinPlacement(tester);
 
         await tester.tap(find.byKey(const Key('pin-create-post')));
         await tester.pump();
@@ -877,6 +878,156 @@ void main() {
         expect(container.read(panelStackProvider), const [CreatePostEntry()]);
         await _drainComposeForm(tester);
       });
+
+      /// The pin icon's screen centre. It sits at a fixed offset from the
+      /// coordinate the pin actually represents (the icon's tip, not its
+      /// middle), so tests compare it against its own starting position
+      /// rather than restating that offset.
+      Offset pinCentre(WidgetTester tester) =>
+          tester.getCenter(find.byIcon(Icons.location_on));
+
+      /// The placement circle's radius, read off the rendered ring so the
+      /// ring margin isn't restated here.
+      double ringRadius(WidgetTester tester) =>
+          tester.getRect(find.byKey(const Key('pin-ring'))).width / 2;
+
+      /// Drags the placement overlay by [by], as one gesture.
+      Future<void> nudgePin(WidgetTester tester, Offset by) async {
+        final gesture = await tester.startGesture(
+          tester.getCenter(find.byKey(const Key('pin-overlay'))),
+        );
+        await tester.pump();
+        // Split into steps: the recogniser only claims the gesture once
+        // movement clears pan slop, and everything before that is discarded.
+        const steps = 8;
+        for (var i = 0; i < steps; i++) {
+          await gesture.moveBy(by / steps.toDouble());
+          await tester.pump();
+        }
+        await gesture.up();
+        await tester.pump();
+      }
+
+      Future<Offset> openPlacementAt(
+        WidgetTester tester,
+        ProviderContainer container,
+      ) async {
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(home: MapScreen()),
+          ),
+        );
+        await tester.pump();
+        await openPinPlacement(tester);
+        return pinCentre(tester);
+      }
+
+      testWidgets('the pin starts at the centre of the circle', (tester) async {
+        final container = _containerWithLocation(51.5, -0.1);
+        final origin = await openPlacementAt(tester, container);
+
+        final ring = tester.getRect(find.byKey(const Key('pin-ring')));
+        expect(origin.dx, closeTo(ring.center.dx, 0.01));
+      });
+
+      testWidgets(
+        'a drag past the circle leaves the pin on the boundary, not outside',
+        (tester) async {
+          final container = _containerWithLocation(51.5, -0.1);
+          final origin = await openPlacementAt(tester, container);
+          final radius = ringRadius(tester);
+
+          // Well past the wall in both axes, from a single gesture.
+          await nudgePin(tester, Offset(radius * 3, radius * 3));
+
+          expect((pinCentre(tester) - origin).distance, closeTo(radius, 1.0));
+        },
+      );
+
+      testWidgets(
+        // The no-banking rule: clamping a running unclamped offset instead of
+        // the stored one would leave the pin still until the finger had
+        // retraced the whole overshoot — here, four radii of it.
+        'after overshooting the wall, a drag back inward moves the pin '
+        'immediately',
+        (tester) async {
+          final container = _containerWithLocation(51.5, -0.1);
+          final origin = await openPlacementAt(tester, container);
+          final radius = ringRadius(tester);
+
+          await nudgePin(tester, Offset(radius * 4, 0));
+          final atWall = pinCentre(tester) - origin;
+          expect(atWall.dx, closeTo(radius, 1.0));
+
+          await nudgePin(tester, Offset(-radius / 2, 0));
+          final afterReturn = pinCentre(tester) - origin;
+
+          // Banking would leave this at the wall. Slop eats part of the
+          // commanded distance, so the assertion is on real inward travel
+          // rather than an exact landing point.
+          expect(afterReturn.dx, lessThan(atWall.dx - radius / 4));
+        },
+      );
+
+      testWidgets(
+        'a drag along the wall slides the pin around the circle rather than '
+        'parking it at one point',
+        (tester) async {
+          final container = _containerWithLocation(51.5, -0.1);
+          final origin = await openPlacementAt(tester, container);
+          final radius = ringRadius(tester);
+
+          await nudgePin(tester, Offset(radius * 4, 0)); // pinned due east
+          final atWall = pinCentre(tester) - origin;
+
+          // Straight down from there is tangential to the circle at that point.
+          await nudgePin(tester, Offset(0, radius));
+          final slid = pinCentre(tester) - origin;
+
+          expect(slid.dy, greaterThan(atWall.dy + radius / 4));
+          expect(slid.distance, closeTo(radius, 1.0));
+        },
+      );
+
+      testWidgets(
+        // Adjust-pin runs its camera write from inside a ref.listen callback,
+        // so this also pins that the rebuild it triggers there is legal.
+        'adjust-pin returns the camera to the placement framing and re-arms '
+        'the settle gate',
+        (tester) async {
+          final container = _containerWithLocation(51.5, -0.1);
+          final bindings = RecordingMapBindings();
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const MaterialApp(home: MapScreen()),
+            ),
+          );
+          await tester.pump();
+          await attachMapPatinaEngine(tester, bindings: bindings);
+          await tester.tap(find.byKey(const Key('fab-create')));
+          await tester.pumpAndSettle();
+
+          await tester.tap(find.byKey(const Key('pin-create-post')));
+          await tester.pumpAndSettle();
+          expect(find.byKey(const Key('pin-overlay')), findsNothing);
+          bindings.calls.clear();
+
+          // What _onAdjustPin does: pop the compose panel without cancelling
+          // the surface.
+          container.read(panelStackProvider.notifier).pop();
+          await tester.pumpAndSettle();
+
+          final write = bindings.calls.lastWhere(
+            (c) => c.method == 'mapSetCamera',
+          );
+          expect(write.args['pitch'], 0);
+          expect(write.args['lat'], closeTo(51.5, 1e-6));
+          expect(find.byKey(const Key('pin-overlay')), findsOneWidget);
+          await _drainComposeForm(tester);
+        },
+      );
 
       testWidgets('pin overlay is gone once the compose panel is open', (
         tester,

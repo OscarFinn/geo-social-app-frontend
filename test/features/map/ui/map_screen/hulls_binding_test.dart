@@ -11,6 +11,7 @@ import 'package:geo_social/core/engines/map_render/map_scene.dart';
 import 'package:geo_social/core/models/near_point.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
+import 'package:geo_social/features/map/map_director_provider.dart';
 import 'package:geo_social/features/map/ui/map_layer_style.dart';
 import 'package:geo_social/features/map/ui/map_screen/hulls_binding.dart';
 
@@ -378,6 +379,50 @@ void main() {
   });
 
   group('HullsBinding', () {
+    test('a dimmed apply re-pushes the table with every alpha scaled', () {
+      final binding = HullsBinding();
+      final styleCalls = <List<HullStyle>>[];
+      final scene = MapScene(
+        clusters: [_cluster('a', count: 3, hull: _kTriangleHull)],
+      );
+
+      binding.apply(
+        scene,
+        setHulls: (_) {},
+        setHullStyles: styleCalls.add,
+      );
+      binding.apply(
+        scene,
+        setHulls: (_) {},
+        setHullStyles: styleCalls.add,
+        opacity: kPlacementContentOpacity,
+      );
+      // Unchanged opacity must not re-push: every setHullStyles re-bakes the
+      // engine's gradient ramp.
+      binding.apply(
+        scene,
+        setHulls: (_) {},
+        setHullStyles: styleCalls.add,
+        opacity: kPlacementContentOpacity,
+      );
+
+      expect(styleCalls, hasLength(2));
+      final full = styleCalls.first;
+      final dimmed = styleCalls.last;
+      for (var i = 0; i < full.length; i++) {
+        expect(
+          dimmed[i].edge.a,
+          closeTo(full[i].edge.a * kPlacementContentOpacity, 1e-6),
+        );
+        expect(
+          dimmed[i].interior.a,
+          closeTo(full[i].interior.a * kPlacementContentOpacity, 1e-6),
+        );
+        // Hue is untouched — only the strength changes.
+        expect(dimmed[i].edge.r, closeTo(full[i].edge.r, 1e-6));
+      }
+    });
+
     test('pushes the style table once, on the first apply only', () {
       final binding = HullsBinding();
       final styleCalls = <List<HullStyle>>[];

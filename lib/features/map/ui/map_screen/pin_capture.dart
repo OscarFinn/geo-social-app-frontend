@@ -8,7 +8,11 @@ extension _PinCaptureSection on _MapScreenState {
     return Offset(size.width / 2, size.height / 2);
   }
 
-  void _beginPlacement(double lat, double lng) {
+  /// Opens the placement surface at ([lat], [lng]) and flies the camera to the
+  /// framing the pixel overlay is drawn against. Caller must have checked a
+  /// live pose exists (see [_onPinFabTap]) — without one there is nothing to
+  /// snapshot for the return trip and no camera to place against.
+  void _beginPlacement(double lat, double lng, MapPose pose) {
     final size = MediaQuery.of(context).size;
     _ringRadiusPx = min(size.width, size.height) / 2 - _pinRingMarginPx;
     _placementZoom = zoomForPixelRadius(
@@ -16,7 +20,7 @@ extension _PinCaptureSection on _MapScreenState {
       _ringRadiusPx,
       lat,
     ).clamp(kMinZoom, kMaxZoom);
-    _preCaptureCamera = _controller?.cameraPosition;
+    _preCaptureCamera = pose;
     _anchorLat = lat;
     _anchorLng = lng;
     _pinOffset.value = _screenCentre;
@@ -25,21 +29,48 @@ extension _PinCaptureSection on _MapScreenState {
     // geometric _screenCentre that the overlay and _pinLatLng() assume.
     _lastAppliedInsetBottom = 0;
     _appliedContentInsets = EdgeInsets.zero;
-    _controller?.updateContentInsets(EdgeInsets.zero);
+    _mapPatinaKey.currentState?.setInsets(EdgeInsets.zero);
     ref.read(createPostProvider.notifier).beginCreate();
-    // Flatten tilt so the ring stays a true radius — a pitched view foreshortens
-    // ground distance, letting the pin land past the intended 50 m circle.
-    _placementBearing = _controller?.cameraPosition?.bearing ?? 0.0;
-    _controller?.animateCamera(
-      CameraUpdate.newCameraPosition(
-        CameraPosition(
-          target: LatLng(lat, lng),
-          zoom: _placementZoom,
-          tilt: 0,
-          bearing: _placementBearing,
-        ),
-      ),
+    // Bearing is the user's to keep — only zoom and pitch are the surface's
+    // to set. Captured once here so the camera write and _pinLatLng() cannot
+    // diverge on it.
+    _placementBearing = pose.bearing;
+    _flyToPlacementFraming();
+  }
+
+  /// Writes the placement pose and arms the settle gate. Pitch flattens: a
+  /// pitched view foreshortens ground distance, which both shrinks the
+  /// working circle and would let the pin land past the intended 50 m.
+  ///
+  /// Shared by [_beginPlacement] and the adjust-pin return, so the framing
+  /// the overlay is drawn against is written in exactly one place.
+  void _flyToPlacementFraming() {
+    final atFraming = _isAtPlacementFraming(
+      _mapPatinaKey.currentState?.pose.value,
     );
+    _setState(() => _placementSettled = atFraming);
+    // Already there: the engine would emit no settle to un-gate the overlays,
+    // so skip the write entirely rather than wait for an event that can't come.
+    if (atFraming) return;
+    _mapPatinaKey.currentState?.setCamera(
+      lng: _anchorLng,
+      lat: _anchorLat,
+      zoom: _placementZoom,
+      bearing: _placementBearing,
+      pitch: 0,
+      ease: _kCameraEaseDuration,
+    );
+  }
+
+  /// Whether [pose] already is the placement framing, to within the tolerances
+  /// a camera write would land inside anyway. Bearing is excluded: placement
+  /// adopts whatever bearing the pose carries, so it always matches.
+  bool _isAtPlacementFraming(MapPose? pose) {
+    if (pose == null) return false;
+    return (pose.lat - _anchorLat).abs() < _kPlacementLatLngEpsilon &&
+        (pose.lng - _anchorLng).abs() < _kPlacementLatLngEpsilon &&
+        (pose.zoom - _placementZoom).abs() < _kPlacementZoomEpsilon &&
+        pose.pitch.abs() < _kPlacementPitchEpsilonDegrees;
   }
 
   // FAB tap: fetch a fresh one-shot high-accuracy position, fall back to the
@@ -63,7 +94,19 @@ extension _PinCaptureSection on _MapScreenState {
         }
         return;
       }
-      _beginPlacement(pos.latitude, pos.longitude);
+      // No live pose means the camera write would be dropped silently while
+      // the overlay went on drawing against a framing the map never took —
+      // a pin committed for a view the user never saw. Refuse instead.
+      final pose = _mapPatinaKey.currentState?.pose.value;
+      if (pose == null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Map is still starting up…')),
+          );
+        }
+        return;
+      }
+      _beginPlacement(pos.latitude, pos.longitude, pose);
       _setState(() => _placed = true);
     } finally {
       if (mounted) _setState(() => _fabLoading = false);
@@ -75,9 +118,18 @@ extension _PinCaptureSection on _MapScreenState {
     _setState(() => _dragging = true);
   }
 
+  /// Moves the pin by the drag delta, clamped to the placement circle.
+  ///
+  /// Clamping the *stored* offset discards the overshoot each update, so a
+  /// drag back inward moves the pin at once instead of retracing, and a drag
+  /// along the wall re-projects each frame, sliding the pin around the edge.
   void _onNudgeUpdate(DragUpdateDetails d) {
     if (!ref.read(createPostProvider).active) return;
-    _pinOffset.value += d.delta;
+    _pinOffset.value = clampToCircle(
+      _pinOffset.value + d.delta,
+      _screenCentre,
+      _ringRadiusPx,
+    );
   }
 
   void _onNudgeEnd(DragEndDetails _) {
