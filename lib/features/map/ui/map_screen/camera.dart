@@ -375,6 +375,23 @@ extension _CameraSection on _MapScreenState {
     _recomputeViewportBounds(viewportSize, pose.zoom);
   }
 
+  /// Feeds one [locationProvider] fix to [MapPatinaState.setLocation] --
+  /// the engine's accuracy circle and the puck's own screen point both
+  /// follow from here. [Position.heading] only means anything in motion and
+  /// reads negative/invalid at rest, so an invalid value crosses as no
+  /// heading rather than a bogus cone direction. Never cleared: the last
+  /// fix stands even if the stream errors or the app loses a fix, same as
+  /// [_recentre]'s own read of [locationProvider].
+  void _feedLocationFix(Position position) {
+    final heading = position.heading;
+    _mapPatinaKey.currentState?.setLocation(
+      lng: position.longitude,
+      lat: position.latitude,
+      accuracyM: position.accuracy,
+      headingDeg: heading.isFinite && heading >= 0 ? heading : null,
+    );
+  }
+
   void _recentre() {
     final position = ref.read(locationProvider).value;
     if (position == null) return;

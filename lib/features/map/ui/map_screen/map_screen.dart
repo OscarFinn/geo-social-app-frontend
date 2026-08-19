@@ -409,6 +409,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   /// widget lifetime, not once per engine (see that method's doc).
   bool _mapPatinaListenersAttached = false;
 
+  /// Guards [_ensureLocationPuckAttached] so the puck mounts (with a real
+  /// [MapPatinaState] handle) exactly once [MapPatina] exists — same retry
+  /// idiom as [_ensureMarkerOverlayProjectionsAttached], one `setState` swap
+  /// and never touched again.
+  bool _locationPuckAttached = false;
+
   /// Resolved once in [initState] -- the engine's tile cache directory,
   /// gating the [MapPatina] mount until it settles (see build()).
   late final Future<String> _cacheDirFuture;
@@ -586,6 +592,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     }
     _ensureMapPatinaListenersAttached();
     _ensureMarkerOverlayProjectionsAttached();
+    _ensureLocationPuckAttached();
   }
 
   /// Swaps [_noProjections] for the mounted [MapPatinaState]'s real
@@ -606,6 +613,23 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       return;
     }
     setState(() => _markerOverlayProjectionsAttached = true);
+  }
+
+  /// Mounts [LocationPuckDot]/[LocationPuckCone] against the real
+  /// [MapPatinaState] the first time that state exists, re-arming via a
+  /// post-frame callback until it does — same idiom as
+  /// [_ensureMarkerOverlayProjectionsAttached]. Both stay unmounted (not
+  /// painted with a null handle) until then, matching their own "nothing
+  /// until the first fix" rule for the pre-attach gap too.
+  void _ensureLocationPuckAttached() {
+    if (_locationPuckAttached) return;
+    if (_mapPatinaKey.currentState == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _ensureLocationPuckAttached();
+      });
+      return;
+    }
+    setState(() => _locationPuckAttached = true);
   }
 
   @override
@@ -1480,6 +1504,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       next.whenData((_) => _maybeCentreOnUser());
     });
 
+    ref.listen(locationProvider, (_, next) {
+      next.whenData(_feedLocationFix);
+    });
+
     ref.listen(mapSceneProvider, (prev, scene) {
       if (_captureFrozen) return;
       // Guarded rather than folded into the recorder: the comparison walks
@@ -1852,6 +1880,19 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               photoFile: composePhotoFile,
               photoProvider: composePhotoProvider,
             ),
+          // The placeholder puck: topmost map content, above the marker
+          // overlay and the compose preview alike, and — unlike either —
+          // outside the content-opacity fade above: it stays visible across
+          // browse, placement and compose. Cone under dot (adjacent Stack
+          // entries — the cone is free to re-slot, even engine-side, without
+          // an app-side change). Package-owned and self-updating off
+          // MapPatinaState.locationPuckVertices; this screen only feeds
+          // setLocation (see camera.dart's _feedLocationFix) and mounts both
+          // parts.
+          if (_locationPuckAttached) ...[
+            LocationPuckCone(mapState: _mapPatinaKey.currentState!),
+            LocationPuckDot(mapState: _mapPatinaKey.currentState!),
+          ],
           if (kMapDebug)
             Positioned(
               top: 0,
