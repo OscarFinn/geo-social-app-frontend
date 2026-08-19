@@ -276,6 +276,14 @@ extension _PinCaptureSection on _MapScreenState {
       // Optimistically render the new post on the map (reconciled by the next
       // delta fetch), then open it — the same panel tapping its marker shows.
       if (id != null && lat != null && lng != null) {
+        // A fresh compose's photo is on `cp.photo`; an edited draft's is on
+        // the original post (removable during edit, never swapped — see
+        // CreatePostState.photoCleared). CreatePostState.postType only
+        // covers the fresh case, so the marker and the panel both derive
+        // from this.
+        final hasPhoto =
+            cp.photo != null ||
+            (cp.originalDraft?.image != null && !cp.photoCleared);
         ref
             .read(mapDataProvider.notifier)
             .insertOptimistic(
@@ -288,7 +296,7 @@ extension _PinCaptureSection on _MapScreenState {
                 visibility: visibility,
                 isFriend: false,
                 isOwn: true,
-                postType: PostType.textOnly,
+                postType: hasPhoto ? PostType.camera : PostType.textOnly,
               ),
             );
         final pos = ref.read(locationProvider).value;
@@ -304,10 +312,7 @@ extension _PinCaptureSection on _MapScreenState {
             ),
           );
           // The publish landing is a lone post too — same detail-over-list
-          // model as the feature-tap branch above. A fresh compose's photo is
-          // on `cp.photo`; an edited draft's is on the original post (photos
-          // can only be removed during edit, never swapped — see
-          // CreatePostState.photoCleared).
+          // model as the feature-tap branch above.
           ref
               .read(panelStackProvider.notifier)
               .push(
@@ -316,9 +321,7 @@ extension _PinCaptureSection on _MapScreenState {
                   siblingIds: [id],
                   lat: lat,
                   lng: lng,
-                  hasPhoto:
-                      cp.photo != null ||
-                      (cp.originalDraft?.image != null && !cp.photoCleared),
+                  hasPhoto: hasPhoto,
                 ),
               );
         }

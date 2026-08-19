@@ -8,9 +8,11 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:map_patina/map_patina.dart';
 import 'package:map_patina/testing.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+import 'package:geo_social/core/auth/auth_provider.dart';
 import 'package:geo_social/core/codec/wire_types.dart';
 import 'package:geo_social/core/widgets/hold_adjust_control.dart';
 import 'package:geo_social/core/media/media_paths.dart';
@@ -19,6 +21,7 @@ import 'package:geo_social/core/models/comment.dart';
 import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_stats.dart';
+import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/signed_media.dart';
 import 'package:geo_social/core/navigation/panel_detent_provider.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
@@ -30,6 +33,7 @@ import 'package:geo_social/features/posts/create_post_provider.dart';
 import 'package:geo_social/features/posts/paged_posts_provider.dart';
 import 'package:geo_social/features/posts/ui/post_compose_form.dart';
 import 'package:geo_social/features/posts/ui/post_detail_panel.dart';
+import 'package:geo_social/features/profile/drafts_provider.dart';
 import 'package:geo_social/features/map/drill_focal_provider.dart';
 import 'package:geo_social/features/map/map_api.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
@@ -193,6 +197,60 @@ class _NullFriendsApi implements FriendsApi {
   Future<void> removeFriend(String userId) async {}
 }
 
+/// Skips storage restore and HTTP — `build()` alone reports an already
+/// authenticated user, for tests that drive a real publish/save-draft tap
+/// past `requireAuth`.
+class _AuthenticatedNotifier extends AuthNotifier {
+  @override
+  AuthState? build() => const AuthState(accessToken: 'tok', userId: 'me');
+}
+
+/// Empty drafts list — `publish()`'s edit-draft branch reads `draftsProvider`
+/// to remove the published draft; this satisfies that read without a
+/// network call.
+class _FakeDraftsApi implements DraftsApi {
+  @override
+  Future<(List<Post>, Map<String, PostStats>)> getDrafts() async =>
+      (<Post>[], <String, PostStats>{});
+  @override
+  Future<String> publishPost(String id) async => id;
+  @override
+  Future<void> deletePost(String id) async {}
+}
+
+/// Every create-post API seam `_onPublishFromCompose` reaches, so a real
+/// publish tap through the UI completes without touching the network. [id]
+/// is what the fake create/publish calls report back.
+///
+/// Untyped because `Override` isn't part of `flutter_riverpod`'s public
+/// export surface — the list is only ever spread into a `ProviderContainer`
+/// overrides literal, which infers the real type from context.
+List<dynamic> _publishOverrides({String id = 'new-id'}) => [
+  authProvider.overrideWith(_AuthenticatedNotifier.new),
+  createPostFnProvider.overrideWithValue(
+    ({
+      required body,
+      required lat,
+      required lng,
+      required visibility,
+      required publish,
+      postType = PostType.textOnly,
+      imageKey,
+    }) async => id,
+  ),
+  editPostFnProvider.overrideWithValue((draftId, {body, visibility}) async {}),
+  publishPostFnProvider.overrideWithValue((draftId) async => id),
+  resizeImageProvider.overrideWithValue((_) async => Uint8List(0)),
+  requestUploadUrlProvider.overrideWithValue(
+    ({required kind, required contentType, required contentLength}) async => (
+      uploadUrl: 'https://r2.example.com/upload',
+      key: 'posts/key.webp',
+    ),
+  ),
+  putBytesProvider.overrideWithValue((url, bytes, contentType) async {}),
+  draftsApiProvider.overrideWith((ref) => _FakeDraftsApi()),
+];
+
 // Returns a container with a fixed GPS position via the FAB seam and the
 // stream. [pagedPostsApi]/[commentsApi], when given, replace the built-in
 // null fakes — a test that needs a real, renderable post (e.g. to drag its
@@ -205,6 +263,9 @@ ProviderContainer _containerWithLocation(
   CommentsApi? commentsApi,
   ImageProvider Function(SignedMedia media, MediaVariant variant)?
   imageResolver,
+  // Untyped for the same reason as [_publishOverrides]: `Override` isn't
+  // part of `flutter_riverpod`'s public export surface.
+  List<dynamic> extraOverrides = const [],
 }) {
   final c = ProviderContainer(
     overrides: [
@@ -228,6 +289,7 @@ ProviderContainer _containerWithLocation(
         commentsApiProvider.overrideWithValue(commentsApi),
       if (imageResolver != null)
         postImageResolverProvider.overrideWithValue(imageResolver),
+      ...extraOverrides,
     ],
   );
   addTearDown(c.dispose);
@@ -1069,6 +1131,136 @@ void main() {
           expect(container.read(createPostProvider).active, isTrue);
           expect(container.read(panelStackProvider), isEmpty);
           expect(find.byKey(const Key('pin-overlay')), findsOneWidget);
+        },
+      );
+    });
+
+    group('optimistic publish point postType', () {
+      // The publish landing pushes a PostDetailEntry for the id it just
+      // published, in content mode — that needs a real post to resolve
+      // (else the panel spins forever) and a portrait surface for its
+      // width-derived medium fraction to stay a valid snap size.
+      testWidgets(
+        'publishing a fresh, photo-less compose inserts a textOnly point',
+        (tester) async {
+          _setPortraitViewport(tester);
+          final container = _containerWithLocation(
+            51.5,
+            -0.1,
+            extraOverrides: _publishOverrides(id: 'new-id'),
+            pagedPostsApi: _FakePagedPostsApi([buildPost(id: 'new-id')]),
+            commentsApi: _FakeCommentsApi(),
+          );
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const MaterialApp(home: MapScreen()),
+            ),
+          );
+          await tester.pump();
+          await attachMapPatinaEngine(tester);
+          await tester.tap(find.byKey(const Key('fab-create')));
+          await tester.pumpAndSettle();
+
+          await tester.tap(find.byKey(const Key('pin-create-post')));
+          await tester.pumpAndSettle();
+
+          await tester.tap(find.byKey(const Key('compose-caption-box')));
+          await tester.pump();
+          await tester.enterText(find.byType(TextField), 'hello');
+          await tester.pump();
+          await tester.tap(find.byKey(const Key('compose-caption-done')));
+          await tester.pump();
+
+          await tester.tap(find.widgetWithText(ElevatedButton, 'Publish'));
+          await tester.pumpAndSettle();
+
+          final near = container.read(mapDataProvider).near;
+          final idx = near.ids.indexOf('new-id');
+          expect(idx, isNonNegative);
+          expect(near.postType(idx), PostType.textOnly);
+        },
+      );
+
+      testWidgets(
+        'publishing a fresh compose with a local photo inserts a camera '
+        'point',
+        (tester) async {
+          _setPortraitViewport(tester);
+          final container = _containerWithLocation(
+            51.5,
+            -0.1,
+            extraOverrides: _publishOverrides(id: 'new-id'),
+            pagedPostsApi: _FakePagedPostsApi([buildPost(id: 'new-id')]),
+            commentsApi: _FakeCommentsApi(),
+          );
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const MaterialApp(home: MapScreen()),
+            ),
+          );
+          await tester.pump();
+          await attachMapPatinaEngine(tester);
+          await tester.tap(find.byKey(const Key('fab-create')));
+          await tester.pumpAndSettle();
+          container.read(createPostProvider.notifier).setPhoto(XFile('img.jpg'));
+
+          await tester.tap(find.byKey(const Key('pin-create-post')));
+          await tester.pumpAndSettle();
+
+          await tester.tap(find.byKey(const Key('compose-caption-box')));
+          await tester.pump();
+          await tester.enterText(find.byType(TextField), 'hello');
+          await tester.pump();
+          await tester.tap(find.byKey(const Key('compose-caption-done')));
+          await tester.pump();
+
+          await tester.tap(find.widgetWithText(ElevatedButton, 'Publish'));
+          await tester.pumpAndSettle();
+
+          final near = container.read(mapDataProvider).near;
+          final idx = near.ids.indexOf('new-id');
+          expect(idx, isNonNegative);
+          expect(near.postType(idx), PostType.camera);
+        },
+      );
+
+      testWidgets(
+        'publishing an edit-draft with an existing, uncleared image inserts '
+        'a camera point',
+        (tester) async {
+          _setPortraitViewport(tester);
+          final draft = buildPost(id: 'draft1', image: media('posts/old.webp'));
+          final container = _containerWithLocation(
+            51.5,
+            -0.1,
+            extraOverrides: _publishOverrides(),
+            pagedPostsApi: _FakePagedPostsApi([draft]),
+            commentsApi: _FakeCommentsApi(),
+            imageResolver: _fakeImage,
+          );
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const MaterialApp(home: MapScreen()),
+            ),
+          );
+          await tester.pump();
+          await attachMapPatinaEngine(tester);
+
+          container
+              .read(panelStackProvider.notifier)
+              .push(CreatePostEntry(draft: draft));
+          await tester.pumpAndSettle();
+
+          await tester.tap(find.widgetWithText(ElevatedButton, 'Publish'));
+          await tester.pumpAndSettle();
+
+          final near = container.read(mapDataProvider).near;
+          final idx = near.ids.indexOf('draft1');
+          expect(idx, isNonNegative);
+          expect(near.postType(idx), PostType.camera);
         },
       );
     });
