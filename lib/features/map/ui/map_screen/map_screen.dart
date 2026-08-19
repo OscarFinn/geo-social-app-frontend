@@ -643,9 +643,19 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     const epsilon = 0.003;
 
     if (size < epsilon) {
-      _writeOutsideBuild(
-        () => ref.read(panelStackProvider.notifier).collapse(),
-      );
+      // Dismissing an edit-draft ends the surface outright — it has no
+      // placement to return to, and a bare collapse would leave
+      // createPostProvider active with no panel, which the director reads
+      // as a placement return against anchors that were never set.
+      final stack = ref.read(panelStackProvider);
+      final top = stack.isEmpty ? null : stack.last;
+      if (top case CreatePostEntry(:final draft) when draft != null) {
+        _writeOutsideBuild(_cancelCreate);
+      } else {
+        _writeOutsideBuild(
+          () => ref.read(panelStackProvider.notifier).collapse(),
+        );
+      }
       return;
     }
 

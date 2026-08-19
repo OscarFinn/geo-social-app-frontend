@@ -999,6 +999,80 @@ void main() {
       });
     });
 
+    group('compose sheet drag-to-dismiss', () {
+      testWidgets(
+        'dragging an edit-draft compose panel to dismiss exits the surface '
+        'without resuming pin placement',
+        (tester) async {
+          final container = _containerWithLocation(51.5, -0.1);
+          final bindings = RecordingMapBindings();
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const MaterialApp(home: MapScreen()),
+            ),
+          );
+          await tester.pump();
+          await attachMapPatinaEngine(tester, bindings: bindings);
+
+          final draft = buildPost(id: 'd1');
+          container
+              .read(panelStackProvider.notifier)
+              .push(CreatePostEntry(draft: draft));
+          await tester.pumpAndSettle();
+          expect(container.read(createPostProvider).active, isTrue);
+          bindings.calls.clear();
+
+          await tester.drag(
+            find.byKey(const Key('compose-caption-box')),
+            const Offset(0, 900),
+          );
+          await tester.pumpAndSettle();
+
+          expect(container.read(createPostProvider).active, isFalse);
+          expect(container.read(panelStackProvider), isEmpty);
+          expect(find.byKey(const Key('pin-overlay')), findsNothing);
+          // Pins that dismissal never triggers the placement return — no
+          // camera write toward anchors an edit-draft never sets.
+          expect(
+            bindings.calls.where((c) => c.method == 'mapSetCamera'),
+            isEmpty,
+          );
+        },
+      );
+
+      testWidgets(
+        'dragging a fresh compose panel to dismiss resumes pin placement',
+        (tester) async {
+          final container = _containerWithLocation(51.5, -0.1);
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const MaterialApp(home: MapScreen()),
+            ),
+          );
+          await tester.pump();
+          await attachMapPatinaEngine(tester);
+          await tester.tap(find.byKey(const Key('fab-create')));
+          await tester.pumpAndSettle();
+
+          await tester.tap(find.byKey(const Key('pin-create-post')));
+          await tester.pumpAndSettle();
+          expect(find.byKey(const Key('pin-overlay')), findsNothing);
+
+          await tester.drag(
+            find.byKey(const Key('compose-caption-box')),
+            const Offset(0, 900),
+          );
+          await tester.pumpAndSettle();
+
+          expect(container.read(createPostProvider).active, isTrue);
+          expect(container.read(panelStackProvider), isEmpty);
+          expect(find.byKey(const Key('pin-overlay')), findsOneWidget);
+        },
+      );
+    });
+
     group('pop-refocus', () {
       testWidgets(
         'popping from a pushed profile back to a cluster re-applies the '
