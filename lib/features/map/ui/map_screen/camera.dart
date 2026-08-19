@@ -227,6 +227,13 @@ extension _CameraSection on _MapScreenState {
       _setState(() => _placementSettled = true);
     }
 
+    // Same un-gate for the compose marker preview, keyed on pinLat rather
+    // than active/panelOpen directly -- pinLat is exposed only while
+    // composing, the same idiom the director's own transition checks use.
+    if (!_composeSettled && ref.read(mapDirectorProvider).pinLat != null) {
+      _setState(() => _composeSettled = true);
+    }
+
     if (ref.read(mapDirectorProvider).drillScope != null) {
       final requested = _lastDrillFitRequest;
       cameraLog.recordDrillSettle(

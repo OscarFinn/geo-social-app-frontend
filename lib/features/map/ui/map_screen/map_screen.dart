@@ -72,6 +72,7 @@ import '../camera_control_glyphs.dart';
 import '../marker/connector_elbow.dart';
 import '../cluster_panel.dart';
 import '../filter_sheet.dart';
+import './compose_marker_preview.dart';
 import './geojson_sink.dart';
 import './drill_fit.dart';
 import './hulls_binding.dart';
@@ -505,11 +506,23 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   final _sheetController = DraggableScrollableController();
   double _lastAppliedInsetBottom = 0;
+  double _lastAppliedInsetTop = 0;
 
   // The insets actually applied to the controller. The camera centres on the
   // middle of the inset-reduced area, so a projection that ignores them is
   // offset by half the panel height.
   EdgeInsets _appliedContentInsets = EdgeInsets.zero;
+
+  /// Whether the camera has arrived at the framing the compose marker
+  /// preview is drawn against -- the compose surface's own
+  /// [_placementSettled], armed and un-gated the same way (see
+  /// [_applyPanelInsets] and [_onSettledPoseChanged]).
+  bool _composeSettled = false;
+
+  /// Live caption text, fed by the compose form's `onBodyChanged` and handed
+  /// to [ComposeMarkerPreview] as a [ValueListenable] -- typing never writes
+  /// to `createPostProvider` (see that provider's own doc on `body`).
+  final _composeBody = ValueNotifier<String>('');
 
   /// The connector layer's runtime — geometry solving, publish sequencing
   /// and reveal timing all live on this, off the controller/selection/inset
@@ -603,6 +616,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _zoomNotifier.dispose();
     _pinOffset.dispose();
     _invalidDrop.dispose();
+    _composeBody.dispose();
     _invalidDropTimer?.cancel();
     _noProjections.dispose();
     _markerGroup.dispose();
@@ -682,15 +696,49 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     }
   }
 
+  /// Reserves extra top headroom, on top of the ordinary bottom/detent
+  /// inset, whenever the compose surface is on top -- see
+  /// [kComposeMarkerHeadroomPx]. Composing also re-centres the camera on
+  /// every genuine change here: the engine's own idea of "centred" moves
+  /// with the insets it's given, so a write that only changed insets, with
+  /// no fresh camera call to match, would leave a settle event reporting
+  /// itself arrived against a centre that already moved out from under it.
   void _applyPanelInsets(double fraction) {
+    final composing = ref.read(panelStackProvider).lastOrNull is CreatePostEntry;
+    final top =
+        MediaQuery.of(context).padding.top +
+        (composing ? kComposeMarkerHeadroomPx : 0.0);
     final bottom = MediaQuery.of(context).size.height * fraction;
-    if ((bottom - _lastAppliedInsetBottom).abs() < 1.0) return;
-    _lastAppliedInsetBottom = bottom;
-    _appliedContentInsets = EdgeInsets.only(
-      top: MediaQuery.of(context).padding.top,
-      bottom: bottom,
-    );
-    _mapPatinaKey.currentState?.setInsets(_appliedContentInsets);
+    final unchanged =
+        (bottom - _lastAppliedInsetBottom).abs() < 1.0 &&
+        (top - _lastAppliedInsetTop).abs() < 1.0;
+    if (unchanged) return;
+
+    void apply() {
+      _lastAppliedInsetBottom = bottom;
+      _lastAppliedInsetTop = top;
+      _appliedContentInsets = EdgeInsets.only(top: top, bottom: bottom);
+      _mapPatinaKey.currentState?.setInsets(_appliedContentInsets);
+    }
+
+    if (!composing) {
+      apply();
+      return;
+    }
+    _setState(() {
+      apply();
+      _composeSettled = false;
+    });
+    final director = ref.read(mapDirectorProvider);
+    final lat = director.focalLat;
+    final lng = director.focalLng;
+    if (lat != null && lng != null) {
+      _mapPatinaKey.currentState?.setCamera(
+        lng: lng,
+        lat: lat,
+        ease: _kCameraEaseDuration,
+      );
+    }
   }
 
   /// The single source of a detent's sheet fraction, so the sheet's snap sizes
@@ -1484,6 +1532,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       if (wasComposing && nowPlacing) {
         // Zero insets before the isEmpty listener fires to avoid a redundant call.
         _lastAppliedInsetBottom = 0;
+        _lastAppliedInsetTop = 0;
         _appliedContentInsets = EdgeInsets.zero;
         _mapPatinaKey.currentState?.setInsets(EdgeInsets.zero);
         // Same write, and the same settle gate, as opening placement — the
@@ -1612,6 +1661,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         // Edit-draft: seed provider; director picks up focal from createPost coords.
         ref.read(createPostProvider.notifier).beginEdit(draft);
       }
+      if (top is CreatePostEntry) {
+        // Seeds the preview's live caption from whatever createPostProvider
+        // already holds -- the draft's own body just above, or a fresh
+        // create's carried-over body from an earlier adjust-pin round trip.
+        _composeBody.value = ref.read(createPostProvider).body;
+      }
       _applyRevealedFocus(top);
 
       final policy = ref.read(panelUxPolicyProvider);
@@ -1666,6 +1721,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     ref.listen(panelStackProvider.select((s) => s.isEmpty), (_, isEmpty) {
       if (!isEmpty) return;
       _lastAppliedInsetBottom = 0;
+      _lastAppliedInsetTop = 0;
       // During placement (surface active, no panel) the camera centre must equal
       // the geometric screen centre, so insets stay zero. Browse keeps the top
       // inset to hold map attribution below the status bar.
@@ -1677,6 +1733,29 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
       _mapPatinaKey.currentState?.setInsets(_appliedContentInsets);
     });
+
+    // The compose marker preview's own inputs -- mirrors _buildComposeForm's
+    // hasPhoto switch exactly, so the panel and the preview never disagree
+    // about which form is showing.
+    final composeEntry = panelStack.isEmpty ? null : panelStack.last;
+    final composing = composeEntry is CreatePostEntry;
+    final composeDraft = composeEntry is CreatePostEntry
+        ? composeEntry.draft
+        : null;
+    final composeExistingImage = composeDraft?.image;
+    final composeHasPhoto =
+        createPost.photo != null ||
+        (!createPost.photoCleared && composeExistingImage != null);
+    final composePhotoFile = createPost.photo;
+    final composePhotoProvider =
+        (createPost.photo == null &&
+            !createPost.photoCleared &&
+            composeExistingImage != null)
+        ? ref.watch(postImageResolverProvider)(
+            composeExistingImage,
+            MediaVariant.postFull,
+          )
+        : null;
 
     return Scaffold(
       key: const Key('map-screen'),
@@ -1755,6 +1834,19 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               ),
             ),
           ),
+          // The compose surface's own marker, standing in for the pin during
+          // fresh compose and edit-draft alike — a sibling of the overlay
+          // above, deliberately outside its content-opacity fade: it isn't
+          // faded and isn't a real marker.
+          if (composing)
+            ComposeMarkerPreview(
+              insets: _appliedContentInsets,
+              settled: _composeSettled,
+              body: _composeBody,
+              hasPhoto: composeHasPhoto,
+              photoFile: composePhotoFile,
+              photoProvider: composePhotoProvider,
+            ),
           if (kMapDebug)
             Positioned(
               top: 0,
@@ -2170,6 +2262,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         notifier.setBody(body);
         notifier.setVisibility(vis);
       },
+      onBodyChanged: (body) => _composeBody.value = body,
       // Adjust-pin only for fresh creates; drafts have a locked location.
       onAdjustPin: draft == null ? _onAdjustPin : null,
       isSubmitting: ref.watch(createPostProvider.select((s) => s.submitting)),

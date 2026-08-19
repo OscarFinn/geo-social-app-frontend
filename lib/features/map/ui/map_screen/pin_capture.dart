@@ -28,6 +28,7 @@ extension _PinCaptureSection on _MapScreenState {
     // Zero content insets during placement so the camera centre equals the
     // geometric _screenCentre that the overlay and _pinLatLng() assume.
     _lastAppliedInsetBottom = 0;
+    _lastAppliedInsetTop = 0;
     _appliedContentInsets = EdgeInsets.zero;
     _mapPatinaKey.currentState?.setInsets(EdgeInsets.zero);
     ref.read(createPostProvider.notifier).beginCreate();

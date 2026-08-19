@@ -59,6 +59,7 @@ class PostComposeForm extends StatefulWidget {
     required this.onDiscard,
     this.onAdjustPin,
     this.onDeactivate,
+    this.onBodyChanged,
     this.isSubmitting = false,
     this.onCapturePhoto,
     this.hasPhoto = false,
@@ -75,6 +76,12 @@ class PostComposeForm extends StatefulWidget {
   final VoidCallback onDiscard;
   final VoidCallback? onAdjustPin;
   final void Function(String body, model.Visibility visibility)? onDeactivate;
+
+  /// Fired on every keystroke in the caption field -- a live feed for a
+  /// caller that wants each change as it's typed, distinct from
+  /// [onDeactivate]'s one-shot flush on exit.
+  final void Function(String body)? onBodyChanged;
+
   final bool isSubmitting;
 
   /// Triggers camera capture. Non-null on fresh compose; null on edit-draft.
@@ -587,6 +594,7 @@ class _PostComposeFormState extends State<PostComposeForm> {
                           controller: _bodyController,
                           focusNode: _bodyFocus,
                           autofocus: true,
+                          onChanged: widget.onBodyChanged,
                           // Deliberately unenforced: the field lets you type
                           // past the limit so the overflow is visible and
                           // editable, rather than swallowing keystrokes with

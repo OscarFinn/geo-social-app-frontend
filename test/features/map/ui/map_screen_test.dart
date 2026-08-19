@@ -14,6 +14,7 @@ import 'package:map_patina/testing.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:geo_social/core/auth/auth_provider.dart';
 import 'package:geo_social/core/codec/wire_types.dart';
+import 'package:geo_social/core/engines/map_render/scene_marker.dart';
 import 'package:geo_social/core/widgets/hold_adjust_control.dart';
 import 'package:geo_social/core/media/media_paths.dart';
 import 'package:geo_social/core/media/post_image_resolver.dart';
@@ -38,7 +39,10 @@ import 'package:geo_social/features/map/drill_focal_provider.dart';
 import 'package:geo_social/features/map/map_api.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
 import 'package:geo_social/features/map/map_focus_provider.dart';
+import 'package:geo_social/features/map/ui/map_screen/compose_marker_preview.dart';
 import 'package:geo_social/features/map/ui/map_screen/map_screen.dart';
+import 'package:geo_social/features/map/ui/map_screen/marker_card.dart';
+import 'package:geo_social/features/map/ui/map_screen/marker_overlay.dart';
 import 'package:geo_social/features/social/friend_graph_provider.dart';
 import 'package:geo_social/features/social/friend_request_view.dart';
 import 'package:geo_social/features/social/relationship.dart';
@@ -2185,6 +2189,231 @@ void main() {
           await _settleFocalDebounce(tester);
         },
       );
+    });
+
+    group('compose marker preview', () {
+      Finder previewCardFinder() => find.descendant(
+        of: find.byType(ComposeMarkerPreview),
+        matching: find.byType(MarkerCard),
+      );
+
+      testWidgets(
+        'shows the marker at the pin once the camera settles after compose '
+        'opens',
+        (tester) async {
+          final container = _containerWithLocation(51.5, -0.1);
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const MaterialApp(home: MapScreen()),
+            ),
+          );
+          await tester.pump();
+          await attachMapPatinaEngine(tester);
+          await tester.tap(find.byKey(const Key('fab-create')));
+          await tester.pumpAndSettle();
+
+          expect(find.byType(ComposeMarkerPreview), findsNothing);
+
+          await tester.tap(find.byKey(const Key('pin-create-post')));
+          await tester.pumpAndSettle();
+
+          expect(previewCardFinder(), findsOneWidget);
+          await _drainComposeForm(tester);
+        },
+      );
+
+      testWidgets('mounts outside the MarkerOverlay content-opacity fade', (
+        tester,
+      ) async {
+        final container = _containerWithLocation(51.5, -0.1);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(home: MapScreen()),
+          ),
+        );
+        await tester.pump();
+        await attachMapPatinaEngine(tester);
+        await tester.tap(find.byKey(const Key('fab-create')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('pin-create-post')));
+        await tester.pumpAndSettle();
+
+        final fade = find.ancestor(
+          of: find.byType(MarkerOverlay),
+          matching: find.byType(Opacity),
+        );
+        expect(fade, findsOneWidget);
+        expect(
+          find.descendant(
+            of: fade,
+            matching: find.byType(ComposeMarkerPreview),
+          ),
+          findsNothing,
+        );
+        expect(find.byType(ComposeMarkerPreview), findsOneWidget);
+        await _drainComposeForm(tester);
+      });
+
+      testWidgets('typing the caption updates the preview card live', (
+        tester,
+      ) async {
+        final container = _containerWithLocation(51.5, -0.1);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(home: MapScreen()),
+          ),
+        );
+        await tester.pump();
+        await attachMapPatinaEngine(tester);
+        await tester.tap(find.byKey(const Key('fab-create')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('pin-create-post')));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('compose-caption-box')));
+        await tester.pump();
+        await tester.enterText(find.byType(TextField), 'hello preview');
+        await tester.pump();
+
+        expect(
+          find.descendant(
+            of: find.byType(ComposeMarkerPreview),
+            matching: find.text('hello preview'),
+          ),
+          findsOneWidget,
+        );
+        await _drainComposeForm(tester);
+      });
+
+      testWidgets(
+        "an edit-draft's image switches the preview to the photo form",
+        (tester) async {
+          final container = _containerWithLocation(
+            51.5,
+            -0.1,
+            imageResolver: _fakeImage,
+          );
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const MaterialApp(home: MapScreen()),
+            ),
+          );
+          await tester.pump();
+          await attachMapPatinaEngine(tester);
+
+          final draft = buildPost(
+            id: 'd1',
+            image: const SignedMedia(key: 'k', token: 't'),
+          );
+          container
+              .read(panelStackProvider.notifier)
+              .push(CreatePostEntry(draft: draft));
+          await tester.pumpAndSettle();
+
+          final card = tester.widget<MarkerCard>(previewCardFinder());
+          expect(card.form, const PhotoMarker());
+          await _drainComposeForm(tester);
+        },
+      );
+
+      group('headroom inset', () {
+        testWidgets(
+          'the applied top inset grows by kComposeMarkerHeadroomPx while '
+          'composing',
+          (tester) async {
+            final container = _containerWithLocation(51.5, -0.1);
+            final bindings = RecordingMapBindings();
+            await tester.pumpWidget(
+              UncontrolledProviderScope(
+                container: container,
+                child: const MaterialApp(home: MapScreen()),
+              ),
+            );
+            await tester.pump();
+            await attachMapPatinaEngine(tester, bindings: bindings);
+            await tester.tap(find.byKey(const Key('fab-create')));
+            await tester.pumpAndSettle();
+            await tester.tap(find.byKey(const Key('pin-create-post')));
+            await tester.pumpAndSettle();
+
+            final lastInsets = bindings.calls.lastWhere(
+              (c) => c.method == 'mapSetInsets',
+            );
+            expect(
+              lastInsets.args['top'],
+              closeTo(kComposeMarkerHeadroomPx, 0.01),
+            );
+            await _drainComposeForm(tester);
+          },
+        );
+
+        testWidgets('adjust-pin drops the headroom back to zero', (
+          tester,
+        ) async {
+          final container = _containerWithLocation(51.5, -0.1);
+          final bindings = RecordingMapBindings();
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const MaterialApp(home: MapScreen()),
+            ),
+          );
+          await tester.pump();
+          await attachMapPatinaEngine(tester, bindings: bindings);
+          await tester.tap(find.byKey(const Key('fab-create')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const Key('pin-create-post')));
+          await tester.pumpAndSettle();
+
+          container.read(panelStackProvider.notifier).pop();
+          await tester.pumpAndSettle();
+
+          final lastInsets = bindings.calls.lastWhere(
+            (c) => c.method == 'mapSetInsets',
+          );
+          expect(lastInsets.args['top'], 0.0);
+          expect(lastInsets.args['bottom'], 0.0);
+        });
+
+        testWidgets(
+          'attaching a photo mid-compose never re-applies the insets',
+          (tester) async {
+            final container = _containerWithLocation(51.5, -0.1);
+            final bindings = RecordingMapBindings();
+            await tester.pumpWidget(
+              UncontrolledProviderScope(
+                container: container,
+                child: const MaterialApp(home: MapScreen()),
+              ),
+            );
+            await tester.pump();
+            await attachMapPatinaEngine(tester, bindings: bindings);
+            await tester.tap(find.byKey(const Key('fab-create')));
+            await tester.pumpAndSettle();
+            await tester.tap(find.byKey(const Key('pin-create-post')));
+            await tester.pumpAndSettle();
+
+            final before = bindings.calls
+                .where((c) => c.method == 'mapSetInsets')
+                .length;
+
+            container
+                .read(createPostProvider.notifier)
+                .setPhoto(XFile('img.jpg'));
+            await tester.pumpAndSettle();
+
+            final after = bindings.calls
+                .where((c) => c.method == 'mapSetInsets')
+                .length;
+            expect(after, before);
+            await _drainComposeForm(tester);
+          },
+        );
+      });
     });
   });
 }

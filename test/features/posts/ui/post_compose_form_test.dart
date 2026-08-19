@@ -18,6 +18,7 @@ Future<void> _pump(
   void Function(String body, Visibility visibility)? onPublish,
   VoidCallback? onDiscard,
   VoidCallback? onAdjustPin,
+  void Function(String body)? onBodyChanged,
   bool isSubmitting = false,
   Future<void> Function()? onCapturePhoto,
   bool hasPhoto = false,
@@ -46,6 +47,7 @@ Future<void> _pump(
                 onPublish: onPublish ?? (_, _) {},
                 onDiscard: onDiscard ?? () {},
                 onAdjustPin: onAdjustPin,
+                onBodyChanged: onBodyChanged,
                 isSubmitting: isSubmitting,
                 onCapturePhoto: onCapturePhoto,
                 hasPhoto: hasPhoto,
@@ -563,6 +565,30 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(TextField), findsNothing);
+    });
+
+    // ── Caption: live change callback ──────────────────────────────────────
+
+    testWidgets('onBodyChanged fires on every keystroke while editing', (
+      tester,
+    ) async {
+      final seen = <String>[];
+      await _pump(tester, onBodyChanged: seen.add);
+      await tester.tap(find.byKey(const Key('compose-caption-box')));
+      await tester.pump();
+
+      await tester.enterText(find.byType(TextField), 'hi');
+
+      expect(seen, ['hi']);
+    });
+
+    testWidgets('a null onBodyChanged is simply not called', (tester) async {
+      await _pump(tester);
+      await tester.tap(find.byKey(const Key('compose-caption-box')));
+      await tester.pump();
+
+      // No callback wired -- typing must not throw for want of one.
+      await tester.enterText(find.byType(TextField), 'hi');
     });
 
     // ── Caption: length ──────────────────────────────────────────────────────
