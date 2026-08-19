@@ -99,6 +99,11 @@ part 'pin_capture.dart';
 /// 50 m circle fills most of the view with a little breathing room.
 const _pinRingMarginPx = 24.0;
 
+/// The attribution button's distance from the trailing map edge, logical px.
+/// Bottom uses the FAB row's own margin instead (see its Positioned) so the
+/// two sit on one line.
+const _kAttributionRightMargin = 16.0;
+
 /// Every layer a marker is made of — the card, the connector running to its
 /// ground point, and the dot at that point. Hidden as a set by the debug
 /// marker toggle, since leaving any one of them drawn still obscures the
@@ -2060,6 +2065,14 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               ),
             ),
           ],
+          // Tile credit disclosure. Always mounted, on the FAB row's own
+          // bottom line -- an open panel sheet (last in this Stack) covers
+          // it on its own, so there's no visibility state to manage here.
+          Positioned(
+            right: _kAttributionRightMargin,
+            bottom: 24 + MediaQuery.of(context).padding.bottom,
+            child: const AttributionButton(),
+          ),
           // ── Pin placement overlays (pixel space) ──────────────────────────
           // Gate on active && panel empty so the overlays hide once compose
           // opens, and on the placement settle so nothing draws against a
