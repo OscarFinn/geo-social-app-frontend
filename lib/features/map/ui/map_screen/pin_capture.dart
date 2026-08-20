@@ -170,7 +170,7 @@ extension _PinCaptureSection on _MapScreenState {
       anchorLat: _anchorLat,
       anchorLng: _anchorLng,
       zoom: _placementZoom,
-      bearingDeg: _placementBearing,
+      bearingDeg: -_placementBearing,
     );
     return clampLatLngToRadius(
       ground.lat,
