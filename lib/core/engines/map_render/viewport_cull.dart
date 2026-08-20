@@ -4,8 +4,8 @@ import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/map_render/view_quad.dart';
 import 'package:geo_social/core/engines/mercator.dart';
 
-/// A lat/lng bounding box in plain degrees — no maplibre types, so the cull
-/// stays testable without native plugins (per architecture rules).
+/// A lat/lng bounding box in plain degrees — no native engine types, so the
+/// cull stays testable without native plugins (per architecture rules).
 typedef ViewportBounds = ({
   double minLat,
   double maxLat,

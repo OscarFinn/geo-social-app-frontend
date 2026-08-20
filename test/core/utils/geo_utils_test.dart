@@ -13,8 +13,9 @@ void main() {
         for (final px in [80.0, 160.0, 200.0]) {
           final z = zoomForPixelRadius(50, px, lat);
           // Independent ground-truth inverse: metres → pixels at zoom z over
-          // MapLibre's 512-point world (world = 512·2^z). Recomputing the pixel
-          // span must return the target, which pins the 512 tile-size constant.
+          // the engine's 512-point world (world = 512·2^z). Recomputing the
+          // pixel span must return the target, which pins the 512 tile-size
+          // constant.
           final metresPerPixel =
               earthCircumference * cos(lat * pi / 180) / (512 * pow(2, z));
           expect(50 / metresPerPixel, closeTo(px, 0.001));
@@ -291,7 +292,7 @@ double _approxDistanceMetres(
   return sqrt(dx * dx + dy * dy);
 }
 
-// Closed-form metres-per-logical-pixel at [zoom]/[lat] over MapLibre's
+// Closed-form metres-per-logical-pixel at [zoom]/[lat] over the engine's
 // 512-point tile world — the independent ground truth latLngForScreenOffset
 // is expected to invert, kept separate from its implementation.
 double _metresPerPixel(double zoom, double lat) {

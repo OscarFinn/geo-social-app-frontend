@@ -34,9 +34,8 @@ const double kInitialZoom = kMinZoom;
 
 // ── Camera distance ────────────────────────────────────────────────────────────
 
-/// MapLibre GL-JS's camera-to-centre-distance factor (`tan(fov/2) = 1/3`).
-/// Tuned against the on-device HUD readout rather than derived, since native
-/// MapLibre's FOV may not match the JS renderer. Tunable.
+/// The renderer's camera-to-centre-distance factor (`tan(fov/2) = 1/3`).
+/// Tuned against the on-device HUD readout rather than derived. Tunable.
 const double kCameraToCenterFactor = 1.5;
 
 /// Reference logical viewport height (px) the cluster bin model is pinned to
@@ -53,9 +52,9 @@ const double kReferenceViewportHeightPx = 874.0;
 const double kClusterBinReferenceLatDeg = 51.5;
 
 /// Physical camera-to-target distance in metres at [viewportHeightPx]: how far
-/// MapLibre's 3D camera sits from the map centre, as shown by the debug HUD's
-/// `dist` readout. The cluster bin model keys on [effectiveDistanceMetres]
-/// instead.
+/// the renderer's 3D camera sits from the map centre, as shown by the debug
+/// HUD's `dist` readout. The cluster bin model keys on
+/// [effectiveDistanceMetres] instead.
 double cameraDistanceMetres({
   required double zoom,
   required double latDeg,

@@ -60,8 +60,7 @@ class MapDirector {
     this.focalLat,
     this.focalLng,
     this.focalExtentMetres,
-    this.pinLat,
-    this.pinLng,
+    this.composing = false,
     this.primaryId,
     this.highlightIds = const {},
     this.returnOnClose = false,
@@ -89,11 +88,12 @@ class MapDirector {
   /// which stay at whatever zoom the camera already has.
   final double? focalExtentMetres;
 
-  /// Committed pin coordinate, exposed only while composing (active && panel
-  /// open) so the scene can render it as a map feature. Null during placement,
-  /// where the pixel overlay owns the pin rendering.
-  final double? pinLat;
-  final double? pinLng;
+  /// Whether the create-post surface is active with its panel open (as
+  /// opposed to still placing, panel not yet open) — the two live sites that
+  /// key off this transition (`map_screen.dart`'s director listener,
+  /// `camera.dart`'s compose-settle gate) only need to know which side of it
+  /// they're on.
+  final bool composing;
 
   final String? primaryId;
   final Set<String> highlightIds;
@@ -119,8 +119,7 @@ class MapDirector {
       other.focalLat == focalLat &&
       other.focalLng == focalLng &&
       other.focalExtentMetres == focalExtentMetres &&
-      other.pinLat == pinLat &&
-      other.pinLng == pinLng &&
+      other.composing == composing &&
       other.primaryId == primaryId &&
       other.returnOnClose == returnOnClose &&
       other.drillScope == drillScope &&
@@ -134,8 +133,7 @@ class MapDirector {
     focalLat,
     focalLng,
     focalExtentMetres,
-    pinLat,
-    pinLng,
+    composing,
     primaryId,
     returnOnClose,
     drillScope,
@@ -245,10 +243,7 @@ final mapDirectorProvider = Provider<MapDirector>((ref) {
     // Compose has no extent concept — never a drill focal — so it stays
     // null even if a stale drill extent is still sitting in mapFocus.
     focalExtentMetres: placing ? null : (composing ? null : focus.extentMetres),
-    // Pin shown as a map feature only while the compose panel is open;
-    // during placement the pixel overlay handles it.
-    pinLat: composing ? createPost.lat : null,
-    pinLng: composing ? createPost.lng : null,
+    composing: composing,
     primaryId: active ? null : focus.primaryId,
     highlightIds: active ? const {} : focus.highlightIds,
     returnOnClose: active,

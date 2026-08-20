@@ -6,19 +6,19 @@
 /// the map already pushes on every `onCameraMove`, in pure Dart with no
 /// channel traffic, so screen positions stay correct mid-gesture.
 ///
-/// Verified against the plugin's own `toScreenLocationBatch` on device: 0.3px
-/// worst case on Android and 0.0px on iOS, including at 60° tilt. Note the
-/// platform difference when comparing — Android answers in device pixels,
-/// iOS in logical.
+/// Verified against an on-device reference projection: 0.3px worst case on
+/// Android and 0.0px on iOS, including at 60° tilt. Note the platform
+/// difference when comparing — Android answers in device pixels, iOS in
+/// logical.
 library;
 
 import 'dart:math' as math;
 
 import 'view_quad.dart' show ScreenPoint;
 
-/// MapLibre's default vertical field of view, in radians. Places the camera
-/// 1.5 viewport heights from the centre point (`0.5 / tan(fov / 2)`), which
-/// is what makes the perspective divide below match the renderer's.
+/// The renderer's default vertical field of view, in radians. Places the
+/// camera 1.5 viewport heights from the centre point (`0.5 / tan(fov / 2)`),
+/// which is what makes the perspective divide below match the renderer's.
 const double kCameraFovRadians = 0.6435011087932844;
 
 /// Mercator latitude limit — beyond it the projection diverges.
@@ -110,10 +110,7 @@ class CameraProjection {
   /// The ground coordinate under [sx]/[sy], or null past the horizon.
   ///
   /// The exact inverse of [project] rather than an approximation of it, so a
-  /// position taken through both comes back where it started. That matters for
-  /// anything that has to be drawn at a screen position it computed itself: a
-  /// symbol anchored here and given no offset lands exactly on that position,
-  /// with no large `icon-offset` for the renderer's perspective to distort.
+  /// position taken through both comes back where it started.
   ({double lat, double lng})? unproject(double sx, double sy) {
     final u = sx - _originX;
     final v = sy - _originY;
@@ -142,20 +139,18 @@ class CameraProjection {
     );
   }
 
-  /// The screen position of [lat]/[lng] once MapLibre's ground-applied
-  /// `icon-translate-anchor: viewport` has been folded in (measured, connector
-  /// probes 2026-07-26): the renderer treats a viewport translate as a ground
-  /// displacement applied before projection, not a screen-space shift applied
-  /// after it — which is why a translated icon foreshortens under tilt
-  /// instead of reading at the commanded pixel count.
+  /// The screen position of [lat]/[lng] once a viewport-anchored pixel
+  /// translate has been folded in as a ground displacement applied before
+  /// projection, not a screen-space shift applied after it — which is why a
+  /// translated point foreshortens under tilt instead of reading at the
+  /// commanded pixel count (measured, connector probes 2026-07-26).
   ///
-  /// [dxViewportPx]/[dyViewportPx] is the translate exactly as commanded (y
-  /// down, matching `icon-translate`). It is turned from a viewport-relative
-  /// direction into the world's fixed east/north axes by the camera's
-  /// bearing, then converted to ground metres at the *camera target's* own
-  /// Mercator scale — a fixed vector wherever on screen the anchor being
-  /// translated sits — before being added to [lat]/[lng] and reprojected
-  /// through [project].
+  /// [dxViewportPx]/[dyViewportPx] is the translate exactly as commanded, y
+  /// down. It is turned from a viewport-relative direction into the world's
+  /// fixed east/north axes by the camera's bearing, then converted to ground
+  /// metres at the *camera target's* own Mercator scale — a fixed vector
+  /// wherever on screen the anchor being translated sits — before being
+  /// added to [lat]/[lng] and reprojected through [project].
   ///
   /// The metres-per-pixel factor is `cos(targetLat)`-scaled; using the
   /// anchor's own latitude instead, or dropping the factor altogether, misses

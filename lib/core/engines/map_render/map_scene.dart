@@ -15,10 +15,6 @@ class MapScene {
     this.markers = const [],
     this.photoImages = const {},
     this.cardBodies = const {},
-    this.pinLat,
-    this.pinLng,
-    this.pinAnchorLat,
-    this.pinAnchorLng,
   });
 
   final List<MarkerCluster> clusters;
@@ -28,13 +24,6 @@ class MapScene {
   final List<MarkerCluster> ghostClusters;
 
   final List<FarCell> far;
-
-  // Create-post pin capture — the draggable pin and the fixed-anchor radius
-  // circle it can't leave. Both null when pin capture is inactive.
-  final double? pinLat;
-  final double? pinLng;
-  final double? pinAnchorLat;
-  final double? pinAnchorLng;
 
   // Latitude of the projection origin used when building the cluster index.
   // Passed to feature builders so coverPx is lat-correct per cluster.

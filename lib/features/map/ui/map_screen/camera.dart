@@ -24,109 +24,15 @@ extension _CameraSection on _MapScreenState {
         );
   }
 
-  /// Reports a camera hold's start into the latch of concurrently active
-  /// holds. The first hold hides the connectors immediately: each tick's
-  /// moveCamera write fires its own native idle, which would otherwise
-  /// republish mid-gesture hundreds of times over one hold.
-  void _onCameraHoldBegin() {
-    _activeCameraHolds++;
-    if (_activeCameraHolds == 1) _markerGroup.hide();
-  }
+  /// Shows or hides the whole marker stack (see [_markersHidden]) — the
+  /// overlay mount itself (`build()`) reads the field; this just flips it.
+  void _toggleMarkers() => _setState(() => _markersHidden = !_markersHidden);
 
-  /// Reports a camera hold's end into the latch. The last hold retries the
-  /// connector publish unconditionally — the sequencer's content guard makes
-  /// a no-op retry free, so a selection change mid-hold needs no separate
-  /// handling; release rebuilds from whatever is current.
-  void _onCameraHoldEnd() {
-    _activeCameraHolds--;
-    if (_activeCameraHolds == 0) _tryPublishConnectors();
-  }
-
-  /// Shows or hides the whole marker stack (see [_markersHidden]).
-  ///
-  /// Uses the plugin's own `setLayerVisibility` rather than a
-  /// `setLayerProperties` write carrying `visibility`: the latter sends
-  /// `toJson(skipNulls: false)`, so every property not restated in the call
-  /// is written as null and reset to its spec default — `iconImage` and
-  /// `iconAllowOverlap` among them. The dedicated call is its own channel
-  /// method and touches nothing else.
-  Future<void> _applyMarkerVisibility() async {
-    final c = _controller;
-    if (c == null || !_styleLoaded) return;
-    for (final layer in _kMarkerLayers) {
-      await c.setLayerVisibility(layer, !_markersHidden);
-    }
-  }
-
-  Future<void> _toggleMarkers() async {
-    _setState(() => _markersHidden = !_markersHidden);
-    await _applyMarkerVisibility();
-  }
-
-  /// Writes the view quad's band slices, or clears them when they're toggled
-  /// off or no settle has produced a quad yet. Toggling swaps the source
-  /// rather than the layer's `visibility`, since `setLayerProperties` nulls
-  /// every property it isn't given and would take the fill colour with it.
-  Future<void> _writeViewQuadBands() async {
-    final c = _controller;
-    if (c == null || !_styleLoaded) return;
-    final pairs = ref.read(viewQuadProvider);
-    await c.setGeoJsonSource(
-      kViewQuadBandSource,
-      _bandsShown && pairs != null
-          ? featureCollection(
-              viewQuadBandFeatures(
-                quadFromCornerPairs(pairs),
-                bands: kViewQuadBandCount,
-                nearColor: kMapLayerStyle.clusterHullRingInnerColor,
-                farColor: kMapLayerStyle.clusterHullRingOuterColor,
-              ),
-            )
-          : emptyFc(),
-    );
-    await c.setGeoJsonSource(
-      kCandidacyQuadSource,
-      _bandsShown && pairs != null
-          ? featureCollection([
-              viewQuadFeature(
-                paddedCandidacyQuad(
-                  quadFromCornerPairs(pairs),
-                  factor: kDefaultCandidacyQuadPaddingFactor,
-                  tiltDegrees: c.cameraPosition?.tilt ?? 0.0,
-                  maxTiltDegrees: kPitchGlyphMaxTiltDegrees,
-                ),
-              ),
-            ])
-          : emptyFc(),
-    );
-  }
-
-  Future<void> _toggleViewQuadBands() async {
-    _setState(() => _bandsShown = !_bandsShown);
-    await _writeViewQuadBands();
-  }
-
-  /// Freezes or releases the debug capture (see [_captureFrozen]), drawing
-  /// the settle's view quad on the ground while frozen.
-  ///
-  /// Releasing re-applies the live scene by hand: the renderer diffs against
-  /// what it last wrote, which is the frozen state, so without this the map
-  /// would keep the captured markers until some later scene change.
-  Future<void> _toggleCapture() async {
-    final frozen = !_captureFrozen;
-    _setState(() => _captureFrozen = frozen);
-    final c = _controller;
-    if (c == null || !_styleLoaded) return;
-
-    final pairs = ref.read(viewQuadProvider);
-    await c.setGeoJsonSource(
-      kCaptureQuadSource,
-      frozen && pairs != null
-          ? featureCollection([viewQuadFeature(quadFromCornerPairs(pairs))])
-          : emptyFc(),
-    );
-    if (!frozen && mounted) _renderer?.apply(ref.read(mapSceneProvider));
-  }
+  /// Freezes or releases the debug capture (see [_captureFrozen]), which
+  /// gates the `mapSceneProvider` listener's overlay-model rebuild in
+  /// `build()` — frozen, the map keeps exactly the markers it had at the
+  /// moment of capture.
+  void _toggleCapture() => _setState(() => _captureFrozen = !_captureFrozen);
 
   /// Attaches this screen's pose/settle listeners to the mounted
   /// [MapPatinaState] the first time it exists. The [_mapPatinaKey]'s target
@@ -227,10 +133,10 @@ extension _CameraSection on _MapScreenState {
       _setState(() => _placementSettled = true);
     }
 
-    // Same un-gate for the compose marker preview, keyed on pinLat rather
-    // than active/panelOpen directly -- pinLat is exposed only while
-    // composing, the same idiom the director's own transition checks use.
-    if (!_composeSettled && ref.read(mapDirectorProvider).pinLat != null) {
+    // Same un-gate for the compose marker preview, keyed on composing rather
+    // than active/panelOpen separately -- the director's own transition
+    // checks use the same flag.
+    if (!_composeSettled && ref.read(mapDirectorProvider).composing) {
       _setState(() => _composeSettled = true);
     }
 
@@ -275,8 +181,6 @@ extension _CameraSection on _MapScreenState {
     // ClustersNotifier.markCameraBusy).
     ref.read(clustersProvider.notifier).markCameraIdle();
 
-    // patina-migration: phase 4 (markers) adds _markerGroup.publish here;
-    // phase 5 (patina) adds patinaVectorOverlayProvider.onCameraIdle here.
     final capture = _captureViewportCorners(viewportSize);
     if (capture == null) return;
     ref.read(viewQuadProvider.notifier).update(capture.pairs);
@@ -344,7 +248,6 @@ extension _CameraSection on _MapScreenState {
       );
     }
     _cameraSettled = false;
-    // patina-migration: phase 4 (markers) adds _markerGroup.hide() here.
     _bearingNotifier.value = pose.bearing;
     _pitchNotifier.value = pose.pitch;
     _zoomNotifier.value = pose.zoom;

@@ -3,23 +3,18 @@
 /// ground position. Recomputed every camera settle, since the two points'
 /// screen separation changes with bearing, pitch and zoom.
 ///
-/// [decomposeConnectorElbow] is pure geometry; [connectorFeatures] turns it
-/// into the GeoJSON symbol features a source publish takes. Engine-side
-/// because both are camera-pose-and-marker maths with no MapLibre or
-/// Flutter dependency of their own — [ConnectorGeometryStyle] carries only
-/// the plain numeric tunables this file's functions actually consume, so a
-/// caller with a richer, feature-side style object (colour, stroke —
+/// [decomposeConnectorElbow] is pure routing geometry, reassembled into
+/// stroked `Path`s by `features/map/ui/map_screen/marker_connector_path.dart`.
+/// Engine-side because it is camera-pose-and-marker maths with no Flutter
+/// dependency of its own — [ConnectorGeometryStyle] carries only the plain
+/// numeric tunables the routing actually consumes, so a caller with a
+/// richer, feature-side style object (colour, stroke —
 /// `features/map/ui/marker/marker_style.dart`) adapts at the call site
-/// rather than this file importing it. The rasterisation that bakes those
-/// pieces into PNGs stays feature-side for the same reason, in
-/// `features/map/ui/marker/connector_elbow.dart`, which re-exposes every
-/// name here under the richer style so existing callers are unaffected.
+/// rather than this file importing it.
 library;
 
 import 'dart:math' as math;
 import 'dart:ui' as ui;
-
-import 'view_quad.dart' show ScreenPoint;
 
 // ── Style ────────────────────────────────────────────────────────────────
 
@@ -35,7 +30,6 @@ class ConnectorGeometryStyle {
     required this.connectorMinRunPx,
     required this.connectorCornerRadiusPx,
     required this.connectorPointerProtrusionPx,
-    required this.connectorRunBucketsPx,
   });
 
   /// The card frame's own corner radius — the room an attachment must clear
@@ -48,12 +42,7 @@ class ConnectorGeometryStyle {
   final double connectorCornerRadiusPx;
   final double connectorPointerProtrusionPx;
 
-  /// The strip library's lengths, ascending — see
-  /// `MarkerStyle.connectorRunBucketsPx` for how these are derived.
-  final List<double> connectorRunBucketsPx;
-
-  /// The turn radii the corner image library carries, widest first — the
-  /// order the shape ladder tries them in.
+  /// The turn radii the routing ladder tries, widest first.
   List<double> get connectorCornerRadiiPx => [
     connectorCornerRadiusPx,
     connectorTightCornerRadiusPx,
@@ -70,17 +59,13 @@ class ConnectorGeometryStyle {
 enum ConnectorPart { verticalRun, horizontalRun, corner, trianglePointer }
 
 /// A connector piece placed relative to one of the connector's two ends:
-/// which [part] to draw, how long it is if it is a run, what radius it turns
-/// on if it is a corner, how far to rotate its image, and where its centre
-/// sits.
+/// which [part] it is, how long it is if it is a run, what radius it turns
+/// on if it is a corner, which way it turns, and where its centre sits.
 ///
 /// [centreOffset] is a true screen-pixel vector, y positive downward — from
 /// the seed's own projected position for every piece except the pointer,
 /// which is measured from the card's own anchor instead since it rides on
-/// the card's coordinate rather than getting one of its own (see
-/// [connectorFeatures]). For a run or corner, [connectorFeatures] turns the
-/// offset into a ground coordinate of its own, so nothing downstream carries
-/// a large `icon-offset`.
+/// the card's coordinate rather than getting one of its own.
 typedef ConnectorPiece = ({
   ConnectorPart part,
   double lengthPx,
@@ -88,7 +73,6 @@ typedef ConnectorPiece = ({
   double rotationDegrees,
   ui.Offset centreOffset,
   ui.Offset axis,
-  bool excessTowardFarEnd,
 });
 
 // ── Routing ──────────────────────────────────────────────────────────────
@@ -143,24 +127,6 @@ double _cornerRotation(ui.Offset a, ui.Offset b) {
     }
   }
   return 0;
-}
-
-/// [screenOffset] turned back by [rotationDegrees], ready for `icon-offset`.
-///
-/// The renderer offsets a symbol in the icon's own unrotated space and rotates
-/// the result, so an offset that should read as a screen direction has to be
-/// pre-turned by the inverse of the icon's own rotation. At rotation zero this is
-/// the identity, which is why a bottom-edge pointer looks right and a side one
-/// lands a quarter turn away — far enough to sit behind the card.
-List<double> _offsetForRotation(
-  ui.Offset screenOffset,
-  double rotationDegrees,
-) {
-  final turned = _rotateQuarter(
-    screenOffset,
-    (4 - (rotationDegrees / 90).round()) % 4,
-  );
-  return [turned.dx, turned.dy];
 }
 
 ui.Offset _unit(ui.Offset v) {
@@ -380,12 +346,6 @@ List<ConnectorPiece> _piecesAlong(
     final start = from + direction * (i == 0 ? 0 : radius);
     final end = to - direction * (i == vertices.length - 2 ? 0 : radius);
     final vertical = direction.dx.abs() < 1e-9;
-
-    // A strip is drawn at its quantised length, so the excess has to go
-    // somewhere. It goes to whichever end is hidden — into a corner arc, where
-    // a solid strip in the same colour cannot be told from the arc it overlaps.
-    // The two ends a viewer actually checks are the pointer, on the first run's
-    // near end, and the ground dot, on the last run's far end.
     final isLast = i == vertices.length - 2;
     pieces.add((
       part: vertical ? ConnectorPart.verticalRun : ConnectorPart.horizontalRun,
@@ -394,7 +354,6 @@ List<ConnectorPiece> _piecesAlong(
       rotationDegrees: vertical ? 0 : 90,
       centreOffset: (start + end) / 2 - ground,
       axis: direction,
-      excessTowardFarEnd: !isLast,
     ));
 
     if (!isLast) {
@@ -408,7 +367,6 @@ List<ConnectorPiece> _piecesAlong(
         ),
         centreOffset: to - ground,
         axis: ui.Offset.zero,
-        excessTowardFarEnd: false,
       ));
     }
   }
@@ -475,240 +433,17 @@ List<ConnectorPiece> decomposeConnectorElbow({
       part: ConnectorPart.trianglePointer,
       lengthPx: 0,
       cornerRadiusPx: 0,
-      // The image points down at rest, so it takes the turn that carries down
-      // onto this edge's outward direction — the inverse of the turn that
-      // brought the edge into the solving frame.
+      // The pointer points down at rest, so it takes the turn that carries
+      // down onto this edge's outward direction — the inverse of the turn
+      // that brought the edge into the solving frame.
       rotationDegrees: inverseTurns * 90.0,
       // A true screen-pixel vector from cardScreen to where the pointer
-      // belongs, undivided: whether the renderer re-scales a symbol's stored
-      // offset by its own depth ratio differs by platform (measured — see
-      // [connectorFeatures]'s `emissionDivisor`), so cancelling that is its
-      // job, not this geometry's.
+      // belongs.
       centreOffset:
           (attachment.at - cardScreen) +
           attachment.outward * style.connectorPointerProtrusionPx,
       axis: attachment.outward,
-      excessTowardFarEnd: false,
     ),
     ..._piecesAlong(screenVertices, route.radius, groundScreen),
   ];
-}
-
-// ── Image library ────────────────────────────────────────────────────────
-
-/// [lengthPx] rounded **up** onto [bucketsPx], so runs come from a small shared
-/// set of registered strips rather than one composed per marker per settle.
-///
-/// Rounding up rather than to nearest is deliberate: the excess spills a pixel
-/// or two into the corner arc or under the card, where a solid strip in the
-/// same colour is invisible, whereas rounding down would leave a visible gap at
-/// a turn.
-double quantiseRunLength(double lengthPx, {required List<double> bucketsPx}) {
-  for (final bucket in bucketsPx) {
-    if (lengthPx <= bucket) return bucket;
-  }
-  return bucketsPx.last;
-}
-
-/// A run laid out as one or more strips, butted end to end.
-///
-/// Nothing bounds how long a connector can be, so a run longer than the longest
-/// strip in the library is drawn from several. They are solid rectangles of one
-/// colour, so the joins cannot be seen.
-///
-/// Segments are laid from whichever end has to land exactly — the pointer's on
-/// the first run, the ground dot's on the last — so the final segment's rounding
-/// excess falls off the end that is hidden inside a corner arc.
-List<({double lengthPx, ui.Offset centreOffset})> _runSegments(
-  ConnectorPiece piece,
-  List<double> bucketsPx,
-) {
-  final longest = bucketsPx.last;
-  final half = piece.axis * (piece.lengthPx / 2);
-  final exactEnd = piece.excessTowardFarEnd
-      ? piece.centreOffset - half
-      : piece.centreOffset + half;
-  final direction = piece.excessTowardFarEnd ? piece.axis : -piece.axis;
-
-  final segments = <({double lengthPx, ui.Offset centreOffset})>[];
-  var laid = 0.0;
-  while (laid < piece.lengthPx) {
-    final remaining = piece.lengthPx - laid;
-    final drawn = remaining > longest
-        ? longest
-        : quantiseRunLength(remaining, bucketsPx: bucketsPx);
-    segments.add((
-      lengthPx: drawn,
-      centreOffset: exactEnd + direction * (laid + drawn / 2),
-    ));
-    laid += drawn;
-  }
-  return segments;
-}
-
-/// Registration name for the corner arc of radius [radiusPx]. One image per
-/// radius on the shape ladder, each reused at all four turn orientations.
-String connectorCornerImageName(double radiusPx) =>
-    'connector-corner-${radiusPx.round()}';
-
-/// The triangular pointer image placed on the card edge.
-const String kConnectorTriangleImage = 'connector-triangle';
-
-/// Registration name for the strip of quantised length [lengthPx]. Runs of the
-/// same bucket share one image, which is what keeps the library bounded.
-String connectorRunImageName(double lengthPx) =>
-    'connector-run-${lengthPx.round()}';
-
-/// Every connector image to register at style load: one corner per radius, the
-/// pointer, and one strip per bucket.
-///
-/// Bounded and registered once, rather than one bitmap per marker per settle.
-/// Names come from the same functions the features ask by, so a strip
-/// registered under a name nothing requests — which renders nothing, silently —
-/// is not expressible.
-List<String> connectorImageNames(ConnectorGeometryStyle style) => [
-  for (final radius in style.connectorCornerRadiiPx)
-    connectorCornerImageName(radius),
-  kConnectorTriangleImage,
-  for (final length in style.connectorRunBucketsPx)
-    connectorRunImageName(length),
-];
-
-/// The symbol features drawing one marker's connector.
-///
-/// Every piece is emitted at the ground coordinate under its own screen
-/// position, via [unproject], and carries no `icon-offset` at all.
-///
-/// Offsets are what the renderer distorts. A symbol's anchor is projected
-/// through the perspective, but a large offset from that anchor is not applied
-/// in flat screen space under pitch — it is stretched in proportion to its own
-/// length. Pieces sharing an anchor stretch together and stay coherent, so the
-/// distortion only shows where two anchors meet, which is why the pointer used
-/// to drift off the line it leaves. Giving each piece its own coordinate and a
-/// zero offset removes the quantity being distorted rather than compensating for
-/// it, and it costs nothing: these are rebuilt every settle regardless, and
-/// unprojecting then reprojecting a screen position is the identity.
-///
-/// [sortKey] is the marker's screen depth and is identical across its pieces,
-/// so they draw as a unit against other markers rather than interleaving;
-/// [seedId] rides along because culling groups by marker, and two markers at
-/// equal depth would share a sort key.
-///
-/// [emissionDivisor] is the one exception to "carries no icon-offset": the
-/// pointer is the only piece with one, so it is the only one the renderer's
-/// own re-scaling of that offset (which platforms disagree on — see the
-/// pointer branch below) can distort. Callers state the divisor that cancels
-/// their platform; the default of 1.0 assumes no such re-scaling happens.
-List<Map<String, dynamic>> connectorFeatures({
-  required String seedId,
-  required ScreenPoint groundScreen,
-  required ScreenPoint cardScreen,
-  required double cardAnchorLat,
-  required double cardAnchorLng,
-  required ui.Size frameSize,
-  required double sortKey,
-  required ({double lat, double lng})? Function(double sx, double sy) unproject,
-  required double Function(double sy) symbolPerspectiveScale,
-  required ConnectorGeometryStyle style,
-  double emissionDivisor = 1.0,
-}) {
-  final pieces = decomposeConnectorElbow(
-    groundScreen: ui.Offset(groundScreen.sx, groundScreen.sy),
-    cardScreen: ui.Offset(cardScreen.sx, cardScreen.sy),
-    frameSize: frameSize,
-    // [cardScreen] is the real, ground-translate-applied foot, so the depth
-    // the renderer reads through its own translated matrix is read straight
-    // off its own row — no reconstructing the untranslated anchor first.
-    cardScale: symbolPerspectiveScale(cardScreen.sy),
-    style: style,
-  );
-
-  final buckets = style.connectorRunBucketsPx;
-  final features = <Map<String, dynamic>>[];
-  for (final piece in pieces) {
-    final placements = switch (piece.part) {
-      ConnectorPart.corner => [
-        (
-          image: connectorCornerImageName(piece.cornerRadiusPx),
-          centreOffset: piece.centreOffset,
-        ),
-      ],
-      ConnectorPart.trianglePointer => [
-        (image: kConnectorTriangleImage, centreOffset: piece.centreOffset),
-      ],
-      ConnectorPart.verticalRun || ConnectorPart.horizontalRun => [
-        for (final segment in _runSegments(piece, buckets))
-          (
-            image: connectorRunImageName(segment.lengthPx),
-            centreOffset: segment.centreOffset,
-          ),
-      ],
-    };
-
-    for (final placement in placements) {
-      // The pointer rides on the card's own coordinate, so the renderer
-      // re-scales whatever is emitted here by its own depth ratio on iOS but
-      // not on Android (measured — the two disagree). Dividing by
-      // [emissionDivisor] before emission is what makes the stored
-      // screen-pixel vector survive that round trip on either platform.
-      if (piece.part == ConnectorPart.trianglePointer) {
-        features.add({
-          'type': 'Feature',
-          'id': '$seedId-${features.length}',
-          'geometry': {
-            'type': 'Point',
-            'coordinates': [cardAnchorLng, cardAnchorLat],
-          },
-          'properties': {
-            'seedId': seedId,
-            'piece': 'pointer',
-            'iconImage': placement.image,
-            // seam: the renderer applies icon-offset in the icon's own
-            // unrotated space and rotates the result, so an offset meant to read
-            // as a screen direction has to be turned back by the icon's own
-            // rotation first. Only the pointer is affected — it is the one piece
-            // that both rotates and carries an offset.
-            'iconOffset': _offsetForRotation(
-              placement.centreOffset / emissionDivisor,
-              piece.rotationDegrees,
-            ),
-            'iconScale': 1.0,
-            'iconRotate': piece.rotationDegrees,
-            'sortKey': sortKey,
-          },
-        });
-        continue;
-      }
-
-      final screenY = groundScreen.sy + placement.centreOffset.dy;
-      final at = unproject(
-        groundScreen.sx + placement.centreOffset.dx,
-        screenY,
-      );
-      // Nothing on screen at every tilt the app permits sits past the horizon,
-      // so this only guards against a pose that could not have been rendered.
-      if (at == null) continue;
-
-      features.add({
-        'type': 'Feature',
-        'id': '$seedId-${features.length}',
-        'geometry': {
-          'type': 'Point',
-          'coordinates': [at.lng, at.lat],
-        },
-        'properties': {
-          'seedId': seedId,
-          'piece': 'run',
-          'iconImage': placement.image,
-          // Cancels the renderer's own perspective scaling, so a piece is drawn
-          // at the size the geometry sized it and two pieces meant to meet are
-          // not scaled apart by sitting at different depths.
-          'iconScale': 1.0 / symbolPerspectiveScale(screenY),
-          'iconRotate': piece.rotationDegrees,
-          'sortKey': sortKey,
-        },
-      });
-    }
-  }
-  return features;
 }

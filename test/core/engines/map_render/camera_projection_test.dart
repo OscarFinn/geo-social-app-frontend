@@ -201,9 +201,7 @@ void main() {
 void _unprojectRoundTrip() {
   group('unproject', () {
     // Anything drawn at a screen position it computed itself has to be able to
-    // name the ground coordinate under that position exactly, or it needs a
-    // large icon-offset to make up the difference — and a large offset is what
-    // the renderer's perspective distorts under pitch.
+    // name the ground coordinate under that position exactly.
     for (final tilt in [0.0, 20.0, 45.0, 60.0]) {
       for (final bearing in [0.0, 37.0, 180.0, 305.0]) {
         test(

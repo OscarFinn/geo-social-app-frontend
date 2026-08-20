@@ -22,6 +22,7 @@ void main() {
         expect(director.contentOpacity, 1.0);
         expect(director.focalLat, isNull);
         expect(director.returnOnClose, isFalse);
+        expect(director.composing, isFalse);
       });
 
       test('pin placement → locked, content hidden, returns on close', () {
@@ -48,6 +49,7 @@ void main() {
         expect(director.locked, isTrue);
         expect(director.contentOpacity, 1.0);
         expect(director.returnOnClose, isFalse);
+        expect(director.composing, isFalse);
       });
     });
 
@@ -222,8 +224,7 @@ void main() {
 
         expect(director.focalLat, 51.5);
         expect(director.focalLng, -0.1);
-        expect(director.pinLat, 51.5);
-        expect(director.pinLng, -0.1);
+        expect(director.composing, isTrue);
       });
 
       test(
@@ -246,7 +247,8 @@ void main() {
         },
       );
 
-      test('pin shown in director only while composing, not placing', () {
+      test('composing is true only while active with a panel open, not '
+          'during placement', () {
         final container = ProviderContainer();
         addTearDown(container.dispose);
 
@@ -254,13 +256,13 @@ void main() {
         container.read(createPostProvider.notifier).commitPin(51.5, -0.1);
 
         // Placing: panel stack empty.
-        expect(container.read(mapDirectorProvider).pinLat, isNull);
+        expect(container.read(mapDirectorProvider).composing, isFalse);
 
         // Composing: panel open.
         container
             .read(panelStackProvider.notifier)
             .push(const CreatePostEntry());
-        expect(container.read(mapDirectorProvider).pinLat, 51.5);
+        expect(container.read(mapDirectorProvider).composing, isTrue);
       });
     });
 

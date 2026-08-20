@@ -286,44 +286,6 @@ void main() {
         // leave the last markers frozen where the camera left them.
         final scene = container.read(mapSceneProvider);
         expect(scene.clusters, hasLength(1));
-        expect(scene.pinLat, isNull);
-        expect(scene.pinLng, isNull);
-      });
-
-      test(
-        'composing (panel open, pin committed) puts the pin in the scene',
-        () {
-          final (:container, :clusters, map: _) = _setup();
-          clusters.set([_cluster('p1')]);
-
-          container.read(createPostProvider.notifier).beginCreate();
-          container.read(createPostProvider.notifier).commitPin(51.5, -0.1);
-          container
-              .read(panelStackProvider.notifier)
-              .push(const CreatePostEntry());
-
-          final scene = container.read(mapSceneProvider);
-          expect(scene.clusters, hasLength(1));
-          expect(scene.pinLat, 51.5);
-          expect(scene.pinLng, -0.1);
-        },
-      );
-
-      test('cancelling takes the pin back out of the scene', () {
-        final (:container, :clusters, map: _) = _setup();
-        clusters.set([_cluster('p1')]);
-        final notifier = container.read(createPostProvider.notifier);
-        notifier.beginCreate();
-        notifier.commitPin(51.5, -0.1);
-        container
-            .read(panelStackProvider.notifier)
-            .push(const CreatePostEntry());
-        expect(container.read(mapSceneProvider).pinLat, 51.5);
-
-        notifier.cancel();
-        final scene = container.read(mapSceneProvider);
-        expect(scene.pinLat, isNull);
-        expect(scene.clusters, hasLength(1));
       });
     });
 

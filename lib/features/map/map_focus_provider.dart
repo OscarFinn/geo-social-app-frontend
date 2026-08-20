@@ -7,8 +7,8 @@ import 'package:geo_social/core/models/post.dart';
 // Published by whichever panel entry is active (ClusterPanel, CellPanel, …).
 // Consumed by map_screen to animate the camera and highlight markers.
 //
-// Pure Dart — no maplibre types. Coordinates are raw doubles so this layer
-// stays testable without native plugins (per architecture rules).
+// Pure Dart — no native engine types. Coordinates are raw doubles so this
+// layer stays testable without native plugins (per architecture rules).
 
 class MapFocus {
   const MapFocus({

@@ -3,10 +3,8 @@
 /// and [skeletonBarLeftPx] cannot be set independently of what they derive
 /// from, so retuning the look keeps their cross-value agreement structurally.
 ///
-/// Deliberately excluded: `kSdfEdgeByte` (`rounded_rect_sdf.dart`) is
-/// MapLibre's shader threshold rather than a tunable, and the preview budget
-/// and stickiness margin govern on-screen density, which is behaviour rather
-/// than appearance.
+/// Deliberately excluded: the preview budget and stickiness margin govern
+/// on-screen density, which is behaviour rather than appearance.
 library;
 
 import 'dart:ui' as ui;
@@ -60,8 +58,6 @@ class MarkerStyle {
     this.connectorPointerWidthPx = 14.0,
     this.connectorPointerHeightPx = 10.0,
     this.connectorPointerProtrusionPx = 4.0,
-    this.connectorRunBucketPx = 2.0,
-    this.connectorMaxRunPx = 320.0,
   });
 
   // ── Frames ───────────────────────────────────────────────────────────────
@@ -168,36 +164,7 @@ class MarkerStyle {
   /// How far the pointer's tip stands off the card edge it marks.
   final double connectorPointerProtrusionPx;
 
-  /// Length granularity of the shared strip library.
-  ///
-  /// A run's image is centred on the run, so the excess from rounding up spills
-  /// half at each end — past the ground point at one and into the corner arc at
-  /// the other. That makes this an accuracy budget rather than a memory dial:
-  /// the visible error is half this value, so it stays small enough to be
-  /// invisible and the library absorbs the cost.
-  final double connectorRunBucketPx;
-
-  /// Longest run the strip library covers. A run past it has no strip long
-  /// enough and falls short, so it wants setting from the real worst case on
-  /// device rather than guessed.
-  final double connectorMaxRunPx;
-
   // ── Derived ──────────────────────────────────────────────────────────────
-
-  /// The strip library's lengths, ascending. Runs round up onto an entry, so a
-  /// bounded set of images covers every connector instead of one bitmap per
-  /// marker per settle.
-  ///
-  /// Derived rather than listed, so the granularity and the bound are each set
-  /// in one place and the images that have to satisfy them cannot disagree.
-  List<double> get connectorRunBucketsPx => [
-    for (
-      var length = connectorRunBucketPx;
-      length <= connectorMaxRunPx;
-      length += connectorRunBucketPx
-    )
-      length,
-  ];
 
   /// How far along an edge from either of its corners a connector may attach.
   /// Deliberately not its own field: the attachment exists to clear the card's
@@ -238,7 +205,7 @@ class MarkerStyle {
   double get skeletonBarLeftPx => textInsetPx;
 
   /// This style's connector-geometry tunables alone, resolved to the plain
-  /// values `core/engines/map_render/connector_geometry.dart`'s engine-side
+  /// values `core/engines/map_render/connector_geometry.dart`'s routing
   /// solver takes — that file cannot import this one back (`core` must not
   /// depend on `features/map`), so the adaptation happens here instead.
   ConnectorGeometryStyle get connectorGeometryStyle => ConnectorGeometryStyle(
@@ -249,6 +216,5 @@ class MarkerStyle {
     connectorMinRunPx: connectorMinRunPx,
     connectorCornerRadiusPx: connectorCornerRadiusPx,
     connectorPointerProtrusionPx: connectorPointerProtrusionPx,
-    connectorRunBucketsPx: connectorRunBucketsPx,
   );
 }

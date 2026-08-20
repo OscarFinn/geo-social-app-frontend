@@ -10,21 +10,11 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:map_patina/map_patina.dart';
-import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
-import 'package:geo_social/core/engines/map_render/map_scene_renderer.dart';
-import 'package:geo_social/core/engines/map_render/feature_builders.dart'
-    show emptyFc, featureCollection, viewQuadBandFeatures, viewQuadFeature;
-import 'package:geo_social/core/engines/map_render/map_sources.dart';
-import 'package:geo_social/core/engines/map_render/view_quad.dart'
-    show
-        CornerPair,
-        kDefaultCandidacyQuadPaddingFactor,
-        paddedCandidacyQuad,
-        quadFromCornerPairs;
+import 'package:geo_social/core/engines/map_render/view_quad.dart' show CornerPair;
 import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
 import 'package:geo_social/core/engines/mercator.dart'
     show mercatorXFraction, mercatorYFraction;
@@ -55,12 +45,10 @@ import '../../../posts/ui/post_detail_panel.dart';
 import '../../camera_pitch_stops.dart';
 import '../../camera_viewport_provider.dart';
 import '../../cluster_bin_provider.dart';
-import '../map_layer_style.dart';
 import '../../clusters_provider.dart';
 import '../../drill_focal_provider.dart';
 import '../../map_debug.dart';
 import '../../map_debug_readout.dart';
-import '../../preview_selection_provider.dart';
 import '../../settled_camera_pose_provider.dart';
 import '../../view_quad_provider.dart';
 import '../../drill_ghosts_provider.dart';
@@ -69,20 +57,15 @@ import '../../map_scene_provider.dart';
 import '../../map_director_provider.dart';
 import '../../map_focus_provider.dart';
 import '../camera_control_glyphs.dart';
-import '../marker/connector_elbow.dart';
 import '../cluster_panel.dart';
 import '../filter_sheet.dart';
 import './compose_marker_preview.dart';
-import './geojson_sink.dart';
 import './drill_fit.dart';
 import './hulls_binding.dart';
 import './map_hit_test.dart';
-import './marker_group.dart';
 import './patina_cells.dart';
 import './marker_overlay.dart';
 import './marker_overlay_model.dart';
-import './style_setup.dart';
-import '../marker/marker_frame_images.dart';
 import '../../../profile/ui/drafts_screen.dart';
 import '../../../profile/ui/edit_profile_screen.dart';
 import '../../../social/ui/friends_screen.dart';
@@ -104,21 +87,8 @@ const _pinRingMarginPx = 24.0;
 /// two sit on one line.
 const _kAttributionRightMargin = 16.0;
 
-/// Every layer a marker is made of — the card, the connector running to its
-/// ground point, and the dot at that point. Hidden as a set by the debug
-/// marker toggle, since leaving any one of them drawn still obscures the
-/// bands underneath.
-const _kMarkerLayers = [
-  kMarkerDotLayer,
-  kConnectorLayer,
-  kConnectorPointerLayer,
-  kCardLayer,
-];
-
-/// How many slices the debug view quad is cut into, and how strongly they
-/// paint. Ten bands make each one a clean tenth of the quad's depth, so a
-/// priority zone can be read straight off as a fraction. Tunable.
-const kViewQuadBandCount = 10;
+/// The debug FABs' "on" background colour (capture frozen, markers hidden).
+const kCaptureQuadColor = Color(0xFF00E5FF);
 
 /// How long the invalid-drop "X" lingers on the map after a release outside
 /// the ring.
@@ -329,25 +299,9 @@ const _kInitialMapPose = MapPose(
 class MapScreen extends ConsumerStatefulWidget {
   const MapScreen({
     super.key,
-    this.onMapReadyForTest,
-    this.onTestHooksReady,
     this.showUserLocation = true,
     this.cacheDirResolver,
   });
-
-  /// Test seam: called with the native controller the moment the map is
-  /// created, so an integration test can drive the camera to fixed poses.
-  /// Never set in production.
-  @visibleForTesting
-  final void Function(MapLibreMapController controller)? onMapReadyForTest;
-
-  /// Test seam: called once with a [MapScreenTestHooks] bound to this screen's
-  /// state, alongside [onMapReadyForTest], so an integration test can drive a
-  /// drill programmatically rather than through native-map hit-testing. Never
-  /// set in production.
-  @visibleForTesting
-  // ignore: invalid_use_of_visible_for_testing_member
-  final void Function(MapScreenTestHooks hooks)? onTestHooksReady;
 
   /// Test seam: set false to suppress the user-location layer and its native
   /// permission request, so a screenshot run needs no location grant and no
@@ -367,14 +321,8 @@ class MapScreen extends ConsumerStatefulWidget {
 }
 
 class _MapScreenState extends ConsumerState<MapScreen> {
-  MapLibreMapController? _controller;
-  bool _styleLoaded = false;
-  MapSceneRenderer? _renderer;
-
   /// Pushes each scene's clusters/ghosts to the engine's native hull
-  /// surface (`setHulls`/`setHullStyles`) — independent of [_renderer]'s
-  /// GeoJSON pipeline and its [_styleLoaded] gate, since `MapPatina` has no
-  /// style-load event for that gate to ever satisfy.
+  /// surface (`setHulls`/`setHullStyles`).
   final _hullsBinding = HullsBinding();
 
   /// Reaches the mounted [MapPatina]'s state — the camera write path
@@ -426,17 +374,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   /// the renderer so nothing debug-only reaches the providers.
   bool _captureFrozen = false;
 
-  /// Whether the view quad's band slices are drawn. Off by default — they
-  /// cover the ground the markers stand on, so they're for reading pitch
-  /// against, not for leaving on.
-  bool _bandsShown = false;
-
-  /// Whether the whole marker stack is hidden, so the bands underneath can be
-  /// read without cards standing on them.
+  /// Whether the whole marker stack is hidden — for reading the map's own
+  /// content without cards standing on it.
   bool _markersHidden = false;
-  // Composed once and reused across every style (re)load — none of its
-  // inputs change at runtime, only the registration calls need repeating.
-  Future<MarkerFrameImageSet>? _markerFrameImagesFuture;
 
   // ── Predict-and-pad culling ────────────────────────────────────────────────
   // The last exact unprojected-corners box and the zoom it was captured at —
@@ -535,38 +475,14 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   /// to `createPostProvider` (see that provider's own doc on `body`).
   final _composeBody = ValueNotifier<String>('');
 
-  /// The connector layer's runtime — geometry solving, publish sequencing
-  /// and reveal timing all live on this, off the controller/selection/inset
-  /// closures below.
-  late final MarkerGroup _markerGroup;
-
   // True once the camera has settled from its last move — default true
-  // since nothing has moved it yet, so the style-loaded/selection-ready
-  // publish (see _onStyleLoaded) isn't held hostage to an idle event that
-  // may never come before the user's first gesture.
+  // since nothing has moved it yet.
   bool _cameraSettled = true;
 
   // Pose _onPoseChanged last saw, updated every call — read back on the
   // settled->moving flip to log what actually moved (see cameraLog's
   // recordCameraBusy call there). Null until the first pose tick.
   MapPose? _lastObservedPose;
-
-  // Counts concurrently active camera holds (compass/pitch hold-adjust, and
-  // any future control reporting into the same latch). A hold's own
-  // moveCamera writes each fire a native idle, so raw idle alone can't mean
-  // settled while one is active — see _connectorsSettled.
-  int _activeCameraHolds = 0;
-
-  // Guards the one-time style-loaded + selection-ready publish (see
-  // _onStyleLoaded and the previewSelectionProvider listener in build()) so
-  // it never fires twice — every ordinary publish thereafter goes through
-  // the ongoing idle/selection triggers instead.
-  bool _firstConnectorsPublished = false;
-
-  /// The single settled condition every connector trigger reads: native idle
-  /// alone overcounts while a hold-adjust drag is mid-gesture, since each
-  /// tick's programmatic move fires its own idle.
-  bool get _connectorsSettled => _cameraSettled && _activeCameraHolds == 0;
 
   /// Forwards to [setState] for the `camera.dart`/`pin_capture.dart`
   /// extensions: `setState` is `@protected` on [State], so the analyzer
@@ -580,12 +496,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   void initState() {
     super.initState();
     _cacheDirFuture = (widget.cacheDirResolver ?? _defaultCacheDirResolver)();
-    _markerGroup = MarkerGroup(
-      controller: () => _controller,
-      selectedClusters: () => ref.read(previewSelectionProvider),
-      contentInsets: () => _appliedContentInsets,
-      devicePixelRatio: () => MediaQuery.of(context).devicePixelRatio,
-    );
     _sheetController.addListener(_onSheetSizeChanged);
     if (settleProfiler.enabled) {
       SchedulerBinding.instance.addTimingsCallback(_recordFrameTimings);
@@ -648,7 +558,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _composeBody.dispose();
     _invalidDropTimer?.cancel();
     _noProjections.dispose();
-    _markerGroup.dispose();
     super.dispose();
   }
 
@@ -882,48 +791,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         },
       ),
     );
-  }
-
-  // patina-migration: phase 1 (camera) rewires this — MapPatina's mount has
-  // no onMapCreated callback, so the controller/renderer/binding it used to
-  // set up here never run; _controller stays null forever until then.
-  // ignore: unused_element
-  void _onMapCreated(MapLibreMapController controller) {
-    _controller = controller;
-    _renderer = MapSceneRenderer(
-      ControllerGeoJsonSink(controller),
-      hullRingStepFraction: kMapLayerStyle.clusterHullRingStepFraction,
-      hullRingOuterColor: kMapLayerStyle.clusterHullRingOuterColor,
-      hullRingInnerColor: kMapLayerStyle.clusterHullRingInnerColor,
-      hullRingSpanBands: kMapLayerStyle.clusterHullRingSpanBands,
-    );
-    // Feature taps route through app-side hit-testing now (map_hit_test.dart)
-    // — no plugin `onFeatureTapped` callback left to wire here.
-    widget.onMapReadyForTest?.call(controller);
-    widget.onTestHooksReady?.call(
-      MapScreenTestHooks(
-        ref,
-        _pushDrillEntry,
-        _transferDrillRoot,
-        _settleTopToMedium,
-      ),
-    );
-  }
-
-  /// Jumps the top panel entry to its medium detent; [_animateAndSettle] is
-  /// the interactive counterpart. Jumps rather than animates because callers
-  /// run inside `tester.runAsync`, where frames aren't pumped and an awaited
-  /// Ticker-driven `animateTo` would never advance. The camera reframe is
-  /// native, so it runs either way.
-  Future<void> _settleTopToMedium() async {
-    final stack = ref.read(panelStackProvider);
-    if (stack.isEmpty) return;
-    final fraction = _fractionFor(PanelDetent.medium, stack.last);
-    if (_sheetController.isAttached) {
-      _sheetController.jumpTo(fraction);
-    }
-    ref.read(panelDetentProvider.notifier).settle(PanelDetent.medium);
-    _reframeToFocal(PanelDetent.medium, fraction);
   }
 
   /// [build]'s outer gesture-lock GestureDetector's tap entry, mounted only
@@ -1405,72 +1272,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     );
   }
 
-  // patina-migration: superseded across phases 3 (hulls), 4 (markers) and 5
-  // (patina cells) — MapPatina has no style-load event (no maplibre style
-  // URL, see setStyle/setBaseColor in map_patina's own bindings), so each
-  // phase's own revival replaces a slice of what this used to set up rather
-  // than reviving this callback itself. The first-fix camera centring this
-  // function used to also do on style load moved to camera.dart's
-  // _maybeCentreOnUser (phase 1) — not part of what remains here.
-  // ignore: unused_element
-  Future<void> _onStyleLoaded() async {
-    final c = _controller;
-    if (c == null) return;
-
-    try {
-      final markerFrameImages = await (_markerFrameImagesFuture ??=
-          composeMarkerFrameImages(
-            scale: MediaQuery.of(context).devicePixelRatio,
-          ));
-      await setUpMapStyle(
-        c,
-        frameImages: markerFrameImageList(markerFrameImages),
-        connectorImages: await composeConnectorImageSet(
-          scale: _markerGroup.connectorImageScale,
-        ),
-        connectorLayer: _markerGroup.connectorLayerProperties(),
-        connectorPointerLayer: _markerGroup.connectorPointerLayerProperties(),
-      );
-
-      // Style load awaits real image composition before reaching here, so
-      // the screen can be gone by now.
-      if (mounted) {
-        setState(() => _styleLoaded = true);
-        final scene = ref.read(mapSceneProvider);
-        _renderer?.apply(scene);
-        // A style reload re-adds every layer visible, so a toggle held across
-        // one would silently come back on.
-        if (kMapDebug && _markersHidden) unawaited(_applyMarkerVisibility());
-        // Covers the ordering the previewSelectionProvider listener (in
-        // build()) can't: a selection that resolved before style load
-        // finished never fires a further change for that listener to catch,
-        // so without this the first settle would have no lines until some
-        // later selection change or camera nudge.
-        if (!_firstConnectorsPublished &&
-            _connectorsSettled &&
-            ref.read(previewSelectionProvider).isNotEmpty) {
-          _tryPublishConnectors();
-        }
-      }
-    } catch (e, st) {
-      debugPrint('[STYLE] ERROR: $e\n$st');
-    }
-  }
-
-  // ── Connectors ─────────────────────────────────────────────────────────────
-
-  /// Republishes against the controller's current pose — the trigger both
-  /// [_onStyleLoaded] and the [previewSelectionProvider] listener share. A
-  /// no-op before the controller has ever reported one (nothing to project
-  /// against yet); marks the first-publish gate satisfied either way so
-  /// [_onStyleLoaded]'s own check never fires the special case twice.
-  void _tryPublishConnectors() {
-    final pos = _controller?.cameraPosition;
-    if (pos == null) return;
-    _firstConnectorsPublished = true;
-    _markerGroup.publish(pos, MediaQuery.of(context).size);
-  }
-
   // ── Build ──────────────────────────────────────────────────────────────────
 
   @override
@@ -1532,8 +1333,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           opacity: ref.read(mapDirectorProvider).contentOpacity,
         );
       }
-      if (!_styleLoaded) return;
-      _renderer?.apply(scene);
     });
 
     // Pre-mask far cells, not the scene's disc-masked slice: patina renders
@@ -1543,25 +1342,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       _mapPatinaKey.currentState?.setPatinaCells(patinaCellsFor(far));
     });
 
-    // The connector is a function of pose and selection alike, but only
-    // camera idle republished it — leaving stale lines once clusters
-    // resolve mid-settle. Skipped while unsettled (camera moving or a
-    // hold-adjust drag active): the settle republish is left idle/release-
-    // driven, and _onCameraMove/_onCameraHoldBegin have already hidden the
-    // source for the duration.
-    ref.listen(previewSelectionProvider, (_, _) {
-      if (!_styleLoaded || !_connectorsSettled) return;
-      _tryPublishConnectors();
-    });
-
     ref.listen(mapDirectorProvider, (prev, director) {
       // Transition: composing → placing (user tapped "Adjust pin"). Restore the
       // placement framing; the pixel overlay resumes on the preserved _pinOffset.
-      // pinLat is exposed only while composing, and returnOnClose only while
-      // the surface is open at all — so the pair distinguishes compose from
-      // placement without a second flag saying the same thing.
-      final wasComposing = prev != null && prev.pinLat != null;
-      final nowPlacing = director.returnOnClose && director.pinLat == null;
+      final wasComposing = prev != null && prev.composing;
+      final nowPlacing = director.returnOnClose && !director.composing;
       if (wasComposing && nowPlacing) {
         // Zero insets before the isEmpty listener fires to avoid a redundant call.
         _lastAppliedInsetBottom = 0;
@@ -1797,18 +1582,15 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       resizeToAvoidBottomInset: false,
       body: Stack(
         children: [
-          // patina-migration: the engine mount itself. cacheDir must be a
-          // resolved filesystem path before MapPatina can construct (it's a
-          // required, non-nullable constructor param) so the slot stays
-          // empty for the one platform-channel round trip path_provider
-          // takes — invisible in practice. Style/marker handlers below are
-          // neutralised per their own comments, revived phase by phase.
+          // The engine mount itself. cacheDir must be a resolved filesystem
+          // path before MapPatina can construct (it's a required,
+          // non-nullable constructor param) so the slot stays empty for the
+          // one platform-channel round trip path_provider takes — invisible
+          // in practice.
           //
           // Gesture lock: a blanket IgnorePointer disables every map gesture
           // at once while director.locked is true — no per-gesture
-          // granularity at this layer, unlike the old plugin's per-gesture
-          // `*GesturesEnabled` flags (which left `onMapClick` live regardless
-          // of lock state). A locked surface can still expect a tap: a
+          // granularity at this layer. A locked surface can still expect a tap: a
           // cluster drill is `AnchorMode.scene`, which locks pan at every
           // detent by design, yet its own map strip is exactly where a
           // sub-cluster tap must land, and fresh-create compose locks the
@@ -1846,27 +1628,27 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               ),
             ),
           ),
-          // Ground dots only (Job 1 of the marker migration) — the card and
-          // connector layers mount here in later jobs, inside the same
-          // overlay. IgnorePointer keeps tap authority with MapPatina.onTap
-          // above; the dots track [MapPatinaState.projections] directly, no
-          // rebuild on this screen per frame.
-          IgnorePointer(
-            // One Opacity over the whole overlay rather than a factor
-            // threaded into every painter: dots, cards and connectors all
-            // have to fade together, and they are already one subtree.
-            child: Opacity(
-              opacity: director.contentOpacity,
-              child: MarkerOverlay(
-                model: _markerOverlayModel,
-                projections: _markerOverlayProjectionsAttached
-                    ? _mapPatinaKey.currentState!.projections
-                    : _noProjections,
-                focalMarkerId: debouncedFocalClusterId,
-                bypassPriorityFade: director.drillScope != null,
+          // IgnorePointer keeps tap authority with MapPatina.onTap above; the
+          // dots/cards/connectors track [MapPatinaState.projections]
+          // directly, no rebuild on this screen per frame. Unmounted while
+          // [_markersHidden] — the debug toggle's whole effect.
+          if (!_markersHidden)
+            IgnorePointer(
+              // One Opacity over the whole overlay rather than a factor
+              // threaded into every painter: dots, cards and connectors all
+              // have to fade together, and they are already one subtree.
+              child: Opacity(
+                opacity: director.contentOpacity,
+                child: MarkerOverlay(
+                  model: _markerOverlayModel,
+                  projections: _markerOverlayProjectionsAttached
+                      ? _mapPatinaKey.currentState!.projections
+                      : _noProjections,
+                  focalMarkerId: debouncedFocalClusterId,
+                  bypassPriorityFade: director.drillScope != null,
+                ),
               ),
             ),
-          ),
           // The compose surface's own marker, standing in for the pin during
           // fresh compose and edit-draft alike — a sibling of the overlay
           // above, deliberately outside its content-opacity fade: it isn't
@@ -1960,16 +1742,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                       ),
                       const SizedBox(height: 8),
                       FloatingActionButton.small(
-                        heroTag: 'viewQuadBands',
-                        backgroundColor: _bandsShown
-                            ? kCaptureQuadColor
-                            : Colors.black54,
-                        foregroundColor: Colors.white,
-                        onPressed: _toggleViewQuadBands,
-                        child: const Icon(Icons.density_medium),
-                      ),
-                      const SizedBox(height: 8),
-                      FloatingActionButton.small(
                         heroTag: 'markerVisibility',
                         backgroundColor: _markersHidden
                             ? kCaptureQuadColor
@@ -2019,8 +1791,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                     showZoneLabel: false,
                     config: _compassHoldConfig,
                     getStartValue: _bearingHoldStart,
-                    onHoldBegin: _onCameraHoldBegin,
-                    onHoldEnd: _onCameraHoldEnd,
                   ),
                   const SizedBox(height: 12),
                   HoldAdjustControl(
@@ -2037,8 +1807,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                     showZoneLabel: false,
                     config: _zoomHoldConfig,
                     getStartValue: _zoomHoldStart,
-                    onHoldBegin: _onCameraHoldBegin,
-                    onHoldEnd: _onCameraHoldEnd,
                   ),
                   const SizedBox(height: 12),
                   HoldAdjustControl(
@@ -2051,8 +1819,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                     showZoneLabel: false,
                     config: _pitchHoldConfig,
                     getStartValue: _pitchHoldStart,
-                    onHoldBegin: _onCameraHoldBegin,
-                    onHoldEnd: _onCameraHoldEnd,
                   ),
                   const SizedBox(height: 12),
                   FloatingActionButton.small(

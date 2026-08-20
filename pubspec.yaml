@@ -12,8 +12,6 @@ dependencies:
     sdk: flutter
 
   # Map
-  maplibre_gl: ^0.26.1
-  # Patina renderer (replacing maplibre_gl — migration in progress)
   map_patina:
     path: ../map-patina/dart
 
@@ -68,14 +66,9 @@ dev_dependencies:
     sdk: flutter
   integration_test:
     sdk: flutter
-  # Fakes MapLibrePlatform for real-controller host-screen tests (see
-  # test/support/fake_maplibre_platform.dart) — maplibre_gl's own transitive
-  # dependency, pinned explicitly so the plugin interface types are
-  # importable from test code.
-  maplibre_gl_platform_interface: ^0.26.1
   # Fakes PathProviderPlatform for map_screen_test.dart's real MapScreen
-  # pumps (path_provider's own transitive dependency, pinned explicitly for
-  # the same reason as maplibre_gl_platform_interface above).
+  # pumps — path_provider's own transitive dependency, pinned explicitly so
+  # the plugin interface types are importable from test code.
   path_provider_platform_interface: ^2.1.2
   # flutter_test's own transitive dependency, pinned explicitly so tests can
   # advance a connector reveal timer deterministically without a real delay.

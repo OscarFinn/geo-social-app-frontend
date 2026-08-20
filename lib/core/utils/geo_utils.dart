@@ -7,10 +7,10 @@ const double _kEarthCircumferenceMetres = 40075016.686;
 /// The map zoom at which [metres] on the ground spans [pixelRadius] logical
 /// pixels at [latDeg]. Frames the create-post pin ring to a target on-screen
 /// size (≈ screen radius) so the 50 m placement circle fills the view rather
-/// than sitting tiny in the middle. MapLibre Native uses 512-point tiles
-/// (world = 512·2^zoom logical points), hence the 512 divisor. This only
-/// sizes the framing — [latLngForScreenOffset] inverts the same formula to
-/// place the pin.
+/// than sitting tiny in the middle. The engine uses 512-point tiles (world =
+/// 512·2^zoom logical points), hence the 512 divisor. This only sizes the
+/// framing — [latLngForScreenOffset] inverts the same formula to place the
+/// pin.
 double zoomForPixelRadius(double metres, double pixelRadius, double latDeg) {
   final twoPowZoom =
       pixelRadius *
@@ -21,7 +21,7 @@ double zoomForPixelRadius(double metres, double pixelRadius, double latDeg) {
 }
 
 /// Inverts [zoomForPixelRadius]: metres spanned by one logical pixel at
-/// [zoom]/[latDeg] over MapLibre's 512-point tile world.
+/// [zoom]/[latDeg] over the engine's 512-point tile world.
 double _metresPerPixel(double zoom, double latDeg) {
   return _kEarthCircumferenceMetres *
       cos(latDeg * pi / 180) /

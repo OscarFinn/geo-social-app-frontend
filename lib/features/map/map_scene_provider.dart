@@ -162,7 +162,5 @@ final mapSceneProvider = Provider<MapScene>((ref) {
     markers: markers,
     photoImages: photoImages,
     cardBodies: cardBodies,
-    pinLat: director.pinLat,
-    pinLng: director.pinLng,
   );
 }, name: 'mapScene');

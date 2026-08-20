@@ -34,14 +34,9 @@ import '../marker/marker_style.dart';
 /// doesn't pop out one frame early. Tunable.
 const double kMarkerDotCullMarginPx = 24.0;
 
-/// Screen-px lift of a card above its centroid anchor.
-///
-/// Ported from the value the maplibre-era symbol layers applied as their
-/// `icon-translate` float. That value carries no per-platform divisor —
-/// only the bitmaps' own *composition* scale differs by platform, never a
-/// screen-space translate — and this overlay's projections are already
-/// uniform logical px on both platforms, so the number crosses unchanged.
-/// Device-tuning knob.
+/// Screen-px lift of a card above its centroid anchor. No per-platform
+/// divisor needed: this overlay's projections are already uniform logical px
+/// on both platforms. Device-tuning knob.
 const double kMarkerCardFloatPx = 32.0;
 
 /// Screen-space margin outside the canvas a card's centroid anchor still

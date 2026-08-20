@@ -228,40 +228,6 @@ void main() {
       }
     });
 
-    test('meets the drawn strip, not just the run it was measured from', () {
-      // The strip renders at its quantised length, so what a viewer sees meet
-      // the arrow is the drawn extent. Centring the strip on the true run
-      // spills half the rounding excess over the arrow, and does it worst on
-      // the shapes whose first run spans the whole separation — straight and
-      // single-turn — while the step, whose first run spans half of it, lands
-      // on a finer bucket and barely moves.
-      for (final pad in [16.0, 30.0, 60.0, 140.0, 400.0]) {
-        for (final ground in _ringAround(pad)) {
-          final pieces = _decompose(ground);
-          if (pieces.isEmpty) continue;
-          final run = pieces[1];
-          final drawn = quantiseRunLength(
-            run.lengthPx,
-            bucketsPx: _style.connectorRunBucketsPx,
-          );
-          // The strip's near end, at the drawn length rather than the true one.
-          final nearEnd =
-              _centre(run, ground) -
-              run.axis * (drawn / 2) +
-              run.axis * ((drawn - run.lengthPx) / 2);
-          final attachment = _centre(pieces.first, ground) - run.axis * 4.0;
-          expect(
-            (nearEnd - attachment).distance,
-            lessThan(0.001),
-            reason:
-                'pad $pad ground $ground: the ${run.part} draws $drawn for a '
-                '${run.lengthPx} run, putting its near end at $nearEnd rather '
-                'than on the attachment at $attachment',
-          );
-        }
-      }
-    });
-
     test('is collinear with the run leaving the same attachment', () {
       // Both leave the attachment along the same outward axis, so the pointer's
       // centre must sit on the run's own axis line — on every rung, since all

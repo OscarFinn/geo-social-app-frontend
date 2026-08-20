@@ -121,10 +121,10 @@ Map<String, _CandidateGeometry> _tiers(
     targetLng: pose.targetLng,
     zoom: pose.zoom,
     // seam: map-patina reports bearing with the opposite sign to the
-    // maplibre convention this projection was built and verified against —
-    // confirmed on device (selection behaved mirrored per bearing until
-    // negated). Root cause still open; if the convention is ever fixed at
-    // the pose boundary, this negation must go with it.
+    // convention this projection was built and verified against — confirmed
+    // on device (selection behaved mirrored per bearing until negated). Root
+    // cause still open; if the convention is ever fixed at the pose
+    // boundary, this negation must go with it.
     bearingDegrees: -pose.bearingDegrees,
     tiltDegrees: pose.tiltDegrees,
     viewportWidth: pose.viewportWidth,
