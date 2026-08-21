@@ -61,6 +61,15 @@ extension _CameraSection on _MapScreenState {
     // cameraLog.enabled is the same on/off switch main.dart's sink wiring
     // uses.
     if (cameraLog.enabled) state.onDiagnostics = cameraLog.recordEngine;
+    widget.onTestHooksReady?.call(
+      MapScreenTestHooks(
+        ref,
+        () => _mapPatinaKey.currentState,
+        _pushDrillEntry,
+        _transferDrillRoot,
+        _settleTopToMedium,
+      ),
+    );
   }
 
   void _detachMapPatinaListeners() {

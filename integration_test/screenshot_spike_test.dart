@@ -4,10 +4,21 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:maplibre_gl/maplibre_gl.dart';
 
 import 'package:geo_social/core/location/location_provider.dart';
-import 'package:geo_social/features/map/ui/map_screen.dart';
+import 'package:geo_social/features/map/ui/map_screen/map_screen.dart';
+import 'package:geo_social/features/map/ui/map_screen/test_hooks.dart';
+
+const _londonLat = 51.5074;
+const _londonLng = -0.1278;
+
+/// Generous ceiling on the first settle after mount, and on every driven
+/// pose's settle -- tiles and reclusters still land over the network, so
+/// none of these can be tight.
+const _kSettleTimeout = Duration(seconds: 30);
+
+/// Every driven camera move's ease.
+const _kPoseEase = Duration(milliseconds: 500);
 
 /// A/B harness: mounts the real [MapScreen] against the live backend with GPS
 /// pinned to London and drives the camera through the canonical cluster
@@ -19,25 +30,21 @@ import 'package:geo_social/features/map/ui/map_screen.dart';
 /// are frozen when pose N is captured, not when the batch is flushed at the
 /// end, so a single run can visit every pose instead of one pose per run.
 ///
-/// The engine capture also lags one composited frame behind the platform
-/// view (native map): calling `takeScreenshot` right after a settle delay
-/// captures the frame current *before* the settle's last redraw landed. So
-/// each pose is captured twice — a throwaway `zwarm_<pose>` shot first
-/// (forces the lagging composite to flush) and then the real `<pose>` shot
-/// immediately after.
-///
 /// [POSE] and [RUNDIR] come from --dart-define. POSE=all (the default)
 /// drives the full canonical sequence into one run; POSE=drill instead warms
 /// to a browse pose then drives a drill-in via [MapScreenTestHooks] (real
-/// feature taps don't route reliably through the Flutter tester on the
-/// platform view); any other POSE value captures that single pose only (the
-/// previous single-pose behaviour, kept as a fallback). GPS is overridden
-/// in-code for reproducibility; data is the real `/map` backend, so the
-/// clusters are the actual dataset.
+/// feature taps don't route reliably through the Flutter tester against the
+/// engine's own hit-testing); any other POSE value captures that single pose
+/// only (single-pose fallback). GPS is
+/// overridden in-code for reproducibility; data is the real `/map` backend,
+/// so the clusters are the actual dataset.
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  // The engine texture mounts via the app's own setState after the engine
+  // handshake; the default frame policy renders only pumped frames, so
+  // app-scheduled ones must be honoured or the map never appears.
+  binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
-  const london = LatLng(51.5074, -0.1278);
   const pose = String.fromEnvironment('POSE', defaultValue: 'all');
   // Labels the run by clustering system (e.g. greedy | voronoi) so an A/B's
   // screenshots self-identify without touching the debug HUD — only the
@@ -81,8 +88,9 @@ void main() {
     'bearing270',
   ];
 
-  // Uncaptured ease-in: a single big jump from the initial z13.5 straight to
-  // z17 aborts the native map, so step the zoom up top-down first.
+  // Climbs the zoom in two steps rather than jumping straight from the
+  // initial z13.5 to the sequence's range, giving tiles at each level a
+  // chance to load before the first captured pose.
   const warmups = <({double zoom, double tilt})>[
     (zoom: 15, tilt: 0),
     (zoom: 17, tilt: 0),
@@ -91,7 +99,6 @@ void main() {
   testWidgets('capture cluster poses ($pose)', (tester) async {
     await dotenv.load(fileName: '.env');
 
-    MapLibreMapController? controller;
     MapScreenTestHooks? hooks;
 
     await tester.pumpWidget(
@@ -101,7 +108,6 @@ void main() {
         ],
         child: MaterialApp(
           home: MapScreen(
-            onMapReadyForTest: (c) => controller = c,
             onTestHooksReady: (h) => hooks = h,
             showUserLocation: false,
           ),
@@ -109,24 +115,27 @@ void main() {
       ),
     );
 
-    // Real-time waits: the native map, its tiles, and the first banded `/map`
-    // sweep all land over the network, which fake test time would skip.
     await tester.runAsync(() async {
-      while (controller == null || hooks == null) {
+      while (hooks == null) {
         await Future<void>.delayed(const Duration(milliseconds: 200));
       }
-      await Future<void>.delayed(const Duration(seconds: 8));
+      await hooks!.nextSettle(timeout: _kSettleTimeout);
+      // Captures are judged on content, so the initial banded sweep must
+      // have fully landed before the first pose fires.
+      await hooks!.waitForInitialMapLoad();
     });
     await tester.pump();
 
     for (final w in warmups) {
       await tester.runAsync(() async {
-        await controller!.animateCamera(
-          CameraUpdate.newCameraPosition(
-            CameraPosition(target: london, zoom: w.zoom, tilt: w.tilt),
-          ),
+        hooks!.setCamera(
+          lat: _londonLat,
+          lng: _londonLng,
+          zoom: w.zoom,
+          pitch: w.tilt,
+          ease: _kPoseEase,
         );
-        await Future<void>.delayed(const Duration(seconds: 3));
+        await hooks!.nextSettle(timeout: _kSettleTimeout);
       });
       await tester.pump();
     }
@@ -138,20 +147,16 @@ void main() {
         'zoom=${p.zoom} tilt=${p.tilt} bearing=${p.bearing}',
       );
       await tester.runAsync(() async {
-        await controller!.animateCamera(
-          CameraUpdate.newCameraPosition(
-            CameraPosition(
-              target: london,
-              zoom: p.zoom,
-              tilt: p.tilt,
-              bearing: p.bearing,
-            ),
-          ),
+        hooks!.setCamera(
+          lat: _londonLat,
+          lng: _londonLng,
+          zoom: p.zoom,
+          pitch: p.tilt,
+          // seam: engine bearing is opposite-signed vs the table's compass values.
+          bearing: -p.bearing,
+          ease: _kPoseEase,
         );
-        // Plain wait for the animation, on-idle recluster and native redraw.
-        // Do NOT poll controller.cameraPosition here — reading it mid-animation
-        // aborts the native map on the simulator.
-        await Future<void>.delayed(const Duration(seconds: 8));
+        await hooks!.nextSettle(timeout: _kSettleTimeout);
       });
       await tester.pump();
     }
@@ -159,13 +164,6 @@ void main() {
     if (pose == 'all') {
       for (final name in poseSequence) {
         await goToPose(name);
-
-        // Throwaway: the platform-view capture lags one composited frame,
-        // so this shot is expected to still show the previous pose. Taking
-        // it flushes that lag before the real capture immediately below.
-        debugPrint('POSE $name: requesting warm-up capture');
-        await binding.takeScreenshot('$runDir/zwarm_$name');
-
         debugPrint('POSE $name: requesting capture');
         await binding.takeScreenshot('$runDir/$name');
         debugPrint('POSE $name: capture requested OK');
@@ -187,9 +185,7 @@ void main() {
           } else {
             await hooks!.transferToGhost(spreadIds[i]);
           }
-          // Plain wait for the subdivision's native redraw — see goToPose's
-          // note above on not polling controller.cameraPosition mid-animation.
-          await Future<void>.delayed(const Duration(seconds: 8));
+          await hooks!.nextSettle(timeout: _kSettleTimeout);
         });
         await tester.pump();
 
@@ -197,12 +193,10 @@ void main() {
         // and ghosts) shows above the sheet.
         await tester.runAsync(() async {
           await hooks!.settleToMedium();
-          await Future<void>.delayed(const Duration(seconds: 3));
+          await hooks!.nextSettle(timeout: _kSettleTimeout);
         });
         await tester.pump();
 
-        debugPrint('DRILL rank $i: requesting warm-up capture');
-        await binding.takeScreenshot('$runDir/zwarm_drill_$i');
         debugPrint('DRILL rank $i: requesting capture');
         await binding.takeScreenshot('$runDir/drill_$i');
         debugPrint('DRILL rank $i: capture requested OK');
@@ -217,8 +211,8 @@ void main() {
 }
 
 final _londonPos = Position(
-  latitude: 51.5074,
-  longitude: -0.1278,
+  latitude: _londonLat,
+  longitude: _londonLng,
   timestamp: DateTime.now(),
   accuracy: 5,
   altitude: 0,

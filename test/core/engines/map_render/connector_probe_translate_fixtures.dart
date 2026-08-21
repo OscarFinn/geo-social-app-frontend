@@ -1,16 +1,14 @@
-/// Fixed record of the on-device "translate" connector probe
-/// (`integration_test/connector_probe_test.dart`, `docs/connector-probe-spec.md`),
-/// captured 2026-07-26 on the iOS simulator and a Pixel 3 at pitch 55,
-/// preserved here from the run logs (`/tmp/probe_sim_translate.log`,
-/// `/tmp/probe_android_translate.log`) before they were lost to the next run.
+/// Fixed record of an on-device "translate" probe: each anchor was drawn on
+/// the real map (iOS simulator and Pixel 3, pitch 55, 2026-07-26) and its
+/// rendered position measured off the screen. The measuring rig no longer
+/// exists, so this data cannot be regenerated -- only re-measured anew.
 ///
 /// Each anchor is a ground point; `sx`/`sy` is its own projected ("magenta")
 /// screen position and `scale` is `CameraProjection.symbolPerspectiveScale`
-/// there, exactly as the probe printed them. The ratio/displacement tables are
-/// the probe's separately-measured result (`tool/connector_probe_analysis.py`
-/// scanning the screenshot for the paired "cyan" square, translated by 120
-/// commanded px) for the grid's four rows — a real-foot model is judged
-/// against these, not against the anchors themselves.
+/// there, exactly as the probe printed them. The ratio/displacement tables
+/// are the probe's separately-measured result (a screenshot scan for the
+/// paired "cyan" square, translated by 120 commanded px) for the grid's four
+/// rows — a real-foot model is judged against these, not the anchors.
 library;
 
 /// One ground anchor from a probe run's `PROBE_DATA` lines.

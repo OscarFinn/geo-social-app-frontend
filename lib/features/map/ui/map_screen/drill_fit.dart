@@ -3,7 +3,7 @@
 ///
 /// The two are separate because they behave differently under zoom -- ground
 /// shrinks as the camera pulls back, a card doesn't -- which is what makes
-/// the fit solvable in one pass (see `docs/map-patina/camera-fit-plan.md`).
+/// the fit solvable in one pass.
 library;
 
 import 'dart:math' as math;
@@ -135,7 +135,8 @@ FitBounds? drillFitBounds({
 void _addHullExtent(Hull hull, List<double> into) {
   final ringPoints = hull.ring.length ~/ 2;
   final spreadsOutward =
-      ringPoints < _kMinRingPointsWithInterior || hull.align != HullAlign.inside;
+      ringPoints < _kMinRingPointsWithInterior ||
+      hull.align != HullAlign.inside;
   final reachM = spreadsOutward ? hull.brushM * hull.spread : 0.0;
 
   for (var i = 0; i < ringPoints; i++) {

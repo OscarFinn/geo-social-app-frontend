@@ -8,15 +8,15 @@
 /// `binding.reportData` for `test_driver/integration_test.dart` to write to
 /// `perf_results/<label>.json`.
 ///
-/// Frame timings need help to see the recluster: the map is a platform view
-/// (its camera animations render natively, scheduling no Flutter frames) and
-/// the clustering pass runs in provider listeners *between* frames — a
-/// static tree schedules no frame for the stall to delay, so
-/// `addTimingsCallback` records nothing. [_FrameDriver] therefore animates a
-/// 1 px transform continuously (with [LiveTestWidgetsFlutterBindingFramePolicy
-/// .fullyLive] so its engine-scheduled frames are honoured during `runAsync`
-/// waits), making the engine attempt ~refresh-rate frames for the whole
-/// scenario; a blocked UI thread then surfaces as missed and long frames.
+/// Frame timings need help to see the recluster: the map is a `Texture`
+/// backed by the patina engine's own render loop, and the clustering pass
+/// runs in provider listeners *between* frames — a static tree schedules no
+/// frame for the stall to delay, so `addTimingsCallback` records nothing.
+/// [_FrameDriver] therefore animates a 1 px transform continuously (with
+/// [LiveTestWidgetsFlutterBindingFramePolicy.fullyLive] so its
+/// engine-scheduled frames are honoured during `runAsync` waits), making the
+/// engine attempt ~refresh-rate frames for the whole scenario; a blocked UI
+/// thread then surfaces as missed and long frames.
 ///
 /// Not run as part of building this rig — sim jobs run on the coordinator.
 /// Drive with:
@@ -34,17 +34,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:maplibre_gl/maplibre_gl.dart';
 
 import 'package:geo_social/core/location/location_provider.dart';
 import 'package:geo_social/core/observability/instrumentation.dart';
 import 'package:geo_social/features/map/clusters_provider.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
-import 'package:geo_social/features/map/ui/map_screen.dart';
+import 'package:geo_social/features/map/ui/map_screen/map_screen.dart';
+import 'package:geo_social/features/map/ui/map_screen/test_hooks.dart';
 
 import '../test/support/frame_stats.dart';
 
-const _london = LatLng(51.5074, -0.1278);
+const _londonLat = 51.5074;
+const _londonLng = -0.1278;
 
 /// Names this run in the printed steps and in `perf_results/<label>.json`
 /// (see `test_driver/integration_test.dart`).
@@ -53,22 +54,25 @@ const _runLabel = String.fromEnvironment(
   defaultValue: 'cluster-perf',
 );
 
-/// Camera settle time after each step's `animateCamera`. Fixed, never
-/// polled — `controller.cameraPosition` reads mid-animation abort the native
-/// map on the simulator, so this both waits out the animation/recluster and
-/// gives `addTimingsCallback` its own documented flush headroom (the engine
-/// batches `FrameTiming`s roughly once a second). Each window's recorded
-/// `frameCount` vs `expectedFrames` shows whether this still spans the full
-/// recluster; widen it if a window's tail looks truncated.
+/// Every driven camera move's ease -- long enough to read as a real move,
+/// short enough to leave [_kStepSettle] room to measure the recluster it
+/// triggers.
+const _kPoseEase = Duration(milliseconds: 500);
+
+/// Camera settle time after each step's move. This IS the measured window
+/// (frame stats and provider fire-counts are pulled from exactly this span),
+/// not a wait for the camera to arrive -- the pose settles well inside it,
+/// and the rest of the span is what gives the recluster room to jank if it's
+/// going to.
 const _kStepSettle = Duration(seconds: 6);
 
 /// Generous ceiling on the initial sweep — 250k points over a real backend,
 /// not the synthetic pipeline benchmark's in-memory data.
 const _kSweepTimeout = Duration(seconds: 120);
 
-/// Uncaptured wait after the native map reports ready, so style/tile loading
-/// settles before the measured sweep window opens.
-const _kMapWarmup = Duration(seconds: 4);
+/// Generous ceiling on the first settle after mount -- tiles and the first
+/// banded `/map` sweep still land over the network, so this can't be tight.
+const _kReadyTimeout = Duration(seconds: 30);
 
 /// Tail of the initial-sweep window after `isSweeping` flips false: the
 /// recluster over the final band lands right after the flip, and the frame
@@ -131,7 +135,7 @@ void main() {
     binding.addTimingsCallback(onTimings);
     addTearDown(() => binding.removeTimingsCallback(onTimings));
 
-    MapLibreMapController? controller;
+    MapScreenTestHooks? hooks;
 
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -140,7 +144,7 @@ void main() {
           home: Stack(
             children: [
               MapScreen(
-                onMapReadyForTest: (c) => controller = c,
+                onTestHooksReady: (h) => hooks = h,
                 showUserLocation: false,
               ),
               const Positioned(left: 0, top: 0, child: _FrameDriver()),
@@ -151,10 +155,10 @@ void main() {
     );
 
     await tester.runAsync(() async {
-      while (controller == null) {
+      while (hooks == null) {
         await Future<void>.delayed(const Duration(milliseconds: 200));
       }
-      await Future<void>.delayed(_kMapWarmup);
+      await hooks!.nextSettle(timeout: _kReadyTimeout);
     });
     await tester.pump();
 
@@ -239,27 +243,29 @@ void main() {
       ),
     );
 
-    // Stepwise warm-up: a jump of more than ~2 zoom levels in one
-    // animateCamera aborts the native map, so climb from the initial z13.5
-    // in two hops before touching anything measured.
+    // Stepwise warm-up: climbs from the initial z13.5 in two hops before
+    // touching anything measured, each hop event-driven off the engine's own
+    // settle rather than a blind sleep.
     for (final z in [15.0, 17.0]) {
       await tester.runAsync(() async {
-        await controller!.animateCamera(
-          CameraUpdate.newCameraPosition(
-            CameraPosition(target: _london, zoom: z),
-          ),
+        hooks!.setCamera(
+          lat: _londonLat,
+          lng: _londonLng,
+          zoom: z,
+          ease: _kPoseEase,
         );
-        await Future<void>.delayed(const Duration(seconds: 3));
+        await hooks!.nextSettle(timeout: _kReadyTimeout);
       });
       await tester.pump();
     }
 
+    // The return trip's 14->17 climb is split into two measured hops rather
+    // than one wide jump, so the recluster cost at z16 is visible on its own
+    // instead of folded into the z17 window.
     for (final step in const [
       ('z17->z16', 16.0),
       ('z16->z15', 15.0),
       ('z15->z14', 14.0),
-      // Return trip: 14->17 is a 3-level jump, so it's split into two hops
-      // to respect the same native-map jump limit as the warm-up above.
       ('z14->z16', 16.0),
       ('z16->z17(return)', 17.0),
     ]) {
@@ -269,10 +275,11 @@ void main() {
           zoom: step.$2,
           act: () async {
             await tester.runAsync(() async {
-              await controller!.animateCamera(
-                CameraUpdate.newCameraPosition(
-                  CameraPosition(target: _london, zoom: step.$2),
-                ),
+              hooks!.setCamera(
+                lat: _londonLat,
+                lng: _londonLng,
+                zoom: step.$2,
+                ease: _kPoseEase,
               );
               await Future<void>.delayed(_kStepSettle);
             });
@@ -353,8 +360,8 @@ class _FrameDriverState extends State<_FrameDriver>
 }
 
 final _londonPos = Position(
-  latitude: 51.5074,
-  longitude: -0.1278,
+  latitude: _londonLat,
+  longitude: _londonLng,
   timestamp: DateTime.now(),
   accuracy: 5,
   altitude: 0,

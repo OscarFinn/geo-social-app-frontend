@@ -66,6 +66,7 @@ import './map_hit_test.dart';
 import './patina_cells.dart';
 import './marker_overlay.dart';
 import './marker_overlay_model.dart';
+import './test_hooks.dart';
 import '../../../profile/ui/drafts_screen.dart';
 import '../../../profile/ui/edit_profile_screen.dart';
 import '../../../social/ui/friends_screen.dart';
@@ -301,6 +302,7 @@ class MapScreen extends ConsumerStatefulWidget {
     super.key,
     this.showUserLocation = true,
     this.cacheDirResolver,
+    this.onTestHooksReady,
   });
 
   /// Test seam: set false to suppress the user-location layer and its native
@@ -315,6 +317,13 @@ class MapScreen extends ConsumerStatefulWidget {
   /// [_defaultCacheDirResolver].
   @visibleForTesting
   final CacheDirResolver? cacheDirResolver;
+
+  /// Test seam: called once, the first time [MapPatinaState] mounts, with a
+  /// [MapScreenTestHooks] bound to this screen's state -- lets an
+  /// integration test drive the camera and drill actions without native
+  /// hit-testing. Null (production default) never fires.
+  @visibleForTesting
+  final void Function(MapScreenTestHooks hooks)? onTestHooksReady;
 
   @override
   ConsumerState<MapScreen> createState() => _MapScreenState();
@@ -1021,6 +1030,22 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     if (!mounted) return;
     ref.read(panelDetentProvider.notifier).settle(target);
     _reframeToFocal(target, fraction);
+  }
+
+  /// [MapScreenTestHooks.settleToMedium]'s implementation: jumps the top
+  /// panel entry to its medium detent rather than animating -- callers run
+  /// inside `tester.runAsync`, where frames aren't pumped and an awaited
+  /// `animateTo` would never advance. The camera reframe is native, so it
+  /// runs either way.
+  Future<void> _settleTopToMedium() async {
+    final stack = ref.read(panelStackProvider);
+    if (stack.isEmpty) return;
+    final fraction = _fractionFor(PanelDetent.medium, stack.last);
+    if (_sheetController.isAttached) {
+      _sheetController.jumpTo(fraction);
+    }
+    ref.read(panelDetentProvider.notifier).settle(PanelDetent.medium);
+    _reframeToFocal(PanelDetent.medium, fraction);
   }
 
   /// Live-updates the sheet's size as the pull tab is dragged, converting

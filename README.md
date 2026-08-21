@@ -33,9 +33,12 @@ Rust/Axum REST backend (hosted — you don't need to run it).
 
 - **Flutter** (Dart SDK `^3.12`)
 - **Riverpod** — state management
-- **MapLibre GL** — vector map rendering (MapTiler tiles)
+- **map-patina** — in-house Rust/wgpu map renderer (MapTiler vector tiles), embedded
+  over FFI via its Dart package (`../map-patina/dart`, a path dependency — the sibling
+  repo must be checked out next to this one)
 - Pure-Dart engines for clustering (kd-tree, Voronoi cells, convex hulls — run in a
-  worker isolate) and map scene rendering, over a custom binary wire format
+  worker isolate) and marker geometry (camera projection, frame solving, culling), over
+  a custom binary wire format
 - **H3** — geospatial cell bucketing
 - **Dio** — HTTP client
 - **geolocator** — GPS position stream
@@ -48,9 +51,11 @@ Rust/Axum REST backend (hosted — you don't need to run it).
 ### Prerequisites
 
 - Flutter SDK, stable channel (developed against 3.44.x; Dart `^3.12`)
-- iOS: Xcode + an iOS Simulator or device. Android: **a physical device** — the Android
-  emulator's GL translation can't handle the native map (constant ANRs); don't debug the
-  app through it.
+- The `map-patina` repo checked out as a sibling directory (`../map-patina`) — the map
+  renderer is a path dependency and the app won't resolve packages without it
+- iOS: Xcode + an iOS Simulator or device. Android: **prefer a physical device** — the
+  emulator's GPU translation choked on the previous map renderer (constant ANRs); not
+  yet re-judged against the current engine.
 - A MapTiler API key
 
 ### 1. Environment
@@ -86,7 +91,7 @@ flutter run
 ```
 lib/
   app/        Entry point and app shell wiring.
-  core/       Shared kernel. engines/ (clustering + map scene rendering — pure Dart,
+  core/       Shared kernel. engines/ (clustering + marker/camera geometry — pure Dart,
               no Flutter imports), codec/ (binary /map wire decoders), plus auth,
               navigation (panel stack), network, filter, location, media, models,
               stats, utils.
