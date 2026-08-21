@@ -37,9 +37,13 @@ class _FakeFriendsApi implements FriendsApi {
 
   String? lastAcceptedId;
   String? lastDeclinedId;
+  int getFriendsCallCount = 0;
 
   @override
-  Future<List<UserCard>> getFriends() async => _friends;
+  Future<List<UserCard>> getFriends() async {
+    getFriendsCallCount++;
+    return _friends;
+  }
   @override
   Future<List<FriendRequestView>> getIncoming() async => _incoming;
   @override
@@ -109,6 +113,17 @@ void main() {
         c.read(panelStackProvider).last,
         equals(const UserProfileEntry('a')),
       );
+    });
+
+    testWidgets('calls refresh() on open, re-fetching the graph', (
+      tester,
+    ) async {
+      final alice = _card('a', username: 'alice');
+      final api = _FakeFriendsApi(friends: [alice]);
+      await _pump(tester, api);
+
+      // build() and the post-frame refresh() each fetch friends once.
+      expect(api.getFriendsCallCount, 2);
     });
 
     testWidgets('tapping search icon pushes UserSearchEntry', (tester) async {

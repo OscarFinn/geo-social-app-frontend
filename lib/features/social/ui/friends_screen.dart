@@ -7,17 +7,34 @@ import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import '../friend_graph_provider.dart';
 import 'package:geo_social/core/navigation/panel_scaffold.dart';
 
-class FriendsScreen extends ConsumerWidget {
+class FriendsScreen extends ConsumerStatefulWidget {
   const FriendsScreen({super.key, this.scrollController});
 
   final ScrollController? scrollController;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<FriendsScreen> createState() => _FriendsScreenState();
+}
+
+class _FriendsScreenState extends ConsumerState<FriendsScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // The event this reacts to is the user looking, not a push — refresh on
+    // every open so the requester side learns about acceptances that
+    // happened while the screen was closed.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref.read(friendGraphProvider.notifier).refresh();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final graphAsync = ref.watch(friendGraphProvider);
 
     return PanelScaffold(
-      scrollController: scrollController,
+      scrollController: widget.scrollController,
       title: 'Friends',
       trailing: IconButton(
         icon: const Icon(Icons.person_search),

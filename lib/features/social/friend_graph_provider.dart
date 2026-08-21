@@ -1,11 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
 
 import './friends_api.dart' as friends_api;
 import './friend_graph.dart';
 import './friend_request_view.dart';
 import './relationship.dart';
 import './user_card.dart';
+import '../map/map_fetch_provider.dart';
 import '../profile/me_profile_provider.dart';
+import 'package:geo_social/core/observability/fault_log.dart';
 
 abstract class FriendsApi {
   Future<List<UserCard>> getFriends();
@@ -106,6 +111,7 @@ class FriendGraphNotifier extends AsyncNotifier<FriendGraph> {
         ),
       );
       _invalidateAfterFriendshipChange();
+      _triggerMapResync(request.user.id);
     } catch (_) {
       ref.invalidateSelf();
       rethrow;
@@ -159,21 +165,76 @@ class FriendGraphNotifier extends AsyncNotifier<FriendGraph> {
         ),
       );
       _invalidateAfterFriendshipChange();
+      _triggerMapResync(userId);
     } catch (_) {
       ref.invalidateSelf();
       rethrow;
     }
   }
 
-  // TODO: refresh map data once a scoped "friends' posts in this area" endpoint
-  // exists. A friendship change alters server-computed visibility, but the
-  // newly visible posts are old ones — neither /map/delta nor /map/stats
-  // carries them, and the only tool the client has today is a teardown of the
-  // whole map state, which costs the loaded disc. Until then the change lands
-  // on the next GPS-triggered sweep.
+  /// Re-fetches all three lists and replaces state; a failed refresh logs
+  /// and keeps the prior state. When replacing an already-loaded graph, any
+  /// friend id that appeared or vanished gets a map resync — changes made
+  /// on the other side. A first load has nothing to diff against.
+  Future<void> refresh() async {
+    final previous = state.value;
+    try {
+      final api = ref.read(friendsApiProvider);
+      final friendsFuture = api.getFriends();
+      final incomingFuture = api.getIncoming();
+      final outgoingFuture = api.getOutgoing();
+      final next = FriendGraph(
+        friends: await friendsFuture,
+        incoming: await incomingFuture,
+        outgoing: await outgoingFuture,
+      );
+      state = AsyncValue.data(next);
+      if (previous != null) {
+        final oldIds = {for (final u in previous.friends) u.id};
+        final newIds = {for (final u in next.friends) u.id};
+        for (final id in newIds.difference(oldIds)) {
+          _triggerMapResync(id);
+        }
+        for (final id in oldIds.difference(newIds)) {
+          _triggerMapResync(id);
+        }
+      }
+    } catch (e, st) {
+      faultLog.report(e, st, context: 'friendGraph.refresh');
+    }
+  }
+
   // seam: friendship changes fan out to the profile's own counts.
   void _invalidateAfterFriendshipChange() {
     ref.invalidate(meProfileProvider);
+  }
+
+  /// Fires the out-of-band map patch for a friendship change on [userId],
+  /// at the map's own position (an in-flight sweep's origin counts). Both
+  /// null means the map never loaded — its first sweep fetches with the
+  /// current friend list, so there is nothing to patch.
+  void _triggerMapResync(String userId) {
+    final mapState = ref.read(mapDataProvider);
+    final position = mapState.lastFetchPosition ?? mapState.sweepPosition;
+    if (position == null) return;
+    unawaited(_resync(userId, position));
+  }
+
+  Future<void> _resync(String userId, Position position) async {
+    try {
+      final result = await ref
+          .read(mapApiProvider)
+          .getFriendResync(
+            userId: userId,
+            lat: position.latitude,
+            lng: position.longitude,
+          );
+      ref.read(mapDataProvider.notifier).applyFriendResync(result);
+    } catch (e, st) {
+      // Fire-and-forget: this must never fail the mutation that triggered
+      // it. The next full sweep self-heals from whatever this missed.
+      faultLog.report(e, st, context: 'friendGraph.resync');
+    }
   }
 }
 

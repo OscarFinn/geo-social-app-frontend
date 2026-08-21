@@ -217,6 +217,63 @@ void main() {
     }
   });
 
+  group('HttpMapApi.getFriendResync', () {
+    test(
+      'requests /map/friend with user_id/lat/lng and decodes the v5 payload',
+      () async {
+        final fixture = loadCodecFixture('delta_v5_anchor');
+        final adapter = _FixtureAdapter(fixture.bytes);
+        dio.httpClientAdapter = adapter;
+
+        final result = await api.getFriendResync(
+          userId: 'user-1',
+          lat: 51.5,
+          lng: -0.1,
+        );
+
+        expect(adapter.lastRequest!.path, '/map/friend');
+        expect(adapter.lastRequest!.queryParameters, {
+          'user_id': 'user-1',
+          'lat': 51.5,
+          'lng': -0.1,
+        });
+        expect(adapter.lastRequest!.responseType, ResponseType.bytes);
+
+        expect(result.header.version, fixture.version);
+        expect(result.header.baseTime, fixture.header.baseTime);
+
+        final nearRows = List<NearPointRow>.generate(
+          result.near.ids.length,
+          (i) => NearPointRow.fromColumns(result.near, i),
+        );
+        expectNearPointsEqual(nearRows, fixture.nearPoints!);
+        expect(result.removedPoints, fixture.removedPoints);
+        expect(result.removedCells, fixture.removedCells);
+      },
+    );
+
+    test(
+      'reports payload size and parses the server-timing header',
+      () async {
+        final fixture = loadCodecFixture('delta_v5_anchor');
+        final adapter = _FixtureAdapter(
+          fixture.bytes,
+          serverTiming: 'total;dur=42.0',
+        );
+        dio.httpClientAdapter = adapter;
+
+        final result = await api.getFriendResync(
+          userId: 'user-1',
+          lat: 51.5,
+          lng: -0.1,
+        );
+
+        expect(result.payloadBytes, fixture.bytes.length);
+        expect(result.serverTimeMs, 42.0);
+      },
+    );
+  });
+
   test('getMap omits inner/outer query params when not supplied', () async {
     final fixture = loadCodecFixture('map_v4_empty');
     final adapter = _FixtureAdapter(fixture.bytes);

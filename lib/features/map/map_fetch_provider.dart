@@ -562,6 +562,13 @@ class MapNotifier extends Notifier<MapState> {
     return byId.values.toList();
   }
 
+  /// Applies a friend-resync patch under [_applyDeltaBand]'s section-presence
+  /// rules. Out-of-band: it never represents disc coverage, so it must not
+  /// touch `_since`, `_statsSince`, `_needsFullResync`, or `_generation`.
+  void applyFriendResync(MapDeltaResult result) {
+    _applyDeltaBand(_BandResult.fromDelta(result));
+  }
+
   /// Inserts a just-created post directly into the readable disc — used by
   /// the create-post landing flow. The create response is already
   /// authoritative, so this does not trigger a fetch. Merges by id (never

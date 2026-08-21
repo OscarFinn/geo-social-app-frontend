@@ -113,6 +113,15 @@ class FakeMapApi implements MapApi {
     statsCompleters.add(c);
     return c.future;
   }
+
+  // Not exercised by this file's tests: applyFriendResync is called
+  // directly with a crafted result, never through this fake.
+  @override
+  Future<MapDeltaResult> getFriendResync({
+    required String userId,
+    required double lat,
+    required double lng,
+  }) => throw UnimplementedError();
 }
 
 /// Drives a full sweep to natural completion, answering every pending band
@@ -1301,6 +1310,159 @@ void main() {
 
       expect(after.lastFetchPosition, before.lastFetchPosition);
       expect(after.isLoading, before.isLoading);
+    });
+  });
+
+  group('applyFriendResync', () {
+    test('an upsert flips a held point\'s is_friend bit in place', () async {
+      final (:container, :api, :gps) = _setup();
+
+      gps.add(_pos(_baseLat, _baseLng));
+      await pumpEventQueue();
+      await _seedInitialSweep(
+        container,
+        api,
+        baseTime: 1000,
+        near: _near([_P('p1')]),
+      );
+      expect(container.read(mapDataProvider).near.isFriend(0), isFalse);
+
+      final friendPoint = _nearPoint(id: 'p1');
+      container
+          .read(mapDataProvider.notifier)
+          .applyFriendResync(
+            _deltaResult(
+              baseTime: 5000,
+              near: NearPointColumns(
+                ids: ['p1'],
+                lats: Float64List.fromList([friendPoint.lat]),
+                lngs: Float64List.fromList([friendPoint.lng]),
+                scores: Int32List.fromList([friendPoint.score]),
+                publishedAtTimestamps: Int64List.fromList([0]),
+                flags: Uint8List.fromList([1]), // is_friend bit set
+              ),
+            ),
+          );
+
+      final near = container.read(mapDataProvider).near;
+      expect(near.length, 1);
+      expect(near.isFriend(near.ids.indexOf('p1')), isTrue);
+    });
+
+    test('a present removedPoints drops matching rows', () async {
+      final (:container, :api, :gps) = _setup();
+
+      gps.add(_pos(_baseLat, _baseLng));
+      await pumpEventQueue();
+      await _seedInitialSweep(
+        container,
+        api,
+        baseTime: 1000,
+        near: _near([_P('a'), _P('b')]),
+      );
+
+      container
+          .read(mapDataProvider.notifier)
+          .applyFriendResync(
+            _deltaResult(baseTime: 5000, removedPoints: ['a']),
+          );
+
+      final ids = container.read(mapDataProvider).near.ids;
+      expect(ids, isNot(contains('a')));
+      expect(ids, contains('b'));
+    });
+
+    test('an absent removedPoints section is a no-op, not a clear', () async {
+      final (:container, :api, :gps) = _setup();
+
+      gps.add(_pos(_baseLat, _baseLng));
+      await pumpEventQueue();
+      await _seedInitialSweep(
+        container,
+        api,
+        baseTime: 1000,
+        near: _near([_P('a'), _P('b')]),
+      );
+
+      container
+          .read(mapDataProvider.notifier)
+          .applyFriendResync(_deltaResult(baseTime: 5000, removedPoints: null));
+
+      expect(
+        container.read(mapDataProvider).near.ids,
+        containsAll(['a', 'b']),
+      );
+    });
+
+    test(
+      'a present far section merges by cellId and removedCells drops rows',
+      () async {
+        final (:container, :api, :gps) = _setup();
+
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+        await _seedInitialSweep(
+          container,
+          api,
+          baseTime: 1000,
+          far: [_far('a', pulse: 1), _far('b')],
+        );
+
+        container
+            .read(mapDataProvider.notifier)
+            .applyFriendResync(
+              _deltaResult(
+                baseTime: 5000,
+                far: [_far('a', pulse: 9)],
+                removedCells: ['b'],
+              ),
+            );
+
+        final far = container.read(mapDataProvider).far;
+        expect(far.map((c) => c.cellId), ['a']);
+        expect(far.single.pulse, 9);
+      },
+    );
+
+    test(
+      "does not advance _since — the next delta sweep's `since` is unaffected",
+      () async {
+        final (:container, :api, :gps) = _setup();
+
+        gps.add(_pos(_baseLat, _baseLng));
+        await pumpEventQueue();
+        await _seedInitialSweep(container, api, baseTime: 1000);
+
+        container
+            .read(mapDataProvider.notifier)
+            .applyFriendResync(_deltaResult(baseTime: 999999));
+
+        gps.add(_pos(_latAtMetresNorth(100), _baseLng));
+        await pumpEventQueue();
+
+        expect(api.calls.last.endpoint, 'delta');
+        expect(
+          api.calls.last.since,
+          DateTime.fromMillisecondsSinceEpoch(1000 * 1000, isUtc: true),
+        );
+      },
+    );
+
+    test('does not touch isSweeping or lastFetchPosition', () async {
+      final (:container, :api, :gps) = _setup();
+
+      gps.add(_pos(_baseLat, _baseLng));
+      await pumpEventQueue();
+      await _seedInitialSweep(container, api, baseTime: 1000);
+      final before = container.read(mapDataProvider);
+
+      container
+          .read(mapDataProvider.notifier)
+          .applyFriendResync(_deltaResult(baseTime: 5000));
+
+      final after = container.read(mapDataProvider);
+      expect(after.isSweeping, before.isSweeping);
+      expect(after.lastFetchPosition, before.lastFetchPosition);
     });
   });
 

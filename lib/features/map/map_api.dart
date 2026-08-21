@@ -107,6 +107,15 @@ abstract class MapApi {
     required double lng,
     required DateTime since,
   });
+
+  /// Out-of-band patch for a friendship change on `userId` — same v5 wire
+  /// shape as `/map/delta` but outside the banded sweep. The response's
+  /// `base_time` is informational only and must never feed a sweep cursor.
+  Future<MapDeltaResult> getFriendResync({
+    required String userId,
+    required double lat,
+    required double lng,
+  });
 }
 
 /// Live implementation over the shared [dio] client. `cellCenter` and
@@ -210,6 +219,30 @@ class HttpMapApi implements MapApi {
     return MapStatsResult(
       baseTime: payload.baseTime,
       pointStats: payload.pointStats,
+      far: _resolveFar(payload.far),
+      removedCells: payload.removedCells,
+      payloadBytes: bytes.length,
+      serverTimeMs: _parseServerTiming(response.headers),
+    );
+  }
+
+  @override
+  Future<MapDeltaResult> getFriendResync({
+    required String userId,
+    required double lat,
+    required double lng,
+  }) async {
+    final response = await dio.get<dynamic>(
+      '/map/friend',
+      queryParameters: {'user_id': userId, 'lat': lat, 'lng': lng},
+      options: Options(responseType: ResponseType.bytes),
+    );
+    final bytes = _asBytes(response.data);
+    final payload = decodeMapDelta(bytes);
+    return MapDeltaResult(
+      header: payload.header,
+      near: payload.near,
+      removedPoints: payload.removedPoints,
       far: _resolveFar(payload.far),
       removedCells: payload.removedCells,
       payloadBytes: bytes.length,

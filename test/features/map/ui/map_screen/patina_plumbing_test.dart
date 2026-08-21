@@ -78,6 +78,17 @@ class _NullMapApi implements MapApi {
     required double lng,
     required DateTime since,
   }) async => const MapStatsResult(baseTime: 0, payloadBytes: 0);
+
+  @override
+  Future<MapDeltaResult> getFriendResync({
+    required String userId,
+    required double lat,
+    required double lng,
+  }) async => MapDeltaResult(
+    header: _header,
+    near: NearPointColumns.empty,
+    payloadBytes: 0,
+  );
 }
 
 class _FakePreviewSelectionNotifier extends PreviewSelectionNotifier {
