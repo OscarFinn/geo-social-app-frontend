@@ -145,7 +145,7 @@ Future<_FakeMapNotifier> _pumpMapScreen(
     overrides: [
       mapApiProvider.overrideWithValue(_NullMapApi()),
       healthProbeProvider.overrideWithValue(
-        () async => (statusCode: 200, rttMs: 1.0),
+        () async => (statusCode: 200, rttMs: 1.0, dbKind: null),
       ),
       locationProvider.overrideWith((ref) => const Stream<Position>.empty()),
       previewSelectionProvider.overrideWith(() => _FakePreviewSelectionNotifier()),

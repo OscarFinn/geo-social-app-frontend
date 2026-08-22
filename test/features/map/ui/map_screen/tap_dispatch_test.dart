@@ -240,7 +240,7 @@ Future<(ProviderContainer, _FakeClustersNotifier)> _pumpMapScreen(
     overrides: [
       mapApiProvider.overrideWithValue(_NullMapApi()),
       healthProbeProvider.overrideWithValue(
-        () async => (statusCode: 200, rttMs: 1.0),
+        () async => (statusCode: 200, rttMs: 1.0, dbKind: null),
       ),
       // A real fix: _dispatchLiveClusterHit needs one to build a ClusterEntry.
       locationProvider.overrideWith(

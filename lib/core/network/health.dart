@@ -14,16 +14,38 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:geo_social/core/network/client.dart';
 
+/// Wire value for `/health`'s `db` field on a production database — matches
+/// the backend's `DbKind::Prod`.
+const kDbKindProd = 'prod';
+
+/// Wire value for `/health`'s `db` field on a dev database — matches the
+/// backend's `DbKind::Dev`.
+const kDbKindDev = 'dev';
+
+/// Extracts the db-kind field from a decoded `/health` response body.
+/// Defensive by construction: anything other than a map with `db` set to
+/// [kDbKindProd] or [kDbKindDev] — a null/empty body (old backend), a
+/// non-JSON string, a missing key, an unrecognised value — yields `null`,
+/// the same "unknown" outcome the resolver's decision table treats an
+/// unreachable server as.
+String? parseDbKind(dynamic body) {
+  if (body is! Map) return null;
+  final kind = body['db'];
+  return kind == kDbKindProd || kind == kDbKindDev ? kind as String : null;
+}
+
 /// One raw round trip to `/health`. Dio throws on a non-2xx response by
 /// default, so any probe that completes at all is a valid sample —
 /// [statusCode] is carried for callers that want it, not for validation.
-Future<({int? statusCode, double? rttMs})> checkServerHealth() async {
+Future<({int? statusCode, double? rttMs, String? dbKind})>
+checkServerHealth() async {
   final stopwatch = Stopwatch()..start();
   final response = await dio.get('/health');
   stopwatch.stop();
   return (
     statusCode: response.statusCode,
     rttMs: stopwatch.elapsedMicroseconds / 1000.0,
+    dbKind: parseDbKind(response.data),
   );
 }
 
@@ -31,10 +53,9 @@ Future<({int? statusCode, double? rttMs})> checkServerHealth() async {
 /// fake `/health` timing without touching the global [dio] singleton —
 /// mirrors how the map feature's `mapApiProvider` is faked.
 final healthProbeProvider =
-    Provider<Future<({int? statusCode, double? rttMs})> Function()>(
-      (ref) => checkServerHealth,
-      name: 'healthProbe',
-    );
+    Provider<
+      Future<({int? statusCode, double? rttMs, String? dbKind})> Function()
+    >((ref) => checkServerHealth, name: 'healthProbe');
 
 const _kDefaultMaxAge = Duration(seconds: 60);
 const _kMinProbes = 3;
@@ -45,13 +66,18 @@ const _kMaxProbes = 8;
 /// descent down the warm-up ladder.
 const _kConfirmTolerance = 0.25;
 
-/// The current health-rtt baseline; both fields are null until the first
+/// The current health-rtt baseline; every field is null until the first
 /// successful [NetworkHealthNotifier.ensureFresh] burst.
 class NetworkHealth {
-  const NetworkHealth({this.rttMs, this.measuredAt});
+  const NetworkHealth({this.rttMs, this.measuredAt, this.dbKind});
 
   final double? rttMs;
   final DateTime? measuredAt;
+
+  /// The most recent non-null db kind any burst has seen — sticky across
+  /// bursts that don't report one (old backend, unreachable server), so
+  /// [dbKind] only ever moves from `null` to a real value, never back.
+  final String? dbKind;
 }
 
 /// Refreshes and holds [NetworkHealth] for the whole app.
@@ -104,10 +130,14 @@ class NetworkHealthNotifier extends Notifier<NetworkHealth> {
 
   Future<void> _runBurst(Completer<double> completer) async {
     try {
-      final rttMs = await _probeBurst();
-      state = NetworkHealth(rttMs: rttMs, measuredAt: DateTime.now());
-      completer.complete(rttMs);
-      dev.log('final healthRtt: $rttMs\n $probeLog', name: 'health');
+      final result = await _probeBurst();
+      state = NetworkHealth(
+        rttMs: result.rttMs,
+        measuredAt: DateTime.now(),
+        dbKind: result.dbKind ?? state.dbKind,
+      );
+      completer.complete(result.rttMs);
+      dev.log('final healthRtt: ${result.rttMs}\n $probeLog', name: 'health');
     } catch (e, st) {
       final stale = state.rttMs;
       if (stale != null) {
@@ -124,14 +154,18 @@ class NetworkHealthNotifier extends Notifier<NetworkHealth> {
   /// stops early once a sample confirms the running min — see the class doc
   /// for why confirmation, rather than a fixed count, is the stopping rule.
   /// Hitting the cap unconfirmed still stores the min reached so far, since
-  /// an unbounded burst isn't acceptable either.
-  Future<double> _probeBurst() async {
+  /// an unbounded burst isn't acceptable either. Also carries the first
+  /// non-null db kind seen across the burst's probes, alongside the rtt.
+  Future<({double rttMs, String? dbKind})> _probeBurst() async {
     final probe = ref.read(healthProbeProvider);
     double? min;
+    String? dbKind;
     var count = 0;
     while (true) {
       final minBefore = min;
-      final rttMs = (await probe()).rttMs;
+      final sample = await probe();
+      final rttMs = sample.rttMs;
+      dbKind ??= sample.dbKind;
       count++;
       probeLog += 'Probe: $count, healthRttMs: $rttMs\n';
       if (rttMs != null && (min == null || rttMs < min)) min = rttMs;
@@ -143,7 +177,7 @@ class NetworkHealthNotifier extends Notifier<NetworkHealth> {
     if (min == null) {
       throw StateError('health probe burst returned no rtt sample');
     }
-    return min;
+    return (rttMs: min, dbKind: dbKind);
   }
 
   /// Whether [sample] lands within [_kConfirmTolerance] of [minBefore],

@@ -2,19 +2,32 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/network/health.dart';
 
-typedef _Probe = Future<({int? statusCode, double? rttMs})> Function();
+typedef _Probe =
+    Future<({int? statusCode, double? rttMs, String? dbKind})> Function();
 
-_Probe _fixedProbe(double rttMs, {required void Function() onCall}) =>
-    () async {
-      onCall();
-      return (statusCode: 200, rttMs: rttMs);
-    };
+_Probe _fixedProbe(
+  double rttMs, {
+  required void Function() onCall,
+  String? dbKind,
+}) => () async {
+  onCall();
+  return (statusCode: 200, rttMs: rttMs, dbKind: dbKind);
+};
 
-_Probe _sequenceProbe(List<double> rtts, {required void Function() onCall}) {
+_Probe _sequenceProbe(
+  List<double> rtts, {
+  required void Function() onCall,
+  List<String?>? dbKinds,
+}) {
   var i = 0;
   return () async {
     onCall();
-    return (statusCode: 200, rttMs: rtts[i++]);
+    final idx = i++;
+    return (
+      statusCode: 200,
+      rttMs: rtts[idx],
+      dbKind: dbKinds == null ? null : dbKinds[idx],
+    );
   };
 }
 
@@ -214,7 +227,7 @@ void main() {
           healthProbeProvider.overrideWithValue(() async {
             probeCalls++;
             await Future<void>.delayed(Duration.zero);
-            return (statusCode: 200, rttMs: 10.0);
+            return (statusCode: 200, rttMs: 10.0, dbKind: null);
           }),
         ],
       );
@@ -263,6 +276,105 @@ void main() {
       final notifier = container.read(networkHealthProvider.notifier);
 
       expect(() => notifier.ensureFresh(), throwsException);
+    });
+
+    test(
+      'the first non-null dbKind seen in a burst is stored on the resulting state',
+      () async {
+        final container = ProviderContainer(
+          overrides: [
+            healthProbeProvider.overrideWithValue(
+              _sequenceProbe(
+                [100.0, 101.0, 102.0],
+                onCall: () {},
+                dbKinds: [null, kDbKindDev, kDbKindDev],
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        final notifier = container.read(networkHealthProvider.notifier);
+        await notifier.ensureFresh();
+
+        expect(container.read(networkHealthProvider).dbKind, kDbKindDev);
+      },
+    );
+
+    test(
+      'a later burst that sees no dbKind sample keeps the previously stored kind',
+      () async {
+        final container = ProviderContainer(
+          overrides: [
+            healthProbeProvider.overrideWithValue(
+              _fixedProbe(15.0, onCall: () {}),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        final notifier = container.read(networkHealthProvider.notifier);
+        notifier.state = NetworkHealth(
+          rttMs: 99.0,
+          measuredAt: DateTime.now(),
+          dbKind: kDbKindProd,
+        );
+
+        await notifier.ensureFresh(maxAge: Duration.zero);
+
+        expect(container.read(networkHealthProvider).dbKind, kDbKindProd);
+      },
+    );
+
+    test(
+      'a burst failure leaves a previously stored dbKind untouched',
+      () async {
+        final container = ProviderContainer(
+          overrides: [
+            healthProbeProvider.overrideWithValue(
+              _failingProbe(onCall: () {}),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        final notifier = container.read(networkHealthProvider.notifier);
+        notifier.state = NetworkHealth(
+          rttMs: 42.0,
+          measuredAt: DateTime.now().subtract(const Duration(minutes: 5)),
+          dbKind: kDbKindDev,
+        );
+
+        await notifier.ensureFresh();
+
+        expect(container.read(networkHealthProvider).dbKind, kDbKindDev);
+      },
+    );
+  });
+
+  group('parseDbKind', () {
+    test('a body with the prod kind parses to kDbKindProd', () {
+      expect(parseDbKind({'db': kDbKindProd}), kDbKindProd);
+    });
+
+    test('a body with the dev kind parses to kDbKindDev', () {
+      expect(parseDbKind({'db': kDbKindDev}), kDbKindDev);
+    });
+
+    test('a null body (old backend / empty response) parses to null', () {
+      expect(parseDbKind(null), isNull);
+    });
+
+    test('a non-JSON string body parses to null', () {
+      expect(parseDbKind('not json'), isNull);
+    });
+
+    test('a body missing the db key parses to null', () {
+      expect(parseDbKind({'other': 'field'}), isNull);
+    });
+
+    test('a body with an unrecognised db value parses to null', () {
+      expect(parseDbKind({'db': 'staging'}), isNull);
     });
   });
 }

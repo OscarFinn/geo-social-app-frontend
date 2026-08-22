@@ -331,15 +331,16 @@ NearPoint _nearPoint({
 // every test needs a probe. Defaults to an instantly-resolving fixed rtt;
 // tests that care about probe failure override it explicitly.
 
-Future<({int? statusCode, double? rttMs})> _fixedHealthProbe() async =>
-    (statusCode: 200, rttMs: 20.0);
+Future<({int? statusCode, double? rttMs, String? dbKind})>
+_fixedHealthProbe() async => (statusCode: 200, rttMs: 20.0, dbKind: null);
 
 // ── Container factory ─────────────────────────────────────────────────────────
 
 ({ProviderContainer container, FakeMapApi api, StreamController<Position> gps})
 _setup({
   BandPlanner? planner,
-  Future<({int? statusCode, double? rttMs})> Function()? healthProbe,
+  Future<({int? statusCode, double? rttMs, String? dbKind})> Function()?
+  healthProbe,
 }) {
   final api = FakeMapApi();
   final gps = StreamController<Position>.broadcast();

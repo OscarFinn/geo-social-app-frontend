@@ -147,7 +147,7 @@ Future<ProviderContainer> _pumpMapScreen(WidgetTester tester) async {
     overrides: [
       mapApiProvider.overrideWithValue(_NullMapApi()),
       healthProbeProvider.overrideWithValue(
-        () async => (statusCode: 200, rttMs: 1.0),
+        () async => (statusCode: 200, rttMs: 1.0, dbKind: null),
       ),
       getCurrentPositionProvider.overrideWithValue(() async => _pos(0, 0)),
       locationProvider.overrideWith((ref) => const Stream<Position>.empty()),

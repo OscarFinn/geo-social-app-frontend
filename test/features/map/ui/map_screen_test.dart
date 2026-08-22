@@ -293,7 +293,7 @@ ProviderContainer _containerWithLocation(
       // A GPS stream value triggers a real sweep, which gates on a health probe
       // — fake it so the sweep never reaches a real socket in these tests.
       healthProbeProvider.overrideWithValue(
-        () async => (statusCode: 200, rttMs: 1.0),
+        () async => (statusCode: 200, rttMs: 1.0, dbKind: null),
       ),
       // Pushing ProfileEntry with no auth override renders the "other user"
       // view (userId ''), which hits these seams — fake them so it never
