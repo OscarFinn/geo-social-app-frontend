@@ -1,7 +1,8 @@
-/// Pure, Riverpod-free hit-testing for a `MapPatina` tap against the hulls
-/// `hulls_binding.dart`'s `HullsBinding` most recently pushed to the engine.
-/// Every input is injected, so this tests without a widget tree, a
-/// container, or a live engine.
+/// Pure, Riverpod-free hit-testing for a `MapPatina` tap: [hitTestMarkerCards]
+/// against the card rects `marker_overlay.dart` last painted, and
+/// [hitTestMapTap] against the hulls `hulls_binding.dart`'s `HullsBinding`
+/// most recently pushed to the engine. Every input is injected, so this tests
+/// without a widget tree, a container, or a live engine.
 ///
 /// Tests the drawn [Hull] directly rather than re-deriving a shape from
 /// [MarkerCluster] data: one source of truth for eye and finger, and any
@@ -11,6 +12,7 @@ library;
 
 import 'dart:math' show sqrt;
 import 'dart:typed_data' show Float64List;
+import 'dart:ui' show Offset;
 
 import 'package:map_patina/map_patina.dart' show Hull;
 
@@ -19,12 +21,26 @@ import 'package:geo_social/core/engines/clustering/projection.dart'
     show LocalProjection;
 import 'package:geo_social/core/utils/geo_utils.dart' show distanceMetres;
 import './hulls_binding.dart' show HullPush;
+import './marker_overlay.dart' show PaintedMarkerCard;
 
 /// What a tap resolved to, in the priority a caller's dispatch switches on.
 /// Carries the resolved [MarkerCluster] directly rather than an id — no id
 /// exists to go stale between the tap and the dispatch.
 sealed class MapTapHit {
   const MapTapHit();
+}
+
+/// The tap landed on a marker card's frame — the card grammar's "this post"
+/// verb, as against a hull's "this place".
+class MarkerCardHit extends MapTapHit {
+  const MarkerCardHit({required this.cluster, required this.postId});
+
+  /// The cluster the card stands for — its list is what a drill opens.
+  final MarkerCluster cluster;
+
+  /// The post the card was previewing when it painted, which is what the tap
+  /// opens: a sticky leader for a multi-member cluster, the seed otherwise.
+  final String postId;
 }
 
 /// The tap landed on a live (currently rendered) cluster.
@@ -43,6 +59,25 @@ class GhostClusterHit extends MapTapHit {
 /// The tap hit neither — bare map.
 class NoMapHit extends MapTapHit {
   const NoMapHit();
+}
+
+/// The card [painted] — [MarkerCardRegistry.painted] — whose frame contains
+/// [localPosition], topmost first: paint order is reversed, so a card drawn
+/// over another claims the tap the way it claims the pixels.
+///
+/// Rects are tested exactly as drawn, with no slop pad. Cards routinely sit
+/// behind one another, and an inflated rect would answer for a neighbour's
+/// frame; [Rect.contains] is half-open, so the left/top edges belong to the
+/// card and the right/bottom edges to whatever is behind it. Only frames are
+/// here at all — ground dots and connectors are never tap targets.
+PaintedMarkerCard? hitTestMarkerCards({
+  required Offset localPosition,
+  required List<PaintedMarkerCard> painted,
+}) {
+  for (var i = painted.length - 1; i >= 0; i--) {
+    if (painted[i].rect.contains(localPosition)) return painted[i];
+  }
+  return null;
 }
 
 /// Resolves a tap against [pushed] — [HullsBinding.lastPush]'s ordered

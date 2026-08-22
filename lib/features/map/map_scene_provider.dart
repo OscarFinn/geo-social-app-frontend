@@ -141,6 +141,7 @@ final mapSceneProvider = Provider<MapScene>((ref) {
       if (selectedIds.contains(c.seed.id))
         SceneMarker(
           id: c.seed.id,
+          postId: displayPosts[c.seed.id]?.id ?? c.seed.id,
           centroidLat: c.centroid.lat,
           centroidLng: c.centroid.lng,
           seedLat: displayPosts[c.seed.id]?.lat ?? c.seed.lat,

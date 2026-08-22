@@ -334,6 +334,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   /// surface (`setHulls`/`setHullStyles`).
   final _hullsBinding = HullsBinding();
 
+  /// The marker card rects the overlay last painted — the card half of what
+  /// [_resolveMapTapHit] tests a tap against.
+  final _markerCards = MarkerCardRegistry();
+
   /// Reaches the mounted [MapPatina]'s state — the camera write path
   /// ([MapPatinaState.setCamera]/[setInsets]) and the pose/settledPose
   /// listenables this screen's camera plumbing subscribes to (see
@@ -811,20 +815,23 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _onMapPatinaTap(details.localPosition);
   }
 
-  /// Resolves [localPosition] against the live/ghost cluster sets via
-  /// [hitTestMapTap], then dispatches on the hit kind — one entry point for
-  /// every tap regardless of source (see [build]'s gesture-lock wrapper for
-  /// why there are two callers). A no-op with no live engine or pose yet
-  /// ([_resolveMapTapHit] returns null) — nothing is on screen to have been
-  /// tapped.
+  /// Resolves [localPosition] against the painted card rects and then the
+  /// live/ghost cluster sets, and dispatches on the hit kind — one entry
+  /// point for every tap regardless of source (see [build]'s gesture-lock
+  /// wrapper for why there are two callers). A no-op with no live engine or
+  /// pose yet ([_resolveMapTapHit] returns null) — nothing is on screen to
+  /// have been tapped.
   void _onMapPatinaTap(Offset localPosition) {
     final hit = _resolveMapTapHit(localPosition);
     if (hit == null) return;
+    // Content isn't rendered while the create-post surface is active, so a
+    // stale geometric hit must be swallowed on every content branch. Bare
+    // map is exempt: it has its own placement policy.
     switch (hit) {
+      case MarkerCardHit(:final cluster, :final postId):
+        if (ref.read(createPostProvider).active) return;
+        _dispatchMarkerCardHit(cluster, postId);
       case LiveClusterHit(:final cluster):
-        // Content isn't rendered while the create-post surface is active, so
-        // a stale geometric hit against it must still be swallowed here —
-        // mirrors the old callback's guard, which ran before any layer check.
         if (ref.read(createPostProvider).active) return;
         _dispatchLiveClusterHit(cluster);
       case GhostClusterHit(:final cluster):
@@ -841,12 +848,28 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     }
   }
 
-  /// Unprojects [localPosition] to ground coordinates, then runs
-  /// [hitTestMapTap] against [_hullsBinding]'s last pushed shapes — the
-  /// drawn geometry is the hit geometry by construction, so no camera
-  /// projection or separate cluster lookup is needed here any more, only
-  /// the unproject call.
+  /// Card frames first, then ground: a card's own rect claims the tap over
+  /// anything beneath it, including the hull it floats above. Cards are
+  /// tested in screen space against [_markerCards], the rects last painted;
+  /// only if none contains the tap is [localPosition] unprojected to ground
+  /// coordinates for [hitTestMapTap] against [_hullsBinding]'s last pushed
+  /// shapes. Drawn geometry is the hit geometry on both paths, so neither
+  /// re-derives a shape.
+  ///
+  /// A card whose cluster is no longer live — a leaving card still fading —
+  /// falls through to the ground test rather than swallowing the tap.
   MapTapHit? _resolveMapTapHit(Offset localPosition) {
+    final card = hitTestMarkerCards(
+      localPosition: localPosition,
+      painted: _markerCards.painted,
+    );
+    if (card != null) {
+      final cluster = _liveClusterFor(card.clusterId);
+      if (cluster != null) {
+        return MarkerCardHit(cluster: cluster, postId: card.postId);
+      }
+    }
+
     final state = _mapPatinaKey.currentState;
     if (state == null) return null;
     final unprojected = state.unprojectPoints(
@@ -861,10 +884,22 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     );
   }
 
-  void _dispatchLiveClusterHit(MarkerCluster cluster) {
+  /// The live cluster [seedId] names in the scene the markers were minted
+  /// from, or null when it has since gone.
+  MarkerCluster? _liveClusterFor(String seedId) {
+    for (final cluster in ref.read(mapSceneProvider).clusters) {
+      if (cluster.seed.id == seedId) return cluster;
+    }
+    return null;
+  }
+
+  /// Records the tap in the camera log and builds [cluster]'s drill entry
+  /// against the user's current position — null when no fix has arrived, the
+  /// one condition under which a cluster tap does nothing at all.
+  ClusterEntry? _drillEntryFor(MarkerCluster cluster, {required String kind}) {
     final pose = _mapPatinaKey.currentState?.pose.value;
     cameraLog.recordDrillTap(
-      kind: 'live',
+      kind: kind,
       seedId: cluster.seed.id,
       memberCount: cluster.memberIds.length,
       poseLat: pose?.lat,
@@ -874,20 +909,24 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       posePitch: pose?.pitch,
     );
     final pos = ref.read(locationProvider).value;
-    if (pos == null) return;
-    _pushDrillEntry(
-      ClusterEntry(
-        seedId: cluster.seed.id,
-        memberIds: cluster.memberIds,
-        lat: pos.latitude,
-        lng: pos.longitude,
-        seedLat: cluster.seed.lat,
-        seedLng: cluster.seed.lng,
-        centroidLat: cluster.centroid.lat,
-        centroidLng: cluster.centroid.lng,
-        extentMetres: cellFitExtentMetres(cluster),
-      ),
+    if (pos == null) return null;
+    return ClusterEntry(
+      seedId: cluster.seed.id,
+      memberIds: cluster.memberIds,
+      lat: pos.latitude,
+      lng: pos.longitude,
+      seedLat: cluster.seed.lat,
+      seedLng: cluster.seed.lng,
+      centroidLat: cluster.centroid.lat,
+      centroidLng: cluster.centroid.lng,
+      extentMetres: cellFitExtentMetres(cluster),
     );
+  }
+
+  void _dispatchLiveClusterHit(MarkerCluster cluster) {
+    final entry = _drillEntryFor(cluster, kind: 'live');
+    if (entry == null) return;
+    _pushDrillEntry(entry);
     // A lone post (single-member cluster) opens straight into detail, with
     // the one-item list beneath it — back lands on the list, X collapses
     // the whole stack, one consistent model regardless of cluster size.
@@ -907,33 +946,39 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     }
   }
 
+  /// A card tap opens the post that card was previewing, with its cluster's
+  /// list beneath it — the same pair a lone post's ground tap pushes, so back
+  /// lands on the list whatever the cluster's size.
+  ///
+  /// [postId] is the id the card painted under. The post's own pin and photo
+  /// flag come from [clusterDisplayPostsProvider] — the state that chose that
+  /// preview in the first place — and fall back to the cluster's seed when it
+  /// has moved on to a different post since the card was drawn.
+  void _dispatchMarkerCardHit(MarkerCluster cluster, String postId) {
+    final entry = _drillEntryFor(cluster, kind: 'card');
+    if (entry == null) return;
+    _pushDrillEntry(entry);
+    final preview = ref.read(clusterDisplayPostsProvider)[cluster.seed.id];
+    final post = preview != null && preview.id == postId ? preview : null;
+    ref
+        .read(panelStackProvider.notifier)
+        .push(
+          PostDetailEntry(
+            postId: postId,
+            siblingIds: cluster.memberIds,
+            lat: post?.lat ?? cluster.seed.lat,
+            lng: post?.lng ?? cluster.seed.lng,
+            hasPhoto: post != null
+                ? post.image != null
+                : cluster.seed.imageKey != null,
+          ),
+        );
+  }
+
   void _dispatchGhostClusterHit(MarkerCluster ghost) {
-    final pose = _mapPatinaKey.currentState?.pose.value;
-    cameraLog.recordDrillTap(
-      kind: 'ghost',
-      seedId: ghost.seed.id,
-      memberCount: ghost.memberIds.length,
-      poseLat: pose?.lat,
-      poseLng: pose?.lng,
-      poseZoom: pose?.zoom,
-      poseBearing: pose?.bearing,
-      posePitch: pose?.pitch,
-    );
-    final pos = ref.read(locationProvider).value;
-    if (pos == null) return;
-    _transferDrillRoot(
-      ClusterEntry(
-        seedId: ghost.seed.id,
-        memberIds: ghost.memberIds,
-        lat: pos.latitude,
-        lng: pos.longitude,
-        seedLat: ghost.seed.lat,
-        seedLng: ghost.seed.lng,
-        centroidLat: ghost.centroid.lat,
-        centroidLng: ghost.centroid.lng,
-        extentMetres: cellFitExtentMetres(ghost),
-      ),
-    );
+    final entry = _drillEntryFor(ghost, kind: 'ghost');
+    if (entry == null) return;
+    _transferDrillRoot(entry);
   }
 
   /// Captures the ghost level and pushes [entry] as one unit, capture first —
@@ -1671,6 +1716,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                       : _noProjections,
                   focalMarkerId: debouncedFocalClusterId,
                   bypassPriorityFade: director.drillScope != null,
+                  cardRegistry: _markerCards,
                 ),
               ),
             ),

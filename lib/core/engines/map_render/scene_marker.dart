@@ -39,6 +39,7 @@ class TextMarker extends MarkerForm {
 class SceneMarker {
   const SceneMarker({
     required this.id,
+    required this.postId,
     required this.centroidLat,
     required this.centroidLng,
     required this.seedLat,
@@ -49,6 +50,11 @@ class SceneMarker {
 
   /// Seed post id — the cluster this marker is drawn for.
   final String id;
+
+  /// The post this marker's card actually previews — the cluster's sticky
+  /// leader once it has one, its seed otherwise. [seedLat]/[seedLng] and
+  /// [form] describe this post, not necessarily the seed's.
+  final String postId;
 
   /// Card anchor — the cluster's hull-centroid (or the mean of its members
   /// when hull-less), matching the cell's own label point.
@@ -70,6 +76,7 @@ class SceneMarker {
   bool operator ==(Object other) =>
       other is SceneMarker &&
       other.id == id &&
+      other.postId == postId &&
       other.centroidLat == centroidLat &&
       other.centroidLng == centroidLng &&
       other.seedLat == seedLat &&
@@ -80,6 +87,7 @@ class SceneMarker {
   @override
   int get hashCode => Object.hash(
     id,
+    postId,
     centroidLat,
     centroidLng,
     seedLat,

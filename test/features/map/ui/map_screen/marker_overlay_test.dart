@@ -10,6 +10,8 @@ import 'package:geo_social/core/engines/map_render/scene_marker.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
 import 'package:geo_social/features/map/ui/map_layer_style.dart';
 import 'package:geo_social/features/map/ui/map_screen/marker_card.dart';
+import 'package:geo_social/features/map/ui/map_screen/marker_connector_path.dart'
+    show cardFrameSizeFor;
 import 'package:geo_social/features/map/ui/map_screen/marker_overlay.dart';
 import 'package:geo_social/features/map/ui/map_screen/marker_overlay_model.dart';
 import 'package:geo_social/features/map/ui/marker/marker_style.dart';
@@ -22,6 +24,7 @@ MarkerOverlayModel _modelOf(List<String> ids) => MarkerOverlayModel(
     for (var i = 0; i < ids.length; i++)
       MarkerEntry(
         id: ids[i],
+        postId: ids[i],
         seedIdx: i,
         // Deliberately past the end of these fixtures' short (one-pair-per
         // -marker) projections buffers, so a centroid lookup always culls --
@@ -34,13 +37,18 @@ MarkerOverlayModel _modelOf(List<String> ids) => MarkerOverlayModel(
 
 Widget _harness(
   MarkerOverlayModel model,
-  ValueListenable<MarkerProjection?> proj,
-) => MaterialApp(
+  ValueListenable<MarkerProjection?> proj, {
+  MarkerCardRegistry? cardRegistry,
+}) => MaterialApp(
   home: Center(
     child: SizedBox(
       width: _kSize.width,
       height: _kSize.height,
-      child: MarkerOverlay(model: model, projections: proj),
+      child: MarkerOverlay(
+        model: model,
+        projections: proj,
+        cardRegistry: cardRegistry,
+      ),
     ),
   ),
 );
@@ -56,14 +64,25 @@ MarkerProjection _coherent(MarkerOverlayModel model, List<double> positions) =>
 Widget _flowHarness(
   MarkerOverlayModel model,
   ValueListenable<Float64List?> proj,
-  List<Widget> children,
-) => Directionality(
+  List<Widget> children, {
+  MarkerCardRegistry? cardRegistry,
+  List<LeavingMarker> leaving = const [],
+  Map<String, Duration> joinStarts = const {},
+  Duration Function()? now,
+}) => Directionality(
   textDirection: TextDirection.ltr,
   child: SizedBox(
     width: _kSize.width,
     height: _kSize.height,
     child: Flow(
-      delegate: MarkerFlowDelegate(model: model, projections: proj),
+      delegate: MarkerFlowDelegate(
+        model: model,
+        projections: proj,
+        leaving: leaving,
+        joinStarts: joinStarts,
+        now: now ?? () => Duration.zero,
+        cardRegistry: cardRegistry,
+      ),
       clipBehavior: Clip.none,
       children: children,
     ),
@@ -138,6 +157,7 @@ void main() {
   group('cardAnchorOffset', () {
     const entry = MarkerEntry(
       id: 'a',
+      postId: 'a',
       seedIdx: 0,
       centroidIdx: 1,
       form: PhotoMarker(),
@@ -185,6 +205,7 @@ void main() {
   group('connectorAnchorsFor', () {
     const entry = MarkerEntry(
       id: 'a',
+      postId: 'a',
       seedIdx: 0,
       centroidIdx: 1,
       form: PhotoMarker(),
@@ -235,6 +256,7 @@ void main() {
         'whole connector rather than throwing', () {
       const farEntry = MarkerEntry(
         id: 'a',
+        postId: 'a',
         seedIdx: 5,
         centroidIdx: 1,
         form: PhotoMarker(),
@@ -363,6 +385,7 @@ void main() {
       (tester) async {
         const entry = MarkerEntry(
           id: 'a',
+          postId: 'a',
           seedIdx: 0,
           centroidIdx: 1,
           form: TextMarker(),
@@ -430,6 +453,7 @@ void main() {
       (tester) async {
         const entry = MarkerEntry(
           id: 'a',
+          postId: 'a',
           seedIdx: 0,
           centroidIdx: 1,
           form: PhotoMarker(),
@@ -463,6 +487,7 @@ void main() {
       (tester) async {
         const entry = MarkerEntry(
           id: 'a',
+          postId: 'a',
           seedIdx: 0,
           centroidIdx: 1,
           form: TextMarker(),
@@ -526,6 +551,7 @@ void main() {
         final points = Float64List.fromList([0, 0, 50, 60]);
         const entry = MarkerEntry(
           id: 'a',
+          postId: 'a',
           seedIdx: 0,
           centroidIdx: 1,
           form: PhotoMarker(),
@@ -543,6 +569,7 @@ void main() {
 
         const flippedEntry = MarkerEntry(
           id: 'a',
+          postId: 'a',
           seedIdx: 0,
           centroidIdx: 1,
           form: TextMarker(),
@@ -776,6 +803,7 @@ void main() {
       (tester) async {
         const entry = MarkerEntry(
           id: 'a',
+          postId: 'a',
           seedIdx: 0,
           centroidIdx: 1,
           form: PhotoMarker(),
@@ -810,6 +838,7 @@ void main() {
       (tester) async {
         const entry = MarkerEntry(
           id: 'a',
+          postId: 'a',
           seedIdx: 0,
           centroidIdx: 1,
           form: PhotoMarker(),
@@ -842,6 +871,7 @@ void main() {
       (tester) async {
         const entry = MarkerEntry(
           id: 'a',
+          postId: 'a',
           seedIdx: 0,
           centroidIdx: 1,
           form: PhotoMarker(),
@@ -869,6 +899,7 @@ void main() {
     testWidgets('null projections paints no cards', (tester) async {
       const entry = MarkerEntry(
         id: 'a',
+        postId: 'a',
         seedIdx: 0,
         centroidIdx: 1,
         form: PhotoMarker(),
@@ -895,6 +926,7 @@ void main() {
       (tester) async {
         const entry = MarkerEntry(
           id: 'a',
+          postId: 'a',
           seedIdx: 0,
           centroidIdx: 1,
           form: PhotoMarker(),
@@ -928,6 +960,286 @@ void main() {
         );
       },
     );
+  });
+
+  group('MarkerFlowDelegate card-rect publish', () {
+    const form = TextMarker();
+    final frame = cardFrameSizeFor(form);
+
+    MarkerEntry entryAt(String id, int pairIndex, {String? postId}) =>
+        MarkerEntry(
+          id: id,
+          postId: postId ?? id,
+          seedIdx: pairIndex * 2,
+          centroidIdx: pairIndex * 2 + 1,
+          form: form,
+        );
+
+    /// A child sized exactly as the real card for [form] is, so a published
+    /// rect's size is the tunable's and never this fixture's own number.
+    Widget cardChild({Key? key, Color? color}) => Container(
+      key: key,
+      width: frame.width,
+      height: frame.height,
+      color: color,
+    );
+
+    /// The rect a card anchored at [anchor] draws at — the delegate's own
+    /// placement rule, restated once here so each expectation derives from it.
+    Rect rectAt(Offset anchor) => Rect.fromLTWH(
+      anchor.dx - frame.width / 2,
+      anchor.dy - frame.height - kMarkerCardFloatPx,
+      frame.width,
+      frame.height,
+    );
+
+    testWidgets(
+      'a painted card publishes the exact rect it drew at, the cluster it '
+      'stands for and the post it previews',
+      (tester) async {
+        final registry = MarkerCardRegistry();
+        final model = MarkerOverlayModel(
+          points: Float64List(4),
+          entries: [entryAt('a', 0, postId: 'leader')],
+        );
+        const anchor = Offset(150, 200);
+        final projections = ValueNotifier<Float64List?>(
+          Float64List.fromList([0, 0, anchor.dx, anchor.dy]),
+        );
+        addTearDown(projections.dispose);
+        final key = UniqueKey();
+
+        await tester.pumpWidget(
+          _flowHarness(model, projections, [
+            cardChild(key: key),
+          ], cardRegistry: registry),
+        );
+
+        final card = registry.painted.single;
+        expect(card.clusterId, 'a');
+        expect(card.postId, 'leader');
+        expect(card.paintOrder, 0);
+        expect(card.rect, rectAt(anchor));
+        // The published rect is the drawn one, read back off the tree rather
+        // than recomputed from the same formula.
+        expect(tester.getTopLeft(find.byKey(key)), card.rect.topLeft);
+        expect(tester.getBottomRight(find.byKey(key)), card.rect.bottomRight);
+      },
+    );
+
+    testWidgets(
+      'publish order is paint order: the card lowest on screen, which paints '
+      'on top, is published last',
+      (tester) async {
+        final registry = MarkerCardRegistry();
+        final model = MarkerOverlayModel(
+          points: Float64List(8),
+          entries: [entryAt('high', 0), entryAt('low', 1)],
+        );
+        final projections = ValueNotifier<Float64List?>(
+          Float64List.fromList([0, 0, 100, 120, 0, 0, 300, 260]),
+        );
+        addTearDown(projections.dispose);
+
+        await tester.pumpWidget(
+          _flowHarness(model, projections, [
+            cardChild(),
+            cardChild(),
+          ], cardRegistry: registry),
+        );
+
+        expect(registry.painted.map((c) => c.clusterId), ['high', 'low']);
+        expect(registry.painted.map((c) => c.paintOrder), [0, 1]);
+      },
+    );
+
+    testWidgets('a card culled past the anchor margin is not published', (
+      tester,
+    ) async {
+      final registry = MarkerCardRegistry();
+      final model = MarkerOverlayModel(
+        points: Float64List(4),
+        entries: [entryAt('a', 0)],
+      );
+      final beyond = -kMarkerCardCullMarginPx - 1;
+      final projections = ValueNotifier<Float64List?>(
+        Float64List.fromList([0, 0, beyond, 0]),
+      );
+      addTearDown(projections.dispose);
+
+      await tester.pumpWidget(
+        _flowHarness(model, projections, [cardChild()], cardRegistry: registry),
+      );
+
+      expect(registry.painted, isEmpty);
+    });
+
+    testWidgets(
+      'a card the priority window has dimmed to its floor is still published '
+      '— dimmed is visible, and visible is tappable',
+      (tester) async {
+        final registry = MarkerCardRegistry();
+        final model = MarkerOverlayModel(
+          points: Float64List(4),
+          entries: [entryAt('a', 0)],
+        );
+        // High enough that the frame overhangs the window by more than the
+        // whole falloff, which is exactly where the ramp reaches its floor.
+        const anchor = Offset(200, 0);
+        expect(
+          priorityOpacityFor(form, anchor, _kSize),
+          kMarkerFadeFloorOpacity,
+          reason: 'fixture must sit at the floor for this test to mean '
+              'anything',
+        );
+        final projections = ValueNotifier<Float64List?>(
+          Float64List.fromList([0, 0, anchor.dx, anchor.dy]),
+        );
+        addTearDown(projections.dispose);
+
+        await tester.pumpWidget(
+          _flowHarness(model, projections, [
+            cardChild(),
+          ], cardRegistry: registry),
+        );
+
+        expect(registry.painted.single.rect, rectAt(anchor));
+      },
+    );
+
+    testWidgets(
+      'a leaving card faded to nothing is neither painted nor published, '
+      'while the live card beside it is both',
+      (tester) async {
+        final registry = MarkerCardRegistry();
+        final model = MarkerOverlayModel(
+          points: Float64List(4),
+          entries: [entryAt('live', 0)],
+        );
+        const liveAnchor = Offset(120, 200);
+        final leaving = [
+          LeavingMarker(
+            entry: entryAt('gone', 1),
+            cardAnchor: const Offset(300, 200),
+            seedAnchor: const Offset(300, 260),
+            image: null,
+            body: null,
+            // Started a full fade duration before `now`, so its appearance
+            // opacity has reached zero.
+            start: Duration.zero,
+          ),
+        ];
+        final projections = ValueNotifier<Float64List?>(
+          Float64List.fromList([0, 0, liveAnchor.dx, liveAnchor.dy]),
+        );
+        addTearDown(projections.dispose);
+        const goneColor = Color(0xFFFF0000);
+
+        await tester.pumpWidget(
+          _flowHarness(
+            model,
+            projections,
+            [cardChild(), cardChild(color: goneColor)],
+            cardRegistry: registry,
+            leaving: leaving,
+            now: () => kMarkerAppearanceFadeDuration,
+          ),
+        );
+
+        expect(registry.painted.map((c) => c.clusterId), ['live']);
+        expect(find.byType(Flow), isNot(paints..rect(color: goneColor)));
+      },
+    );
+
+    testWidgets('a still-visible leaving card is published under its own '
+        'retained post id', (tester) async {
+      final registry = MarkerCardRegistry();
+      final model = MarkerOverlayModel(
+        points: Float64List(4),
+        entries: const [],
+      );
+      const anchor = Offset(200, 200);
+      final leaving = [
+        LeavingMarker(
+          entry: entryAt('gone', 0, postId: 'leader'),
+          cardAnchor: anchor,
+          seedAnchor: const Offset(200, 260),
+          image: null,
+          body: null,
+          start: Duration.zero,
+        ),
+      ];
+      final projections = ValueNotifier<Float64List?>(Float64List(4));
+      addTearDown(projections.dispose);
+
+      await tester.pumpWidget(
+        _flowHarness(
+          model,
+          projections,
+          [cardChild()],
+          cardRegistry: registry,
+          leaving: leaving,
+          now: () => kMarkerAppearanceFadeDuration ~/ 2,
+        ),
+      );
+
+      final card = registry.painted.single;
+      expect(card.clusterId, 'gone');
+      expect(card.postId, 'leader');
+      expect(card.rect, rectAt(anchor));
+    });
+
+    testWidgets('a tick with no projections publishes nothing', (tester) async {
+      final registry = MarkerCardRegistry();
+      final model = MarkerOverlayModel(
+        points: Float64List(4),
+        entries: [entryAt('a', 0)],
+      );
+      final projections = ValueNotifier<Float64List?>(
+        Float64List.fromList([0, 0, 150, 200]),
+      );
+      addTearDown(projections.dispose);
+
+      await tester.pumpWidget(
+        _flowHarness(model, projections, [cardChild()], cardRegistry: registry),
+      );
+      expect(registry.painted, hasLength(1));
+
+      projections.value = null;
+      await tester.pump();
+
+      expect(registry.painted, isEmpty);
+    });
+
+    testWidgets('an overlay leaving the tree stops answering for its cards', (
+      tester,
+    ) async {
+      final registry = MarkerCardRegistry();
+      final model = MarkerOverlayModel(
+        points: Float64List(4),
+        entries: [entryAt('a', 0)],
+      );
+      final projections = ValueNotifier<MarkerProjection?>(
+        _coherent(
+          MarkerOverlayModel(points: Float64List(4), entries: [entryAt('a', 0)]),
+          [0, 0, 150, 200],
+        ),
+      );
+      addTearDown(projections.dispose);
+
+      await tester.pumpWidget(
+        _harness(model, projections, cardRegistry: registry),
+      );
+      // Same points buffer identity as the publish above, so the overlay
+      // adopts it and actually paints.
+      projections.value = _coherent(model, [0, 0, 150, 200]);
+      await tester.pump();
+      expect(registry.painted, hasLength(1));
+
+      await tester.pumpWidget(const SizedBox.shrink());
+
+      expect(registry.painted, isEmpty);
+    });
   });
 
   group('MarkerFlowDelegate.shouldRepaint/shouldRelayout', () {
@@ -1016,6 +1328,7 @@ void main() {
           entries: const [
             MarkerEntry(
               id: 'a',
+              postId: 'a',
               seedIdx: 0,
               centroidIdx: 1,
               form: PhotoMarker(),
@@ -1044,6 +1357,7 @@ void main() {
   group('orderedPaintEntries depth order', () {
     MarkerEntry entryAt(String id, int pairIndex) => MarkerEntry(
       id: id,
+      postId: id,
       seedIdx: pairIndex * 2,
       centroidIdx: pairIndex * 2 + 1,
       form: const PhotoMarker(),
@@ -1292,6 +1606,7 @@ void main() {
   group('orderedPaintEntries focalId', () {
     MarkerEntry entryAt(String id, int pairIndex) => MarkerEntry(
       id: id,
+      postId: id,
       seedIdx: pairIndex * 2,
       centroidIdx: pairIndex * 2 + 1,
       form: const PhotoMarker(),
@@ -1411,12 +1726,14 @@ void main() {
           entries: const [
             MarkerEntry(
               id: 'a',
+              postId: 'a',
               seedIdx: 0,
               centroidIdx: 1,
               form: PhotoMarker(),
             ),
             MarkerEntry(
               id: 'b',
+              postId: 'b',
               seedIdx: 2,
               centroidIdx: 3,
               form: PhotoMarker(),
@@ -1478,6 +1795,7 @@ void main() {
 
         const entry = MarkerEntry(
           id: 'a',
+          postId: 'a',
           seedIdx: 0,
           centroidIdx: 1,
           form: PhotoMarker(),
@@ -1525,6 +1843,7 @@ void main() {
 
         const leavingEntry = MarkerEntry(
           id: 'a',
+          postId: 'a',
           seedIdx: 0,
           centroidIdx: 1,
           form: PhotoMarker(),
@@ -1541,6 +1860,7 @@ void main() {
         // exactly the handover a still-fading leave must survive.
         const joiningEntry = MarkerEntry(
           id: 'b',
+          postId: 'b',
           seedIdx: 0,
           centroidIdx: 1,
           form: PhotoMarker(),
@@ -1577,6 +1897,7 @@ void main() {
 
         const leavingEntry = MarkerEntry(
           id: 'a',
+          postId: 'a',
           seedIdx: 0,
           centroidIdx: 1,
           form: TextMarker(),
@@ -1594,6 +1915,7 @@ void main() {
         // would drop it once the post leaves the point set.
         const joiningEntry = MarkerEntry(
           id: 'b',
+          postId: 'b',
           seedIdx: 0,
           centroidIdx: 1,
           form: TextMarker(),
@@ -1635,6 +1957,7 @@ void main() {
 
         const entry = MarkerEntry(
           id: 'a',
+          postId: 'a',
           seedIdx: 0,
           centroidIdx: 1,
           form: PhotoMarker(),
@@ -1666,6 +1989,7 @@ void main() {
 
         const entry = MarkerEntry(
           id: 'a',
+          postId: 'a',
           seedIdx: 0,
           centroidIdx: 1,
           form: TextMarker(),
@@ -1717,18 +2041,21 @@ void main() {
 
         const a = MarkerEntry(
           id: 'a',
+          postId: 'a',
           seedIdx: 0,
           centroidIdx: 1,
           form: PhotoMarker(),
         );
         const b = MarkerEntry(
           id: 'b',
+          postId: 'b',
           seedIdx: 0,
           centroidIdx: 1,
           form: PhotoMarker(),
         );
         const c = MarkerEntry(
           id: 'c',
+          postId: 'c',
           seedIdx: 0,
           centroidIdx: 1,
           form: PhotoMarker(),

@@ -296,6 +296,7 @@ class LeavingMarker {
 class MarkerPaintEntry {
   const MarkerPaintEntry({
     required this.id,
+    required this.postId,
     required this.form,
     required this.cardAnchor,
     required this.seedAnchor,
@@ -304,6 +305,10 @@ class MarkerPaintEntry {
   });
 
   final String id;
+
+  /// See [MarkerEntry.postId] — the post this marker's card previews.
+  final String postId;
+
   final MarkerForm form;
 
   /// Raw (unculled) card-anchor screen offset — the projected centroid,
@@ -344,6 +349,7 @@ List<MarkerPaintEntry> orderedPaintEntries(
     for (var i = 0; i < model.entries.length; i++)
       MarkerPaintEntry(
         id: model.entries[i].id,
+        postId: model.entries[i].postId,
         form: model.entries[i].form,
         cardAnchor: _centroidOffset(model.entries[i], projections),
         seedAnchor: _rawSeedOffset(model.entries[i], projections),
@@ -356,6 +362,7 @@ List<MarkerPaintEntry> orderedPaintEntries(
     for (var j = 0; j < leaving.length; j++)
       MarkerPaintEntry(
         id: leaving[j].entry.id,
+        postId: leaving[j].entry.postId,
         form: leaving[j].entry.form,
         cardAnchor: leaving[j].cardAnchor,
         seedAnchor: leaving[j].seedAnchor,
@@ -374,6 +381,42 @@ List<MarkerPaintEntry> orderedPaintEntries(
       return cmp != 0 ? cmp : a.compareTo(b);
     });
   return [for (final i in order) items[i]];
+}
+
+/// One card [MarkerFlowDelegate] actually painted this tick: the marker's
+/// cluster id, the post its content previews ([MarkerEntry.postId]), the
+/// screen rect it drew at, and its index in the tick's paint order — later
+/// paints over earlier, so a tap resolves the highest index first.
+typedef PaintedMarkerCard = ({
+  String clusterId,
+  String postId,
+  Rect rect,
+  int paintOrder,
+});
+
+/// The card rects the overlay last painted, the tap counterpart of the hull
+/// push list: a finger tests the rectangles the eye saw, never a re-derived
+/// shape. A card culled this tick, or held at zero opacity by its own
+/// join/leave fade, is absent — invisible cards are untappable by
+/// construction rather than by a check at tap time. Ground dots and
+/// connectors are never recorded; only card frames are targets.
+class MarkerCardRegistry {
+  List<PaintedMarkerCard> _painted = const [];
+
+  /// This tick's painted cards, in paint order.
+  List<PaintedMarkerCard> get painted => _painted;
+
+  /// Library-private so [MarkerFlowDelegate]'s paint pass is the only writer:
+  /// nothing outside it knows what was drawn.
+  void _publish(List<PaintedMarkerCard> cards) {
+    _painted = cards;
+  }
+
+  /// Drops every rect — an overlay leaving the tree must stop answering for
+  /// cards that are no longer on screen.
+  void clear() {
+    _painted = const [];
+  }
 }
 
 /// [base] at [opacity] — the same [Color] instance back, unmodified, when
@@ -521,6 +564,7 @@ class MarkerFlowDelegate extends FlowDelegate {
     this.now = _zeroNow,
     this.focalId,
     this.fadeBypass = false,
+    this.cardRegistry,
     Listenable? repaint,
   }) : super(repaint: repaint ?? projections);
 
@@ -528,6 +572,10 @@ class MarkerFlowDelegate extends FlowDelegate {
   final ValueListenable<Float64List?> projections;
   final List<LeavingMarker> leaving;
   final Map<String, Duration> joinStarts;
+
+  /// Where each tick's painted card rects are published for tap resolution.
+  /// Optional: a delegate with no registry paints but is not a tap authority.
+  final MarkerCardRegistry? cardRegistry;
 
   /// See [MarkerGroundPainter.focalId].
   final String? focalId;
@@ -545,8 +593,13 @@ class MarkerFlowDelegate extends FlowDelegate {
 
   @override
   void paintChildren(FlowPaintingContext context) {
+    final cards = <PaintedMarkerCard>[];
+    var painted = 0;
     final points = projections.value;
-    if (points == null) return;
+    if (points == null) {
+      cardRegistry?._publish(cards);
+      return;
+    }
     final bounds = Rect.fromLTWH(
       -kMarkerCardCullMarginPx,
       -kMarkerCardCullMarginPx,
@@ -569,16 +622,34 @@ class MarkerFlowDelegate extends FlowDelegate {
       final opacity =
           item.appearanceOpacity *
           priorityOpacityFor(item.form, anchor, context.size, bypass: fadeBypass);
+      // A fully transparent card is skipped rather than painted invisibly:
+      // the same pixels either way, and it keeps the published set and the
+      // drawn set one and the same list.
+      if (opacity <= 0) continue;
+      final rect = Rect.fromLTWH(
+        anchor.dx - size.width / 2,
+        anchor.dy - size.height - kMarkerCardFloatPx,
+        size.width,
+        size.height,
+      );
       context.paintChild(
         item.childIndex,
-        transform: Matrix4.translationValues(
-          anchor.dx - size.width / 2,
-          anchor.dy - size.height - kMarkerCardFloatPx,
-          0,
-        ),
+        transform: Matrix4.translationValues(rect.left, rect.top, 0),
         opacity: opacity,
       );
+      painted++;
+      cards.add((
+        clusterId: item.id,
+        postId: item.postId,
+        rect: rect,
+        paintOrder: cards.length,
+      ));
     }
+    // Every painted child is published and nothing else is — the invariant a
+    // tap target depends on, since anything published without a matching
+    // paintChild would answer for pixels that never landed.
+    assert(cards.length == painted);
+    cardRegistry?._publish(cards);
   }
 
   @override
@@ -588,7 +659,8 @@ class MarkerFlowDelegate extends FlowDelegate {
       !identical(oldDelegate.leaving, leaving) ||
       !identical(oldDelegate.joinStarts, joinStarts) ||
       oldDelegate.focalId != focalId ||
-      oldDelegate.fadeBypass != fadeBypass;
+      oldDelegate.fadeBypass != fadeBypass ||
+      !identical(oldDelegate.cardRegistry, cardRegistry);
 
   @override
   bool shouldRelayout(covariant MarkerFlowDelegate oldDelegate) =>
@@ -618,10 +690,16 @@ class MarkerOverlay extends StatefulWidget {
     required this.projections,
     this.focalMarkerId,
     this.bypassPriorityFade = false,
+    this.cardRegistry,
   });
 
   final MarkerOverlayModel model;
   final ValueListenable<MarkerProjection?> projections;
+
+  /// Where this overlay publishes the card rects it paints, for the map's
+  /// single tap resolver to test against — see [MarkerCardRegistry]. Cleared
+  /// when this overlay leaves the tree, so a hidden overlay answers no taps.
+  final MarkerCardRegistry? cardRegistry;
 
   /// The marker id (a cluster's seed id) that paints above every other
   /// marker this build — see [orderedPaintEntries]'s `focalId`. Null is
@@ -819,6 +897,7 @@ class _MarkerOverlayState extends State<MarkerOverlay>
 
   @override
   void dispose() {
+    widget.cardRegistry?.clear();
     widget.projections.removeListener(_onProjectionsChanged);
     if (_fadeTicker.isActive) _fadeTicker.stop();
     _fadeTicker.dispose();
@@ -865,6 +944,7 @@ class _MarkerOverlayState extends State<MarkerOverlay>
             now: now,
             focalId: widget.focalMarkerId,
             fadeBypass: widget.bypassPriorityFade,
+            cardRegistry: widget.cardRegistry,
             repaint: repaint,
           ),
           clipBehavior: Clip.none,

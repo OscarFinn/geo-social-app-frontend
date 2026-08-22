@@ -6,12 +6,18 @@ import 'package:map_patina/map_patina.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/clustering/projection.dart'
     show LocalProjection;
+import 'package:geo_social/core/engines/map_render/scene_marker.dart'
+    show MarkerForm, PhotoMarker, TextMarker;
 import 'package:geo_social/core/models/near_point.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/features/map/ui/map_screen/hulls_binding.dart'
     show HullPush;
 import 'package:geo_social/features/map/ui/map_screen/map_hit_test.dart';
+import 'package:geo_social/features/map/ui/map_screen/marker_connector_path.dart'
+    show cardFrameSizeFor;
+import 'package:geo_social/features/map/ui/map_screen/marker_overlay.dart'
+    show PaintedMarkerCard;
 
 const _kCentroid = (lat: 51.5, lng: -0.1);
 
@@ -82,7 +88,132 @@ double _latMetresNorth(double metres) =>
   required double lng,
 }) => LocalProjection(lat, lng).unproject(metres, 0);
 
+/// A card of [form]'s real frame size with its top-left at [topLeft] — the
+/// same dimensions `MarkerFlowDelegate` publishes, so no test here restates
+/// a card's size.
+PaintedMarkerCard _card(
+  String clusterId, {
+  required Offset topLeft,
+  required int paintOrder,
+  String? postId,
+  MarkerForm form = const TextMarker(),
+}) => (
+  clusterId: clusterId,
+  postId: postId ?? clusterId,
+  rect: topLeft & cardFrameSizeFor(form),
+  paintOrder: paintOrder,
+);
+
 void main() {
+  group('marker card hit-testing', () {
+    const origin = Offset(100, 100);
+    final frame = cardFrameSizeFor(const TextMarker());
+
+    test('a tap inside a card frame resolves to that card, carrying the post '
+        'it previews rather than its cluster id', () {
+      final card = _card('cluster', topLeft: origin, paintOrder: 0, postId: 'leader');
+
+      final hit = hitTestMarkerCards(
+        localPosition: origin + Offset(frame.width / 2, frame.height / 2),
+        painted: [card],
+      );
+
+      expect(hit?.clusterId, 'cluster');
+      expect(hit?.postId, 'leader');
+    });
+
+    test('the topmost card wins where two overlap — reverse paint order, so '
+        'the finger picks what the eye sees', () {
+      final under = _card('under', topLeft: origin, paintOrder: 0);
+      // Offset by a fraction of the frame so the two genuinely overlap.
+      final over = _card(
+        'over',
+        topLeft: origin + Offset(frame.width / 4, frame.height / 4),
+        paintOrder: 1,
+      );
+      final shared = origin + Offset(frame.width / 2, frame.height / 2);
+
+      expect(
+        hitTestMarkerCards(localPosition: shared, painted: [under, over])
+            ?.clusterId,
+        'over',
+      );
+      // Order is read off the list, not off paintOrder's value: the publish
+      // builds one from the other, and a test that trusted the field alone
+      // would pass with the list reversed.
+      expect(
+        hitTestMarkerCards(localPosition: shared, painted: [under])?.clusterId,
+        'under',
+      );
+    });
+
+    test('a tap outside every frame resolves to no card at all', () {
+      final card = _card('a', topLeft: origin, paintOrder: 0);
+
+      expect(
+        hitTestMarkerCards(
+          localPosition: origin - const Offset(1, 1),
+          painted: [card],
+        ),
+        isNull,
+      );
+      expect(hitTestMarkerCards(localPosition: origin, painted: const []), isNull);
+    });
+
+    test('the frame is the hit area exactly — no slop, since a padded rect '
+        'would answer for the card sitting behind it', () {
+      final card = _card('a', topLeft: origin, paintOrder: 0);
+      final bottomRight = origin + Offset(frame.width, frame.height);
+
+      // Top-left corner is the card's own pixel; bottom-right is the first
+      // pixel past it.
+      expect(hitTestMarkerCards(localPosition: origin, painted: [card]), isNotNull);
+      expect(
+        hitTestMarkerCards(
+          localPosition: bottomRight - const Offset(1, 1),
+          painted: [card],
+        ),
+        isNotNull,
+      );
+      expect(
+        hitTestMarkerCards(localPosition: bottomRight, painted: [card]),
+        isNull,
+      );
+      expect(
+        hitTestMarkerCards(
+          localPosition: origin - const Offset(0.5, 0),
+          painted: [card],
+        ),
+        isNull,
+      );
+    });
+
+    test('a photo card and a text card each hit over their own frame size', () {
+      final photo = cardFrameSizeFor(const PhotoMarker());
+      final card = _card(
+        'a',
+        topLeft: origin,
+        paintOrder: 0,
+        form: const PhotoMarker(),
+      );
+
+      expect(
+        hitTestMarkerCards(
+          localPosition: origin + Offset(photo.width - 1, photo.height - 1),
+          painted: [card],
+        ),
+        isNotNull,
+      );
+      expect(
+        hitTestMarkerCards(
+          localPosition: origin + Offset(photo.width, photo.height),
+          painted: [card],
+        ),
+        isNull,
+      );
+    });
+  });
+
   group('polygon hit-testing (K >= 3)', () {
     Hull triangle(List<double> ring) =>
         Hull(ring: Float64List.fromList(ring), rings: 1, style: 0);

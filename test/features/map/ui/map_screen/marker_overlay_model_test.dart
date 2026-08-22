@@ -23,6 +23,7 @@ SceneMarker _marker(
   bool offscreen = false,
 }) => SceneMarker(
   id: id,
+  postId: id,
   centroidLat: centroidLat,
   centroidLng: centroidLng,
   seedLat: seedLat,

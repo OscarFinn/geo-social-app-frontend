@@ -17,6 +17,7 @@ import 'package:geo_social/core/engines/map_render/scene_marker.dart';
 class MarkerEntry {
   const MarkerEntry({
     required this.id,
+    required this.postId,
     required this.seedIdx,
     required this.centroidIdx,
     required this.form,
@@ -24,6 +25,11 @@ class MarkerEntry {
 
   /// Seed post id, matching [SceneMarker.id].
   final String id;
+
+  /// The post this marker's card previews — see [SceneMarker.postId]. What a
+  /// tap on the card opens, so it must stay the id the card was built from
+  /// rather than one re-derived at tap time.
+  final String postId;
 
   /// This marker's card anchor — the cluster's hull centroid, which is why
   /// a card floats apart from its own ground dot.
@@ -71,9 +77,9 @@ class MarkerOverlayModel {
 /// model by [MarkerOverlayModel.points] identity, so rebuilding the buffer
 /// when nothing changed unpairs every publish in flight for nothing. When
 /// [scene]'s markers match what [previous] was built from, its points (and,
-/// if forms also match, its entries) carry over by reference and only
-/// [MapScene.photoImages]/[MapScene.cardBodies] are taken fresh; any geometry difference rebuilds
-/// from scratch.
+/// if forms and previewed posts also match, its entries) carry over by
+/// reference and only [MapScene.photoImages]/[MapScene.cardBodies] are taken
+/// fresh; any geometry difference rebuilds from scratch.
 MarkerOverlayModel markerOverlayModelFor(
   MapScene scene, {
   MarkerOverlayModel? previous,
@@ -81,7 +87,7 @@ MarkerOverlayModel markerOverlayModelFor(
   final markers = scene.markers;
   if (previous != null && previous.entries.length == markers.length) {
     var geometryChanged = false;
-    var formChanged = false;
+    var contentChanged = false;
     for (var i = 0; i < markers.length; i++) {
       final marker = markers[i];
       final entry = previous.entries[i];
@@ -97,10 +103,12 @@ MarkerOverlayModel markerOverlayModelFor(
         geometryChanged = true;
         break;
       }
-      if (entry.form != marker.form) formChanged = true;
+      if (entry.form != marker.form || entry.postId != marker.postId) {
+        contentChanged = true;
+      }
     }
     if (!geometryChanged) {
-      if (!formChanged) {
+      if (!contentChanged) {
         return MarkerOverlayModel(
           points: previous.points,
           entries: previous.entries,
@@ -114,6 +122,7 @@ MarkerOverlayModel markerOverlayModelFor(
           final entry = previous.entries[i];
           return MarkerEntry(
             id: entry.id,
+            postId: markers[i].postId,
             seedIdx: entry.seedIdx,
             centroidIdx: entry.centroidIdx,
             form: markers[i].form,
@@ -136,6 +145,7 @@ MarkerOverlayModel markerOverlayModelFor(
     points[centroidIdx * 2 + 1] = marker.centroidLat;
     return MarkerEntry(
       id: marker.id,
+      postId: marker.postId,
       seedIdx: seedIdx,
       centroidIdx: centroidIdx,
       form: marker.form,
