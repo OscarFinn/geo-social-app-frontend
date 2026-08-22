@@ -144,16 +144,19 @@ const _kCornerLngLat = [
   -0.1, 51.6, // (w, h)
 ];
 
+/// Multi-member by default: only a cluster of two or more pushes a hull at
+/// all, so a single-member default would give every test here nothing to
+/// observe.
 MarkerCluster _cluster(
   String id, {
-  int count = 1,
+  int count = 3,
   List<({double lat, double lng})> hull = const [],
 }) => MarkerCluster(
   seed: _seed(id),
   count: count,
   radiusMetres: 100,
   spread: 0,
-  memberIds: [id],
+  memberIds: [id, for (var i = 1; i < count; i++) '$id-$i'],
   hull: hull,
   centroid: const (lat: 51.5, lng: -0.15),
 );

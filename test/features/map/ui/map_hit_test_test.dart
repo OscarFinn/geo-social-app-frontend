@@ -58,12 +58,14 @@ NearPoint _seed(String id) => NearPoint(
   postType: PostType.textOnly,
 );
 
+/// Multi-member, since only such a cluster ever reaches a [HullPush] — the
+/// count itself is inert here, the hit test reads the pushed [Hull] alone.
 MarkerCluster _cluster(String id) => MarkerCluster(
   seed: _seed(id),
-  count: 1,
+  count: 2,
   radiusMetres: 100,
   spread: 0,
-  memberIds: [id],
+  memberIds: [id, '$id-2'],
   hull: [_kCentroid],
   centroid: _kCentroid,
 );

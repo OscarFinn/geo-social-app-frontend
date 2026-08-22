@@ -392,14 +392,19 @@ void main() {
   );
 
   testWidgets(
-    'a single-member cluster opens the same pair from its card as from its '
-    'ground',
+    'a single-member cluster answers from its card only — its ground pushes '
+    'no hull, so a tap there is bare map',
     (tester) async {
       final container = await _pumpMapScreen(
         tester,
         clusters: [_cluster('a', count: 1)],
-        corners: _kCornersOffHull,
+        corners: _kCornersOverHull,
       );
+
+      // Off the card, on the ground a multi-member cluster of this exact
+      // geometry would answer for: nothing is pushed there to be hit.
+      await _tap(tester, _cardRect().center + const Offset(0, 200));
+      expect(container.read(panelStackProvider), isEmpty);
 
       await _tap(tester, _cardRect().center);
 

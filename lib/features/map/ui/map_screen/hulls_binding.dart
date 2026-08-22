@@ -26,8 +26,8 @@ import '../map_layer_style.dart';
 const double kClusterCircleRadiusFloorMetres = 1.0;
 
 /// Circle radius as a fraction of a cluster's `radiusMetres` (its level-aware
-/// catchment) — a lone post reads as a meaningful patch of its catchment in
-/// browse, small on a drill leaf. Tunable.
+/// catchment) — the extent a cluster whose members all share one coordinate
+/// draws at, since its own ring gives it none. Tunable.
 const double kCircleLevelFrac = 0.35;
 
 /// Capsule half-width as a fraction of `radiusMetres` — the same level-aware
@@ -113,11 +113,17 @@ typedef HullPush = ({MarkerCluster cluster, Hull hull, bool isGhost});
 
 /// This [scene]'s ghost and live clusters as ordered [HullPush]es, ghosts
 /// first so live clusters paint over them (painter's order = list order).
+///
+/// A `count == 1` cluster pushes nothing on either layer: a lone post's
+/// presence is its marker card and ground dot, and the card is its only tap
+/// target.
 List<HullPush> hullPushesFor(MapScene scene) => [
   for (final c in scene.ghostClusters)
-    (cluster: c, hull: _hullFor(c, style: kGhostHullStyle), isGhost: true),
+    if (c.count > 1)
+      (cluster: c, hull: _hullFor(c, style: kGhostHullStyle), isGhost: true),
   for (final c in scene.clusters)
-    (cluster: c, hull: _hullFor(c, style: kLiveHullStyle), isGhost: false),
+    if (c.count > 1)
+      (cluster: c, hull: _hullFor(c, style: kLiveHullStyle), isGhost: false),
 ];
 
 /// This [scene]'s ghost and live clusters as engine [Hull]s — see
@@ -126,9 +132,11 @@ List<Hull> hullsFor(MapScene scene) => [
   for (final p in hullPushesFor(scene)) p.hull,
 ];
 
-/// Classifies and sizes [c]'s hull into one engine [Hull], per vertex count:
+/// Classifies and sizes [c]'s hull into one engine [Hull], per vertex count.
+/// Only ever called for a multi-member cluster — see [hullPushesFor].
 ///
-/// - 1 vertex → an exact circle, level-aware sized ([_circleRadiusMetres]).
+/// - 1 vertex (every member on one coordinate) → an exact circle, level-aware
+///   sized ([_circleRadiusMetres]).
 /// - 2 vertices, or ≥3 but too elongated ([kMinHullAspect]) → a capsule along
 ///   the hull's diameter pair, level-aware half-width ([_capsuleRadiusMetres]).
 /// - ≥3 vertices, fat enough → a rounded polygon, display-inflated
@@ -176,10 +184,10 @@ Hull _hullFor(MarkerCluster c, {required int style}) {
   );
 }
 
-/// The fallback circle radius for a 1-vertex cluster: the larger of its
-/// catchment spread, a fraction of its level-aware `radiusMetres`, and the
-/// absolute floor — never a blend, so a lone post always reads as at least
-/// one meaningful guarantee.
+/// The circle radius for a 1-vertex cluster: the larger of its catchment
+/// spread, a fraction of its level-aware `radiusMetres`, and the absolute
+/// floor — never a blend, so whichever guarantee is largest is the one the
+/// shape gets.
 double _circleRadiusMetres(MarkerCluster c) => max(
   c.spread,
   max(kCircleLevelFrac * c.radiusMetres, kClusterCircleRadiusFloorMetres),

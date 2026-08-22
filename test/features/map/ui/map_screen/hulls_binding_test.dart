@@ -37,9 +37,12 @@ const _kTriangleHull = [
 
 const _kCentroid = (lat: 52.0, lng: -0.2);
 
+/// Defaults to a co-located pair — two members on one coordinate. That is the
+/// smallest cluster that pushes a hull at all, and the only way a 1-vertex
+/// ring still reaches the engine.
 MarkerCluster _cluster(
   String id, {
-  int count = 1,
+  int count = 2,
   double spread = 0,
   List<({double lat, double lng})>? hull,
   ({double lat, double lng}) centroid = _kCentroid,
@@ -100,6 +103,59 @@ void main() {
     });
   });
 
+  group('single-member cluster — no hull', () {
+    test('a lone live post pushes nothing', () {
+      expect(hullsFor(MapScene(clusters: [_cluster('a', count: 1)])), isEmpty);
+    });
+
+    test('a lone ghost post pushes nothing either', () {
+      expect(
+        hullsFor(MapScene(ghostClusters: [_cluster('a', count: 1)])),
+        isEmpty,
+      );
+    });
+
+    test('the same geometry with a second member does push', () {
+      final lone = _cluster('a', count: 1);
+      final pair = _cluster('a', count: 2);
+      expect(hullsFor(MapScene(clusters: [lone])), isEmpty);
+      expect(hullsFor(MapScene(clusters: [pair])), hasLength(1));
+    });
+
+    test('lone posts drop out of a mixed scene, the rest keep their order', () {
+      final hulls = hullsFor(
+        MapScene(
+          clusters: [
+            _cluster('lone', count: 1),
+            _cluster('live', count: 5, hull: _kTriangleHull),
+          ],
+          ghostClusters: [
+            _cluster('lone-ghost', count: 1),
+            _cluster('ghost', count: 5, hull: _kTriangleHull),
+          ],
+        ),
+      );
+      expect(hulls, hasLength(2));
+      expect(hulls[0].style, kGhostHullStyle);
+      expect(hulls[1].style, kLiveHullStyle);
+    });
+
+    test('lastPush omits it, so no ground tap can resolve to it', () {
+      final binding = HullsBinding();
+      binding.apply(
+        MapScene(
+          clusters: [
+            _cluster('lone', count: 1),
+            _cluster('pair', count: 2),
+          ],
+        ),
+        setHulls: (_) {},
+        setHullStyles: (_) {},
+      );
+      expect(binding.lastPush.single.cluster.seed.id, 'pair');
+    });
+  });
+
   group('circle — 1-vertex hull', () {
     test('an exact circle at the centroid', () {
       final c = _cluster('a', spread: 500, radiusMetres: 10);
@@ -113,8 +169,8 @@ void main() {
       expect(hull.brushM, 500);
     });
 
-    test('radius falls back to the level-aware catchment fraction under a '
-        'zero-spread lone post', () {
+    test('radius falls back to the level-aware catchment fraction at zero '
+        'spread', () {
       final c = _cluster('a', spread: 0, radiusMetres: 100);
       final hull = hullsFor(MapScene(clusters: [c])).single;
       expect(hull.brushM, closeTo(kCircleLevelFrac * 100, 1e-9));
@@ -125,6 +181,14 @@ void main() {
       final c = _cluster('a', spread: 0, radiusMetres: 1);
       final hull = hullsFor(MapScene(clusters: [c])).single;
       expect(hull.brushM, kClusterCircleRadiusFloorMetres);
+    });
+
+    test('a big member count keeps the circle — the shape follows the ring, '
+        'not the count', () {
+      final c = _cluster('a', count: 500, spread: 0, radiusMetres: 100);
+      final hull = hullsFor(MapScene(clusters: [c])).single;
+      expect(hull.ring, hasLength(2));
+      expect(hull.brushM, closeTo(kCircleLevelFrac * 100, 1e-9));
     });
   });
 
