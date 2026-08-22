@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:geo_social/core/auth/auth_provider.dart';
+import 'package:geo_social/core/network/health.dart';
 
 const _devEmail = 'user0@example.com';
 const _devPassword = 'password123';
@@ -53,6 +56,20 @@ class _LoginFormState extends ConsumerState<LoginForm> {
   bool _loading = false;
 
   @override
+  void initState() {
+    super.initState();
+    // Nothing else probes health before login, so without this kick the dev
+    // login gate below never sees a dbKind. Errors are swallowed: an
+    // unreachable backend must not break the login screen.
+    unawaited(
+      ref.read(networkHealthProvider.notifier).ensureFresh().then(
+        (_) {},
+        onError: (_) {},
+      ),
+    );
+  }
+
+  @override
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
@@ -85,6 +102,10 @@ class _LoginFormState extends ConsumerState<LoginForm> {
 
   @override
   Widget build(BuildContext context) {
+    final dbKind = ref.watch(networkHealthProvider).dbKind;
+    // Unknown (null) kind stays visible — only a confirmed prod db hides the
+    // button; a stray tap against prod just fails login harmlessly.
+    final showDevLogin = kDebugMode && dbKind != kDbKindProd;
     return Form(
       key: _formKey,
       child: Column(
@@ -134,7 +155,7 @@ class _LoginFormState extends ConsumerState<LoginForm> {
             onPressed: widget.onSwitchToRegister,
             child: const Text("Don't have an account? Register"),
           ),
-          if (kDebugMode) ...[
+          if (showDevLogin) ...[
             const SizedBox(height: 32),
             const Divider(),
             const SizedBox(height: 8),
