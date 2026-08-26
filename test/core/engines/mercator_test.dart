@@ -21,12 +21,15 @@ void main() {
       expect(at60, closeTo(equatorial * 2, 1e-12));
     });
 
-    test('is isotropic: only a function of latitude, not sign or hemisphere', () {
-      expect(
-        mercatorRadiusFraction(500.0, 60.0),
-        closeTo(mercatorRadiusFraction(500.0, -60.0), 1e-15),
-      );
-    });
+    test(
+      'is isotropic: only a function of latitude, not sign or hemisphere',
+      () {
+        expect(
+          mercatorRadiusFraction(500.0, 60.0),
+          closeTo(mercatorRadiusFraction(500.0, -60.0), 1e-15),
+        );
+      },
+    );
 
     test('scales linearly with the ground radius', () {
       final one = mercatorRadiusFraction(1.0, 37.0);

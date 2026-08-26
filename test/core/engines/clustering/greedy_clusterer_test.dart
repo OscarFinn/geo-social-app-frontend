@@ -1238,63 +1238,60 @@ void main() {
   });
 
   group('hull + centroid — small member counts', () {
-    test('a 1-member cluster has a 1-vertex hull at the member\'s own coord', () {
-      final points = [_pt('solo', east: 0, north: 0, score: 5)];
+    test(
+      'a 1-member cluster has a 1-vertex hull at the member\'s own coord',
+      () {
+        final points = [_pt('solo', east: 0, north: 0, score: 5)];
+        final clusters = _cluster(points, radiusMetres: 50);
+        final c = clusters.single;
+        expect(c.hull, hasLength(1));
+        expect(c.hull.single.lat, closeTo(points.single.lat, 1e-9));
+        expect(c.hull.single.lng, closeTo(points.single.lng, 1e-9));
+        expect(c.centroid.lat, closeTo(points.single.lat, 1e-9));
+        expect(c.centroid.lng, closeTo(points.single.lng, 1e-9));
+      },
+    );
+
+    test('a 2-member cluster has a 2-vertex hull (both members) and centroid '
+        '== the midpoint', () {
+      final points = [
+        _pt('a', east: 0, north: 0, score: 10),
+        _pt('b', east: 20, north: 0, score: 1),
+      ];
       final clusters = _cluster(points, radiusMetres: 50);
+      expect(clusters, hasLength(1));
       final c = clusters.single;
-      expect(c.hull, hasLength(1));
-      expect(c.hull.single.lat, closeTo(points.single.lat, 1e-9));
-      expect(c.hull.single.lng, closeTo(points.single.lng, 1e-9));
-      expect(c.centroid.lat, closeTo(points.single.lat, 1e-9));
-      expect(c.centroid.lng, closeTo(points.single.lng, 1e-9));
+      expect(c.hull, hasLength(2));
+
+      final proj = LocalProjection(_baseLat, _baseLng);
+      final hullXs = c.hull.map((v) => proj.project(v.lat, v.lng).x).toSet();
+      expect(hullXs, {closeTo(0, 1e-6), closeTo(20, 1e-6)});
+
+      final centroidMetres = proj.project(c.centroid.lat, c.centroid.lng);
+      expect(centroidMetres.x, closeTo(10, 1e-6));
+      expect(centroidMetres.y, closeTo(0, 1e-6));
     });
 
-    test(
-      'a 2-member cluster has a 2-vertex hull (both members) and centroid '
-      '== the midpoint',
-      () {
-        final points = [
-          _pt('a', east: 0, north: 0, score: 10),
-          _pt('b', east: 20, north: 0, score: 1),
-        ];
-        final clusters = _cluster(points, radiusMetres: 50);
-        expect(clusters, hasLength(1));
-        final c = clusters.single;
-        expect(c.hull, hasLength(2));
+    test('3 collinear members collapse to a 2-vertex hull (the extreme '
+        'endpoints) but centroid == the mean of all 3', () {
+      final points = [
+        _pt('a', east: 0, north: 0, score: 10),
+        _pt('b', east: 20, north: 0, score: 5),
+        _pt('c', east: 40, north: 0, score: 1),
+      ];
+      final clusters = _cluster(points, radiusMetres: 50);
+      expect(clusters, hasLength(1));
+      final c = clusters.single;
+      expect(c.hull, hasLength(2));
 
-        final proj = LocalProjection(_baseLat, _baseLng);
-        final hullXs = c.hull.map((v) => proj.project(v.lat, v.lng).x).toSet();
-        expect(hullXs, {closeTo(0, 1e-6), closeTo(20, 1e-6)});
+      final proj = LocalProjection(_baseLat, _baseLng);
+      final hullXs = c.hull.map((v) => proj.project(v.lat, v.lng).x).toSet();
+      expect(hullXs, {closeTo(0, 1e-6), closeTo(40, 1e-6)});
 
-        final centroidMetres = proj.project(c.centroid.lat, c.centroid.lng);
-        expect(centroidMetres.x, closeTo(10, 1e-6));
-        expect(centroidMetres.y, closeTo(0, 1e-6));
-      },
-    );
-
-    test(
-      '3 collinear members collapse to a 2-vertex hull (the extreme '
-      'endpoints) but centroid == the mean of all 3',
-      () {
-        final points = [
-          _pt('a', east: 0, north: 0, score: 10),
-          _pt('b', east: 20, north: 0, score: 5),
-          _pt('c', east: 40, north: 0, score: 1),
-        ];
-        final clusters = _cluster(points, radiusMetres: 50);
-        expect(clusters, hasLength(1));
-        final c = clusters.single;
-        expect(c.hull, hasLength(2));
-
-        final proj = LocalProjection(_baseLat, _baseLng);
-        final hullXs = c.hull.map((v) => proj.project(v.lat, v.lng).x).toSet();
-        expect(hullXs, {closeTo(0, 1e-6), closeTo(40, 1e-6)});
-
-        final centroidMetres = proj.project(c.centroid.lat, c.centroid.lng);
-        expect(centroidMetres.x, closeTo(20, 1e-6)); // mean of 0, 20, 40
-        expect(centroidMetres.y, closeTo(0, 1e-6));
-      },
-    );
+      final centroidMetres = proj.project(c.centroid.lat, c.centroid.lng);
+      expect(centroidMetres.x, closeTo(20, 1e-6)); // mean of 0, 20, 40
+      expect(centroidMetres.y, closeTo(0, 1e-6));
+    });
   });
 
   group('hull — always emitted at real coordinates (no shape gate)', () {
@@ -1332,40 +1329,37 @@ void main() {
       expect(rows.hullOffsets[1] - rows.hullOffsets[0], 4);
     });
 
-    test(
-      'a near-coincident 1x1 quad against a 50m radiusMetres keeps all 4 '
-      'vertices at their true (uninflated) coordinates',
-      () {
-        final points = [
-          _pt('a', east: 0, north: 0, score: 100),
-          _pt('b', east: 1, north: 0, score: 1),
-          _pt('c', east: 1, north: 1, score: 1),
-          _pt('d', east: 0, north: 1, score: 1),
-        ];
-        final cols = _columns(points);
-        final index = buildClusterIndex(cols, _baseLat, _baseLng);
-        final order = buildRankOrder(cols, ClusterSort.score);
-        final rows = greedyClusterRows(
-          index: index,
-          rankOrder: order,
-          radiusMetres: 50,
-        );
-        expect(rows.hullOffsets[1] - rows.hullOffsets[0], 4);
+    test('a near-coincident 1x1 quad against a 50m radiusMetres keeps all 4 '
+        'vertices at their true (uninflated) coordinates', () {
+      final points = [
+        _pt('a', east: 0, north: 0, score: 100),
+        _pt('b', east: 1, north: 0, score: 1),
+        _pt('c', east: 1, north: 1, score: 1),
+        _pt('d', east: 0, north: 1, score: 1),
+      ];
+      final cols = _columns(points);
+      final index = buildClusterIndex(cols, _baseLat, _baseLng);
+      final order = buildRankOrder(cols, ClusterSort.score);
+      final rows = greedyClusterRows(
+        index: index,
+        rankOrder: order,
+        radiusMetres: 50,
+      );
+      expect(rows.hullOffsets[1] - rows.hullOffsets[0], 4);
 
-        final proj = LocalProjection(_baseLat, _baseLng);
-        final hullMetres = [
-          for (var j = rows.hullOffsets[0]; j < rows.hullOffsets[1]; j++)
-            proj.project(rows.hullLats[j], rows.hullLngs[j]),
-        ];
-        bool hasVertexNear(double x, double y) => hullMetres.any(
-          (p) => (p.x - x).abs() < 1e-6 && (p.y - y).abs() < 1e-6,
-        );
-        expect(hasVertexNear(0, 0), isTrue);
-        expect(hasVertexNear(1, 0), isTrue);
-        expect(hasVertexNear(1, 1), isTrue);
-        expect(hasVertexNear(0, 1), isTrue);
-      },
-    );
+      final proj = LocalProjection(_baseLat, _baseLng);
+      final hullMetres = [
+        for (var j = rows.hullOffsets[0]; j < rows.hullOffsets[1]; j++)
+          proj.project(rows.hullLats[j], rows.hullLngs[j]),
+      ];
+      bool hasVertexNear(double x, double y) => hullMetres.any(
+        (p) => (p.x - x).abs() < 1e-6 && (p.y - y).abs() < 1e-6,
+      );
+      expect(hasVertexNear(0, 0), isTrue);
+      expect(hasVertexNear(1, 0), isTrue);
+      expect(hasVertexNear(1, 1), isTrue);
+      expect(hasVertexNear(0, 1), isTrue);
+    });
 
     test('a scoped pass keeps the same always-emit behaviour', () {
       final points = [

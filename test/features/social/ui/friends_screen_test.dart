@@ -44,6 +44,7 @@ class _FakeFriendsApi implements FriendsApi {
     getFriendsCallCount++;
     return _friends;
   }
+
   @override
   Future<List<FriendRequestView>> getIncoming() async => _incoming;
   @override

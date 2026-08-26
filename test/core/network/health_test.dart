@@ -331,9 +331,7 @@ void main() {
       () async {
         final container = ProviderContainer(
           overrides: [
-            healthProbeProvider.overrideWithValue(
-              _failingProbe(onCall: () {}),
-            ),
+            healthProbeProvider.overrideWithValue(_failingProbe(onCall: () {})),
           ],
         );
         addTearDown(container.dispose);

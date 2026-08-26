@@ -148,7 +148,9 @@ Future<_FakeMapNotifier> _pumpMapScreen(
         () async => (statusCode: 200, rttMs: 1.0, dbKind: null),
       ),
       locationProvider.overrideWith((ref) => const Stream<Position>.empty()),
-      previewSelectionProvider.overrideWith(() => _FakePreviewSelectionNotifier()),
+      previewSelectionProvider.overrideWith(
+        () => _FakePreviewSelectionNotifier(),
+      ),
       mapDataProvider.overrideWith(() => fakeMapData),
     ],
   );

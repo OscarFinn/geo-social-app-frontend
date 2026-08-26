@@ -167,7 +167,8 @@ class CameraProjection {
     final northPx = -dxViewportPx * sinBearing - dyViewportPx * cosBearing;
 
     final metresPerPixelAtCentre =
-        _kEarthCircumferenceMetres * math.cos(targetLat * _kDegToRad) /
+        _kEarthCircumferenceMetres *
+        math.cos(targetLat * _kDegToRad) /
         _worldSize;
     final eastMetres = eastPx * metresPerPixelAtCentre;
     final northMetres = northPx * metresPerPixelAtCentre;

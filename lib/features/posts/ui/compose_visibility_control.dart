@@ -100,10 +100,7 @@ class _ComposeVisibilityControlState extends State<ComposeVisibilityControl> {
   Widget build(BuildContext context) {
     return CompositedTransformTarget(
       link: _layerLink,
-      child: TextButton(
-        onPressed: _toggle,
-        child: Text(_label(widget.value)),
-      ),
+      child: TextButton(onPressed: _toggle, child: Text(_label(widget.value))),
     );
   }
 }

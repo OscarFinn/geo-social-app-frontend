@@ -95,7 +95,8 @@ void _expectWellFormed(ClusterRows rows) {
     expect(
       hullLen,
       greaterThanOrEqualTo(1),
-      reason: 'cluster $i hull must never be empty — every cell has >= 1 '
+      reason:
+          'cluster $i hull must never be empty — every cell has >= 1 '
           'member',
     );
   }
@@ -218,5 +219,4 @@ void main() {
       expect(clusters[1].spread, closeTo(0, 1e-6));
     });
   });
-
 }

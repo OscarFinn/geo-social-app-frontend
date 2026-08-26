@@ -93,10 +93,8 @@ List<CornerPair> _axisAlignedQuad({
   _cornerFromLatLng(minLat, maxLng),
 ];
 
-CornerPair _groundCorner(double mx, double my) => (
-  ground: (mx: mx, my: my),
-  screen: (sx: 0.0, sy: 0.0),
-);
+CornerPair _groundCorner(double mx, double my) =>
+    (ground: (mx: mx, my: my), screen: (sx: 0.0, sy: 0.0));
 
 ({double lat, double lng}) _latLngAt(double mx, double my) => (
   lat: latDegFromMercatorYFraction(my),
@@ -144,20 +142,12 @@ void main() {
     fakeClusters.set([_cluster('a'), _cluster('b')]);
 
     final selection = container.read(previewSelectionProvider);
-    expect(
-      selection.map((c) => c.seed.id),
-      unorderedEquals(['a', 'b']),
-    );
+    expect(selection.map((c) => c.seed.id), unorderedEquals(['a', 'b']));
   });
 
   test('culls to the current view quad before selecting', () {
     final fakeClusters = _FakeClusters();
-    final quad = _axisAlignedQuad(
-      minLat: 0,
-      maxLat: 10,
-      minLng: 0,
-      maxLng: 10,
-    );
+    final quad = _axisAlignedQuad(minLat: 0, maxLat: 10, minLng: 0, maxLng: 10);
     final container = ProviderContainer(
       overrides: [
         clustersProvider.overrideWith(() => fakeClusters),
@@ -230,82 +220,74 @@ void main() {
     },
   );
 
-  test(
-    'excludes a cluster in the AABB-but-outside-quad side wedge under a '
-    'rotated pose',
-    () {
-      final fakeClusters = _FakeClusters();
-      // A diamond stands in for a bearing-rotated camera view: its own
-      // bounding box is much larger than the quad itself, so a naive lat/lng
-      // box cull would admit ground the camera could never actually see.
-      final pairs = [
-        _groundCorner(0.5, 0.4), // N — far
-        _groundCorner(0.6, 0.5), // E — far
-        _groundCorner(0.4, 0.5), // W — near
-        _groundCorner(0.5, 0.6), // S — near
-      ];
-      // Pinned at max tilt so the far edge stays unpadded, matching the
-      // near-only construction this case is about — the far-edge ramp
-      // itself is view_quad_test.dart's job.
-      const pose = (
-        targetLat: 0.0,
-        targetLng: 0.0,
-        zoom: 10.0,
-        bearingDegrees: 0.0,
-        tiltDegrees: 60.0,
-        viewportWidth: 400.0,
-        viewportHeight: 800.0,
-        insetTop: 0.0,
-        insetBottom: 0.0,
-        insetLeft: 0.0,
-        insetRight: 0.0,
-      );
-      final container = ProviderContainer(
-        overrides: [
-          clustersProvider.overrideWith(() => fakeClusters),
-          viewQuadProvider.overrideWith(() => _FixedViewQuad(pairs)),
-          settledCameraPoseProvider.overrideWith(
-            () => _FixedSettledCameraPose(pose),
+  test('excludes a cluster in the AABB-but-outside-quad side wedge under a '
+      'rotated pose', () {
+    final fakeClusters = _FakeClusters();
+    // A diamond stands in for a bearing-rotated camera view: its own
+    // bounding box is much larger than the quad itself, so a naive lat/lng
+    // box cull would admit ground the camera could never actually see.
+    final pairs = [
+      _groundCorner(0.5, 0.4), // N — far
+      _groundCorner(0.6, 0.5), // E — far
+      _groundCorner(0.4, 0.5), // W — near
+      _groundCorner(0.5, 0.6), // S — near
+    ];
+    // Pinned at max tilt so the far edge stays unpadded, matching the
+    // near-only construction this case is about — the far-edge ramp
+    // itself is view_quad_test.dart's job.
+    const pose = (
+      targetLat: 0.0,
+      targetLng: 0.0,
+      zoom: 10.0,
+      bearingDegrees: 0.0,
+      tiltDegrees: 60.0,
+      viewportWidth: 400.0,
+      viewportHeight: 800.0,
+      insetTop: 0.0,
+      insetBottom: 0.0,
+      insetLeft: 0.0,
+      insetRight: 0.0,
+    );
+    final container = ProviderContainer(
+      overrides: [
+        clustersProvider.overrideWith(() => fakeClusters),
+        viewQuadProvider.overrideWith(() => _FixedViewQuad(pairs)),
+        settledCameraPoseProvider.overrideWith(
+          () => _FixedSettledCameraPose(pose),
+        ),
+        previewSelectionProvider.overrideWith(
+          () => PreviewSelectionNotifier(
+            budget: 5,
+            stickinessMargin: 1,
+            candidacyQuadPaddingFactor: 1.5,
+            candidacyQuadMaxTiltDegrees: 60.0,
           ),
-          previewSelectionProvider.overrideWith(
-            () => PreviewSelectionNotifier(
-              budget: 5,
-              stickinessMargin: 1,
-              candidacyQuadPaddingFactor: 1.5,
-              candidacyQuadMaxTiltDegrees: 60.0,
-            ),
-          ),
-        ],
-      );
-      addTearDown(container.dispose);
-      container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
-      container.listen(
-        previewSelectionProvider,
-        (_, _) {},
-        fireImmediately: true,
-      );
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
+    container.listen(
+      previewSelectionProvider,
+      (_, _) {},
+      fireImmediately: true,
+    );
 
-      fakeClusters.set([
-        _cluster('centre', centroid: _latLngAt(0.5, 0.5)),
-        // Inside the quad's own bounding box (mx, my both in [0.4, 0.6]) but
-        // outside the diamond, near the untouched far corner — outside the
-        // padded quad at max tilt, since the far edge is pinned there.
-        _cluster('wedge', centroid: _latLngAt(0.55, 0.42)),
-      ]);
+    fakeClusters.set([
+      _cluster('centre', centroid: _latLngAt(0.5, 0.5)),
+      // Inside the quad's own bounding box (mx, my both in [0.4, 0.6]) but
+      // outside the diamond, near the untouched far corner — outside the
+      // padded quad at max tilt, since the far edge is pinned there.
+      _cluster('wedge', centroid: _latLngAt(0.55, 0.42)),
+    ]);
 
-      final selection = container.read(previewSelectionProvider);
-      expect(selection.map((c) => c.seed.id), ['centre']);
-    },
-  );
+    final selection = container.read(previewSelectionProvider);
+    expect(selection.map((c) => c.seed.id), ['centre']);
+  });
 
   test('tiers rank an on-screen cluster above a higher-count pad-zone one', () {
     final fakeClusters = _FakeClusters();
-    final quad = _axisAlignedQuad(
-      minLat: 0,
-      maxLat: 10,
-      minLng: 0,
-      maxLng: 10,
-    );
+    final quad = _axisAlignedQuad(minLat: 0, maxLat: 10, minLng: 0, maxLng: 10);
     // Camera target sits exactly on 'vis', so its frame projects to screen
     // centre — squarely inside the default priority window. 'pad' sits 4
     // degrees south, which at zoom 10 alone projects thousands of pixels
@@ -362,12 +344,7 @@ void main() {
   test('a null pose passes no tiers, so a higher-count candidate wins '
       'regardless of screen position', () {
     final fakeClusters = _FakeClusters();
-    final quad = _axisAlignedQuad(
-      minLat: 0,
-      maxLat: 10,
-      minLng: 0,
-      maxLng: 10,
-    );
+    final quad = _axisAlignedQuad(minLat: 0, maxLat: 10, minLng: 0, maxLng: 10);
     final container = ProviderContainer(
       overrides: [
         clustersProvider.overrideWith(() => fakeClusters),
@@ -518,30 +495,24 @@ void main() {
       expect(selection.map((c) => c.seed.id), ['p1']);
     });
 
-    test(
-      'the same overlapping pile is untouched under a flat camera',
-      () {
-        final fakeClusters = _FakeClusters();
-        final container = buildContainer(fakeClusters, lowTilt);
-        addTearDown(container.dispose);
-        container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
-        container.listen(
-          previewSelectionProvider,
-          (_, _) {},
-          fireImmediately: true,
-        );
+    test('the same overlapping pile is untouched under a flat camera', () {
+      final fakeClusters = _FakeClusters();
+      final container = buildContainer(fakeClusters, lowTilt);
+      addTearDown(container.dispose);
+      container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
+      container.listen(
+        previewSelectionProvider,
+        (_, _) {},
+        fireImmediately: true,
+      );
 
-        fakeClusters.set([
-          _cluster('p1', centroid: (lat: farPoint.lat, lng: farPoint.lng)),
-          _cluster('p2', centroid: (lat: farPoint.lat, lng: farPoint.lng)),
-        ]);
+      fakeClusters.set([
+        _cluster('p1', centroid: (lat: farPoint.lat, lng: farPoint.lng)),
+        _cluster('p2', centroid: (lat: farPoint.lat, lng: farPoint.lng)),
+      ]);
 
-        final selection = container.read(previewSelectionProvider);
-        expect(
-          selection.map((c) => c.seed.id),
-          unorderedEquals(['p1', 'p2']),
-        );
-      },
-    );
+      final selection = container.read(previewSelectionProvider);
+      expect(selection.map((c) => c.seed.id), unorderedEquals(['p1', 'p2']));
+    });
   });
 }

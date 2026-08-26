@@ -107,6 +107,7 @@ class _PostComposeFormState extends State<PostComposeForm> {
   late final FocusNode _bodyFocus;
   late model.Visibility _visibility;
   bool _captionExpanded = false;
+
   /// Drives the view swap. Not derived from the focus node: idle renders no
   /// TextField, so there is nothing for it to attach to until this flips.
   bool _editing = false;
@@ -253,9 +254,7 @@ class _PostComposeFormState extends State<PostComposeForm> {
     return PanelScaffold(
       scrollController: widget.scrollController,
       onClose: _confirmDiscard,
-      slivers: [
-        SliverToBoxAdapter(child: _buildContent(context, panelHeight)),
-      ],
+      slivers: [SliverToBoxAdapter(child: _buildContent(context, panelHeight))],
     );
   }
 
@@ -476,9 +475,7 @@ class _PostComposeFormState extends State<PostComposeForm> {
       key: const Key('compose-caption-text'),
       style: style,
       maxLines: _captionExpanded ? null : lines,
-      overflow: _captionExpanded
-          ? TextOverflow.clip
-          : TextOverflow.ellipsis,
+      overflow: _captionExpanded ? TextOverflow.clip : TextOverflow.ellipsis,
     );
   }
 
@@ -523,8 +520,7 @@ class _PostComposeFormState extends State<PostComposeForm> {
           TextButton(
             onPressed: widget.isSubmitting
                 ? null
-                : () =>
-                      widget.onSaveDraft(_bodyController.text, _visibility),
+                : () => widget.onSaveDraft(_bodyController.text, _visibility),
             child: const Text('Save draft'),
           ),
           const SizedBox(width: 8),
@@ -570,66 +566,66 @@ class _PostComposeFormState extends State<PostComposeForm> {
       panelHeight - keyboard - kComposeEditingTopClearance,
     );
     return Padding(
-        padding: EdgeInsets.only(bottom: keyboard),
-        child: Align(
-          alignment: Alignment.bottomCenter,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: maxHeight),
-              // Anything outside this box is a Done. The group id exempts
-              // the selection toolbar, which renders in the root overlay
-              // well outside these bounds.
-              child: TapRegion(
-                groupId: EditableText,
-                onTapOutside: (_) => _bodyFocus.unfocus(),
-                child: _captionFrame(
-                  context,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Flexible(
-                        child: TextField(
-                          controller: _bodyController,
-                          focusNode: _bodyFocus,
-                          autofocus: true,
-                          onChanged: widget.onBodyChanged,
-                          // Deliberately unenforced: the field lets you type
-                          // past the limit so the overflow is visible and
-                          // editable, rather than swallowing keystrokes with
-                          // no explanation. Publish is what refuses.
-                          maxLines: null,
-                          minLines: 1,
-                          decoration: const InputDecoration(
-                            hintText: "What's happening here?",
-                            border: InputBorder.none,
-                            isDense: true,
-                            contentPadding: EdgeInsets.zero,
-                          ),
+      padding: EdgeInsets.only(bottom: keyboard),
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxHeight),
+            // Anything outside this box is a Done. The group id exempts
+            // the selection toolbar, which renders in the root overlay
+            // well outside these bounds.
+            child: TapRegion(
+              groupId: EditableText,
+              onTapOutside: (_) => _bodyFocus.unfocus(),
+              child: _captionFrame(
+                context,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Flexible(
+                      child: TextField(
+                        controller: _bodyController,
+                        focusNode: _bodyFocus,
+                        autofocus: true,
+                        onChanged: widget.onBodyChanged,
+                        // Deliberately unenforced: the field lets you type
+                        // past the limit so the overflow is visible and
+                        // editable, rather than swallowing keystrokes with
+                        // no explanation. Publish is what refuses.
+                        maxLines: null,
+                        minLines: 1,
+                        decoration: const InputDecoration(
+                          hintText: "What's happening here?",
+                          border: InputBorder.none,
+                          isDense: true,
+                          contentPadding: EdgeInsets.zero,
                         ),
                       ),
-                      Row(
-                        children: [
-                          _buildRemainingCount(context),
-                          const Spacer(),
-                          // The done signal — dismisses the keyboard, never
-                          // publishes.
-                          FilledButton(
-                            key: const Key('compose-caption-done'),
-                            onPressed: _bodyFocus.unfocus,
-                            style: _doneButtonStyle,
-                            child: const Text('Done'),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
+                    ),
+                    Row(
+                      children: [
+                        _buildRemainingCount(context),
+                        const Spacer(),
+                        // The done signal — dismisses the keyboard, never
+                        // publishes.
+                        FilledButton(
+                          key: const Key('compose-caption-done'),
+                          onPressed: _bodyFocus.unfocus,
+                          style: _doneButtonStyle,
+                          child: const Text('Done'),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
         ),
-      );
+      ),
+    );
   }
 }

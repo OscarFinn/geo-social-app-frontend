@@ -257,10 +257,7 @@ void main() {
           container: container,
           child: MaterialApp(
             home: Scaffold(
-              body: _ToggleHost(
-                controller: controller,
-                posts: _posts(5),
-              ),
+              body: _ToggleHost(controller: controller, posts: _posts(5)),
             ),
           ),
         ),
@@ -290,23 +287,22 @@ void main() {
       expect(find.text('Load more'), findsNothing);
     });
 
-    testWidgets(
-      "renders as the list's own trailing row, after the last post",
-      (tester) async {
-        await _pump(
-          tester,
-          posts: _posts(3),
-          hasMore: true,
-          onLoadMore: () {},
-          height: 600,
-        );
-        await tester.pumpAndSettle();
+    testWidgets("renders as the list's own trailing row, after the last post", (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        posts: _posts(3),
+        hasMore: true,
+        onLoadMore: () {},
+        height: 600,
+      );
+      await tester.pumpAndSettle();
 
-        final lastPostBottom = tester.getBottomLeft(find.text('body 2')).dy;
-        final loadMoreTop = tester.getTopLeft(find.text('Load more')).dy;
-        expect(loadMoreTop, greaterThanOrEqualTo(lastPostBottom));
-      },
-    );
+      final lastPostBottom = tester.getBottomLeft(find.text('body 2')).dy;
+      final loadMoreTop = tester.getTopLeft(find.text('Load more')).dy;
+      expect(loadMoreTop, greaterThanOrEqualTo(lastPostBottom));
+    });
 
     testWidgets('shows a spinner instead of the button while loading', (
       tester,
@@ -344,43 +340,40 @@ void main() {
   });
 
   group('post stepper (postStepRequestProvider)', () {
-    testWidgets(
-      'a tall card seats at the ceiling: its top edge lands at '
-      'kStepperLandingOffset, tall enough that it still contains the line '
-      'from there',
-      (tester) async {
-        final controller = ScrollController();
-        addTearDown(controller.dispose);
-        // A very tall screen exaggerates the photo block's derived height
-        // (MediaQuery height × mediumFraction × kListPhotoViewportFraction)
-        // so it comfortably clears the ceiling-to-line distance regardless
-        // of exact policy/fraction values — the point under test is the
-        // landing formula, not the photo sizing rule.
-        const surfaceSize = Size(400, 2400);
-        final container = await _pumpWithPhotoSupport(
-          tester,
-          posts: _postsWithPhotoAt(10, 3),
-          scrollController: controller,
-          height: 400,
-          surfaceSize: surfaceSize,
-        );
-        await tester.pumpAndSettle();
+    testWidgets('a tall card seats at the ceiling: its top edge lands at '
+        'kStepperLandingOffset, tall enough that it still contains the line '
+        'from there', (tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      // A very tall screen exaggerates the photo block's derived height
+      // (MediaQuery height × mediumFraction × kListPhotoViewportFraction)
+      // so it comfortably clears the ceiling-to-line distance regardless
+      // of exact policy/fraction values — the point under test is the
+      // landing formula, not the photo sizing rule.
+      const surfaceSize = Size(400, 2400);
+      final container = await _pumpWithPhotoSupport(
+        tester,
+        posts: _postsWithPhotoAt(10, 3),
+        scrollController: controller,
+        height: 400,
+        surfaceSize: surfaceSize,
+      );
+      await tester.pumpAndSettle();
 
-        container.read(postStepRequestProvider.notifier).request('p3');
-        await tester.pumpAndSettle();
+      container.read(postStepRequestProvider.notifier).request('p3');
+      await tester.pumpAndSettle();
 
-        final viewportTop = tester.getTopLeft(find.byType(PostList)).dy;
-        final itemTop = tester
-            .getTopLeft(
-              find.ancestor(
-                of: find.text('body 3'),
-                matching: find.byType(PostListItem),
-              ),
-            )
-            .dy;
-        expect(itemTop - viewportTop, moreOrLessEquals(kStepperLandingOffset));
-      },
-    );
+      final viewportTop = tester.getTopLeft(find.byType(PostList)).dy;
+      final itemTop = tester
+          .getTopLeft(
+            find.ancestor(
+              of: find.text('body 3'),
+              matching: find.byType(PostListItem),
+            ),
+          )
+          .dy;
+      expect(itemTop - viewportTop, moreOrLessEquals(kStepperLandingOffset));
+    });
 
     testWidgets(
       'a short card seats at the line clearance: landing it at the ceiling '
@@ -471,9 +464,7 @@ void main() {
         );
       });
 
-      testWidgets('never scrolls backward at the large detent', (
-        tester,
-      ) async {
+      testWidgets('never scrolls backward at the large detent', (tester) async {
         await expectNoBackwardScroll(
           tester,
           screenHeight * policy.largeFraction,

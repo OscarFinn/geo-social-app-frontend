@@ -113,53 +113,54 @@ void main() {
       );
     });
 
-    group('given the dev-login button (debug mode, satisfied under flutter test)', () {
-      const devLoginText = 'Dev: login as user0';
+    group(
+      'given the dev-login button (debug mode, satisfied under flutter test)',
+      () {
+        const devLoginText = 'Dev: login as user0';
 
-      testWidgets(
-        'when the server db kind is confirmed prod, then it is absent',
-        (tester) async {
-          await tester.pumpWidget(
-            buildLoginScreen(
-              healthNotifier: _FakeHealthNotifier(kDbKindProd),
-            ),
-          );
-          await tester.pump();
-          expect(find.text(devLoginText), findsNothing);
-        },
-      );
+        testWidgets(
+          'when the server db kind is confirmed prod, then it is absent',
+          (tester) async {
+            await tester.pumpWidget(
+              buildLoginScreen(
+                healthNotifier: _FakeHealthNotifier(kDbKindProd),
+              ),
+            );
+            await tester.pump();
+            expect(find.text(devLoginText), findsNothing);
+          },
+        );
 
-      testWidgets(
-        'when the server db kind is dev, then it is present',
-        (tester) async {
+        testWidgets('when the server db kind is dev, then it is present', (
+          tester,
+        ) async {
           await tester.pumpWidget(
             buildLoginScreen(healthNotifier: _FakeHealthNotifier(kDbKindDev)),
           );
           await tester.pump();
           expect(find.text(devLoginText), findsOneWidget);
-        },
-      );
+        });
 
-      testWidgets(
-        'when the server db kind is unknown, then it is present',
-        (tester) async {
+        testWidgets('when the server db kind is unknown, then it is present', (
+          tester,
+        ) async {
           await tester.pumpWidget(buildLoginScreen());
           await tester.pump();
           expect(find.text(devLoginText), findsOneWidget);
-        },
-      );
+        });
 
-      testWidgets(
-        'when the screen is shown, then it kicks off exactly one health probe',
-        (tester) async {
-          final fakeNotifier = _FakeHealthNotifier();
-          await tester.pumpWidget(
-            buildLoginScreen(healthNotifier: fakeNotifier),
-          );
-          await tester.pump();
-          expect(fakeNotifier.ensureFreshCalls, 1);
-        },
-      );
-    });
+        testWidgets(
+          'when the screen is shown, then it kicks off exactly one health probe',
+          (tester) async {
+            final fakeNotifier = _FakeHealthNotifier();
+            await tester.pumpWidget(
+              buildLoginScreen(healthNotifier: fakeNotifier),
+            );
+            await tester.pump();
+            expect(fakeNotifier.ensureFreshCalls, 1);
+          },
+        );
+      },
+    );
   });
 }

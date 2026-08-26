@@ -230,24 +230,21 @@ void main() {
       },
     );
 
-    testWidgets(
-      'mounting publishes the entry post as focal',
-      (tester) async {
-        final container = await _pump(
-          tester,
-          posts: [buildPost(id: 'p1', body: 'first')],
-          entry: const PostDetailEntry(
-            hasPhoto: false,
-            postId: 'p1',
-            siblingIds: ['p1'],
-            lat: 51.5,
-            lng: -0.1,
-          ),
-        );
+    testWidgets('mounting publishes the entry post as focal', (tester) async {
+      final container = await _pump(
+        tester,
+        posts: [buildPost(id: 'p1', body: 'first')],
+        entry: const PostDetailEntry(
+          hasPhoto: false,
+          postId: 'p1',
+          siblingIds: ['p1'],
+          lat: 51.5,
+          lng: -0.1,
+        ),
+      );
 
-        expect(container.read(focalPostProvider), 'p1');
-      },
-    );
+      expect(container.read(focalPostProvider), 'p1');
+    });
 
     testWidgets(
       'posts already loaded (list→detail path): mounting does not refetch',

@@ -503,7 +503,12 @@ class MarkerGroundPainter extends CustomPainter {
     for (final item in order) {
       final opacity =
           item.appearanceOpacity *
-          priorityOpacityFor(item.form, item.cardAnchor, size, bypass: fadeBypass);
+          priorityOpacityFor(
+            item.form,
+            item.cardAnchor,
+            size,
+            bypass: fadeBypass,
+          );
       final anchors = _connectorAnchorsFromRaw(
         item.cardAnchor,
         item.seedAnchor,
@@ -621,7 +626,12 @@ class MarkerFlowDelegate extends FlowDelegate {
       if (size == null) continue;
       final opacity =
           item.appearanceOpacity *
-          priorityOpacityFor(item.form, anchor, context.size, bypass: fadeBypass);
+          priorityOpacityFor(
+            item.form,
+            anchor,
+            context.size,
+            bypass: fadeBypass,
+          );
       // A fully transparent card is skipped rather than painted invisibly:
       // the same pixels either way, and it keeps the published set and the
       // drawn set one and the same list.

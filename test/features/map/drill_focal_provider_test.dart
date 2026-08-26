@@ -68,15 +68,14 @@ MarkerCluster _cluster(
   centroid: centroid,
 );
 
-ClusterEntry _drillEntry(String seedId, List<String> memberIds) =>
-    ClusterEntry(
-      seedId: seedId,
-      memberIds: memberIds,
-      lat: 51.5,
-      lng: -0.1,
-      seedLat: 51.5,
-      seedLng: -0.1,
-    );
+ClusterEntry _drillEntry(String seedId, List<String> memberIds) => ClusterEntry(
+  seedId: seedId,
+  memberIds: memberIds,
+  lat: 51.5,
+  lng: -0.1,
+  seedLat: 51.5,
+  seedLng: -0.1,
+);
 
 const _kPostDetail = PostDetailEntry(
   postId: 'p1',
@@ -94,13 +93,7 @@ void main() {
         _cluster('b', memberIds: ['b', 'b2']),
       ]);
 
-      expect(lookup, {
-        'a': 'a',
-        'a2': 'a',
-        'a3': 'a',
-        'b': 'b',
-        'b2': 'b',
-      });
+      expect(lookup, {'a': 'a', 'a2': 'a', 'a3': 'a', 'b': 'b', 'b2': 'b'});
     });
 
     test('an empty cluster list yields an empty lookup', () {
@@ -202,21 +195,26 @@ void main() {
       });
     });
 
-    test('resolves the owning cluster once a drill is open and focus rests', () {
-      fakeAsync((async) {
-        final (:container, :clusters) = setup();
-        clusters.set([
-          _cluster('a', memberIds: ['a', 'a2']),
-        ]);
-        container.read(panelStackProvider.notifier).push(_drillEntry('a', ['a', 'a2']));
-        container.read(debouncedFocalClusterIdProvider);
+    test(
+      'resolves the owning cluster once a drill is open and focus rests',
+      () {
+        fakeAsync((async) {
+          final (:container, :clusters) = setup();
+          clusters.set([
+            _cluster('a', memberIds: ['a', 'a2']),
+          ]);
+          container
+              .read(panelStackProvider.notifier)
+              .push(_drillEntry('a', ['a', 'a2']));
+          container.read(debouncedFocalClusterIdProvider);
 
-        container.read(focalPostProvider.notifier).publish('a2');
-        async.elapse(const Duration(milliseconds: kFocalMarkerRestMs));
+          container.read(focalPostProvider.notifier).publish('a2');
+          async.elapse(const Duration(milliseconds: kFocalMarkerRestMs));
 
-        expect(container.read(debouncedFocalClusterIdProvider), 'a');
-      });
-    });
+          expect(container.read(debouncedFocalClusterIdProvider), 'a');
+        });
+      },
+    );
   });
 
   group('drillStickyLeadersProvider', () {
@@ -230,8 +228,14 @@ void main() {
       return (container: container, clusters: fakeClusters);
     }
 
-    void openDrill(ProviderContainer container, String seedId, List<String> members) {
-      container.read(panelStackProvider.notifier).push(_drillEntry(seedId, members));
+    void openDrill(
+      ProviderContainer container,
+      String seedId,
+      List<String> members,
+    ) {
+      container
+          .read(panelStackProvider.notifier)
+          .push(_drillEntry(seedId, members));
     }
 
     void rest(FakeAsync async, ProviderContainer container, String postId) {
@@ -380,74 +384,68 @@ void main() {
       expect(container.read(clusterDisplayPostsProvider), {'a': seedPost});
     });
 
-    test(
-      "a sticky leader post overrides the cluster's own seed post",
-      () {
-        fakeAsync((async) {
-          final seedPost = buildPost(id: 'a', body: 'seed body');
-          final stickyPost = buildPost(id: 'a2', body: 'sticky body');
-          final (:container, :selection, :clusters) = setup(
-            seedPosts: {'a': seedPost},
-            pagedPosts: [seedPost, stickyPost],
-          );
-          container.read(clusterSnippetsProvider);
-          async.flushMicrotasks(); // resolves the fake async seed-post source
-          clusters.set([
-            _cluster('a', memberIds: ['a', 'a2']),
-          ]);
-          selection.set([
-            _cluster('a', memberIds: ['a', 'a2']),
-          ]);
-          container
-              .read(panelStackProvider.notifier)
-              .push(_drillEntry('a', ['a', 'a2']));
-          container.read(drillStickyLeadersProvider);
-          container.read(focalPostProvider.notifier).publish('a2');
-          async.elapse(const Duration(milliseconds: kFocalMarkerRestMs));
+    test("a sticky leader post overrides the cluster's own seed post", () {
+      fakeAsync((async) {
+        final seedPost = buildPost(id: 'a', body: 'seed body');
+        final stickyPost = buildPost(id: 'a2', body: 'sticky body');
+        final (:container, :selection, :clusters) = setup(
+          seedPosts: {'a': seedPost},
+          pagedPosts: [seedPost, stickyPost],
+        );
+        container.read(clusterSnippetsProvider);
+        async.flushMicrotasks(); // resolves the fake async seed-post source
+        clusters.set([
+          _cluster('a', memberIds: ['a', 'a2']),
+        ]);
+        selection.set([
+          _cluster('a', memberIds: ['a', 'a2']),
+        ]);
+        container
+            .read(panelStackProvider.notifier)
+            .push(_drillEntry('a', ['a', 'a2']));
+        container.read(drillStickyLeadersProvider);
+        container.read(focalPostProvider.notifier).publish('a2');
+        async.elapse(const Duration(milliseconds: kFocalMarkerRestMs));
 
-          expect(container.read(clusterDisplayPostsProvider), {'a': stickyPost});
-        });
-      },
-    );
+        expect(container.read(clusterDisplayPostsProvider), {'a': stickyPost});
+      });
+    });
 
-    test(
-      'a sticky leader post whose own content is a photo resolves as-is -- '
-      'the type switch is the display pipeline\'s job downstream, not this '
-      'provider\'s',
-      () {
-        fakeAsync((async) {
-          final seedPost = buildPost(id: 'a', postType: PostType.textOnly);
-          final stickyPost = buildPost(
-            id: 'a2',
-            postType: PostType.camera,
-            image: media('a2-img'),
-          );
-          final (:container, :selection, :clusters) = setup(
-            seedPosts: {'a': seedPost},
-            pagedPosts: [seedPost, stickyPost],
-          );
-          container.read(clusterSnippetsProvider);
-          async.flushMicrotasks();
-          clusters.set([
-            _cluster('a', memberIds: ['a', 'a2']),
-          ]);
-          selection.set([
-            _cluster('a', memberIds: ['a', 'a2']),
-          ]);
-          container
-              .read(panelStackProvider.notifier)
-              .push(_drillEntry('a', ['a', 'a2']));
-          container.read(drillStickyLeadersProvider);
-          container.read(focalPostProvider.notifier).publish('a2');
-          async.elapse(const Duration(milliseconds: kFocalMarkerRestMs));
+    test('a sticky leader post whose own content is a photo resolves as-is -- '
+        'the type switch is the display pipeline\'s job downstream, not this '
+        'provider\'s', () {
+      fakeAsync((async) {
+        final seedPost = buildPost(id: 'a', postType: PostType.textOnly);
+        final stickyPost = buildPost(
+          id: 'a2',
+          postType: PostType.camera,
+          image: media('a2-img'),
+        );
+        final (:container, :selection, :clusters) = setup(
+          seedPosts: {'a': seedPost},
+          pagedPosts: [seedPost, stickyPost],
+        );
+        container.read(clusterSnippetsProvider);
+        async.flushMicrotasks();
+        clusters.set([
+          _cluster('a', memberIds: ['a', 'a2']),
+        ]);
+        selection.set([
+          _cluster('a', memberIds: ['a', 'a2']),
+        ]);
+        container
+            .read(panelStackProvider.notifier)
+            .push(_drillEntry('a', ['a', 'a2']));
+        container.read(drillStickyLeadersProvider);
+        container.read(focalPostProvider.notifier).publish('a2');
+        async.elapse(const Duration(milliseconds: kFocalMarkerRestMs));
 
-          expect(
-            container.read(clusterDisplayPostsProvider)['a']?.postType,
-            PostType.camera,
-          );
-        });
-      },
-    );
+        expect(
+          container.read(clusterDisplayPostsProvider)['a']?.postType,
+          PostType.camera,
+        );
+      });
+    });
 
     test('a sticky post id absent from pagedPostsProvider falls back to '
         "the cluster's own seed post", () {

@@ -319,18 +319,15 @@ void main() {
         expect(scene.far.map((c) => c.cellId), ['outside']);
       });
 
-      test(
-        'the create-post surface leaves far cells in the scene',
-        () {
-          final (:container, clusters: _, :map) = _setup();
-          map.set(MapState.initial().copyWith(far: [_farCell('a')]));
-          expect(container.read(mapSceneProvider).far, hasLength(1));
+      test('the create-post surface leaves far cells in the scene', () {
+        final (:container, clusters: _, :map) = _setup();
+        map.set(MapState.initial().copyWith(far: [_farCell('a')]));
+        expect(container.read(mapSceneProvider).far, hasLength(1));
 
-          container.read(createPostProvider.notifier).beginCreate();
+        container.read(createPostProvider.notifier).beginCreate();
 
-          expect(container.read(mapSceneProvider).far, hasLength(1));
-        },
-      );
+        expect(container.read(mapSceneProvider).far, hasLength(1));
+      });
     });
   });
 
@@ -560,8 +557,11 @@ void main() {
   });
 
   group('mapSceneProvider — preview assembly', () {
-    ({ProviderContainer container, _FakeClusters clusters,
-      _FakePreviewSelection selection})
+    ({
+      ProviderContainer container,
+      _FakeClusters clusters,
+      _FakePreviewSelection selection,
+    })
     setupWithImages(Map<String, ui.Image> images) {
       final fakeClusters = _FakeClusters();
       final fakeMap = _FakeMapNotifier();
@@ -727,99 +727,93 @@ void main() {
   });
 
   group('mapSceneProvider — sticky leader marker form', () {
-    test(
-      "a text-seed cluster whose sticky leader is a photo post renders a "
-      "PhotoMarker",
-      () async {
-        final seedPost = buildPost(id: 'a', postType: PostType.textOnly);
-        final stickyPost = buildPost(id: 'a2', postType: PostType.camera);
-        final fakeClusters = _FakeClusters();
-        final fakeMap = _FakeMapNotifier();
-        final fakeSelection = _FakePreviewSelection();
-        final fakeSticky = _FakeStickyLeaders();
-        final container = ProviderContainer(
-          overrides: [
-            clustersProvider.overrideWith(() => fakeClusters),
-            mapDataProvider.overrideWith(() => fakeMap),
-            previewSelectionProvider.overrideWith(() => fakeSelection),
-            clusterSnippetsProvider.overrideWith(
-              () => _FakeClusterSnippets({'a': seedPost}),
-            ),
-            drillStickyLeadersProvider.overrideWith(() => fakeSticky),
-            pagedPostsProvider.overrideWith(
-              () => _FakePagedPosts([seedPost, stickyPost]),
-            ),
-          ],
-        );
-        addTearDown(container.dispose);
-        container.listen(pagedPostsProvider, (_, _) {});
-        await container.read(clusterSnippetsProvider.future);
-        await container.read(pagedPostsProvider.future);
-        // Forces build() on every fake below before any .set() call.
-        container.read(drillStickyLeadersProvider);
-        container.read(clustersProvider);
-        container.read(previewSelectionProvider);
+    test("a text-seed cluster whose sticky leader is a photo post renders a "
+        "PhotoMarker", () async {
+      final seedPost = buildPost(id: 'a', postType: PostType.textOnly);
+      final stickyPost = buildPost(id: 'a2', postType: PostType.camera);
+      final fakeClusters = _FakeClusters();
+      final fakeMap = _FakeMapNotifier();
+      final fakeSelection = _FakePreviewSelection();
+      final fakeSticky = _FakeStickyLeaders();
+      final container = ProviderContainer(
+        overrides: [
+          clustersProvider.overrideWith(() => fakeClusters),
+          mapDataProvider.overrideWith(() => fakeMap),
+          previewSelectionProvider.overrideWith(() => fakeSelection),
+          clusterSnippetsProvider.overrideWith(
+            () => _FakeClusterSnippets({'a': seedPost}),
+          ),
+          drillStickyLeadersProvider.overrideWith(() => fakeSticky),
+          pagedPostsProvider.overrideWith(
+            () => _FakePagedPosts([seedPost, stickyPost]),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(pagedPostsProvider, (_, _) {});
+      await container.read(clusterSnippetsProvider.future);
+      await container.read(pagedPostsProvider.future);
+      // Forces build() on every fake below before any .set() call.
+      container.read(drillStickyLeadersProvider);
+      container.read(clustersProvider);
+      container.read(previewSelectionProvider);
 
-        final a = _cluster('a', postType: PostType.textOnly);
-        fakeClusters.set([a]);
-        fakeSelection.set([a]);
-        fakeSticky.set({'a': 'a2'});
+      final a = _cluster('a', postType: PostType.textOnly);
+      fakeClusters.set([a]);
+      fakeSelection.set([a]);
+      fakeSticky.set({'a': 'a2'});
 
-        final scene = container.read(mapSceneProvider);
-        expect(scene.markers.single.form, isA<PhotoMarker>());
-      },
-    );
+      final scene = container.read(mapSceneProvider);
+      expect(scene.markers.single.form, isA<PhotoMarker>());
+    });
 
-    test(
-      "a sticky leader's ground dot sits at its own GPS position, not its "
-      "cluster seed's -- the connector must anchor to the post actually "
-      "shown",
-      () async {
-        final seedPost = buildPost(id: 'a', lat: 51.5, lng: -0.1);
-        final stickyPost = buildPost(id: 'a2', lat: 51.503, lng: -0.104);
-        final fakeClusters = _FakeClusters();
-        final fakeMap = _FakeMapNotifier();
-        final fakeSelection = _FakePreviewSelection();
-        final fakeSticky = _FakeStickyLeaders();
-        final container = ProviderContainer(
-          overrides: [
-            clustersProvider.overrideWith(() => fakeClusters),
-            mapDataProvider.overrideWith(() => fakeMap),
-            previewSelectionProvider.overrideWith(() => fakeSelection),
-            clusterSnippetsProvider.overrideWith(
-              () => _FakeClusterSnippets({'a': seedPost}),
-            ),
-            drillStickyLeadersProvider.overrideWith(() => fakeSticky),
-            pagedPostsProvider.overrideWith(
-              () => _FakePagedPosts([seedPost, stickyPost]),
-            ),
-          ],
-        );
-        addTearDown(container.dispose);
-        container.listen(pagedPostsProvider, (_, _) {});
-        await container.read(clusterSnippetsProvider.future);
-        await container.read(pagedPostsProvider.future);
-        container.read(drillStickyLeadersProvider);
-        container.read(clustersProvider);
-        container.read(previewSelectionProvider);
+    test("a sticky leader's ground dot sits at its own GPS position, not its "
+        "cluster seed's -- the connector must anchor to the post actually "
+        "shown", () async {
+      final seedPost = buildPost(id: 'a', lat: 51.5, lng: -0.1);
+      final stickyPost = buildPost(id: 'a2', lat: 51.503, lng: -0.104);
+      final fakeClusters = _FakeClusters();
+      final fakeMap = _FakeMapNotifier();
+      final fakeSelection = _FakePreviewSelection();
+      final fakeSticky = _FakeStickyLeaders();
+      final container = ProviderContainer(
+        overrides: [
+          clustersProvider.overrideWith(() => fakeClusters),
+          mapDataProvider.overrideWith(() => fakeMap),
+          previewSelectionProvider.overrideWith(() => fakeSelection),
+          clusterSnippetsProvider.overrideWith(
+            () => _FakeClusterSnippets({'a': seedPost}),
+          ),
+          drillStickyLeadersProvider.overrideWith(() => fakeSticky),
+          pagedPostsProvider.overrideWith(
+            () => _FakePagedPosts([seedPost, stickyPost]),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(pagedPostsProvider, (_, _) {});
+      await container.read(clusterSnippetsProvider.future);
+      await container.read(pagedPostsProvider.future);
+      container.read(drillStickyLeadersProvider);
+      container.read(clustersProvider);
+      container.read(previewSelectionProvider);
 
-        final a = _cluster('a');
-        fakeClusters.set([a]);
-        fakeSelection.set([a]);
+      final a = _cluster('a');
+      fakeClusters.set([a]);
+      fakeSelection.set([a]);
 
-        final beforeSticky = container.read(mapSceneProvider).markers.single;
-        expect(beforeSticky.seedLat, seedPost.lat);
-        expect(beforeSticky.seedLng, seedPost.lng);
+      final beforeSticky = container.read(mapSceneProvider).markers.single;
+      expect(beforeSticky.seedLat, seedPost.lat);
+      expect(beforeSticky.seedLng, seedPost.lng);
 
-        fakeSticky.set({'a': 'a2'});
+      fakeSticky.set({'a': 'a2'});
 
-        final afterSticky = container.read(mapSceneProvider).markers.single;
-        expect(afterSticky.seedLat, stickyPost.lat);
-        expect(afterSticky.seedLng, stickyPost.lng);
-        expect(afterSticky.centroidLat, a.centroid.lat);
-        expect(afterSticky.centroidLng, a.centroid.lng);
-      },
-    );
+      final afterSticky = container.read(mapSceneProvider).markers.single;
+      expect(afterSticky.seedLat, stickyPost.lat);
+      expect(afterSticky.seedLng, stickyPost.lng);
+      expect(afterSticky.centroidLat, a.centroid.lat);
+      expect(afterSticky.centroidLng, a.centroid.lng);
+    });
   });
 
   group('mapSceneProvider — settle profiling', () {

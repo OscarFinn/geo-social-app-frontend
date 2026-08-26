@@ -14,18 +14,22 @@ import 'package:geo_social/core/engines/map_render/scene_marker.dart'
     show PhotoMarker, TextMarker;
 import 'package:map_patina/map_patina.dart' show FitBounds, Hull, HullAlign;
 
-NearPoint _seed(String id, PostType postType, {double lat = 0, double lng = 0}) =>
-    NearPoint(
-      id: id,
-      lat: lat,
-      lng: lng,
-      score: 0,
-      publishedAt: DateTime.utc(2026, 1, 1),
-      visibility: Visibility.public,
-      isFriend: false,
-      isOwn: false,
-      postType: postType,
-    );
+NearPoint _seed(
+  String id,
+  PostType postType, {
+  double lat = 0,
+  double lng = 0,
+}) => NearPoint(
+  id: id,
+  lat: lat,
+  lng: lng,
+  score: 0,
+  publishedAt: DateTime.utc(2026, 1, 1),
+  visibility: Visibility.public,
+  isFriend: false,
+  isOwn: false,
+  postType: postType,
+);
 
 MarkerCluster _cluster({
   required String id,

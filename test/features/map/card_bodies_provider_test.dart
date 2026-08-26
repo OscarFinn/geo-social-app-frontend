@@ -78,7 +78,11 @@ _setup({Map<String, Post> posts = const {}}) {
   );
   addTearDown(container.dispose);
   container.listen(previewSelectionProvider, (_, _) {}, fireImmediately: true);
-  return (container: container, selection: fakeSelection, snippets: fakeSnippets);
+  return (
+    container: container,
+    selection: fakeSelection,
+    snippets: fakeSnippets,
+  );
 }
 
 void main() {
@@ -86,7 +90,11 @@ void main() {
     'a selected text-only post with a resolved body appears under its own id',
     () async {
       final posts = {
-        'a': buildPost(id: 'a', postType: PostType.textOnly, body: 'hello world'),
+        'a': buildPost(
+          id: 'a',
+          postType: PostType.textOnly,
+          body: 'hello world',
+        ),
       };
       final (:container, :selection, snippets: _) = _setup(posts: posts);
       await container.read(clusterSnippetsProvider.future);
@@ -130,40 +138,37 @@ void main() {
     expect(container.read(cardBodiesProvider), isEmpty);
   });
 
-  test(
-    "a sticky leader post's body reaches cardBodiesProvider under its "
-    "cluster's seed id, not the seed's own body",
-    () async {
-      final seedPost = buildPost(id: 'a', body: 'seed body');
-      final stickyPost = buildPost(id: 'a2', body: 'sticky body');
-      final fakeSelection = _FakePreviewSelection();
-      final fakeSticky = _FakeStickyLeaders();
-      final container = ProviderContainer(
-        overrides: [
-          previewSelectionProvider.overrideWith(() => fakeSelection),
-          clusterSnippetsProvider.overrideWith(
-            () => _FakeClusterSnippets({'a': seedPost}),
-          ),
-          drillStickyLeadersProvider.overrideWith(() => fakeSticky),
-          pagedPostsProvider.overrideWith(
-            () => _FakePagedPosts([seedPost, stickyPost]),
-          ),
-        ],
-      );
-      addTearDown(container.dispose);
-      // Pins the autoDispose pagedPostsProvider alive -- a mounted panel
-      // does this in the real app by watching it.
-      container.listen(pagedPostsProvider, (_, _) {});
-      await container.read(clusterSnippetsProvider.future);
-      await container.read(pagedPostsProvider.future);
-      // Forces build() on both fakes before any .set() call below.
-      container.read(drillStickyLeadersProvider);
-      container.read(previewSelectionProvider);
+  test("a sticky leader post's body reaches cardBodiesProvider under its "
+      "cluster's seed id, not the seed's own body", () async {
+    final seedPost = buildPost(id: 'a', body: 'seed body');
+    final stickyPost = buildPost(id: 'a2', body: 'sticky body');
+    final fakeSelection = _FakePreviewSelection();
+    final fakeSticky = _FakeStickyLeaders();
+    final container = ProviderContainer(
+      overrides: [
+        previewSelectionProvider.overrideWith(() => fakeSelection),
+        clusterSnippetsProvider.overrideWith(
+          () => _FakeClusterSnippets({'a': seedPost}),
+        ),
+        drillStickyLeadersProvider.overrideWith(() => fakeSticky),
+        pagedPostsProvider.overrideWith(
+          () => _FakePagedPosts([seedPost, stickyPost]),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    // Pins the autoDispose pagedPostsProvider alive -- a mounted panel
+    // does this in the real app by watching it.
+    container.listen(pagedPostsProvider, (_, _) {});
+    await container.read(clusterSnippetsProvider.future);
+    await container.read(pagedPostsProvider.future);
+    // Forces build() on both fakes before any .set() call below.
+    container.read(drillStickyLeadersProvider);
+    container.read(previewSelectionProvider);
 
-      fakeSticky.set({'a': 'a2'});
-      fakeSelection.set([_cluster('a')]);
+    fakeSticky.set({'a': 'a2'});
+    fakeSelection.set([_cluster('a')]);
 
-      expect(container.read(cardBodiesProvider), {'a': 'sticky body'});
-    },
-  );
+    expect(container.read(cardBodiesProvider), {'a': 'sticky body'});
+  });
 }

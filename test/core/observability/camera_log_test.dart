@@ -9,7 +9,11 @@ void main() {
       log.onEvent = received.add;
 
       log.recordDrillTap(kind: 'live', seedId: 'a', memberCount: 1);
-      log.recordDrillTrigScope(prevSeedId: null, nextSeedId: 'a', landed: false);
+      log.recordDrillTrigScope(
+        prevSeedId: null,
+        nextSeedId: 'a',
+        landed: false,
+      );
       log.recordDrillTrigClusters(
         clusterCount: 1,
         hasDrillScope: true,
@@ -163,34 +167,37 @@ void main() {
       expect(event['status'], isNull);
     });
 
-    test('drill_fit carries the solved pose and engine status when applied', () {
-      log.recordDrillFit(
-        stage: 'frame',
-        minLng: -0.2,
-        minLat: 51.4,
-        maxLng: -0.1,
-        maxLat: 51.5,
-        cardCount: 3,
-        liveHulls: 2,
-        ghostHulls: 1,
-        insetTop: 0,
-        insetRight: 0,
-        insetBottom: 320,
-        insetLeft: 0,
-        settled: false,
-        fitLat: 51.45,
-        fitLng: -0.15,
-        fitZoom: 15.0,
-        status: 0,
-      );
+    test(
+      'drill_fit carries the solved pose and engine status when applied',
+      () {
+        log.recordDrillFit(
+          stage: 'frame',
+          minLng: -0.2,
+          minLat: 51.4,
+          maxLng: -0.1,
+          maxLat: 51.5,
+          cardCount: 3,
+          liveHulls: 2,
+          ghostHulls: 1,
+          insetTop: 0,
+          insetRight: 0,
+          insetBottom: 320,
+          insetLeft: 0,
+          settled: false,
+          fitLat: 51.45,
+          fitLng: -0.15,
+          fitZoom: 15.0,
+          status: 0,
+        );
 
-      final event = received.single;
-      expect(event['liveHulls'], 2);
-      expect(event['ghostHulls'], 1);
-      expect(event['fitLat'], 51.45);
-      expect(event['fitZoom'], 15.0);
-      expect(event['status'], 0);
-    });
+        final event = received.single;
+        expect(event['liveHulls'], 2);
+        expect(event['ghostHulls'], 1);
+        expect(event['fitLat'], 51.45);
+        expect(event['fitZoom'], 15.0);
+        expect(event['status'], 0);
+      },
+    );
 
     test('drill_settle carries the settled pose and a null delta with no '
         'requested fit', () {

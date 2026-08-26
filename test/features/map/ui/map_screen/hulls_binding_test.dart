@@ -144,10 +144,7 @@ void main() {
       final binding = HullsBinding();
       binding.apply(
         MapScene(
-          clusters: [
-            _cluster('lone', count: 1),
-            _cluster('pair', count: 2),
-          ],
+          clusters: [_cluster('lone', count: 1), _cluster('pair', count: 2)],
         ),
         setHulls: (_) {},
         setHullStyles: (_) {},
@@ -414,18 +411,15 @@ void main() {
       },
     );
 
-    test(
-      'entry 0 depths derive from kMapLayerStyle.clusterHullRingInnerColor, '
-      'so the ramp walks outer to inner as the rings sample it',
-      () {
-        final interior = defaultHullStyles()[0].interior;
-        final source = kMapLayerStyle.clusterHullRingInnerColor;
-        expect(interior.r, closeTo(source.r, 1e-6));
-        expect(interior.g, closeTo(source.g, 1e-6));
-        expect(interior.b, closeTo(source.b, 1e-6));
-        expect(interior.a, closeTo(kHullInteriorAlpha, 1e-6));
-      },
-    );
+    test('entry 0 depths derive from kMapLayerStyle.clusterHullRingInnerColor, '
+        'so the ramp walks outer to inner as the rings sample it', () {
+      final interior = defaultHullStyles()[0].interior;
+      final source = kMapLayerStyle.clusterHullRingInnerColor;
+      expect(interior.r, closeTo(source.r, 1e-6));
+      expect(interior.g, closeTo(source.g, 1e-6));
+      expect(interior.b, closeTo(source.b, 1e-6));
+      expect(interior.a, closeTo(kHullInteriorAlpha, 1e-6));
+    });
 
     test('entry 0 span carries kHullStyleSpan, not a copied literal', () {
       expect(defaultHullStyles()[0].span, kHullStyleSpan);
@@ -450,11 +444,7 @@ void main() {
         clusters: [_cluster('a', count: 3, hull: _kTriangleHull)],
       );
 
-      binding.apply(
-        scene,
-        setHulls: (_) {},
-        setHullStyles: styleCalls.add,
-      );
+      binding.apply(scene, setHulls: (_) {}, setHullStyles: styleCalls.add);
       binding.apply(
         scene,
         setHulls: (_) {},

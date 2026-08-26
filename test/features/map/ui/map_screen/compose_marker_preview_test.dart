@@ -44,15 +44,14 @@ Widget _harness(
 /// [RawImage] appears or ten steps pass -- a decode's completion is a real
 /// [Future] the fake test clock never advances on its own, so this is the
 /// only reliable way to observe one landing.
-Future<void> _pumpUntilDecoded(WidgetTester tester) => tester.runAsync(
-  () async {
-    for (var i = 0; i < 10; i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      await tester.pump();
-      if (find.byType(RawImage).evaluate().isNotEmpty) return;
-    }
-  },
-);
+Future<void> _pumpUntilDecoded(WidgetTester tester) =>
+    tester.runAsync(() async {
+      for (var i = 0; i < 10; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        await tester.pump();
+        if (find.byType(RawImage).evaluate().isNotEmpty) return;
+      }
+    });
 
 /// The static ground point [ComposeMarkerPreview] should derive from [size]
 /// and [insets] -- the inset-reduced viewport's centre. Mirrors the widget's
@@ -290,48 +289,47 @@ void main() {
       expect(find.byType(RawImage), findsOneWidget);
     });
 
-    testWidgets(
-      'a photo swapped mid-decode never paints the superseded one',
-      (tester) async {
-        // Distinct aspect ratios, not sizes: both decode to the same target
-        // width (near the card's own device pixels), so only their aspect
-        // ratio survives as a signature of which source actually landed.
-        final tall = await tester.runAsync(() => _pngOfSize(10, 40));
-        final wide = await tester.runAsync(() => _pngOfSize(40, 10));
+    testWidgets('a photo swapped mid-decode never paints the superseded one', (
+      tester,
+    ) async {
+      // Distinct aspect ratios, not sizes: both decode to the same target
+      // width (near the card's own device pixels), so only their aspect
+      // ratio survives as a signature of which source actually landed.
+      final tall = await tester.runAsync(() => _pngOfSize(10, 40));
+      final wide = await tester.runAsync(() => _pngOfSize(40, 10));
 
-        await tester.pumpWidget(
-          _harness(
-            ComposeMarkerPreview(
-              insets: EdgeInsets.zero,
-              settled: true,
-              body: ValueNotifier<String>(''),
-              hasPhoto: true,
-              photoFile: XFile.fromData(tall!, name: 'first.png'),
-            ),
+      await tester.pumpWidget(
+        _harness(
+          ComposeMarkerPreview(
+            insets: EdgeInsets.zero,
+            settled: true,
+            body: ValueNotifier<String>(''),
+            hasPhoto: true,
+            photoFile: XFile.fromData(tall!, name: 'first.png'),
           ),
-        );
+        ),
+      );
 
-        // Swap before the first decode has had a chance to land.
-        await tester.pumpWidget(
-          _harness(
-            ComposeMarkerPreview(
-              insets: EdgeInsets.zero,
-              settled: true,
-              body: ValueNotifier<String>(''),
-              hasPhoto: true,
-              photoFile: XFile.fromData(wide!, name: 'second.png'),
-            ),
+      // Swap before the first decode has had a chance to land.
+      await tester.pumpWidget(
+        _harness(
+          ComposeMarkerPreview(
+            insets: EdgeInsets.zero,
+            settled: true,
+            body: ValueNotifier<String>(''),
+            hasPhoto: true,
+            photoFile: XFile.fromData(wide!, name: 'second.png'),
           ),
-        );
+        ),
+      );
 
-        await _pumpUntilDecoded(tester);
+      await _pumpUntilDecoded(tester);
 
-        final raw = tester.widget<RawImage>(find.byType(RawImage));
-        // The superseded (tall) decode would paint far taller than wide;
-        // only the wide source's own proportions ever reach the screen.
-        expect(raw.image!.width, greaterThan(raw.image!.height * 2));
-      },
-    );
+      final raw = tester.widget<RawImage>(find.byType(RawImage));
+      // The superseded (tall) decode would paint far taller than wide;
+      // only the wide source's own proportions ever reach the screen.
+      expect(raw.image!.width, greaterThan(raw.image!.height * 2));
+    });
 
     testWidgets('an edit-draft image resolves through the given provider', (
       tester,

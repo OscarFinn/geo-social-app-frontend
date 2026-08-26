@@ -321,29 +321,26 @@ void main() {
       expect(find.byType(Text), findsNothing);
     });
 
-    testWidgets(
-      'a body too long to fit truncates via maxLines/ellipsis, not a '
-      'pre-broken string',
-      (tester) async {
-        const body =
-            'one two three four five six seven eight nine ten eleven '
-            'twelve thirteen fourteen';
-        await tester.pumpWidget(
-          _harness(
-            const MarkerCard(
-              id: 'a',
-              form: TextMarker(),
-              photoImages: {},
-              cardBodies: {'a': body},
-            ),
+    testWidgets('a body too long to fit truncates via maxLines/ellipsis, not a '
+        'pre-broken string', (tester) async {
+      const body =
+          'one two three four five six seven eight nine ten eleven '
+          'twelve thirteen fourteen';
+      await tester.pumpWidget(
+        _harness(
+          const MarkerCard(
+            id: 'a',
+            form: TextMarker(),
+            photoImages: {},
+            cardBodies: {'a': body},
           ),
-        );
+        ),
+      );
 
-        final text = tester.widget<Text>(find.text(body));
-        expect(text.maxLines, kMarkerStyle.textMaxLines);
-        expect(text.overflow, TextOverflow.ellipsis);
-      },
-    );
+      final text = tester.widget<Text>(find.text(body));
+      expect(text.maxLines, kMarkerStyle.textMaxLines);
+      expect(text.overflow, TextOverflow.ellipsis);
+    });
 
     testWidgets('square corners -- no ClipRRect, unlike the photo frame', (
       tester,

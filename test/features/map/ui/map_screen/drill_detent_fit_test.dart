@@ -249,9 +249,9 @@ void main() {
       await tester.pump(_kSettleWait);
       bindings.calls.clear();
 
-      container.read(panelDetentRequestProvider.notifier).request(
-        PanelDetent.large,
-      );
+      container
+          .read(panelDetentRequestProvider.notifier)
+          .request(PanelDetent.large);
       await tester.pumpAndSettle();
 
       expect(container.read(panelDetentProvider), PanelDetent.large);
@@ -290,9 +290,9 @@ void main() {
       final mediumZoom = cameraWrites(bindings).last.args['zoom'] as double;
       expect(mediumZoom, isNotNull);
 
-      container.read(panelDetentRequestProvider.notifier).request(
-        PanelDetent.large,
-      );
+      container
+          .read(panelDetentRequestProvider.notifier)
+          .request(PanelDetent.large);
       await tester.pumpAndSettle();
       bindings.calls.clear();
 
@@ -317,15 +317,15 @@ void main() {
     fakeClusters.set([_focalCluster()]);
     await tester.pumpAndSettle();
 
-    container.read(panelDetentRequestProvider.notifier).request(
-      PanelDetent.large,
-    );
+    container
+        .read(panelDetentRequestProvider.notifier)
+        .request(PanelDetent.large);
     await tester.pumpAndSettle();
     bindings.calls.clear();
 
-    container.read(panelDetentRequestProvider.notifier).request(
-      PanelDetent.medium,
-    );
+    container
+        .read(panelDetentRequestProvider.notifier)
+        .request(PanelDetent.medium);
     await tester.pumpAndSettle();
 
     final writes = cameraWrites(bindings);

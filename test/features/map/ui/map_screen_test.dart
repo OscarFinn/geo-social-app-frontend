@@ -257,10 +257,8 @@ List<dynamic> _publishOverrides({String id = 'new-id'}) => [
   publishPostFnProvider.overrideWithValue((draftId) async => id),
   resizeImageProvider.overrideWithValue((_) async => Uint8List(0)),
   requestUploadUrlProvider.overrideWithValue(
-    ({required kind, required contentType, required contentLength}) async => (
-      uploadUrl: 'https://r2.example.com/upload',
-      key: 'posts/key.webp',
-    ),
+    ({required kind, required contentType, required contentLength}) async =>
+        (uploadUrl: 'https://r2.example.com/upload', key: 'posts/key.webp'),
   ),
   putBytesProvider.overrideWithValue((url, bytes, contentType) async {}),
   draftsApiProvider.overrideWith((ref) => _FakeDraftsApi()),
@@ -439,8 +437,7 @@ void main() {
       ) async {
         await tester.pumpWidget(
           ProviderScope(
-            overrides: [
-            ],
+            overrides: [],
             child: const MaterialApp(home: MapScreen()),
           ),
         );
@@ -453,8 +450,7 @@ void main() {
       ) async {
         await tester.pumpWidget(
           ProviderScope(
-            overrides: [
-            ],
+            overrides: [],
             child: const MaterialApp(home: MapScreen()),
           ),
         );
@@ -467,8 +463,7 @@ void main() {
       ) async {
         await tester.pumpWidget(
           ProviderScope(
-            overrides: [
-            ],
+            overrides: [],
             child: const MaterialApp(home: MapScreen()),
           ),
         );
@@ -479,10 +474,7 @@ void main() {
       testWidgets('when a panel entry is pushed, then the FABs are hidden', (
         tester,
       ) async {
-        final container = ProviderContainer(
-          overrides: [
-          ],
-        );
+        final container = ProviderContainer(overrides: []);
         addTearDown(container.dispose);
         await tester.pumpWidget(
           UncontrolledProviderScope(
@@ -507,8 +499,7 @@ void main() {
         (tester) async {
           await tester.pumpWidget(
             ProviderScope(
-              overrides: [
-              ],
+              overrides: [],
               child: const MaterialApp(home: MapScreen()),
             ),
           );
@@ -525,10 +516,7 @@ void main() {
         'when a panel entry is pushed, then the compass, zoom, pitch and '
         'recentre controls are hidden',
         (tester) async {
-          final container = ProviderContainer(
-            overrides: [
-            ],
-          );
+          final container = ProviderContainer(overrides: []);
           addTearDown(container.dispose);
           await tester.pumpWidget(
             UncontrolledProviderScope(
@@ -560,8 +548,7 @@ void main() {
         (tester) async {
           await tester.pumpWidget(
             ProviderScope(
-              overrides: [
-              ],
+              overrides: [],
               child: const MaterialApp(home: MapScreen()),
             ),
           );
@@ -583,8 +570,7 @@ void main() {
         (tester) async {
           await tester.pumpWidget(
             ProviderScope(
-              overrides: [
-              ],
+              overrides: [],
               child: const MaterialApp(home: MapScreen()),
             ),
           );
@@ -632,8 +618,7 @@ void main() {
         (tester) async {
           await tester.pumpWidget(
             ProviderScope(
-              overrides: [
-              ],
+              overrides: [],
               child: const MaterialApp(home: MapScreen()),
             ),
           );
@@ -675,8 +660,7 @@ void main() {
         (tester) async {
           await tester.pumpWidget(
             ProviderScope(
-              overrides: [
-              ],
+              overrides: [],
               child: const MaterialApp(home: MapScreen()),
             ),
           );
@@ -705,10 +689,7 @@ void main() {
           ..devicePixelRatio = 1.0;
         addTearDown(tester.view.reset);
 
-        final container = ProviderContainer(
-          overrides: [
-          ],
-        );
+        final container = ProviderContainer(overrides: []);
         addTearDown(container.dispose);
         await tester.pumpWidget(
           UncontrolledProviderScope(
@@ -819,10 +800,7 @@ void main() {
       testWidgets('FABs are hidden while the create-post surface is active', (
         tester,
       ) async {
-        final container = ProviderContainer(
-          overrides: [
-          ],
-        );
+        final container = ProviderContainer(overrides: []);
         addTearDown(container.dispose);
         await tester.pumpWidget(
           UncontrolledProviderScope(
@@ -1054,10 +1032,7 @@ void main() {
       testWidgets('pin overlay is gone once the compose panel is open', (
         tester,
       ) async {
-        final container = ProviderContainer(
-          overrides: [
-          ],
-        );
+        final container = ProviderContainer(overrides: []);
         addTearDown(container.dispose);
         await tester.pumpWidget(
           UncontrolledProviderScope(
@@ -1219,7 +1194,9 @@ void main() {
           await attachMapPatinaEngine(tester);
           await tester.tap(find.byKey(const Key('fab-create')));
           await tester.pumpAndSettle();
-          container.read(createPostProvider.notifier).setPhoto(XFile('img.jpg'));
+          container
+              .read(createPostProvider.notifier)
+              .setPhoto(XFile('img.jpg'));
 
           await tester.tap(find.byKey(const Key('pin-create-post')));
           await tester.pumpAndSettle();
@@ -2104,10 +2081,7 @@ void main() {
       testWidgets('a step at medium leaves the detent at medium', (
         tester,
       ) async {
-        final container = await pushClusterAtDetent(
-          tester,
-          PanelDetent.medium,
-        );
+        final container = await pushClusterAtDetent(tester, PanelDetent.medium);
 
         await tester.tap(find.byKey(const Key('post-stepper')));
         await tester.pumpAndSettle();
@@ -2116,13 +2090,8 @@ void main() {
         await _settleFocalDebounce(tester);
       });
 
-      testWidgets('a step at large leaves the detent at large', (
-        tester,
-      ) async {
-        final container = await pushClusterAtDetent(
-          tester,
-          PanelDetent.large,
-        );
+      testWidgets('a step at large leaves the detent at large', (tester) async {
+        final container = await pushClusterAtDetent(tester, PanelDetent.large);
 
         await tester.tap(find.byKey(const Key('post-stepper')));
         await tester.pumpAndSettle();

@@ -113,7 +113,12 @@ void main() {
 
     test('a tap inside a card frame resolves to that card, carrying the post '
         'it previews rather than its cluster id', () {
-      final card = _card('cluster', topLeft: origin, paintOrder: 0, postId: 'leader');
+      final card = _card(
+        'cluster',
+        topLeft: origin,
+        paintOrder: 0,
+        postId: 'leader',
+      );
 
       final hit = hitTestMarkerCards(
         localPosition: origin + Offset(frame.width / 2, frame.height / 2),
@@ -136,8 +141,10 @@ void main() {
       final shared = origin + Offset(frame.width / 2, frame.height / 2);
 
       expect(
-        hitTestMarkerCards(localPosition: shared, painted: [under, over])
-            ?.clusterId,
+        hitTestMarkerCards(
+          localPosition: shared,
+          painted: [under, over],
+        )?.clusterId,
         'over',
       );
       // Order is read off the list, not off paintOrder's value: the publish
@@ -159,7 +166,10 @@ void main() {
         ),
         isNull,
       );
-      expect(hitTestMarkerCards(localPosition: origin, painted: const []), isNull);
+      expect(
+        hitTestMarkerCards(localPosition: origin, painted: const []),
+        isNull,
+      );
     });
 
     test('the frame is the hit area exactly — no slop, since a padded rect '
@@ -169,7 +179,10 @@ void main() {
 
       // Top-left corner is the card's own pixel; bottom-right is the first
       // pixel past it.
-      expect(hitTestMarkerCards(localPosition: origin, painted: [card]), isNotNull);
+      expect(
+        hitTestMarkerCards(localPosition: origin, painted: [card]),
+        isNotNull,
+      );
       expect(
         hitTestMarkerCards(
           localPosition: bottomRight - const Offset(1, 1),

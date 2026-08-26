@@ -62,10 +62,10 @@ class _LoginFormState extends ConsumerState<LoginForm> {
     // login gate below never sees a dbKind. Errors are swallowed: an
     // unreachable backend must not break the login screen.
     unawaited(
-      ref.read(networkHealthProvider.notifier).ensureFresh().then(
-        (_) {},
-        onError: (_) {},
-      ),
+      ref
+          .read(networkHealthProvider.notifier)
+          .ensureFresh()
+          .then((_) {}, onError: (_) {}),
     );
   }
 

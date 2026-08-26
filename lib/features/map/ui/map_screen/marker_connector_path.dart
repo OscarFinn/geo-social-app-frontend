@@ -87,10 +87,7 @@ Path elbowPathFor(ConnectorRoute route) {
       final start = vertex - dIn * r;
       final end = vertex + dOut * r;
       final centre = vertex + (dOut - dIn) * r;
-      final startAngle = math.atan2(
-        (start - centre).dy,
-        (start - centre).dx,
-      );
+      final startAngle = math.atan2((start - centre).dy, (start - centre).dx);
       final endAngle = math.atan2((end - centre).dy, (end - centre).dx);
       path.arcTo(
         Rect.fromCircle(center: centre, radius: r),

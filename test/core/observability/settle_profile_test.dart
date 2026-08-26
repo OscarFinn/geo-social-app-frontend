@@ -369,8 +369,7 @@ void main() {
     });
 
     test('an implicitly opened settle has no zoom', () {
-      final profiler = SettleProfiler(enabled: true)
-        ..recordThumbnailFetch();
+      final profiler = SettleProfiler(enabled: true)..recordThumbnailFetch();
 
       expect(profiler.records.single.zoom, isNull);
     });
@@ -513,8 +512,7 @@ void main() {
       expect(json['zoom'], 12.0);
       expect(json['sincePrevSettleMs'], isNull);
       expect(json['startedAtEpochMs'], isA<int>());
-      final pairing =
-          (json['pairing'] as List).single as Map<String, Object?>;
+      final pairing = (json['pairing'] as List).single as Map<String, Object?>;
       expect(pairing['outcome'], 'stepped');
       expect(pairing['atMs'], isA<int>());
     });

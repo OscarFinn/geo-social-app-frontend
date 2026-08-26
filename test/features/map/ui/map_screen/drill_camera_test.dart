@@ -226,7 +226,8 @@ void main() {
     expect(
       pitchWrites.isNotEmpty,
       kDrillFlattensPitch,
-      reason: 'the flatten is $kDrillFlattensPitch, so pitch writes should '
+      reason:
+          'the flatten is $kDrillFlattensPitch, so pitch writes should '
           'be ${kDrillFlattensPitch ? "present" : "absent"}',
     );
   });
@@ -250,9 +251,9 @@ void main() {
     await tester.pump();
     await tester.pump(_kCameraEase);
 
-    final angleWrites = cameraWrites(bindings).where(
-      (c) => c.args['bearing'] != null || c.args['pitch'] != null,
-    );
+    final angleWrites = cameraWrites(
+      bindings,
+    ).where((c) => c.args['bearing'] != null || c.args['pitch'] != null);
     expect(
       angleWrites,
       isEmpty,

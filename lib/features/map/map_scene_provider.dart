@@ -146,7 +146,8 @@ final mapSceneProvider = Provider<MapScene>((ref) {
           centroidLng: c.centroid.lng,
           seedLat: displayPosts[c.seed.id]?.lat ?? c.seed.lat,
           seedLng: displayPosts[c.seed.id]?.lng ?? c.seed.lng,
-          form: (displayPosts[c.seed.id]?.postType ?? c.seed.postType) ==
+          form:
+              (displayPosts[c.seed.id]?.postType ?? c.seed.postType) ==
                   PostType.textOnly
               ? const TextMarker()
               : const PhotoMarker(),

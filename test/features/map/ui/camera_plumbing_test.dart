@@ -275,7 +275,9 @@ void main() {
         expect(find.byKey(const Key('pin-cancel')), findsNothing);
 
         // The write itself: pitch flattened, zoom fitted, bearing untouched.
-        final write = bindings.calls.lastWhere((c) => c.method == 'mapSetCamera');
+        final write = bindings.calls.lastWhere(
+          (c) => c.method == 'mapSetCamera',
+        );
         expect(write.args['pitch'], 0);
         expect(write.args['bearing'], 30);
         expect(write.args['zoom'], isNot(16));

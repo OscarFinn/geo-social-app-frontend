@@ -93,7 +93,8 @@ void main() {
       expect(
         field.bottom,
         lessThanOrEqualTo(keyboardTop),
-        reason: 'the field is underneath the keyboard, so you cannot see what '
+        reason:
+            'the field is underneath the keyboard, so you cannot see what '
             'you are typing',
       );
       expect(field.top, greaterThanOrEqualTo(0));

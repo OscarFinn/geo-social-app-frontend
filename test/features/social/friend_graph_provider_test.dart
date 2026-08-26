@@ -228,11 +228,7 @@ class _StubMapNotifier extends MapNotifier {
   }
 }
 
-({
-  ProviderContainer container,
-  _FakeResyncMapApi mapApi,
-  _StubMapNotifier map,
-})
+({ProviderContainer container, _FakeResyncMapApi mapApi, _StubMapNotifier map})
 _resyncContainer(_FakeFriendsApi friendsApi) {
   final map = _StubMapNotifier();
   final mapApi = _FakeResyncMapApi();
@@ -537,9 +533,7 @@ void main() {
 
           await container.read(friendGraphProvider.future);
           map.setPosition(sweep: _pos(1, 2));
-          await container
-              .read(friendGraphProvider.notifier)
-              .acceptRequest(req);
+          await container.read(friendGraphProvider.notifier).acceptRequest(req);
           await pumpEventQueue();
 
           expect(mapApi.calls.single.lat, 1);
@@ -558,9 +552,7 @@ void main() {
           addTearDown(container.dispose);
 
           await container.read(friendGraphProvider.future);
-          await container
-              .read(friendGraphProvider.notifier)
-              .acceptRequest(req);
+          await container.read(friendGraphProvider.notifier).acceptRequest(req);
           await pumpEventQueue();
 
           expect(mapApi.calls, isEmpty);
@@ -592,9 +584,7 @@ void main() {
 
         await container.read(friendGraphProvider.future);
         map.setPosition(lastFetch: _pos(51.5, -0.1));
-        await container
-            .read(friendGraphProvider.notifier)
-            .declineRequest('r1');
+        await container.read(friendGraphProvider.notifier).declineRequest('r1');
         await pumpEventQueue();
 
         expect(mapApi.calls, isEmpty);
@@ -659,9 +649,7 @@ void main() {
 
           await container.read(friendGraphProvider.future);
           map.setPosition(lastFetch: _pos(51.5, -0.1));
-          await container
-              .read(friendGraphProvider.notifier)
-              .acceptRequest(req);
+          await container.read(friendGraphProvider.notifier).acceptRequest(req);
           await pumpEventQueue();
 
           mapApi.failNext(Exception('resync down'));

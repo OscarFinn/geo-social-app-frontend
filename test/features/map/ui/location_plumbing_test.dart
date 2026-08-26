@@ -89,19 +89,23 @@ class _NullMapApi implements MapApi {
   );
 }
 
-Position _pos(double lat, double lng, {double accuracy = 5, double heading = 0}) =>
-    Position(
-      latitude: lat,
-      longitude: lng,
-      timestamp: DateTime.now(),
-      accuracy: accuracy,
-      altitude: 0,
-      altitudeAccuracy: 0,
-      heading: heading,
-      headingAccuracy: 0,
-      speed: 0,
-      speedAccuracy: 0,
-    );
+Position _pos(
+  double lat,
+  double lng, {
+  double accuracy = 5,
+  double heading = 0,
+}) => Position(
+  latitude: lat,
+  longitude: lng,
+  timestamp: DateTime.now(),
+  accuracy: accuracy,
+  altitude: 0,
+  altitudeAccuracy: 0,
+  heading: heading,
+  headingAccuracy: 0,
+  speed: 0,
+  speedAccuracy: 0,
+);
 
 class _FakePreviewSelectionNotifier extends PreviewSelectionNotifier {
   @override
@@ -196,10 +200,7 @@ void main() {
       (tester) async {
         final locationController = StreamController<Position>();
         addTearDown(locationController.close);
-        await _pumpMapScreen(
-          tester,
-          locationStream: locationController.stream,
-        );
+        await _pumpMapScreen(tester, locationStream: locationController.stream);
         final bindings = RecordingMapBindings();
         await attachMapPatinaEngine(tester, bindings: bindings);
 

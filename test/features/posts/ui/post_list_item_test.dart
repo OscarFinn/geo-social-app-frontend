@@ -137,7 +137,9 @@ void main() {
       expect(find.byKey(const Key('list-photo')), findsOneWidget);
 
       final bodyBottom = tester.getBottomLeft(find.text('body')).dy;
-      final photoTop = tester.getTopLeft(find.byKey(const Key('list-photo'))).dy;
+      final photoTop = tester
+          .getTopLeft(find.byKey(const Key('list-photo')))
+          .dy;
       expect(photoTop, greaterThanOrEqualTo(bodyBottom));
     });
 
@@ -155,7 +157,9 @@ void main() {
         );
 
         final expectedHeight =
-            surfaceSize.height * policy.mediumFraction * kListPhotoViewportFraction;
+            surfaceSize.height *
+            policy.mediumFraction *
+            kListPhotoViewportFraction;
         final size = tester.getSize(find.byKey(const Key('list-photo')));
         expect(size.height, moreOrLessEquals(expectedHeight));
       },
@@ -191,7 +195,9 @@ void main() {
 
         expect(
           tallHeight,
-          moreOrLessEquals(shortHeight * (tallScreen.height / shortScreen.height)),
+          moreOrLessEquals(
+            shortHeight * (tallScreen.height / shortScreen.height),
+          ),
         );
       },
     );

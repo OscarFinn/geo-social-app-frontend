@@ -14,7 +14,8 @@ import 'package:path_provider/path_provider.dart';
 
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
-import 'package:geo_social/core/engines/map_render/view_quad.dart' show CornerPair;
+import 'package:geo_social/core/engines/map_render/view_quad.dart'
+    show CornerPair;
 import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
 import 'package:geo_social/core/engines/mercator.dart'
     show mercatorXFraction, mercatorYFraction;
@@ -655,7 +656,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   /// no fresh camera call to match, would leave a settle event reporting
   /// itself arrived against a centre that already moved out from under it.
   void _applyPanelInsets(double fraction) {
-    final composing = ref.read(panelStackProvider).lastOrNull is CreatePostEntry;
+    final composing =
+        ref.read(panelStackProvider).lastOrNull is CreatePostEntry;
     final top =
         MediaQuery.of(context).padding.top +
         (composing ? kComposeMarkerHeadroomPx : 0.0);

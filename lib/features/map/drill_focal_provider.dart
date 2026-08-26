@@ -93,7 +93,9 @@ final debouncedFocalClusterIdProvider = Provider<String?>((ref) {
 class DrillStickyLeadersNotifier extends Notifier<Map<String, String>> {
   @override
   Map<String, String> build() {
-    final drillScope = ref.watch(mapDirectorProvider.select((d) => d.drillScope));
+    final drillScope = ref.watch(
+      mapDirectorProvider.select((d) => d.drillScope),
+    );
     if (drillScope == null) return const {};
     ref.listen(debouncedFocalPostProvider, (_, postId) {
       if (postId == null) return;

@@ -59,9 +59,7 @@ class MapScreenTestHooks {
   /// step blocks on the engine actually arriving instead of sleeping a fixed
   /// duration. Throws [StateError] with no engine mounted yet, and
   /// [TimeoutException] if [timeout] elapses first.
-  Future<MapPose> nextSettle({
-    Duration timeout = const Duration(seconds: 15),
-  }) {
+  Future<MapPose> nextSettle({Duration timeout = const Duration(seconds: 15)}) {
     final state = _mapPatinaState();
     if (state == null) {
       throw StateError('MapScreenTestHooks.nextSettle: no engine mounted');

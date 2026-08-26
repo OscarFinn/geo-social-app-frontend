@@ -165,10 +165,7 @@ class _TripAccumulator {
   double idMapMs = 0.0;
   int? idMapEntries;
 
-  DrillTripSample toSample({
-    required int clustersOut,
-    required bool memoHit,
-  }) {
+  DrillTripSample toSample({required int clustersOut, required bool memoHit}) {
     final queueWait = queueWaitMs;
     final rowsResolvedAt = rowsResolvedAtMs;
     final dispatch = dispatchMs;
@@ -310,10 +307,7 @@ class DrillProfiler {
     if (current == null) return;
     _current = null;
 
-    final sample = current.toSample(
-      clustersOut: clustersOut,
-      memoHit: memoHit,
-    );
+    final sample = current.toSample(clustersOut: clustersOut, memoHit: memoHit);
     _history.add(sample);
     if (_history.length > maxHistory) _history.removeAt(0);
     debugPrint('$logPrefix ${jsonEncode(sample.toJson())}');

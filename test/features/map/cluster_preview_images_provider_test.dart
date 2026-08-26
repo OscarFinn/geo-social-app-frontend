@@ -195,25 +195,23 @@ Future<void> _awaitScheduledFlush() async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test(
-    'nothing composes before image bytes arrive; a bitmap composes once '
-    'they do',
-    () async {
-      final posts = {'a': _photoPost('a')};
-      final (:container, :selection, snippets: _, :thumbnails, map: _) =
-          _setup(posts: posts);
-      await container.read(clusterSnippetsProvider.future);
+  test('nothing composes before image bytes arrive; a bitmap composes once '
+      'they do', () async {
+    final posts = {'a': _photoPost('a')};
+    final (:container, :selection, snippets: _, :thumbnails, map: _) = _setup(
+      posts: posts,
+    );
+    await container.read(clusterSnippetsProvider.future);
 
-      selection.set(_selectionOf(['a']));
-      await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
-      expect(container.read(clusterPreviewImagesProvider)['a'], isNull);
+    selection.set(_selectionOf(['a']));
+    await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+    expect(container.read(clusterPreviewImagesProvider)['a'], isNull);
 
-      thumbnails.set({'a-img': await _solidPng(40, const ui.Color(0xFF3366CC))});
-      await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+    thumbnails.set({'a-img': await _solidPng(40, const ui.Color(0xFF3366CC))});
+    await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
 
-      expect(container.read(clusterPreviewImagesProvider)['a'], isNotNull);
-    },
-  );
+    expect(container.read(clusterPreviewImagesProvider)['a'], isNotNull);
+  });
 
   test('unchanged inputs are not recomposed', () async {
     final posts = {'a': _photoPost('a')};
@@ -247,8 +245,9 @@ void main() {
         image: const SignedMedia(key: 'k1', token: 't'),
       ),
     };
-    final (:container, :selection, snippets: _, :thumbnails, map: _) =
-        _setup(posts: posts);
+    final (:container, :selection, snippets: _, :thumbnails, map: _) = _setup(
+      posts: posts,
+    );
     await container.read(clusterSnippetsProvider.future);
     thumbnails.set({'k1': await _solidPng(40, const ui.Color(0xFF3366CC))});
 
@@ -297,8 +296,9 @@ void main() {
     final bytesA = await _solidPng(40, const ui.Color(0xFF3366CC));
     final bytesB = await _solidPng(40, const ui.Color(0xFF884422));
 
-    final (:container, :selection, snippets: _, :thumbnails, map: _) =
-        _setup(posts: posts);
+    final (:container, :selection, snippets: _, :thumbnails, map: _) = _setup(
+      posts: posts,
+    );
     await container.read(clusterSnippetsProvider.future);
 
     selection.set(_selectionOf(['a']));
@@ -327,8 +327,9 @@ void main() {
         body: 'a body',
       ),
     };
-    final (:container, :selection, snippets: _, thumbnails: _, map: _) =
-        _setup(posts: posts);
+    final (:container, :selection, snippets: _, thumbnails: _, map: _) = _setup(
+      posts: posts,
+    );
     await container.read(clusterSnippetsProvider.future);
 
     selection.set(_selectionOf(['text-a']));
@@ -340,8 +341,9 @@ void main() {
   group('retention', () {
     test('a post leaving the selection keeps its bitmap', () async {
       final posts = {'a': _photoPost('a'), 'b': _photoPost('b')};
-      final (:container, :selection, snippets: _, :thumbnails, map: _) =
-          _setup(posts: posts);
+      final (:container, :selection, snippets: _, :thumbnails, map: _) = _setup(
+        posts: posts,
+      );
       await container.read(clusterSnippetsProvider.future);
       thumbnails.set({
         'a-img': await _solidPng(40, const ui.Color(0xFF3366CC)),
@@ -368,8 +370,9 @@ void main() {
       addTearDown(() => settleProfiler = original);
 
       final posts = {'a': _photoPost('a'), 'b': _photoPost('b')};
-      final (:container, :selection, snippets: _, :thumbnails, map: _) =
-          _setup(posts: posts);
+      final (:container, :selection, snippets: _, :thumbnails, map: _) = _setup(
+        posts: posts,
+      );
       await container.read(clusterSnippetsProvider.future);
       thumbnails.set({
         'a-img': await _solidPng(40, const ui.Color(0xFF3366CC)),
@@ -397,31 +400,34 @@ void main() {
       );
     });
 
-    test('a new point set drops the bitmaps of posts it no longer carries', () async {
-      final posts = {'a': _photoPost('a'), 'b': _photoPost('b')};
-      final (:container, :selection, snippets: _, :thumbnails, :map) = _setup(
-        posts: posts,
-      );
-      await container.read(clusterSnippetsProvider.future);
-      thumbnails.set({
-        'a-img': await _solidPng(40, const ui.Color(0xFF3366CC)),
-        'b-img': await _solidPng(40, const ui.Color(0xFF884422)),
-      });
-      map.setNear(_near(['a', 'b']));
+    test(
+      'a new point set drops the bitmaps of posts it no longer carries',
+      () async {
+        final posts = {'a': _photoPost('a'), 'b': _photoPost('b')};
+        final (:container, :selection, snippets: _, :thumbnails, :map) = _setup(
+          posts: posts,
+        );
+        await container.read(clusterSnippetsProvider.future);
+        thumbnails.set({
+          'a-img': await _solidPng(40, const ui.Color(0xFF3366CC)),
+          'b-img': await _solidPng(40, const ui.Color(0xFF884422)),
+        });
+        map.setNear(_near(['a', 'b']));
 
-      selection.set(_selectionOf(['a', 'b']));
-      await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
-      expect(
-        container.read(clusterPreviewImagesProvider).keys,
-        containsAll(['a', 'b']),
-      );
+        selection.set(_selectionOf(['a', 'b']));
+        await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+        expect(
+          container.read(clusterPreviewImagesProvider).keys,
+          containsAll(['a', 'b']),
+        );
 
-      selection.set(_selectionOf(const []));
-      map.setNear(_near(['b']));
-      await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+        selection.set(_selectionOf(const []));
+        map.setNear(_near(['b']));
+        await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
 
-      expect(container.read(clusterPreviewImagesProvider).keys, ['b']);
-    });
+        expect(container.read(clusterPreviewImagesProvider).keys, ['b']);
+      },
+    );
 
     test('a same-content point set resend retains everything', () async {
       final posts = {'a': _photoPost('a')};
@@ -429,7 +435,9 @@ void main() {
         posts: posts,
       );
       await container.read(clusterSnippetsProvider.future);
-      thumbnails.set({'a-img': await _solidPng(40, const ui.Color(0xFF3366CC))});
+      thumbnails.set({
+        'a-img': await _solidPng(40, const ui.Color(0xFF3366CC)),
+      });
       map.setNear(_near(['a']));
 
       selection.set(_selectionOf(['a']));
@@ -446,37 +454,43 @@ void main() {
       );
     });
 
-    test('a post dropped by a new point set recomposes when it comes back',
-        () async {
-      final posts = {'a': _photoPost('a')};
-      final (:container, :selection, snippets: _, :thumbnails, :map) = _setup(
-        posts: posts,
-      );
-      await container.read(clusterSnippetsProvider.future);
-      thumbnails.set({'a-img': await _solidPng(40, const ui.Color(0xFF3366CC))});
-      map.setNear(_near(['a']));
+    test(
+      'a post dropped by a new point set recomposes when it comes back',
+      () async {
+        final posts = {'a': _photoPost('a')};
+        final (:container, :selection, snippets: _, :thumbnails, :map) = _setup(
+          posts: posts,
+        );
+        await container.read(clusterSnippetsProvider.future);
+        thumbnails.set({
+          'a-img': await _solidPng(40, const ui.Color(0xFF3366CC)),
+        });
+        map.setNear(_near(['a']));
 
-      selection.set(_selectionOf(['a']));
-      await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+        selection.set(_selectionOf(['a']));
+        await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
 
-      selection.set(_selectionOf(const []));
-      map.setNear(_near(const []));
-      await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
-      expect(container.read(clusterPreviewImagesProvider), isEmpty);
+        selection.set(_selectionOf(const []));
+        map.setNear(_near(const []));
+        await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+        expect(container.read(clusterPreviewImagesProvider), isEmpty);
 
-      map.setNear(_near(['a']));
-      selection.set(_selectionOf(['a']));
-      await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+        map.setNear(_near(['a']));
+        selection.set(_selectionOf(['a']));
+        await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
 
-      expect(container.read(clusterPreviewImagesProvider)['a'], isNotNull);
-    });
+        expect(container.read(clusterPreviewImagesProvider)['a'], isNotNull);
+      },
+    );
 
     test('over the cap, the least recently used bitmap is evicted', () async {
       final posts = {
         for (final id in ['a', 'b', 'c']) id: _photoPost(id),
       };
-      final (:container, :selection, snippets: _, :thumbnails, map: _) =
-          _setup(posts: posts, maxEntries: 2);
+      final (:container, :selection, snippets: _, :thumbnails, map: _) = _setup(
+        posts: posts,
+        maxEntries: 2,
+      );
       await container.read(clusterSnippetsProvider.future);
       thumbnails.set({
         for (final id in ['a', 'b', 'c'])
@@ -505,10 +519,13 @@ void main() {
       addTearDown(() => settleProfiler = original);
 
       final posts = {'a': _photoPost('a')};
-      final (:container, :selection, snippets: _, :thumbnails, map: _) =
-          _setup(posts: posts);
+      final (:container, :selection, snippets: _, :thumbnails, map: _) = _setup(
+        posts: posts,
+      );
       await container.read(clusterSnippetsProvider.future);
-      thumbnails.set({'a-img': await _solidPng(40, const ui.Color(0xFF3366CC))});
+      thumbnails.set({
+        'a-img': await _solidPng(40, const ui.Color(0xFF3366CC)),
+      });
 
       selection.set(_selectionOf(['a']));
       await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
@@ -524,10 +541,13 @@ void main() {
       addTearDown(() => settleProfiler = original);
 
       final posts = {'a': _photoPost('a')};
-      final (:container, :selection, snippets: _, :thumbnails, map: _) =
-          _setup(posts: posts);
+      final (:container, :selection, snippets: _, :thumbnails, map: _) = _setup(
+        posts: posts,
+      );
       await container.read(clusterSnippetsProvider.future);
-      thumbnails.set({'a-img': await _solidPng(40, const ui.Color(0xFF3366CC))});
+      thumbnails.set({
+        'a-img': await _solidPng(40, const ui.Color(0xFF3366CC)),
+      });
 
       selection.set(_selectionOf(['a']));
       await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
@@ -535,173 +555,163 @@ void main() {
       expect(settleProfiler.records, isEmpty);
     });
 
-    test(
-      'a resolved text-only selection records no composition here at all -- '
-      'it never reaches this notifier',
-      () async {
-        final original = settleProfiler;
-        settleProfiler = SettleProfiler(enabled: true);
-        addTearDown(() => settleProfiler = original);
+    test('a resolved text-only selection records no composition here at all -- '
+        'it never reaches this notifier', () async {
+      final original = settleProfiler;
+      settleProfiler = SettleProfiler(enabled: true);
+      addTearDown(() => settleProfiler = original);
 
-        final posts = {
-          'text-a': buildPost(
-            id: 'text-a',
-            postType: PostType.textOnly,
-            body: 'hi',
-          ),
-        };
-        final (:container, :selection, snippets: _, thumbnails: _, map: _) =
-            _setup(posts: posts);
-        await container.read(clusterSnippetsProvider.future);
+      final posts = {
+        'text-a': buildPost(
+          id: 'text-a',
+          postType: PostType.textOnly,
+          body: 'hi',
+        ),
+      };
+      final (:container, :selection, snippets: _, thumbnails: _, map: _) =
+          _setup(posts: posts);
+      await container.read(clusterSnippetsProvider.future);
 
-        selection.set(_selectionOf(['text-a']));
-        await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+      selection.set(_selectionOf(['text-a']));
+      await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
 
-        expect(settleProfiler.records, isEmpty);
-      },
-    );
+      expect(settleProfiler.records, isEmpty);
+    });
   });
 
   group('flush coalescing', () {
-    test(
-      'several compositions completing in one window publish once, with '
-      'the map containing all of them',
-      () async {
-        final posts = {
-          for (final id in ['a', 'b', 'c']) id: _photoPost(id),
-        };
-        final (:container, :selection, snippets: _, :thumbnails, map: _) =
-            _setup(posts: posts);
-        await container.read(clusterSnippetsProvider.future);
-        thumbnails.set({
-          for (final id in ['a', 'b', 'c'])
-            '$id-img': await _solidPng(40, const ui.Color(0xFF3366CC)),
-        });
-
-        var notifications = 0;
-        container.listen(clusterPreviewImagesProvider, (_, _) {
-          notifications++;
-        });
-
-        selection.set(_selectionOf(['a', 'b', 'c']));
-        await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
-
-        // Three compositions settled; the per-completion publish that used
-        // to fire for each of them is gone, leaving just whenIdle's own.
-        expect(notifications, 1);
-        expect(
-          container.read(clusterPreviewImagesProvider).keys,
-          containsAll(['a', 'b', 'c']),
-        );
-      },
-    );
-
-    test(
-      'a composition completing after a flush schedules a new flush — the '
-      'later image appears only in the second notification',
-      () async {
-        _pumpFrame(); // drain anything left pending by an earlier test
-
-        final posts = {'a': _photoPost('a'), 'b': _photoPost('b')};
-        final (:container, :selection, snippets: _, :thumbnails, map: _) =
-            _setup(posts: posts);
-        await container.read(clusterSnippetsProvider.future);
-        thumbnails.set({
-          'a-img': await _solidPng(40, const ui.Color(0xFF3366CC)),
-          'b-img': await _solidPng(40, const ui.Color(0xFF884422)),
-        });
-
-        final notifications = <Map<String, ui.Image>>[];
-        container.listen(clusterPreviewImagesProvider, (_, next) {
-          notifications.add(next);
-        });
-
-        selection.set(_selectionOf(['a']));
-        await _awaitScheduledFlush();
-        _pumpFrame();
-        expect(notifications, hasLength(1));
-        expect(notifications.single.containsKey('b'), isFalse);
-
-        selection.set(_selectionOf(['a', 'b']));
-        await _awaitScheduledFlush();
-        _pumpFrame();
-        expect(notifications, hasLength(2));
-        expect(notifications.last.containsKey('b'), isTrue);
-      },
-    );
-
-    test(
-      'the scheduled flush after a whenIdle publish is a no-op — same map, '
-      'no extra notification',
-      () async {
-        _pumpFrame(); // drain anything left pending by an earlier test
-
-        final posts = {'a': _photoPost('a')};
-        final (:container, :selection, snippets: _, :thumbnails, map: _) =
-            _setup(posts: posts);
-        await container.read(clusterSnippetsProvider.future);
-        thumbnails.set({'a-img': await _solidPng(40, const ui.Color(0xFF3366CC))});
-
-        var notifications = 0;
-        container.listen(clusterPreviewImagesProvider, (_, _) {
-          notifications++;
-        });
-
-        selection.set(_selectionOf(['a']));
-        await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
-        expect(notifications, 1);
-
-        // whenIdle published, but the flush that same completion scheduled
-        // is still pending — it fires on the next frame regardless.
-        _pumpFrame();
-        expect(notifications, 1);
-      },
-    );
-  });
-
-  test(
-    "a sticky leader post's photo decodes and lands under its cluster's "
-    "seed id",
-    () async {
-      final seedPost = _photoPost('a');
-      final stickyPost = _photoPost('a2');
-      final fakeSelection = _FakePreviewSelection();
-      final fakeSticky = _FakeStickyLeaders();
-      final fakeThumbnails = _FakeClusterThumbnail();
-      final container = ProviderContainer(
-        overrides: [
-          previewSelectionProvider.overrideWith(() => fakeSelection),
-          clusterSnippetsProvider.overrideWith(
-            () => _FakeClusterSnippets({'a': seedPost}),
-          ),
-          clusterThumbnailProvider.overrideWith(() => fakeThumbnails),
-          mapDataProvider.overrideWith(() => _FakeMapNotifier()),
-          drillStickyLeadersProvider.overrideWith(() => fakeSticky),
-          pagedPostsProvider.overrideWith(
-            () => _FakePagedPosts([seedPost, stickyPost]),
-          ),
-        ],
+    test('several compositions completing in one window publish once, with '
+        'the map containing all of them', () async {
+      final posts = {
+        for (final id in ['a', 'b', 'c']) id: _photoPost(id),
+      };
+      final (:container, :selection, snippets: _, :thumbnails, map: _) = _setup(
+        posts: posts,
       );
-      addTearDown(container.dispose);
-      container.listen(pagedPostsProvider, (_, _) {});
       await container.read(clusterSnippetsProvider.future);
-      await container.read(pagedPostsProvider.future);
-      container.read(drillStickyLeadersProvider);
-      container.read(previewSelectionProvider);
-      container.listen(
-        clusterPreviewImagesProvider,
-        (_, _) {},
-        fireImmediately: true,
-      );
-
-      fakeThumbnails.set({
-        'a2-img': await _solidPng(40, const ui.Color(0xFF3366CC)),
+      thumbnails.set({
+        for (final id in ['a', 'b', 'c'])
+          '$id-img': await _solidPng(40, const ui.Color(0xFF3366CC)),
       });
-      fakeSticky.set({'a': 'a2'});
-      fakeSelection.set(_selectionOf(['a']));
+
+      var notifications = 0;
+      container.listen(clusterPreviewImagesProvider, (_, _) {
+        notifications++;
+      });
+
+      selection.set(_selectionOf(['a', 'b', 'c']));
       await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
 
-      expect(container.read(clusterPreviewImagesProvider)['a'], isNotNull);
-    },
-  );
+      // Three compositions settled; the per-completion publish that used
+      // to fire for each of them is gone, leaving just whenIdle's own.
+      expect(notifications, 1);
+      expect(
+        container.read(clusterPreviewImagesProvider).keys,
+        containsAll(['a', 'b', 'c']),
+      );
+    });
+
+    test('a composition completing after a flush schedules a new flush — the '
+        'later image appears only in the second notification', () async {
+      _pumpFrame(); // drain anything left pending by an earlier test
+
+      final posts = {'a': _photoPost('a'), 'b': _photoPost('b')};
+      final (:container, :selection, snippets: _, :thumbnails, map: _) = _setup(
+        posts: posts,
+      );
+      await container.read(clusterSnippetsProvider.future);
+      thumbnails.set({
+        'a-img': await _solidPng(40, const ui.Color(0xFF3366CC)),
+        'b-img': await _solidPng(40, const ui.Color(0xFF884422)),
+      });
+
+      final notifications = <Map<String, ui.Image>>[];
+      container.listen(clusterPreviewImagesProvider, (_, next) {
+        notifications.add(next);
+      });
+
+      selection.set(_selectionOf(['a']));
+      await _awaitScheduledFlush();
+      _pumpFrame();
+      expect(notifications, hasLength(1));
+      expect(notifications.single.containsKey('b'), isFalse);
+
+      selection.set(_selectionOf(['a', 'b']));
+      await _awaitScheduledFlush();
+      _pumpFrame();
+      expect(notifications, hasLength(2));
+      expect(notifications.last.containsKey('b'), isTrue);
+    });
+
+    test('the scheduled flush after a whenIdle publish is a no-op — same map, '
+        'no extra notification', () async {
+      _pumpFrame(); // drain anything left pending by an earlier test
+
+      final posts = {'a': _photoPost('a')};
+      final (:container, :selection, snippets: _, :thumbnails, map: _) = _setup(
+        posts: posts,
+      );
+      await container.read(clusterSnippetsProvider.future);
+      thumbnails.set({
+        'a-img': await _solidPng(40, const ui.Color(0xFF3366CC)),
+      });
+
+      var notifications = 0;
+      container.listen(clusterPreviewImagesProvider, (_, _) {
+        notifications++;
+      });
+
+      selection.set(_selectionOf(['a']));
+      await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+      expect(notifications, 1);
+
+      // whenIdle published, but the flush that same completion scheduled
+      // is still pending — it fires on the next frame regardless.
+      _pumpFrame();
+      expect(notifications, 1);
+    });
+  });
+
+  test("a sticky leader post's photo decodes and lands under its cluster's "
+      "seed id", () async {
+    final seedPost = _photoPost('a');
+    final stickyPost = _photoPost('a2');
+    final fakeSelection = _FakePreviewSelection();
+    final fakeSticky = _FakeStickyLeaders();
+    final fakeThumbnails = _FakeClusterThumbnail();
+    final container = ProviderContainer(
+      overrides: [
+        previewSelectionProvider.overrideWith(() => fakeSelection),
+        clusterSnippetsProvider.overrideWith(
+          () => _FakeClusterSnippets({'a': seedPost}),
+        ),
+        clusterThumbnailProvider.overrideWith(() => fakeThumbnails),
+        mapDataProvider.overrideWith(() => _FakeMapNotifier()),
+        drillStickyLeadersProvider.overrideWith(() => fakeSticky),
+        pagedPostsProvider.overrideWith(
+          () => _FakePagedPosts([seedPost, stickyPost]),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.listen(pagedPostsProvider, (_, _) {});
+    await container.read(clusterSnippetsProvider.future);
+    await container.read(pagedPostsProvider.future);
+    container.read(drillStickyLeadersProvider);
+    container.read(previewSelectionProvider);
+    container.listen(
+      clusterPreviewImagesProvider,
+      (_, _) {},
+      fireImmediately: true,
+    );
+
+    fakeThumbnails.set({
+      'a2-img': await _solidPng(40, const ui.Color(0xFF3366CC)),
+    });
+    fakeSticky.set({'a': 'a2'});
+    fakeSelection.set(_selectionOf(['a']));
+    await container.read(clusterPreviewImagesProvider.notifier).whenIdle();
+
+    expect(container.read(clusterPreviewImagesProvider)['a'], isNotNull);
+  });
 }

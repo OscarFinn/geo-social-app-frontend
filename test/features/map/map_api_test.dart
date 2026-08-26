@@ -252,26 +252,23 @@ void main() {
       },
     );
 
-    test(
-      'reports payload size and parses the server-timing header',
-      () async {
-        final fixture = loadCodecFixture('delta_v5_anchor');
-        final adapter = _FixtureAdapter(
-          fixture.bytes,
-          serverTiming: 'total;dur=42.0',
-        );
-        dio.httpClientAdapter = adapter;
+    test('reports payload size and parses the server-timing header', () async {
+      final fixture = loadCodecFixture('delta_v5_anchor');
+      final adapter = _FixtureAdapter(
+        fixture.bytes,
+        serverTiming: 'total;dur=42.0',
+      );
+      dio.httpClientAdapter = adapter;
 
-        final result = await api.getFriendResync(
-          userId: 'user-1',
-          lat: 51.5,
-          lng: -0.1,
-        );
+      final result = await api.getFriendResync(
+        userId: 'user-1',
+        lat: 51.5,
+        lng: -0.1,
+      );
 
-        expect(result.payloadBytes, fixture.bytes.length);
-        expect(result.serverTimeMs, 42.0);
-      },
-    );
+      expect(result.payloadBytes, fixture.bytes.length);
+      expect(result.serverTimeMs, 42.0);
+    });
   });
 
   test('getMap omits inner/outer query params when not supplied', () async {

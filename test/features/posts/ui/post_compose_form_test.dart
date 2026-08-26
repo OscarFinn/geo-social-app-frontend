@@ -88,9 +88,7 @@ void main() {
       },
     );
 
-    testWidgets('seeds initial body in the collapsed caption', (
-      tester,
-    ) async {
+    testWidgets('seeds initial body in the collapsed caption', (tester) async {
       await _pump(tester, initialBody: 'Existing text');
       expect(find.text('Existing text'), findsOneWidget);
     });
@@ -152,9 +150,7 @@ void main() {
       expect(capturedVis, Visibility.public);
     });
 
-    testWidgets('while isSubmitting both buttons are disabled', (
-      tester,
-    ) async {
+    testWidgets('while isSubmitting both buttons are disabled', (tester) async {
       await _pump(tester, isSubmitting: true, initialBody: 'Hello');
 
       final draftBtn = tester.widget<TextButton>(
@@ -199,9 +195,7 @@ void main() {
       expect(find.byType(AlertDialog), findsNothing);
     });
 
-    testWidgets('close after body change shows confirm dialog', (
-      tester,
-    ) async {
+    testWidgets('close after body change shows confirm dialog', (tester) async {
       var discarded = false;
       await _pump(tester, onDiscard: () => discarded = true);
 
@@ -370,9 +364,7 @@ void main() {
       expect(removed, isTrue);
     });
 
-    testWidgets('no remove control when onRemovePhoto is null', (
-      tester,
-    ) async {
+    testWidgets('no remove control when onRemovePhoto is null', (tester) async {
       await _pump(tester, hasPhoto: true);
       expect(
         find.byKey(const Key('compose-remove-photo-button')),
@@ -390,9 +382,7 @@ void main() {
       expect(find.byKey(const Key('compose-caption-expand')), findsNothing);
     });
 
-    testWidgets('tapping the empty caption box enters editing', (
-      tester,
-    ) async {
+    testWidgets('tapping the empty caption box enters editing', (tester) async {
       await _pump(tester);
       await tester.tap(find.byKey(const Key('compose-caption-box')));
       await tester.pump();
@@ -461,7 +451,9 @@ void main() {
 
       // Expanding pushes the control past the panel, which is the point —
       // the panel scrolls to reach it.
-      await tester.ensureVisible(find.byKey(const Key('compose-caption-expand')));
+      await tester.ensureVisible(
+        find.byKey(const Key('compose-caption-expand')),
+      );
       await tester.pump();
       await tester.tap(find.byKey(const Key('compose-caption-expand')));
       await tester.pump();
@@ -477,10 +469,7 @@ void main() {
       expect(find.byKey(const Key('compose-caption-expand')), findsNothing);
     });
 
-
-    testWidgets('tapping the collapsed caption enters editing', (
-      tester,
-    ) async {
+    testWidgets('tapping the collapsed caption enters editing', (tester) async {
       await _pump(tester, initialBody: 'short caption');
       await tester.tap(find.byKey(const Key('compose-caption-box')));
       await tester.pump();
@@ -493,7 +482,10 @@ void main() {
       tester,
     ) async {
       await _pump(tester, onAdjustPin: () {});
-      expect(find.byKey(const Key('compose-adjust-pin-button')), findsOneWidget);
+      expect(
+        find.byKey(const Key('compose-adjust-pin-button')),
+        findsOneWidget,
+      );
       expect(find.text('Save draft'), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('compose-caption-box')));
@@ -501,7 +493,10 @@ void main() {
 
       // The form stays behind the editing overlay, blurred but present — the
       // post you are writing into shouldn't vanish while you write it.
-      expect(find.byKey(const Key('compose-adjust-pin-button')), findsOneWidget);
+      expect(
+        find.byKey(const Key('compose-adjust-pin-button')),
+        findsOneWidget,
+      );
       expect(find.text('Save draft'), findsOneWidget);
       expect(find.byType(BackdropFilter), findsOneWidget);
     });
@@ -544,10 +539,12 @@ void main() {
         await tester.pump();
 
         final region = tester.widget<TapRegion>(
-          find.ancestor(
-            of: find.byType(TextField),
-            matching: find.byType(TapRegion),
-          ).first,
+          find
+              .ancestor(
+                of: find.byType(TextField),
+                matching: find.byType(TapRegion),
+              )
+              .first,
         );
         expect(region.groupId, EditableText);
       },
@@ -724,9 +721,7 @@ void main() {
       await tester.tap(find.byKey(const Key('compose-caption-box')));
       await tester.pump();
 
-      final before = tester.widget(
-        find.byKey(const Key('panel-chrome-close')),
-      );
+      final before = tester.widget(find.byKey(const Key('panel-chrome-close')));
 
       await tester.enterText(find.byType(TextField), 'Hello');
       await tester.pump();

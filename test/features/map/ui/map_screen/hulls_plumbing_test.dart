@@ -175,7 +175,9 @@ Future<_FakeClustersNotifier> _pumpMapScreen(WidgetTester tester) async {
         () async => (statusCode: 200, rttMs: 1.0, dbKind: null),
       ),
       locationProvider.overrideWith((ref) => const Stream<Position>.empty()),
-      previewSelectionProvider.overrideWith(() => _FakePreviewSelectionNotifier()),
+      previewSelectionProvider.overrideWith(
+        () => _FakePreviewSelectionNotifier(),
+      ),
       clustersProvider.overrideWith(() => fakeClusters),
     ],
   );
@@ -212,27 +214,25 @@ void main() {
   List<RecordedCall> styleCalls(RecordingMapBindings b) =>
       b.calls.where((c) => c.method == 'mapSetHullStyles').toList();
 
-  testWidgets(
-    'a live cluster reaching the scene pushes setHullStyles once and '
-    'setHulls with the matching hull',
-    (tester) async {
-      final fakeClusters = await _pumpMapScreen(tester);
-      final bindings = _settledBindings();
-      await attachMapPatinaEngine(tester, bindings: bindings);
+  testWidgets('a live cluster reaching the scene pushes setHullStyles once and '
+      'setHulls with the matching hull', (tester) async {
+    final fakeClusters = await _pumpMapScreen(tester);
+    final bindings = _settledBindings();
+    await attachMapPatinaEngine(tester, bindings: bindings);
 
-      fakeClusters.setClusters([_cluster('a', hull: _kTriangleHull)]);
-      await tester.pump();
+    fakeClusters.setClusters([_cluster('a', hull: _kTriangleHull)]);
+    await tester.pump();
 
-      expect(styleCalls(bindings), hasLength(1));
-      final styles = styleCalls(bindings).single.args['styles'] as List<HullStyle>;
-      expect(styles, hasLength(2));
+    expect(styleCalls(bindings), hasLength(1));
+    final styles =
+        styleCalls(bindings).single.args['styles'] as List<HullStyle>;
+    expect(styles, hasLength(2));
 
-      expect(hullCalls(bindings), hasLength(1));
-      final hulls = hullCalls(bindings).single.args['hulls'] as List<Hull>;
-      expect(hulls, hasLength(1));
-      expect(hulls.single.style, 0);
-    },
-  );
+    expect(hullCalls(bindings), hasLength(1));
+    final hulls = hullCalls(bindings).single.args['hulls'] as List<Hull>;
+    expect(hulls, hasLength(1));
+    expect(hulls.single.style, 0);
+  });
 
   testWidgets(
     're-settling on an unchanged cluster list pushes neither call again',

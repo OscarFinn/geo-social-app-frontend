@@ -566,42 +566,33 @@ void main() {
       );
     });
 
-    test(
-      'ClusterEntry does not honour remembered detent (medium is a fixed '
-      'entry contract)',
-      () {
-        expect(
-          const ClusterEntry(
-            seedId: 's',
-            memberIds: [],
-            lat: 0,
-            lng: 0,
-            seedLat: 0,
-            seedLng: 0,
-          ).honoursRememberedDetent,
-          isFalse,
-        );
-      },
-    );
+    test('ClusterEntry does not honour remembered detent (medium is a fixed '
+        'entry contract)', () {
+      expect(
+        const ClusterEntry(
+          seedId: 's',
+          memberIds: [],
+          lat: 0,
+          lng: 0,
+          seedLat: 0,
+          seedLng: 0,
+        ).honoursRememberedDetent,
+        isFalse,
+      );
+    });
 
-    test(
-      'fresh CreatePostEntry ignores remembered detent (always opens on the '
-      'floor)',
-      () {
-        expect(const CreatePostEntry().honoursRememberedDetent, isFalse);
-      },
-    );
+    test('fresh CreatePostEntry ignores remembered detent (always opens on the '
+        'floor)', () {
+      expect(const CreatePostEntry().honoursRememberedDetent, isFalse);
+    });
 
-    test(
-      'draft-edit CreatePostEntry does not honour remembered detent (always '
-      'opens on the floor)',
-      () {
-        expect(
-          CreatePostEntry(draft: buildPost(id: 'd1')).honoursRememberedDetent,
-          isFalse,
-        );
-      },
-    );
+    test('draft-edit CreatePostEntry does not honour remembered detent (always '
+        'opens on the floor)', () {
+      expect(
+        CreatePostEntry(draft: buildPost(id: 'd1')).honoursRememberedDetent,
+        isFalse,
+      );
+    });
 
     test(
       'AuthGateEntry does not honour remembered detent (always opens at medium)',

@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:geo_social/core/models/post.dart';
-import 'package:geo_social/core/navigation/panel_region.dart' show kGrabberPillFootprint;
+import 'package:geo_social/core/navigation/panel_region.dart'
+    show kGrabberPillFootprint;
 import '../focal_post_provider.dart';
 import 'post_list_item.dart';
 
@@ -164,7 +165,9 @@ class _PostListState extends ConsumerState<PostList> {
     }
 
     controller.jumpTo(
-      _estimatedTopFromStart(index).clamp(0.0, controller.position.maxScrollExtent),
+      _estimatedTopFromStart(
+        index,
+      ).clamp(0.0, controller.position.maxScrollExtent),
     );
   }
 
@@ -247,12 +250,9 @@ class _PostListState extends ConsumerState<PostList> {
     final items = <PostItemGeometry>[];
     for (final post in widget.posts) {
       final itemBox =
-          _itemKeys[post.id]?.currentContext?.findRenderObject()
-              as RenderBox?;
+          _itemKeys[post.id]?.currentContext?.findRenderObject() as RenderBox?;
       if (itemBox == null || !itemBox.attached) continue;
-      final top = itemBox
-          .localToGlobal(Offset.zero, ancestor: viewportBox)
-          .dy;
+      final top = itemBox.localToGlobal(Offset.zero, ancestor: viewportBox).dy;
       items.add((postId: post.id, top: top, height: itemBox.size.height));
     }
 

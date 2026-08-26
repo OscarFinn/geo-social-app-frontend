@@ -46,8 +46,10 @@ class _FilteringPagedPostsApi implements PagedPostsApi {
     List<String> ids, {
     required double lat,
     required double lng,
-  }) async =>
-      (posts.where((p) => ids.contains(p.id)).toList(), const <String, PostStats>{});
+  }) async => (
+    posts.where((p) => ids.contains(p.id)).toList(),
+    const <String, PostStats>{},
+  );
 }
 
 Future<ProviderContainer> _pump(
@@ -299,12 +301,8 @@ void main() {
         .widget<PanelChromeButton>(find.byKey(const Key('post-stepper')))
         .enabled;
 
-    testWidgets('hidden when the cluster has exactly one post', (
-      tester,
-    ) async {
-      await _pump(tester, [
-        buildPost(id: 'p1'),
-      ], memberIds: ['p1']);
+    testWidgets('hidden when the cluster has exactly one post', (tester) async {
+      await _pump(tester, [buildPost(id: 'p1')], memberIds: ['p1']);
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('post-stepper')), findsNothing);
@@ -319,11 +317,15 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(400, 300));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
-      final c = await _pump(tester, [
-        buildPost(id: 'p1', body: 'first'),
-        buildPost(id: 'p2', body: 'second'),
-        buildPost(id: 'p3', body: 'third'),
-      ], memberIds: ['p1', 'p2', 'p3']);
+      final c = await _pump(
+        tester,
+        [
+          buildPost(id: 'p1', body: 'first'),
+          buildPost(id: 'p2', body: 'second'),
+          buildPost(id: 'p3', body: 'third'),
+        ],
+        memberIds: ['p1', 'p2', 'p3'],
+      );
       await tester.pumpAndSettle();
       expect(c.read(focalPostProvider), 'p1');
       expect(stepperEnabled(tester), isTrue);
@@ -357,12 +359,7 @@ void main() {
           buildPost(id: 'id2', body: 'two'),
           buildPost(id: 'id50', body: 'fifty'),
         ]);
-        final c = await _pump(
-          tester,
-          const [],
-          memberIds: memberIds,
-          api: api,
-        );
+        final c = await _pump(tester, const [], memberIds: memberIds, api: api);
         await tester.pumpAndSettle();
         expect(c.read(focalPostProvider), 'id0');
 

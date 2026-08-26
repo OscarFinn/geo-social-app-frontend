@@ -157,9 +157,7 @@ void main() {
   });
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
-  testWidgets('the attribution button is mounted over the map', (
-    tester,
-  ) async {
+  testWidgets('the attribution button is mounted over the map', (tester) async {
     await _pumpMapScreen(tester);
 
     expect(find.byType(AttributionButton), findsOneWidget);
@@ -171,9 +169,7 @@ void main() {
     (tester) async {
       await _pumpMapScreen(tester);
 
-      final bottomRight = tester.getBottomRight(
-        find.byType(AttributionButton),
-      );
+      final bottomRight = tester.getBottomRight(find.byType(AttributionButton));
 
       // Bottom-right quadrant of the screen.
       expect(bottomRight.dx, greaterThan(_kScreenSize.width / 2));

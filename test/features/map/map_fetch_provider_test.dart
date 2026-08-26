@@ -1389,10 +1389,7 @@ void main() {
           .read(mapDataProvider.notifier)
           .applyFriendResync(_deltaResult(baseTime: 5000, removedPoints: null));
 
-      expect(
-        container.read(mapDataProvider).near.ids,
-        containsAll(['a', 'b']),
-      );
+      expect(container.read(mapDataProvider).near.ids, containsAll(['a', 'b']));
     });
 
     test(

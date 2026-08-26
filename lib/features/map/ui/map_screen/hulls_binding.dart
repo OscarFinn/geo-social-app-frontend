@@ -367,9 +367,7 @@ class HullsBinding {
   }) {
     if (_pushedOpacity != opacity) {
       setHullStyles(
-        opacity == 1.0
-            ? styles
-            : [for (final s in styles) _fade(s, opacity)],
+        opacity == 1.0 ? styles : [for (final s in styles) _fade(s, opacity)],
       );
       _pushedOpacity = opacity;
     }

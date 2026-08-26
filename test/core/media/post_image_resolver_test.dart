@@ -57,10 +57,7 @@ void main() {
       final provider =
           resolve(media, MediaVariant.postThumb) as CachedNetworkImageProvider;
 
-      expect(
-        provider.url,
-        mediaVariantUrl(media.key, MediaVariant.postThumb),
-      );
+      expect(provider.url, mediaVariantUrl(media.key, MediaVariant.postThumb));
     });
   });
 
@@ -209,111 +206,108 @@ void main() {
       },
     );
 
-    test(
-      'unset + unknown server db kind (table row 5: no health response yet) '
-      'resolves to a bundled placeholder',
-      () async {
-        final container = ProviderContainer(
-          overrides: [
-            assetManifestProvider.overrideWith(
-              (ref) async => _FakeAssetManifest(const [
-                'assets/placeholder-photos/posts/abc123.webp',
-              ]),
-            ),
-          ],
-        );
-        addTearDown(container.dispose);
-        // networkHealthProvider defaults to dbKind: null — no probe ever run.
-        await container.read(assetManifestProvider.future);
+    test('unset + unknown server db kind (table row 5: no health response yet) '
+        'resolves to a bundled placeholder', () async {
+      final container = ProviderContainer(
+        overrides: [
+          assetManifestProvider.overrideWith(
+            (ref) async => _FakeAssetManifest(const [
+              'assets/placeholder-photos/posts/abc123.webp',
+            ]),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      // networkHealthProvider defaults to dbKind: null — no probe ever run.
+      await container.read(assetManifestProvider.future);
 
-        final resolve = container.read(postImageResolverProvider);
-        final provider = resolve(media, MediaVariant.postFull);
+      final resolve = container.read(postImageResolverProvider);
+      final provider = resolve(media, MediaVariant.postFull);
 
-        expect(provider, isA<AssetImage>());
-      },
-    );
+      expect(provider, isA<AssetImage>());
+    });
 
-    test(
-      'unset + server db kind dev but no bundled placeholder assets falls '
-      'through to production',
-      () async {
-        final container = ProviderContainer(
-          overrides: [
-            assetManifestProvider.overrideWith(
-              (ref) async => _FakeAssetManifest(const ['.env']),
-            ),
-          ],
-        );
-        addTearDown(container.dispose);
-        container.read(networkHealthProvider.notifier).state =
-            const NetworkHealth(dbKind: kDbKindDev);
-        await container.read(assetManifestProvider.future);
+    test('unset + server db kind dev but no bundled placeholder assets falls '
+        'through to production', () async {
+      final container = ProviderContainer(
+        overrides: [
+          assetManifestProvider.overrideWith(
+            (ref) async => _FakeAssetManifest(const ['.env']),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(networkHealthProvider.notifier).state =
+          const NetworkHealth(dbKind: kDbKindDev);
+      await container.read(assetManifestProvider.future);
 
-        final resolve = container.read(postImageResolverProvider);
-        final provider = resolve(media, MediaVariant.postFull);
+      final resolve = container.read(postImageResolverProvider);
+      final provider = resolve(media, MediaVariant.postFull);
 
-        expect(provider, isA<CachedNetworkImageProvider>());
-      },
-    );
+      expect(provider, isA<CachedNetworkImageProvider>());
+    });
   });
 
-  group('postImageResolverProvider — explicit USE_PLACEHOLDERS overrides the server', () {
-    tearDown(() => dotenv.clean());
+  group(
+    'postImageResolverProvider — explicit USE_PLACEHOLDERS overrides the server',
+    () {
+      tearDown(() => dotenv.clean());
 
-    test(
-      "USE_PLACEHOLDERS=true (table row 1) forces placeholders even when the "
-      "server db kind is prod",
-      () async {
-        dotenv.loadFromString(envString: 'USE_PLACEHOLDERS=true\n');
+      test(
+        "USE_PLACEHOLDERS=true (table row 1) forces placeholders even when the "
+        "server db kind is prod",
+        () async {
+          dotenv.loadFromString(envString: 'USE_PLACEHOLDERS=true\n');
 
-        final container = ProviderContainer(
-          overrides: [
-            assetManifestProvider.overrideWith(
-              (ref) async => _FakeAssetManifest(const [
-                'assets/placeholder-photos/posts/abc123.webp',
-              ]),
-            ),
-          ],
-        );
-        addTearDown(container.dispose);
-        container.read(networkHealthProvider.notifier).state =
-            const NetworkHealth(dbKind: kDbKindProd);
-        await container.read(assetManifestProvider.future);
+          final container = ProviderContainer(
+            overrides: [
+              assetManifestProvider.overrideWith(
+                (ref) async => _FakeAssetManifest(const [
+                  'assets/placeholder-photos/posts/abc123.webp',
+                ]),
+              ),
+            ],
+          );
+          addTearDown(container.dispose);
+          container.read(networkHealthProvider.notifier).state =
+              const NetworkHealth(dbKind: kDbKindProd);
+          await container.read(assetManifestProvider.future);
 
-        final resolve = container.read(postImageResolverProvider);
-        final provider = resolve(media, MediaVariant.postFull);
+          final resolve = container.read(postImageResolverProvider);
+          final provider = resolve(media, MediaVariant.postFull);
 
-        expect(provider, isA<AssetImage>());
-      },
-    );
+          expect(provider, isA<AssetImage>());
+        },
+      );
 
-    test(
-      "USE_PLACEHOLDERS=false (table row 2) forces production even when the "
-      "server db kind is dev",
-      () async {
-        dotenv.loadFromString(envString: 'USE_PLACEHOLDERS=false\n');
+      test(
+        "USE_PLACEHOLDERS=false (table row 2) forces production even when the "
+        "server db kind is dev",
+        () async {
+          dotenv.loadFromString(envString: 'USE_PLACEHOLDERS=false\n');
 
-        final container = ProviderContainer(
-          overrides: [
-            assetManifestProvider.overrideWith(
-              (ref) async => _FakeAssetManifest(const [
-                'assets/placeholder-photos/posts/abc123.webp',
-              ]),
-            ),
-          ],
-        );
-        addTearDown(container.dispose);
-        container.read(networkHealthProvider.notifier).state =
-            const NetworkHealth(dbKind: kDbKindDev);
-        await container.read(assetManifestProvider.future);
+          final container = ProviderContainer(
+            overrides: [
+              assetManifestProvider.overrideWith(
+                (ref) async => _FakeAssetManifest(const [
+                  'assets/placeholder-photos/posts/abc123.webp',
+                ]),
+              ),
+            ],
+          );
+          addTearDown(container.dispose);
+          container.read(networkHealthProvider.notifier).state =
+              const NetworkHealth(dbKind: kDbKindDev);
+          await container.read(assetManifestProvider.future);
 
-        final resolve = container.read(postImageResolverProvider);
-        final provider = resolve(media, MediaVariant.postFull);
+          final resolve = container.read(postImageResolverProvider);
+          final provider = resolve(media, MediaVariant.postFull);
 
-        expect(provider, isA<CachedNetworkImageProvider>());
-      },
-    );
-  });
+          expect(provider, isA<CachedNetworkImageProvider>());
+        },
+      );
+    },
+  );
 
   group('PlaceholderPostImageResolver', () {
     test(
@@ -374,26 +368,30 @@ void main() {
       },
     );
 
-    test('hash fallback only considers assets in the matching variant directory', () {
-      // A thumb request must never resolve into the postFull masters directory.
-      final thumbPath = mediaVariantPath(
-        'posts/thumb.webp',
-        MediaVariant.postThumb,
-      );
-      final resolver = PlaceholderPostImageResolver([
-        'assets/placeholder-photos/posts/1.webp',
-        'assets/placeholder-photos/$thumbPath',
-      ]);
-      const noMatchMedia = SignedMedia(
-        key: 'posts/no-match-key.webp',
-        token: 'tok',
-      );
+    test(
+      'hash fallback only considers assets in the matching variant directory',
+      () {
+        // A thumb request must never resolve into the postFull masters directory.
+        final thumbPath = mediaVariantPath(
+          'posts/thumb.webp',
+          MediaVariant.postThumb,
+        );
+        final resolver = PlaceholderPostImageResolver([
+          'assets/placeholder-photos/posts/1.webp',
+          'assets/placeholder-photos/$thumbPath',
+        ]);
+        const noMatchMedia = SignedMedia(
+          key: 'posts/no-match-key.webp',
+          token: 'tok',
+        );
 
-      final image =
-          resolver.resolve(noMatchMedia, MediaVariant.postThumb) as AssetImage;
+        final image =
+            resolver.resolve(noMatchMedia, MediaVariant.postThumb)
+                as AssetImage;
 
-      expect(image.assetName, 'assets/placeholder-photos/$thumbPath');
-    });
+        expect(image.assetName, 'assets/placeholder-photos/$thumbPath');
+      },
+    );
 
     test(
       'different keys spread across at least two distinct assets in the variant directory',

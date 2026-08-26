@@ -543,73 +543,70 @@ void main() {
   });
 
   group('MarkerOverlay content-cadence model reuse', () {
-    testWidgets(
-      'a new model with the same points buffer and a changed form is '
-      'adopted without a new projections publish, and fires no join/leave '
-      'fades',
-      (tester) async {
-        final points = Float64List.fromList([0, 0, 50, 60]);
-        const entry = MarkerEntry(
-          id: 'a',
-          postId: 'a',
-          seedIdx: 0,
-          centroidIdx: 1,
-          form: PhotoMarker(),
-        );
-        final model1 = MarkerOverlayModel(points: points, entries: const [entry]);
-        // Both anchors held well clear of the priority window's edges so its
-        // fade never dims this test's assertion -- that ramp is a different
-        // test's concern.
-        final projections = ValueNotifier<MarkerProjection?>(
-          _coherent(model1, [200, 250, 200, 200]),
-        );
-        addTearDown(projections.dispose);
+    testWidgets('a new model with the same points buffer and a changed form is '
+        'adopted without a new projections publish, and fires no join/leave '
+        'fades', (tester) async {
+      final points = Float64List.fromList([0, 0, 50, 60]);
+      const entry = MarkerEntry(
+        id: 'a',
+        postId: 'a',
+        seedIdx: 0,
+        centroidIdx: 1,
+        form: PhotoMarker(),
+      );
+      final model1 = MarkerOverlayModel(points: points, entries: const [entry]);
+      // Both anchors held well clear of the priority window's edges so its
+      // fade never dims this test's assertion -- that ramp is a different
+      // test's concern.
+      final projections = ValueNotifier<MarkerProjection?>(
+        _coherent(model1, [200, 250, 200, 200]),
+      );
+      addTearDown(projections.dispose);
 
-        await tester.pumpWidget(_harness(model1, projections));
+      await tester.pumpWidget(_harness(model1, projections));
 
-        const flippedEntry = MarkerEntry(
-          id: 'a',
-          postId: 'a',
-          seedIdx: 0,
-          centroidIdx: 1,
-          form: TextMarker(),
-        );
-        // Same points object as model1 -- the reuse case under test -- so no
-        // fresh projections publish is needed for the overlay to adopt it.
-        final model2 = MarkerOverlayModel(
-          points: points,
-          entries: const [flippedEntry],
-        );
+      const flippedEntry = MarkerEntry(
+        id: 'a',
+        postId: 'a',
+        seedIdx: 0,
+        centroidIdx: 1,
+        form: TextMarker(),
+      );
+      // Same points object as model1 -- the reuse case under test -- so no
+      // fresh projections publish is needed for the overlay to adopt it.
+      final model2 = MarkerOverlayModel(
+        points: points,
+        entries: const [flippedEntry],
+      );
 
-        await tester.pumpWidget(_harness(model2, projections));
+      await tester.pumpWidget(_harness(model2, projections));
 
-        expect(
-          tester
-              .widget<MarkerCard>(
-                find.descendant(
-                  of: find.byKey(const ValueKey('a')),
-                  matching: find.byType(MarkerCard),
-                ),
-              )
-              .form,
-          const TextMarker(),
-        );
-        expect(
-          find.byType(MarkerOverlay),
-          paints..circle(
-            x: 200,
-            y: 250,
-            radius: kMapLayerStyle.groundDotRadiusPx,
-            color: kMapLayerStyle.groundDotColor,
-          ),
-        );
-        // No join/leave fade tracked for id 'a' (present before and after):
-        // the fade driver never activates, so nothing is left scheduling
-        // frames once this settles.
-        await tester.pumpAndSettle();
-        expect(tester.binding.hasScheduledFrame, isFalse);
-      },
-    );
+      expect(
+        tester
+            .widget<MarkerCard>(
+              find.descendant(
+                of: find.byKey(const ValueKey('a')),
+                matching: find.byType(MarkerCard),
+              ),
+            )
+            .form,
+        const TextMarker(),
+      );
+      expect(
+        find.byType(MarkerOverlay),
+        paints..circle(
+          x: 200,
+          y: 250,
+          radius: kMapLayerStyle.groundDotRadiusPx,
+          color: kMapLayerStyle.groundDotColor,
+        ),
+      );
+      // No join/leave fade tracked for id 'a' (present before and after):
+      // the fade driver never activates, so nothing is left scheduling
+      // frames once this settles.
+      await tester.pumpAndSettle();
+      expect(tester.binding.hasScheduledFrame, isFalse);
+    });
   });
 
   group('MarkerOverlay hold-last-coherent-pair (MarkerProjection token)', () {
@@ -1089,7 +1086,8 @@ void main() {
         expect(
           priorityOpacityFor(form, anchor, _kSize),
           kMarkerFadeFloorOpacity,
-          reason: 'fixture must sit at the floor for this test to mean '
+          reason:
+              'fixture must sit at the floor for this test to mean '
               'anything',
         );
         final projections = ValueNotifier<Float64List?>(
@@ -1221,7 +1219,10 @@ void main() {
       );
       final projections = ValueNotifier<MarkerProjection?>(
         _coherent(
-          MarkerOverlayModel(points: Float64List(4), entries: [entryAt('a', 0)]),
+          MarkerOverlayModel(
+            points: Float64List(4),
+            entries: [entryAt('a', 0)],
+          ),
           [0, 0, 150, 200],
         ),
       );

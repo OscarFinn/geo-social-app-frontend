@@ -39,10 +39,7 @@ class MapLogFile {
 
   void _append(Map<String, Object?> json) {
     file.parent.createSync(recursive: true);
-    file.writeAsStringSync(
-      '${jsonEncode(json)}\n',
-      mode: FileMode.append,
-    );
+    file.writeAsStringSync('${jsonEncode(json)}\n', mode: FileMode.append);
   }
 
   void _pruneOlderRuns() {
