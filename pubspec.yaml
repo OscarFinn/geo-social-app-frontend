@@ -85,7 +85,7 @@ flutter:
     - .env
     - "assets/placeholder-photos/posts/"
     - "assets/placeholder-photos/avatars/"
-    - "assets/placeholder-photos/cdn-cgi/image/width=256,height=256,fit=cover,format=auto/posts/"
-    - "assets/placeholder-photos/cdn-cgi/image/width=1024,height=1024,fit=scale-down,format=auto/posts/"
-    - "assets/placeholder-photos/cdn-cgi/image/width=128,height=128,fit=cover,format=auto/avatars/"
-    - "assets/placeholder-photos/cdn-cgi/image/width=512,height=512,fit=cover,format=auto/avatars/"
+    - "assets/placeholder-photos/v/thumb/posts/"
+    - "assets/placeholder-photos/v/grid/posts/"
+    - "assets/placeholder-photos/v/avatar-thumb/avatars/"
+    - "assets/placeholder-photos/v/avatar-full/avatars/"
