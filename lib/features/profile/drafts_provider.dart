@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import './me_api.dart' as me_api;
+// seam: profile→posts — publish/delete are posts vocabulary.
 import '../posts/posts_api.dart' as posts_api;
 import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_stats.dart';

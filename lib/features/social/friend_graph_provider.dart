@@ -8,7 +8,9 @@ import './friend_graph.dart';
 import './friend_request_view.dart';
 import './relationship.dart';
 import './user_card.dart';
+// seam: social→map — a friendship change patches the map's own fetch state.
 import '../map/map_fetch_provider.dart';
+// seam: social→profile — a friendship change invalidates profile's counts.
 import '../profile/me_profile_provider.dart';
 import 'package:geo_social/core/observability/fault_log.dart';
 

@@ -5,6 +5,7 @@ import '../map_focus_provider.dart';
 import 'package:geo_social/core/navigation/panel_scaffold.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/core/navigation/panel_ux_policy.dart';
+// seam: map→posts — the cluster panel renders and focuses post content.
 import '../../posts/focal_post_provider.dart';
 import '../../posts/paged_posts_provider.dart';
 import '../../posts/ui/post_panel.dart';

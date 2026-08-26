@@ -8,6 +8,7 @@ import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/core/media/media_api.dart' as media_api;
 import 'package:geo_social/core/media/image_resize.dart';
+// seam: posts→profile — publishing a draft syncs profile's draft state.
 import 'package:geo_social/features/profile/drafts_provider.dart';
 import 'posts_api.dart' as posts_api;
 

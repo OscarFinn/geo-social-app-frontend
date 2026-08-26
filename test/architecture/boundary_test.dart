@@ -11,9 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// core/ files sanctioned to import features/, mapped to the exact imports
 /// each is allowed. Empty means core/ is fully features-free.
-const Map<String, Set<String>> _coreImportingFeaturesAllowlist = {
-  'core/stats/post_stats_provider.dart': {'features/posts/posts_api.dart'},
-};
+const Map<String, Set<String>> _coreImportingFeaturesAllowlist = {};
 
 /// Directories pure Dart is supposed to own outright — no Flutter, no
 /// Riverpod, no dio (see ARCHITECTURE.md's `core/` table). Matched by
@@ -142,7 +140,7 @@ void main() {
       }
     });
 
-    test('no ui/ file declares a provider, beyond the grandfathered two', () {
+    test('no ui/ file declares a provider, beyond the allowlist', () {
       for (final file in files) {
         if (!_isUnderUiDir(file.path)) continue;
         final declared = file.providerNames.toSet();

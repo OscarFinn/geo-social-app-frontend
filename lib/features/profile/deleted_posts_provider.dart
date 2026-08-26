@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import './me_api.dart' as me_api;
+// seam: profile→posts — restore/permanent-delete are posts vocabulary.
 import '../posts/posts_api.dart' as posts_api;
 import './deleted_post_summary.dart';
 import './me_posts_provider.dart';

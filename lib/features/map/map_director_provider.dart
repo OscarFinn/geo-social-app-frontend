@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geo_social/core/navigation/panel_detent_provider.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/core/navigation/panel_ux_policy.dart';
+// seam: map→posts — the compose lifecycle drives map presentation.
 import 'package:geo_social/features/posts/create_post_provider.dart';
 import './map_focus_provider.dart';
 

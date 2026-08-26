@@ -1,8 +1,25 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../features/posts/posts_api.dart'
-    as posts_api; // seam: core→posts; vote/stats should be abstracted behind an interface
 import 'package:geo_social/core/models/post_stats.dart';
+
+/// Vote/stats calls [PostStatsNotifier] and [refreshStats] need from the
+/// posts backend. The real implementation lives in `features/posts` (it
+/// delegates to `posts_api`) and is wired in via [postStatsApiProvider]'s
+/// override in `app/main.dart` — this keeps `core/` free of a `features/`
+/// import.
+abstract class PostStatsApi {
+  Future<void> vote({required String id, required String direction});
+  Future<void> removeVote(String id);
+  Future<List<PostStats>> getStats(List<String> ids);
+}
+
+final postStatsApiProvider = Provider<PostStatsApi>(
+  (ref) => throw UnimplementedError(
+    'postStatsApiProvider has no default — override it with the real '
+    'implementation (see app/main.dart)',
+  ),
+  name: 'postStatsApi',
+);
 
 class PostStatsNotifier extends Notifier<PostStats?> {
   PostStatsNotifier(this._postId);
@@ -40,10 +57,11 @@ class PostStatsNotifier extends Notifier<PostStats?> {
     PostStats previous,
   ) async {
     try {
+      final api = ref.read(postStatsApiProvider);
       if (removing) {
-        await posts_api.removeVote(_postId);
+        await api.removeVote(_postId);
       } else {
-        await posts_api.vote(id: _postId, direction: direction);
+        await api.vote(id: _postId, direction: direction);
       }
     } catch (_) {
       state = previous;
@@ -58,7 +76,7 @@ final postStatsProvider =
     );
 
 Future<void> refreshStats(List<String> ids, WidgetRef ref) async {
-  final statsList = await posts_api.getStats(ids);
+  final statsList = await ref.read(postStatsApiProvider).getStats(ids);
   for (final stats in statsList) {
     ref.read(postStatsProvider(stats.postId).notifier).seed(stats);
   }

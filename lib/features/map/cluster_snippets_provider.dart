@@ -8,6 +8,7 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+// seam: map→posts — posts_api is posts vocabulary.
 import '../posts/posts_api.dart' as posts_api;
 import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_stats.dart';

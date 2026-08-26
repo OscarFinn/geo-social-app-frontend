@@ -7,6 +7,7 @@ import 'package:geo_social/core/navigation/panel_detent_provider.dart';
 import 'package:geo_social/core/navigation/panel_scaffold.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/core/navigation/panel_ux_policy.dart';
+// seam: posts→map — swiping to a sibling post recentres the map on it.
 import '../../map/map_focus_provider.dart';
 import '../focal_post_provider.dart';
 import '../paged_posts_provider.dart';

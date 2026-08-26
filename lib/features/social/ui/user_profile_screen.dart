@@ -8,11 +8,13 @@ import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/core/auth/auth_provider.dart';
 import 'package:geo_social/core/auth/guest_gate_helper.dart';
 import '../friend_graph_provider.dart';
+// seam: social→profile — viewing your own profile reuses profile's own data.
 import '../../profile/me_posts_provider.dart';
 import '../../profile/me_profile_provider.dart';
 import '../user_profile_provider.dart';
 import '../user_posts_provider.dart';
 import 'package:geo_social/core/navigation/panel_scaffold.dart';
+// seam: social→posts — renders another user's posts with posts' own row widget.
 import '../../posts/ui/post_list_item.dart';
 
 class UserProfileScreen extends ConsumerStatefulWidget {

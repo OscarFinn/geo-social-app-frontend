@@ -1,6 +1,5 @@
 import 'dart:typed_data';
 
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,7 +13,6 @@ import 'package:geo_social/core/models/post_stats.dart';
 import 'package:geo_social/core/models/signed_media.dart';
 import 'package:geo_social/core/navigation/panel_detent_provider.dart';
 import 'package:geo_social/core/navigation/panel_ux_policy.dart';
-import 'package:geo_social/core/network/client.dart' as network_client;
 import 'package:geo_social/features/posts/comments_provider.dart';
 import 'package:geo_social/core/stats/post_stats_provider.dart';
 import 'package:geo_social/features/posts/ui/post_card.dart';
@@ -31,26 +29,17 @@ class _AuthenticatedNotifier extends AuthNotifier {
   );
 }
 
-/// Answers every request 200 OK — the content-mode vote buttons hit the
-/// same global `dio` singleton PostActionBar's votes do (no Riverpod seam
-/// exists for it yet), so a real request would hang/fail and the optimistic
-/// vote would revert under the notifier's own error handling.
-class _FakeHttpAdapter implements HttpClientAdapter {
+/// Always succeeds — the vote buttons go through [postStatsApiProvider], so
+/// this stands in for the real HTTP-backed implementation.
+class _FakePostStatsApi implements PostStatsApi {
   @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<Uint8List>? requestStream,
-    Future<void>? cancelFuture,
-  ) async => ResponseBody.fromString(
-    '{}',
-    200,
-    headers: {
-      Headers.contentTypeHeader: [Headers.jsonContentType],
-    },
-  );
+  Future<void> vote({required String id, required String direction}) async {}
 
   @override
-  void close({bool force = false}) {}
+  Future<void> removeVote(String id) async {}
+
+  @override
+  Future<List<PostStats>> getStats(List<String> ids) async => const [];
 }
 
 /// The smallest possible valid PNG: a 1x1 transparent pixel. Used to give
@@ -196,6 +185,7 @@ Future<ProviderContainer> _pump(
   final container = ProviderContainer(
     overrides: [
       commentsApiProvider.overrideWithValue(_FakeCommentsApi(comments)),
+      postStatsApiProvider.overrideWithValue(_FakePostStatsApi()),
       if (imageResolver != null)
         postImageResolverProvider.overrideWithValue(imageResolver),
       if (authenticated) authProvider.overrideWith(_AuthenticatedNotifier.new),
@@ -753,7 +743,6 @@ void main() {
       testWidgets(
         'tapping the text stats row upvote casts a vote using the shared vote mechanism',
         (tester) async {
-          network_client.dio.httpClientAdapter = _FakeHttpAdapter();
           await _pump(
             tester,
             _stats(),
@@ -780,7 +769,6 @@ void main() {
       testWidgets(
         'tapping the text stats row downvote casts a vote using the shared vote mechanism',
         (tester) async {
-          network_client.dio.httpClientAdapter = _FakeHttpAdapter();
           await _pump(
             tester,
             _stats(),
@@ -1018,7 +1006,6 @@ void main() {
       testWidgets(
         'tapping upvote casts a vote using the shared vote mechanism',
         (tester) async {
-          network_client.dio.httpClientAdapter = _FakeHttpAdapter();
           await _pump(
             tester,
             _stats(),
@@ -1050,7 +1037,6 @@ void main() {
       testWidgets(
         'tapping downvote casts a vote using the shared vote mechanism',
         (tester) async {
-          network_client.dio.httpClientAdapter = _FakeHttpAdapter();
           await _pump(
             tester,
             _stats(),

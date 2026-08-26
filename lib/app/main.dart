@@ -17,6 +17,8 @@ import 'package:geo_social/core/observability/fault_sink.dart';
 import 'package:geo_social/core/observability/instrumentation.dart';
 import 'package:geo_social/core/observability/map_log_file.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
+import 'package:geo_social/core/stats/post_stats_provider.dart';
+import 'package:geo_social/features/posts/post_stats_api.dart';
 import 'package:geo_social/app/router.dart';
 
 /// Name of the on-device fault log file, under the app's documents
@@ -134,6 +136,9 @@ void main() {
       runApp(
         ProviderScope(
           observers: [profilingObserver, FaultObserver()],
+          overrides: [
+            postStatsApiProvider.overrideWithValue(HttpPostStatsApi()),
+          ],
           child: const GeoSocialApp(),
         ),
       );

@@ -4,6 +4,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/location/location_provider.dart';
 import 'package:geo_social/core/stats/post_stats_provider.dart';
+// seam: social→map — reuses the map's own near-radius constant.
 import '../map/map_fetch_provider.dart' show kNearRadius;
 import './user_profile_provider.dart';
 
