@@ -373,7 +373,6 @@ void main() {
       tester,
     ) async {
       final container = await _pumpMapScreen(tester);
-      expect(container.read(cameraStrictViewportProvider), isNull);
       expect(container.read(viewQuadProvider), isNull);
 
       final bindings = _ScriptedMapBindings(cannedUnprojection: cornerLngLat)
@@ -394,13 +393,6 @@ void main() {
         minLng: -0.2,
         maxLng: -0.1,
       );
-      final strict = container.read(cameraStrictViewportProvider);
-      expect(strict, isNotNull);
-      expect(strict!.minLat, closeTo(expectedStrict.minLat, 1e-9));
-      expect(strict.maxLat, closeTo(expectedStrict.maxLat, 1e-9));
-      expect(strict.minLng, closeTo(expectedStrict.minLng, 1e-9));
-      expect(strict.maxLng, closeTo(expectedStrict.maxLng, 1e-9));
-
       final expectedPadded = padBounds(expectedStrict, kCullPadFraction);
       final padded = container.read(cameraViewportProvider);
       expect(padded, isNotNull);

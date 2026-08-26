@@ -122,7 +122,6 @@ extension _CameraSection on _MapScreenState {
     _zoomAtFetch = zoom;
     final padded = padBounds(capture.bounds, kCullPadFraction);
     _lastWrittenPad = padded;
-    ref.read(cameraStrictViewportProvider.notifier).update(capture.bounds);
     ref.read(cameraViewportProvider.notifier).update(padded);
   }
 
@@ -197,7 +196,6 @@ extension _CameraSection on _MapScreenState {
     _zoomAtFetch = pose.zoom;
     final padded = padBounds(capture.bounds, kCullPadFraction);
     _lastWrittenPad = padded;
-    ref.read(cameraStrictViewportProvider.notifier).update(capture.bounds);
     ref.read(cameraViewportProvider.notifier).update(padded);
   }
 

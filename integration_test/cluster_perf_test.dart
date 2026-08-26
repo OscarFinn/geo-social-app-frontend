@@ -145,7 +145,6 @@ void main() {
             children: [
               MapScreen(
                 onTestHooksReady: (h) => hooks = h,
-                showUserLocation: false,
               ),
               const Positioned(left: 0, top: 0, child: _FrameDriver()),
             ],

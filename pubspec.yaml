@@ -59,7 +59,6 @@ dependencies:
 
   # Spike-only: MVT decode for the vector-tile repaint feasibility spike
   # (see docs/patina-spike-plan.md). Remove alongside the spike code.
-  vector_tile: ^4.0.0
 
 dev_dependencies:
   flutter_test:

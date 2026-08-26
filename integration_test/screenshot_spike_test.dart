@@ -109,7 +109,6 @@ void main() {
         child: MaterialApp(
           home: MapScreen(
             onTestHooksReady: (h) => hooks = h,
-            showUserLocation: false,
           ),
         ),
       ),

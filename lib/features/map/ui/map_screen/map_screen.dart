@@ -288,18 +288,7 @@ const _kInitialMapPose = MapPose(
 );
 
 class MapScreen extends ConsumerStatefulWidget {
-  const MapScreen({
-    super.key,
-    this.showUserLocation = true,
-    this.cacheDirResolver,
-    this.onTestHooksReady,
-  });
-
-  /// Test seam: set false to suppress the user-location layer and its native
-  /// permission request, so a screenshot run needs no location grant and no
-  /// system dialog appears over the map. Always true in production.
-  @visibleForTesting
-  final bool showUserLocation;
+  const MapScreen({super.key, this.cacheDirResolver, this.onTestHooksReady});
 
   /// Test seam: overrides how the engine's tile cache directory is
   /// resolved, so a widget test never touches path_provider's platform
@@ -918,28 +907,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final entry = _drillEntryFor(cluster, kind: 'live');
     if (entry == null) return;
     _pushDrillEntry(entry);
-    // A lone post (single-member cluster) opens straight into detail, with
-    // the one-item list beneath it — back lands on the list, X collapses
-    // the whole stack, one consistent model regardless of cluster size.
-    if (cluster.memberIds.length == 1) {
-      ref
-          .read(panelStackProvider.notifier)
-          .push(
-            PostDetailEntry(
-              postId: cluster.memberIds.single,
-              siblingIds: cluster.memberIds,
-              lat: cluster.seed.lat,
-              lng: cluster.seed.lng,
-              // A single-member cluster's seed *is* the lone post.
-              hasPhoto: cluster.seed.imageKey != null,
-            ),
-          );
-    }
   }
 
   /// A card tap opens the post that card was previewing, with its cluster's
-  /// list beneath it — the same pair a lone post's ground tap pushes, so back
-  /// lands on the list whatever the cluster's size.
+  /// list beneath it, so back lands on the list whatever the cluster's size.
   ///
   /// [postId] is the id the card painted under. The post's own pin and photo
   /// flag come from [clusterDisplayPostsProvider] — the state that chose that
