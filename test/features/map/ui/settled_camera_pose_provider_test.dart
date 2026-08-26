@@ -26,6 +26,7 @@ import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/location/location_provider.dart';
 import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/network/health.dart';
+import 'package:geo_social/features/map/get_current_position_provider.dart';
 import 'package:geo_social/features/map/map_api.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
 import 'package:geo_social/features/map/preview_selection_provider.dart';

@@ -2,9 +2,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geo_social/core/widgets/hold_adjust_control.dart';
 import 'package:geo_social/core/widgets/hold_adjust_engine.dart';
 import 'package:geo_social/features/map/ui/camera_control_glyphs.dart';
+import 'package:geo_social/features/map/ui/hold_adjust_control.dart';
 
 final _testConfig = HoldAdjustConfig(
   baseSensitivity: 1.0,

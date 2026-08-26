@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:geo_social/core/auth/auth_provider.dart';
-import 'package:geo_social/features/auth/ui/login_screen.dart';
-import 'package:geo_social/features/auth/ui/register_screen.dart';
+import 'login_screen.dart';
+import 'register_screen.dart';
 
 enum _AuthTab { register, login }
 

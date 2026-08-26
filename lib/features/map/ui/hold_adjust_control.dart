@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/services.dart';
 
-import 'hold_adjust_engine.dart';
+import 'package:geo_social/core/widgets/hold_adjust_engine.dart';
 
 /// Long-press duration before hold-adjust engages.
 const Duration kHoldAdjustDefaultHoldThreshold = Duration(milliseconds: 300);

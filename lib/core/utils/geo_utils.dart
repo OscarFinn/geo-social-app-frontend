@@ -1,6 +1,5 @@
 import 'dart:math';
-
-import 'package:flutter/material.dart';
+import 'dart:ui';
 
 const double _kEarthCircumferenceMetres = 40075016.686;
 

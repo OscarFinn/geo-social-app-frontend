@@ -34,11 +34,11 @@ import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 import 'package:geo_social/core/navigation/panel_region.dart';
 import 'package:geo_social/core/media/media_paths.dart';
 import 'package:geo_social/core/media/post_image_resolver.dart';
-import 'package:geo_social/core/widgets/hold_adjust_control.dart';
 import 'package:geo_social/core/widgets/hold_adjust_engine.dart';
 import '../../../camera/photo_capture.dart';
 import '../../../posts/create_post_provider.dart';
 import '../../../posts/paged_posts_provider.dart';
+import '../../../posts/post_detail_mode_provider.dart';
 import '../../../posts/ui/compose_media_preview.dart';
 import '../../../posts/ui/post_card.dart';
 import '../../../posts/ui/post_compose_form.dart';
@@ -48,6 +48,7 @@ import '../../camera_viewport_provider.dart';
 import '../../cluster_bin_provider.dart';
 import '../../clusters_provider.dart';
 import '../../drill_focal_provider.dart';
+import '../../get_current_position_provider.dart';
 import '../../map_debug.dart';
 import '../../map_debug_readout.dart';
 import '../../settled_camera_pose_provider.dart';
@@ -60,6 +61,7 @@ import '../../map_focus_provider.dart';
 import '../camera_control_glyphs.dart';
 import '../cluster_panel.dart';
 import '../filter_sheet.dart';
+import '../hold_adjust_control.dart';
 import './compose_marker_preview.dart';
 import './drill_fit.dart';
 import './hulls_binding.dart';
@@ -75,7 +77,7 @@ import '../../../profile/ui/recently_deleted_screen.dart';
 import '../../../social/ui/user_search_screen.dart';
 import '../../../social/ui/user_profile_screen.dart';
 import 'package:geo_social/core/auth/guest_gate_helper.dart';
-import 'package:geo_social/core/auth/ui/guest_gate.dart';
+import '../../../auth/ui/guest_gate.dart';
 
 part 'camera.dart';
 part 'pin_capture.dart';
@@ -166,7 +168,7 @@ typedef _CornerCapture = ({List<CornerPair> pairs, ViewportBounds bounds});
 
 // ── Camera hold-adjust ──────────────────────────────────────────────────────
 // Feel tunables for the pitch, zoom and compass hold-adjust controls (see
-// core/widgets/hold_adjust_control.dart).
+// ui/hold_adjust_control.dart).
 
 /// Shared precision-zone table, keyed on pull distance from the press point.
 /// The 1x zone has to outrun the rail, so a thumb resting just past it is
@@ -256,19 +258,6 @@ double cellFitExtentMetres(MarkerCluster c) {
   }
   return maxMetres;
 }
-
-// Injectable seam so tests can supply a fixed location without a plugin.
-typedef GetCurrentPositionFn = Future<Position> Function();
-
-final getCurrentPositionProvider = Provider<GetCurrentPositionFn>(
-  (ref) =>
-      () => Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-        ),
-      ),
-  name: 'getCurrentPosition',
-);
 
 // Injectable seam so tests can supply a fixed cache dir without touching
 // path_provider's platform channel.

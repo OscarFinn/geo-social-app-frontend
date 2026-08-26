@@ -15,7 +15,6 @@ import 'package:path_provider_platform_interface/path_provider_platform_interfac
 import 'package:geo_social/core/auth/auth_provider.dart';
 import 'package:geo_social/core/codec/wire_types.dart';
 import 'package:geo_social/core/engines/map_render/scene_marker.dart';
-import 'package:geo_social/core/widgets/hold_adjust_control.dart';
 import 'package:geo_social/core/media/media_paths.dart';
 import 'package:geo_social/core/media/post_image_resolver.dart';
 import 'package:geo_social/core/models/comment.dart';
@@ -36,7 +35,9 @@ import 'package:geo_social/features/posts/ui/post_compose_form.dart';
 import 'package:geo_social/features/posts/ui/post_detail_panel.dart';
 import 'package:geo_social/features/profile/drafts_provider.dart';
 import 'package:geo_social/features/map/drill_focal_provider.dart';
+import 'package:geo_social/features/map/get_current_position_provider.dart';
 import 'package:geo_social/features/map/map_api.dart';
+import 'package:geo_social/features/map/ui/hold_adjust_control.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
 import 'package:geo_social/features/map/map_focus_provider.dart';
 import 'package:geo_social/features/map/ui/map_screen/compose_marker_preview.dart';

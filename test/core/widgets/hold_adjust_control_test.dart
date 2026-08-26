@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geo_social/core/widgets/hold_adjust_control.dart';
 import 'package:geo_social/core/widgets/hold_adjust_engine.dart';
+import 'package:geo_social/features/map/ui/hold_adjust_control.dart';
 
 /// Short enough to keep widget tests fast; pinned explicitly rather than
 /// relying on the widget's production default.
