@@ -348,8 +348,10 @@ _setup({
   final overrides = [
     mapApiProvider.overrideWithValue(api),
     locationProvider.overrideWith((ref) => gps.stream),
-    healthProbeProvider.overrideWithValue(healthProbe ?? _fixedHealthProbe),
-    if (planner != null) bandPlannerProvider.overrideWithValue(planner),
+    networkHealthProbeProvider.overrideWithValue(
+      healthProbe ?? _fixedHealthProbe,
+    ),
+    if (planner != null) mapBandPlannerProvider.overrideWithValue(planner),
   ];
 
   final container = ProviderContainer(overrides: overrides);

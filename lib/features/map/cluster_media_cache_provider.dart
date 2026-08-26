@@ -31,9 +31,9 @@ import 'ui/marker/cluster_preview_image.dart';
 import './cluster_snippets_provider.dart';
 import './cluster_thumbnail_provider.dart';
 import './drill_focal_provider.dart';
-import './last_known_position_provider.dart';
+import './location_last_known_provider.dart';
 import './map_fetch_provider.dart';
-import './preview_selection_provider.dart';
+import './cluster_preview_selection_provider.dart';
 
 /// Ceiling on retained bitmaps — a backstop, not a retention policy. See
 /// [ClusterMediaCacheNotifier.composeImages].
@@ -151,13 +151,13 @@ class ClusterMediaCacheNotifier extends Notifier<ClusterMediaCacheState> {
           );
     }
 
-    _lastSelection = ref.watch(previewSelectionProvider);
-    _lastPos = ref.watch(lastKnownPositionProvider);
+    _lastSelection = ref.watch(clusterPreviewSelectionProvider);
+    _lastPos = ref.watch(locationLastKnownProvider);
     _near = ref.watch(mapDataProvider.select((s) => s.near));
     _lastStickyLeaders = ref.watch(
       focalCoordinatorProvider.select((s) => s.stickyLeaders),
     );
-    _lastPagedPosts = ref.watch(pagedPostsProvider).value?.posts ?? const [];
+    _lastPagedPosts = ref.watch(postsPagedProvider).value?.posts ?? const [];
 
     _recomputeDisplayPosts();
     fetchSnippets();

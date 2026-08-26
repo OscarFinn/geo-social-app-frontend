@@ -137,7 +137,7 @@ extension _CameraSection on _MapScreenState {
     // Un-gates the placement overlays once the camera has actually reached
     // the framing they are drawn against (see [_placementSettled]). Guarded
     // so an ordinary browse settle never rebuilds this screen for nothing.
-    if (!_placementSettled && ref.read(createPostProvider).active) {
+    if (!_placementSettled && ref.read(composeProvider).active) {
       _setState(() => _placementSettled = true);
     }
 

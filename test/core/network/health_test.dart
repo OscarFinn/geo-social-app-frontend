@@ -44,7 +44,7 @@ void main() {
         var probeCalls = 0;
         final container = ProviderContainer(
           overrides: [
-            healthProbeProvider.overrideWithValue(
+            networkHealthProbeProvider.overrideWithValue(
               _fixedProbe(10.0, onCall: () => probeCalls++),
             ),
           ],
@@ -69,7 +69,7 @@ void main() {
         var probeCalls = 0;
         final container = ProviderContainer(
           overrides: [
-            healthProbeProvider.overrideWithValue(
+            networkHealthProbeProvider.overrideWithValue(
               // Probe 2 (19.0) confirms probe 1 (20.0) within tolerance, but
               // the floor of 3 still forces a 3rd probe; probe 3 (20.5) also
               // confirms, so the burst stops at 3 — with the min (19.0, the
@@ -95,7 +95,7 @@ void main() {
         var probeCalls = 0;
         final container = ProviderContainer(
           overrides: [
-            healthProbeProvider.overrideWithValue(
+            networkHealthProbeProvider.overrideWithValue(
               _sequenceProbe([100.0, 101.0, 102.0], onCall: () => probeCalls++),
             ),
           ],
@@ -116,7 +116,7 @@ void main() {
         var probeCalls = 0;
         final container = ProviderContainer(
           overrides: [
-            healthProbeProvider.overrideWithValue(
+            networkHealthProbeProvider.overrideWithValue(
               _sequenceProbe([
                 1000.0,
                 400.0,
@@ -142,7 +142,7 @@ void main() {
         var probeCalls = 0;
         final container = ProviderContainer(
           overrides: [
-            healthProbeProvider.overrideWithValue(
+            networkHealthProbeProvider.overrideWithValue(
               // 400 and 120 are both >25% off the running min that preceded
               // them, so neither confirms; only the repeated 120 on probe 4
               // reproduces the min and stops the burst.
@@ -171,7 +171,7 @@ void main() {
         var probeCalls = 0;
         final container = ProviderContainer(
           overrides: [
-            healthProbeProvider.overrideWithValue(
+            networkHealthProbeProvider.overrideWithValue(
               // Each sample is 30% below the previous one — always a bigger
               // improvement than the 25% confirmation tolerance allows.
               _sequenceProbe([
@@ -203,7 +203,7 @@ void main() {
         var probeCalls = 0;
         final container = ProviderContainer(
           overrides: [
-            healthProbeProvider.overrideWithValue(
+            networkHealthProbeProvider.overrideWithValue(
               _fixedProbe(15.0, onCall: () => probeCalls++),
             ),
           ],
@@ -224,7 +224,7 @@ void main() {
       var probeCalls = 0;
       final container = ProviderContainer(
         overrides: [
-          healthProbeProvider.overrideWithValue(() async {
+          networkHealthProbeProvider.overrideWithValue(() async {
             probeCalls++;
             await Future<void>.delayed(Duration.zero);
             return (statusCode: 200, rttMs: 10.0, dbKind: null);
@@ -248,7 +248,9 @@ void main() {
       () async {
         final container = ProviderContainer(
           overrides: [
-            healthProbeProvider.overrideWithValue(_failingProbe(onCall: () {})),
+            networkHealthProbeProvider.overrideWithValue(
+              _failingProbe(onCall: () {}),
+            ),
           ],
         );
         addTearDown(container.dispose);
@@ -268,7 +270,9 @@ void main() {
     test('a burst failure with no cached value rethrows', () async {
       final container = ProviderContainer(
         overrides: [
-          healthProbeProvider.overrideWithValue(_failingProbe(onCall: () {})),
+          networkHealthProbeProvider.overrideWithValue(
+            _failingProbe(onCall: () {}),
+          ),
         ],
       );
       addTearDown(container.dispose);
@@ -283,7 +287,7 @@ void main() {
       () async {
         final container = ProviderContainer(
           overrides: [
-            healthProbeProvider.overrideWithValue(
+            networkHealthProbeProvider.overrideWithValue(
               _sequenceProbe(
                 [100.0, 101.0, 102.0],
                 onCall: () {},
@@ -306,7 +310,7 @@ void main() {
       () async {
         final container = ProviderContainer(
           overrides: [
-            healthProbeProvider.overrideWithValue(
+            networkHealthProbeProvider.overrideWithValue(
               _fixedProbe(15.0, onCall: () {}),
             ),
           ],
@@ -331,7 +335,9 @@ void main() {
       () async {
         final container = ProviderContainer(
           overrides: [
-            healthProbeProvider.overrideWithValue(_failingProbe(onCall: () {})),
+            networkHealthProbeProvider.overrideWithValue(
+              _failingProbe(onCall: () {}),
+            ),
           ],
         );
         addTearDown(container.dispose);

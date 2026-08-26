@@ -50,8 +50,8 @@ Future<void> _openEditingWithKeyboard(
   );
   await tester.pump();
 
-  container.read(createPostProvider.notifier).beginCreate();
-  container.read(createPostProvider.notifier).commitPin(51.5, -0.1);
+  container.read(composeProvider.notifier).beginCreate();
+  container.read(composeProvider.notifier).commitPin(51.5, -0.1);
   container.read(panelStackProvider.notifier).push(const CreatePostEntry());
   await tester.pumpAndSettle();
 

@@ -8,7 +8,7 @@ import 'package:geo_social/core/stats/post_stats_provider.dart';
 
 import '../../support/fixtures.dart';
 
-class _FakeApi implements PagedPostsApi {
+class _FakeApi implements PostsPagedApi {
   _FakeApi({required this.posts, Map<String, PostStats>? stats})
     : stats = stats ?? {};
 
@@ -38,7 +38,7 @@ class _FakeApi implements PagedPostsApi {
 /// Returns the requested posts in reverse request order, standing in for a
 /// server that gives no ordering guarantee. Ids in [missing] resolve to no
 /// post at all — deleted, or no longer visible to this viewer.
-class _ReversingApi implements PagedPostsApi {
+class _ReversingApi implements PostsPagedApi {
   _ReversingApi({required this.posts, this.missing = const {}});
 
   final List<Post> posts;
@@ -63,20 +63,20 @@ class _ReversingApi implements PagedPostsApi {
   }
 }
 
-ProviderContainer _container(PagedPostsApi api) => ProviderContainer(
-  overrides: [pagedPostsApiProvider.overrideWithValue(api)],
+ProviderContainer _container(PostsPagedApi api) => ProviderContainer(
+  overrides: [postsPagedApiProvider.overrideWithValue(api)],
 );
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
-  group('pagedPostsProvider — initial state', () {
+  group('postsPagedProvider — initial state', () {
     test('build returns empty state', () async {
       final container = _container(_FakeApi(posts: []));
       addTearDown(container.dispose);
 
-      final state = await container.read(pagedPostsProvider.future);
+      final state = await container.read(postsPagedProvider.future);
 
       expect(state.posts, isEmpty);
       expect(state.totalCount, 0);
@@ -84,7 +84,7 @@ void main() {
     });
   });
 
-  group('pagedPostsProvider — load()', () {
+  group('postsPagedProvider — load()', () {
     test('load fetches first page and sets state', () async {
       final p1 = buildPost(id: 'p1');
       final p2 = buildPost(id: 'p2');
@@ -92,12 +92,12 @@ void main() {
       final container = _container(api);
       addTearDown(container.dispose);
 
-      await container.read(pagedPostsProvider.future);
+      await container.read(postsPagedProvider.future);
       await container
-          .read(pagedPostsProvider.notifier)
+          .read(postsPagedProvider.notifier)
           .load(allMemberIds: ['p1', 'p2'], lat: 51.5, lng: -0.1);
 
-      final state = container.read(pagedPostsProvider).value!;
+      final state = container.read(postsPagedProvider).value!;
       expect(state.posts.map((p) => p.id), ['p1', 'p2']);
       expect(state.totalCount, 2);
       expect(state.hasMore, isFalse);
@@ -112,12 +112,12 @@ void main() {
       final container = _container(api);
       addTearDown(container.dispose);
 
-      await container.read(pagedPostsProvider.future);
+      await container.read(postsPagedProvider.future);
       await container
-          .read(pagedPostsProvider.notifier)
+          .read(postsPagedProvider.notifier)
           .load(allMemberIds: allIds, lat: 51.5, lng: -0.1);
 
-      final state = container.read(pagedPostsProvider).value!;
+      final state = container.read(postsPagedProvider).value!;
       expect(state.posts.length, kPostsByIdsLimit);
       expect(state.totalCount, 70);
       expect(state.hasMore, isTrue);
@@ -137,9 +137,9 @@ void main() {
       final container = _container(_FakeApi(posts: [p1], stats: stats));
       addTearDown(container.dispose);
 
-      await container.read(pagedPostsProvider.future);
+      await container.read(postsPagedProvider.future);
       await container
-          .read(pagedPostsProvider.notifier)
+          .read(postsPagedProvider.notifier)
           .load(allMemberIds: ['p1'], lat: 51.5, lng: -0.1);
 
       expect(container.read(postStatsProvider('p1'))?.upvotes, 3);
@@ -150,17 +150,17 @@ void main() {
       final container = _container(api);
       addTearDown(container.dispose);
 
-      await container.read(pagedPostsProvider.future);
+      await container.read(postsPagedProvider.future);
       await container
-          .read(pagedPostsProvider.notifier)
+          .read(postsPagedProvider.notifier)
           .load(allMemberIds: [], lat: 51.5, lng: -0.1);
 
       expect(api.calls, isEmpty);
-      expect(container.read(pagedPostsProvider).value!.posts, isEmpty);
+      expect(container.read(postsPagedProvider).value!.posts, isEmpty);
     });
   });
 
-  group('pagedPostsProvider — loadMore()', () {
+  group('postsPagedProvider — loadMore()', () {
     test('loadMore appends next page', () async {
       final allIds = List.generate(70, (i) => 'p$i');
       final allPosts = allIds.map((id) => buildPost(id: id)).toList();
@@ -168,13 +168,13 @@ void main() {
       final container = _container(api);
       addTearDown(container.dispose);
 
-      await container.read(pagedPostsProvider.future);
+      await container.read(postsPagedProvider.future);
       await container
-          .read(pagedPostsProvider.notifier)
+          .read(postsPagedProvider.notifier)
           .load(allMemberIds: allIds, lat: 51.5, lng: -0.1);
-      await container.read(pagedPostsProvider.notifier).loadMore();
+      await container.read(postsPagedProvider.notifier).loadMore();
 
-      final state = container.read(pagedPostsProvider).value!;
+      final state = container.read(postsPagedProvider).value!;
       expect(state.posts.length, 70);
       expect(state.hasMore, isFalse);
       // First call = 50, second call = 20
@@ -189,11 +189,11 @@ void main() {
       final container = _container(api);
       addTearDown(container.dispose);
 
-      await container.read(pagedPostsProvider.future);
+      await container.read(postsPagedProvider.future);
       await container
-          .read(pagedPostsProvider.notifier)
+          .read(postsPagedProvider.notifier)
           .load(allMemberIds: allIds, lat: 51.5, lng: -0.1);
-      await container.read(pagedPostsProvider.notifier).loadMore();
+      await container.read(postsPagedProvider.notifier).loadMore();
 
       // Second call must start where the first left off (index 50).
       expect(api.calls[1].ids, allIds.sublist(50));
@@ -204,11 +204,11 @@ void main() {
       final container = _container(api);
       addTearDown(container.dispose);
 
-      await container.read(pagedPostsProvider.future);
+      await container.read(postsPagedProvider.future);
       await container
-          .read(pagedPostsProvider.notifier)
+          .read(postsPagedProvider.notifier)
           .load(allMemberIds: ['p1'], lat: 51.5, lng: -0.1);
-      await container.read(pagedPostsProvider.notifier).loadMore();
+      await container.read(postsPagedProvider.notifier).loadMore();
 
       expect(api.calls, hasLength(1));
     });
@@ -225,7 +225,7 @@ void main() {
       final ids = [...List.generate(kPostsByIdsLimit, (i) => 'x$i'), 'p2'];
       final container = ProviderContainer(
         overrides: [
-          pagedPostsApiProvider.overrideWith(
+          postsPagedApiProvider.overrideWith(
             (_) => _SequentialApi([
               (
                 [
@@ -241,17 +241,17 @@ void main() {
       );
       addTearDown(container.dispose);
 
-      await container.read(pagedPostsProvider.future);
+      await container.read(postsPagedProvider.future);
       await container
-          .read(pagedPostsProvider.notifier)
+          .read(postsPagedProvider.notifier)
           .load(allMemberIds: ids, lat: 51.5, lng: -0.1);
-      await container.read(pagedPostsProvider.notifier).loadMore();
+      await container.read(postsPagedProvider.notifier).loadMore();
 
       expect(container.read(postStatsProvider('p2'))?.upvotes, 5);
     });
   });
 
-  group('pagedPostsProvider — loadWithPinned()', () {
+  group('postsPagedProvider — loadWithPinned()', () {
     test('pins the post at the top with no api call for it', () async {
       final pinned = buildPost(id: 'new');
       final m1 = buildPost(id: 'm1');
@@ -259,9 +259,9 @@ void main() {
       final container = _container(api);
       addTearDown(container.dispose);
 
-      await container.read(pagedPostsProvider.future);
+      await container.read(postsPagedProvider.future);
       await container
-          .read(pagedPostsProvider.notifier)
+          .read(postsPagedProvider.notifier)
           .loadWithPinned(
             pinned: pinned,
             allMemberIds: ['m1', 'new'],
@@ -269,7 +269,7 @@ void main() {
             lng: -0.1,
           );
 
-      final state = container.read(pagedPostsProvider).value!;
+      final state = container.read(postsPagedProvider).value!;
       expect(state.posts.map((p) => p.id), ['new', 'm1']);
       expect(api.calls, hasLength(1));
       expect(api.calls.single.ids, ['m1']);
@@ -281,9 +281,9 @@ void main() {
       final container = _container(api);
       addTearDown(container.dispose);
 
-      await container.read(pagedPostsProvider.future);
+      await container.read(postsPagedProvider.future);
       await container
-          .read(pagedPostsProvider.notifier)
+          .read(postsPagedProvider.notifier)
           .loadWithPinned(
             pinned: pinned,
             allMemberIds: ['m1', 'new'],
@@ -291,7 +291,7 @@ void main() {
             lng: -0.1,
           );
 
-      final state = container.read(pagedPostsProvider).value!;
+      final state = container.read(postsPagedProvider).value!;
       expect(state.totalCount, 2);
       expect(state.hasMore, isFalse);
     });
@@ -306,10 +306,10 @@ void main() {
         final container = _container(api);
         addTearDown(container.dispose);
 
-        await container.read(pagedPostsProvider.future);
+        await container.read(postsPagedProvider.future);
         // 'new' ranks in the middle of the cluster's member order.
         await container
-            .read(pagedPostsProvider.notifier)
+            .read(postsPagedProvider.notifier)
             .loadWithPinned(
               pinned: pinned,
               allMemberIds: ['m1', 'new', 'm2'],
@@ -317,7 +317,7 @@ void main() {
               lng: -0.1,
             );
 
-        final state = container.read(pagedPostsProvider).value!;
+        final state = container.read(postsPagedProvider).value!;
         expect(state.posts.map((p) => p.id), ['new', 'm1', 'm2']);
         expect(api.calls.single.ids, ['m1', 'm2']);
       },
@@ -329,9 +329,9 @@ void main() {
       final container = _container(api);
       addTearDown(container.dispose);
 
-      await container.read(pagedPostsProvider.future);
+      await container.read(postsPagedProvider.future);
       await container
-          .read(pagedPostsProvider.notifier)
+          .read(postsPagedProvider.notifier)
           .loadWithPinned(
             pinned: pinned,
             allMemberIds: ['new'],
@@ -339,7 +339,7 @@ void main() {
             lng: -0.1,
           );
 
-      final state = container.read(pagedPostsProvider).value!;
+      final state = container.read(postsPagedProvider).value!;
       expect(state.posts.map((p) => p.id), ['new']);
       expect(state.totalCount, 1);
       expect(api.calls, isEmpty);
@@ -354,9 +354,9 @@ void main() {
       final container = _container(api);
       addTearDown(container.dispose);
 
-      await container.read(pagedPostsProvider.future);
+      await container.read(postsPagedProvider.future);
       await container
-          .read(pagedPostsProvider.notifier)
+          .read(postsPagedProvider.notifier)
           .loadWithPinned(
             pinned: pinned,
             allMemberIds: ['new', ...otherIds],
@@ -364,7 +364,7 @@ void main() {
             lng: -0.1,
           );
 
-      final state = container.read(pagedPostsProvider).value!;
+      final state = container.read(postsPagedProvider).value!;
       expect(state.posts.length, kPostsByIdsLimit + 1); // pinned + 50
       expect(state.hasMore, isTrue);
       expect(api.calls.single.ids, hasLength(kPostsByIdsLimit));
@@ -376,9 +376,9 @@ void main() {
       final container = _container(api);
       addTearDown(container.dispose);
 
-      await container.read(pagedPostsProvider.future);
+      await container.read(postsPagedProvider.future);
       await container
-          .read(pagedPostsProvider.notifier)
+          .read(postsPagedProvider.notifier)
           .loadWithPinned(
             pinned: pinned,
             allMemberIds: ['new'],
@@ -410,9 +410,9 @@ void main() {
       final container = _container(api);
       addTearDown(container.dispose);
 
-      await container.read(pagedPostsProvider.future);
+      await container.read(postsPagedProvider.future);
       await container
-          .read(pagedPostsProvider.notifier)
+          .read(postsPagedProvider.notifier)
           .loadWithPinned(
             pinned: pinned,
             allMemberIds: ['m1', 'new'],
@@ -434,18 +434,18 @@ void main() {
         final container = _container(api);
         addTearDown(container.dispose);
 
-        await container.read(pagedPostsProvider.future);
+        await container.read(postsPagedProvider.future);
         await container
-            .read(pagedPostsProvider.notifier)
+            .read(postsPagedProvider.notifier)
             .loadWithPinned(
               pinned: pinned,
               allMemberIds: ['new', ...otherIds],
               lat: 51.5,
               lng: -0.1,
             );
-        await container.read(pagedPostsProvider.notifier).loadMore();
+        await container.read(postsPagedProvider.notifier).loadMore();
 
-        final state = container.read(pagedPostsProvider).value!;
+        final state = container.read(postsPagedProvider).value!;
         expect(state.posts.length, 61); // pinned + all 60 others
         expect(state.hasMore, isFalse);
         expect(api.calls, hasLength(2));
@@ -455,7 +455,7 @@ void main() {
     );
   });
 
-  group('pagedPostsProvider — response ordering', () {
+  group('postsPagedProvider — response ordering', () {
     test(
       'load renders posts in requested id order, not response order',
       () async {
@@ -466,13 +466,13 @@ void main() {
         final container = _container(api);
         addTearDown(container.dispose);
 
-        await container.read(pagedPostsProvider.future);
+        await container.read(postsPagedProvider.future);
         await container
-            .read(pagedPostsProvider.notifier)
+            .read(postsPagedProvider.notifier)
             .load(allMemberIds: ids, lat: 51.5, lng: -0.1);
 
         expect(
-          container.read(pagedPostsProvider).value!.posts.map((p) => p.id),
+          container.read(postsPagedProvider).value!.posts.map((p) => p.id),
           ['p1', 'p2', 'p3'],
         );
       },
@@ -486,13 +486,13 @@ void main() {
       final container = _container(api);
       addTearDown(container.dispose);
 
-      await container.read(pagedPostsProvider.future);
+      await container.read(postsPagedProvider.future);
       await container
-          .read(pagedPostsProvider.notifier)
+          .read(postsPagedProvider.notifier)
           .load(allMemberIds: allIds, lat: 51.5, lng: -0.1);
-      await container.read(pagedPostsProvider.notifier).loadMore();
+      await container.read(postsPagedProvider.notifier).loadMore();
 
-      final state = container.read(pagedPostsProvider).value!;
+      final state = container.read(postsPagedProvider).value!;
       expect(state.posts.map((p) => p.id), allIds);
     });
 
@@ -509,9 +509,9 @@ void main() {
         final container = _container(api);
         addTearDown(container.dispose);
 
-        await container.read(pagedPostsProvider.future);
+        await container.read(postsPagedProvider.future);
         await container
-            .read(pagedPostsProvider.notifier)
+            .read(postsPagedProvider.notifier)
             .loadWithPinned(
               pinned: pinned,
               allMemberIds: memberIds,
@@ -520,7 +520,7 @@ void main() {
             );
 
         expect(
-          container.read(pagedPostsProvider).value!.posts.map((p) => p.id),
+          container.read(postsPagedProvider).value!.posts.map((p) => p.id),
           ['new', 'm1', 'm2', 'm3'],
         );
       },
@@ -535,12 +535,12 @@ void main() {
       final container = _container(api);
       addTearDown(container.dispose);
 
-      await container.read(pagedPostsProvider.future);
+      await container.read(postsPagedProvider.future);
       await container
-          .read(pagedPostsProvider.notifier)
+          .read(postsPagedProvider.notifier)
           .load(allMemberIds: ids, lat: 51.5, lng: -0.1);
 
-      expect(container.read(pagedPostsProvider).value!.posts.map((p) => p.id), [
+      expect(container.read(postsPagedProvider).value!.posts.map((p) => p.id), [
         'p1',
         'p3',
       ]);
@@ -557,20 +557,20 @@ void main() {
         final container = _container(api);
         addTearDown(container.dispose);
 
-        await container.read(pagedPostsProvider.future);
+        await container.read(postsPagedProvider.future);
         await container
-            .read(pagedPostsProvider.notifier)
+            .read(postsPagedProvider.notifier)
             .load(allMemberIds: allIds, lat: 51.5, lng: -0.1);
 
         // Two of the first window's 50 ids resolved to nothing, so the list is
         // short — but the window itself was fully consumed.
-        expect(container.read(pagedPostsProvider).value!.posts, hasLength(48));
-        expect(container.read(pagedPostsProvider).value!.hasMore, isTrue);
+        expect(container.read(postsPagedProvider).value!.posts, hasLength(48));
+        expect(container.read(postsPagedProvider).value!.hasMore, isTrue);
 
-        await container.read(pagedPostsProvider.notifier).loadMore();
+        await container.read(postsPagedProvider.notifier).loadMore();
 
         expect(api.calls[1].ids, allIds.sublist(kPostsByIdsLimit));
-        final state = container.read(pagedPostsProvider).value!;
+        final state = container.read(postsPagedProvider).value!;
         expect(state.posts, hasLength(58));
         expect(state.hasMore, isFalse);
       },
@@ -579,7 +579,7 @@ void main() {
 }
 
 // Helper: returns successive responses for each API call.
-class _SequentialApi implements PagedPostsApi {
+class _SequentialApi implements PostsPagedApi {
   _SequentialApi(this._responses);
   final List<(List<Post>, Map<String, PostStats>)> _responses;
   int _i = 0;

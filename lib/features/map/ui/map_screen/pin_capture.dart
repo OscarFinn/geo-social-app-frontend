@@ -31,7 +31,7 @@ extension _PinCaptureSection on _MapScreenState {
     _lastAppliedInsetTop = 0;
     _appliedContentInsets = EdgeInsets.zero;
     _mapPatinaKey.currentState?.setInsets(EdgeInsets.zero);
-    ref.read(createPostProvider.notifier).beginCreate();
+    ref.read(composeProvider.notifier).beginCreate();
     // Bearing is the user's to keep — only zoom and pitch are the surface's
     // to set. Captured once here so the camera write and _pinLatLng() cannot
     // diverge on it.
@@ -82,7 +82,7 @@ extension _PinCaptureSection on _MapScreenState {
     try {
       Position? pos;
       try {
-        final getFn = ref.read(getCurrentPositionProvider);
+        final getFn = ref.read(locationCurrentFnProvider);
         pos = await getFn().timeout(const Duration(seconds: 5));
       } catch (_) {
         pos = ref.read(locationProvider).value;
@@ -115,7 +115,7 @@ extension _PinCaptureSection on _MapScreenState {
   }
 
   void _onNudgeStart(DragStartDetails _) {
-    if (!ref.read(createPostProvider).active) return;
+    if (!ref.read(composeProvider).active) return;
     _setState(() => _dragging = true);
   }
 
@@ -125,7 +125,7 @@ extension _PinCaptureSection on _MapScreenState {
   /// drag back inward moves the pin at once instead of retracing, and a drag
   /// along the wall re-projects each frame, sliding the pin around the edge.
   void _onNudgeUpdate(DragUpdateDetails d) {
-    if (!ref.read(createPostProvider).active) return;
+    if (!ref.read(composeProvider).active) return;
     _pinOffset.value = clampToCircle(
       _pinOffset.value + d.delta,
       _screenCentre,
@@ -134,7 +134,7 @@ extension _PinCaptureSection on _MapScreenState {
   }
 
   void _onNudgeEnd(DragEndDetails _) {
-    if (!ref.read(createPostProvider).active) return;
+    if (!ref.read(composeProvider).active) return;
     _setState(() => _dragging = false);
     final delta = _pinOffset.value - _screenCentre;
     final inRange = delta.distanceSquared <= _ringRadiusPx * _ringRadiusPx;
@@ -189,9 +189,9 @@ extension _PinCaptureSection on _MapScreenState {
     final ok = await requireAuth(ref, reason: 'save drafts');
     if (!ok) return;
     final ll = _pinLatLng();
-    ref.read(createPostProvider.notifier).commitPin(ll.lat, ll.lng);
+    ref.read(composeProvider.notifier).commitPin(ll.lat, ll.lng);
     try {
-      await ref.read(createPostProvider.notifier).saveDraft();
+      await ref.read(composeProvider.notifier).saveDraft();
       if (mounted) {
         _setState(() {
           _placed = false;
@@ -215,7 +215,7 @@ extension _PinCaptureSection on _MapScreenState {
   Future<void> _onOpenComposePanel() async {
     if (!_placed) return;
     final ll = _pinLatLng();
-    ref.read(createPostProvider.notifier).commitPin(ll.lat, ll.lng);
+    ref.read(composeProvider.notifier).commitPin(ll.lat, ll.lng);
     ref.read(panelStackProvider.notifier).push(const CreatePostEntry());
   }
 
@@ -226,7 +226,7 @@ extension _PinCaptureSection on _MapScreenState {
   ) async {
     final ok = await requireAuth(ref, reason: 'save drafts');
     if (!ok) return;
-    final n = ref.read(createPostProvider.notifier);
+    final n = ref.read(composeProvider.notifier);
     n.setBody(body);
     n.setVisibility(visibility);
     try {
@@ -255,12 +255,12 @@ extension _PinCaptureSection on _MapScreenState {
   Future<void> _onPublishFromCompose(String body, Visibility visibility) async {
     final ok = await requireAuth(ref, reason: 'publish posts');
     if (!ok) return;
-    final n = ref.read(createPostProvider.notifier);
+    final n = ref.read(composeProvider.notifier);
     n.setBody(body);
     n.setVisibility(visibility);
     // Drop the camera snapshot before awaiting so the director doesn't restore
     // it on success — the user lands on the post location, not the browse camera.
-    final cp = ref.read(createPostProvider);
+    final cp = ref.read(composeProvider);
     final isFreshCreate = cp.draftId == null;
     final lat = cp.lat;
     final lng = cp.lng;
@@ -279,7 +279,7 @@ extension _PinCaptureSection on _MapScreenState {
       if (id != null && lat != null && lng != null) {
         // A fresh compose's photo is on `cp.photo`; an edited draft's is on
         // the original post (removable during edit, never swapped — see
-        // CreatePostState.photoCleared). CreatePostState.postType only
+        // ComposeState.photoCleared). ComposeState.postType only
         // covers the fresh case, so the marker and the panel both derive
         // from this.
         final hasPhoto =
@@ -351,7 +351,7 @@ extension _PinCaptureSection on _MapScreenState {
   // by compose's discard (X always clears the whole stack, so an edit-draft
   // discard lands on browse, not back on Drafts).
   void _cancelCreate() {
-    ref.read(createPostProvider.notifier).cancel();
+    ref.read(composeProvider.notifier).cancel();
     ref.read(panelStackProvider.notifier).collapse();
     _setState(() {
       _placed = false;
@@ -423,9 +423,7 @@ extension _PinCaptureSection on _MapScreenState {
   // ── Pin placement overlays (pixel space) ───────────────────────────────
 
   Widget _buildOptionsBar() {
-    final submitting = ref.watch(
-      createPostProvider.select((s) => s.submitting),
-    );
+    final submitting = ref.watch(composeProvider.select((s) => s.submitting));
     return Material(
       elevation: 4,
       borderRadius: BorderRadius.circular(28),

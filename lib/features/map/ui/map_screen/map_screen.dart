@@ -48,7 +48,7 @@ import '../../camera_viewport_provider.dart';
 import '../../cluster_bin_provider.dart';
 import '../../clusters_provider.dart';
 import '../../drill_focal_provider.dart';
-import '../../get_current_position_provider.dart';
+import '../../location_current_fn_provider.dart';
 import '../../map_debug.dart';
 import '../../map_debug_readout.dart';
 import '../../camera_settled_provider.dart';
@@ -463,7 +463,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   /// Live caption text, fed by the compose form's `onBodyChanged` and handed
   /// to [ComposeMarkerPreview] as a [ValueListenable] -- typing never writes
-  /// to `createPostProvider` (see that provider's own doc on `body`).
+  /// to `composeProvider` (see that provider's own doc on `body`).
   final _composeBody = ValueNotifier<String>('');
 
   // True once the camera has settled from its last move — default true
@@ -588,7 +588,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     if (size < epsilon) {
       // Dismissing an edit-draft ends the surface outright — it has no
       // placement to return to, and a bare collapse would leave
-      // createPostProvider active with no panel, which the director reads
+      // composeProvider active with no panel, which the director reads
       // as a placement return against anchors that were never set.
       final stack = ref.read(panelStackProvider);
       final top = stack.isEmpty ? null : stack.last;
@@ -708,7 +708,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final photoFraction = screenWidth * policy.contentAspect / screenHeight;
     if (entry.hasPhoto) return photoFraction;
 
-    final loaded = ref.read(pagedPostsProvider).value;
+    final loaded = ref.read(postsPagedProvider).value;
     final post = loaded?.posts.where((p) => p.id == entry.postId).firstOrNull;
     if (post == null) return policy.contentTextMinFraction;
 
@@ -808,13 +808,13 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     // map is exempt: it has its own placement policy.
     switch (hit) {
       case MarkerCardHit(:final cluster, :final postId):
-        if (ref.read(createPostProvider).active) return;
+        if (ref.read(composeProvider).active) return;
         _dispatchMarkerCardHit(cluster, postId);
       case LiveClusterHit(:final cluster):
-        if (ref.read(createPostProvider).active) return;
+        if (ref.read(composeProvider).active) return;
         _dispatchLiveClusterHit(cluster);
       case GhostClusterHit(:final cluster):
-        if (ref.read(createPostProvider).active) return;
+        if (ref.read(composeProvider).active) return;
         _dispatchGhostClusterHit(cluster);
       case NoMapHit():
         // kFarLayer has no hit-test branch — a tap on a far cell falls
@@ -1313,8 +1313,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     // pitch, cluster count.
     final clusterBin = ref.watch(clusterBinProvider);
     final clusterCount = ref.watch(clustersProvider).length;
-    final quadSplit = ref.watch(viewQuadSplitProvider);
-    final createPost = ref.watch(createPostProvider);
+    final quadSplit = ref.watch(cameraQuadSplitProvider);
+    final createPost = ref.watch(composeProvider);
     final active = createPost.active;
     final director = ref.watch(mapDirectorProvider);
     final debouncedFocalClusterId = ref.watch(focalClusterIdProvider);
@@ -1508,13 +1508,13 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       final top = stack.last;
       if (top case CreatePostEntry(:final draft) when draft != null) {
         // Edit-draft: seed provider; director picks up focal from createPost coords.
-        ref.read(createPostProvider.notifier).beginEdit(draft);
+        ref.read(composeProvider.notifier).beginEdit(draft);
       }
       if (top is CreatePostEntry) {
-        // Seeds the preview's live caption from whatever createPostProvider
+        // Seeds the preview's live caption from whatever composeProvider
         // already holds -- the draft's own body just above, or a fresh
         // create's carried-over body from an earlier adjust-pin round trip.
-        _composeBody.value = ref.read(createPostProvider).body;
+        _composeBody.value = ref.read(composeProvider).body;
       }
       _applyRevealedFocus(top);
 
@@ -1574,7 +1574,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       // During placement (surface active, no panel) the camera centre must equal
       // the geometric screen centre, so insets stay zero. Browse keeps the top
       // inset to hold map attribution below the status bar.
-      final active = ref.read(createPostProvider).active;
+      final active = ref.read(composeProvider).active;
 
       _appliedContentInsets = active
           ? EdgeInsets.zero
@@ -2067,16 +2067,16 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     required Post? draft,
     required ScrollController? scrollController,
   }) {
-    final cp = ref.read(createPostProvider);
+    final cp = ref.read(composeProvider);
     // Capture the notifier at build time so the deactivate callback holds a
     // direct reference. Calling notifier methods doesn't traverse the Flutter
     // ancestor chain, which would fail if the callback fires during tree teardown.
-    final notifier = ref.read(createPostProvider.notifier);
+    final notifier = ref.read(composeProvider.notifier);
 
     // Watch only the photo slice so the form rebuilds when the camera returns
     // or the user removes a photo, without triggering on unrelated state changes.
     final (photo: photo, photoCleared: photoCleared) = ref.watch(
-      createPostProvider.select(
+      composeProvider.select(
         (s) => (photo: s.photo, photoCleared: s.photoCleared),
       ),
     );
@@ -2117,7 +2117,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       onBodyChanged: (body) => _composeBody.value = body,
       // Adjust-pin only for fresh creates; drafts have a locked location.
       onAdjustPin: draft == null ? _onAdjustPin : null,
-      isSubmitting: ref.watch(createPostProvider.select((s) => s.submitting)),
+      isSubmitting: ref.watch(composeProvider.select((s) => s.submitting)),
       // Camera controls: capture only available on fresh compose, not edit-draft.
       onCapturePhoto: draft == null ? capturePhoto : null,
       hasPhoto: hasPhoto,

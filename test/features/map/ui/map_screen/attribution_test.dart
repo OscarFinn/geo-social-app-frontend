@@ -21,7 +21,7 @@ import 'package:geo_social/core/network/health.dart';
 import 'package:geo_social/features/map/clusters_provider.dart';
 import 'package:geo_social/features/map/map_api.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
-import 'package:geo_social/features/map/preview_selection_provider.dart';
+import 'package:geo_social/features/map/cluster_preview_selection_provider.dart';
 import 'package:geo_social/features/map/ui/map_screen/map_screen.dart';
 import 'package:geo_social/features/posts/paged_posts_provider.dart';
 
@@ -84,7 +84,7 @@ class _NullMapApi implements MapApi {
   );
 }
 
-class _EmptyPagedPostsApi implements PagedPostsApi {
+class _EmptyPagedPostsApi implements PostsPagedApi {
   @override
   Future<(List<Post>, Map<String, PostStats>)> getPostsByIds(
     List<String> ids, {
@@ -93,7 +93,7 @@ class _EmptyPagedPostsApi implements PagedPostsApi {
   }) async => (const <Post>[], const <String, PostStats>{});
 }
 
-class _FakePreviewSelectionNotifier extends PreviewSelectionNotifier {
+class _FakePreviewSelectionNotifier extends ClusterPreviewSelectionNotifier {
   @override
   List<MarkerCluster> build() => const [];
 }
@@ -127,14 +127,14 @@ Future<void> _pumpMapScreen(WidgetTester tester) async {
   final container = ProviderContainer(
     overrides: [
       mapApiProvider.overrideWithValue(_NullMapApi()),
-      healthProbeProvider.overrideWithValue(
+      networkHealthProbeProvider.overrideWithValue(
         () async => (statusCode: 200, rttMs: 1.0, dbKind: null),
       ),
       locationProvider.overrideWith((ref) => Stream.value(_pos(51.5, -0.15))),
-      previewSelectionProvider.overrideWith(
+      clusterPreviewSelectionProvider.overrideWith(
         () => _FakePreviewSelectionNotifier(),
       ),
-      pagedPostsApiProvider.overrideWithValue(_EmptyPagedPostsApi()),
+      postsPagedApiProvider.overrideWithValue(_EmptyPagedPostsApi()),
       clustersProvider.overrideWith(() => _FakeClustersNotifier()),
     ],
   );

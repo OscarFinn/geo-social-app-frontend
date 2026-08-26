@@ -55,7 +55,7 @@ class _ClusterPanelState extends ConsumerState<ClusterPanel> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       ref
-          .read(pagedPostsProvider.notifier)
+          .read(postsPagedProvider.notifier)
           .load(
             allMemberIds: widget.memberIds,
             lat: widget.lat,
@@ -72,9 +72,9 @@ class _ClusterPanelState extends ConsumerState<ClusterPanel> {
     ref.read(panelStackProvider.notifier).collapse();
   }
 
-  void _loadMore() => ref.read(pagedPostsProvider.notifier).loadMore();
+  void _loadMore() => ref.read(postsPagedProvider.notifier).loadMore();
 
-  void _openPost(PagedPostsState s, int index) {
+  void _openPost(PostsPagedState s, int index) {
     final post = s.posts[index];
     ref
         .read(panelStackProvider.notifier)
@@ -91,7 +91,7 @@ class _ClusterPanelState extends ConsumerState<ClusterPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(pagedPostsProvider);
+    final state = ref.watch(postsPagedProvider);
     final depth = ref.watch(panelStackProvider.select((s) => s.length));
     final showsBack = ref.watch(panelUxPolicyProvider).showsBack(depth);
     return ColoredBox(
@@ -109,7 +109,7 @@ class _ClusterPanelState extends ConsumerState<ClusterPanel> {
   void _requestStep(String postId) =>
       ref.read(focalPostProvider.notifier).requestStep(postId);
 
-  Widget _buildContent(PagedPostsState s, {required bool showsBack}) {
+  Widget _buildContent(PostsPagedState s, {required bool showsBack}) {
     // The post after the current focal — null (and the stepper disabled)
     // whenever focal is unset (not yet measured) or is already the last
     // loaded post, including the "landed on the load-more row" end state:

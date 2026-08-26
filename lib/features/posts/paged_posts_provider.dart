@@ -10,7 +10,7 @@ const kPostsByIdsLimit = 50;
 
 // ── API abstraction ───────────────────────────────────────────────────────────
 
-abstract class PagedPostsApi {
+abstract class PostsPagedApi {
   Future<(List<Post>, Map<String, PostStats>)> getPostsByIds(
     List<String> ids, {
     required double lat,
@@ -18,7 +18,7 @@ abstract class PagedPostsApi {
   });
 }
 
-class _HttpPagedPostsApi implements PagedPostsApi {
+class _HttpPostsPagedApi implements PostsPagedApi {
   @override
   Future<(List<Post>, Map<String, PostStats>)> getPostsByIds(
     List<String> ids, {
@@ -27,15 +27,15 @@ class _HttpPagedPostsApi implements PagedPostsApi {
   }) => posts_api.getPostsByIds(ids, lat: lat, lng: lng);
 }
 
-final pagedPostsApiProvider = Provider<PagedPostsApi>(
-  (ref) => _HttpPagedPostsApi(),
-  name: 'clusterPostsApi',
+final postsPagedApiProvider = Provider<PostsPagedApi>(
+  (ref) => _HttpPostsPagedApi(),
+  name: 'postsPagedApi',
 );
 
 // ── State ─────────────────────────────────────────────────────────────────────
 
-class PagedPostsState {
-  const PagedPostsState({
+class PostsPagedState {
+  const PostsPagedState({
     required this.posts,
     required this.totalCount,
     this.loadedIdCount = 0,
@@ -53,17 +53,17 @@ class PagedPostsState {
   /// id's window forever.
   final int loadedIdCount;
 
-  /// True while a [PagedPostsNotifier.loadMore] request is in flight.
+  /// True while a [PostsPagedNotifier.loadMore] request is in flight.
   final bool isLoadingMore;
 
   bool get hasMore => loadedIdCount < totalCount;
 
-  PagedPostsState copyWith({
+  PostsPagedState copyWith({
     List<Post>? posts,
     int? totalCount,
     int? loadedIdCount,
     bool? isLoadingMore,
-  }) => PagedPostsState(
+  }) => PostsPagedState(
     posts: posts ?? this.posts,
     totalCount: totalCount ?? this.totalCount,
     loadedIdCount: loadedIdCount ?? this.loadedIdCount,
@@ -73,14 +73,14 @@ class PagedPostsState {
 
 // ── Notifier ──────────────────────────────────────────────────────────────────
 
-class PagedPostsNotifier extends AsyncNotifier<PagedPostsState> {
+class PostsPagedNotifier extends AsyncNotifier<PostsPagedState> {
   List<String> _allMemberIds = const [];
   double _lat = 0;
   double _lng = 0;
 
   @override
-  Future<PagedPostsState> build() async =>
-      const PagedPostsState(posts: [], totalCount: 0);
+  Future<PostsPagedState> build() async =>
+      const PostsPagedState(posts: [], totalCount: 0);
 
   /// Load the first page of [allMemberIds]. Stores the full list for later
   /// [loadMore] calls; only the first [kPostsByIdsLimit] ids are fetched now.
@@ -94,18 +94,18 @@ class PagedPostsNotifier extends AsyncNotifier<PagedPostsState> {
     _lng = lng;
 
     if (allMemberIds.isEmpty) {
-      state = const AsyncValue.data(PagedPostsState(posts: [], totalCount: 0));
+      state = const AsyncValue.data(PostsPagedState(posts: [], totalCount: 0));
       return;
     }
 
     state = const AsyncValue.loading();
     final batch = allMemberIds.take(kPostsByIdsLimit).toList();
     final (posts, stats) = await ref
-        .read(pagedPostsApiProvider)
+        .read(postsPagedApiProvider)
         .getPostsByIds(batch, lat: lat, lng: lng);
     _seedStats(stats);
     state = AsyncValue.data(
-      PagedPostsState(
+      PostsPagedState(
         posts: _inRequestOrder(batch, posts),
         totalCount: allMemberIds.length,
         loadedIdCount: batch.length,
@@ -126,13 +126,13 @@ class PagedPostsNotifier extends AsyncNotifier<PagedPostsState> {
         .take(kPostsByIdsLimit)
         .toList();
     final (newPosts, stats) = await ref
-        .read(pagedPostsApiProvider)
+        .read(postsPagedApiProvider)
         .getPostsByIds(nextBatch, lat: _lat, lng: _lng);
     _seedStats(stats);
 
     final refreshed = state.value ?? current;
     state = AsyncValue.data(
-      PagedPostsState(
+      PostsPagedState(
         posts: [...refreshed.posts, ..._inRequestOrder(nextBatch, newPosts)],
         totalCount: _allMemberIds.length,
         loadedIdCount: current.loadedIdCount + nextBatch.length,
@@ -169,7 +169,7 @@ class PagedPostsNotifier extends AsyncNotifier<PagedPostsState> {
     final window = _allMemberIds.skip(1).take(kPostsByIdsLimit).toList();
     if (window.isEmpty) {
       state = AsyncValue.data(
-        PagedPostsState(
+        PostsPagedState(
           posts: [pinned],
           totalCount: _allMemberIds.length,
           loadedIdCount: 1,
@@ -180,11 +180,11 @@ class PagedPostsNotifier extends AsyncNotifier<PagedPostsState> {
 
     state = const AsyncValue.loading();
     final (posts, stats) = await ref
-        .read(pagedPostsApiProvider)
+        .read(postsPagedApiProvider)
         .getPostsByIds(window, lat: lat, lng: lng);
     _seedStats(stats);
     state = AsyncValue.data(
-      PagedPostsState(
+      PostsPagedState(
         posts: [pinned, ..._inRequestOrder(window, posts)],
         totalCount: _allMemberIds.length,
         loadedIdCount: 1 + window.length,
@@ -209,8 +209,8 @@ class PagedPostsNotifier extends AsyncNotifier<PagedPostsState> {
   }
 }
 
-final pagedPostsProvider =
-    AsyncNotifierProvider.autoDispose<PagedPostsNotifier, PagedPostsState>(
-      PagedPostsNotifier.new,
-      name: 'clusterPosts',
+final postsPagedProvider =
+    AsyncNotifierProvider.autoDispose<PostsPagedNotifier, PostsPagedState>(
+      PostsPagedNotifier.new,
+      name: 'postsPaged',
     );

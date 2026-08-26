@@ -31,11 +31,11 @@ import 'package:geo_social/core/network/health.dart';
 import 'package:geo_social/features/map/camera_settled_provider.dart';
 import 'package:geo_social/features/map/camera_viewport_provider.dart';
 import 'package:geo_social/features/map/cluster_bin_provider.dart';
-import 'package:geo_social/features/map/get_current_position_provider.dart';
+import 'package:geo_social/features/map/location_current_fn_provider.dart';
 import 'package:geo_social/features/posts/create_post_provider.dart';
 import 'package:geo_social/features/map/map_api.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
-import 'package:geo_social/features/map/preview_selection_provider.dart';
+import 'package:geo_social/features/map/cluster_preview_selection_provider.dart';
 import 'package:geo_social/features/map/ui/camera_control_glyphs.dart';
 import 'package:geo_social/features/map/ui/map_screen/map_screen.dart';
 
@@ -113,7 +113,7 @@ Position _pos(double lat, double lng) => Position(
   speedAccuracy: 0,
 );
 
-class _FakePreviewSelectionNotifier extends PreviewSelectionNotifier {
+class _FakePreviewSelectionNotifier extends ClusterPreviewSelectionNotifier {
   @override
   List<MarkerCluster> build() => const [];
 }
@@ -153,14 +153,14 @@ Future<ProviderContainer> _pumpMapScreen(
   final container = ProviderContainer(
     overrides: [
       mapApiProvider.overrideWithValue(_NullMapApi()),
-      healthProbeProvider.overrideWithValue(
+      networkHealthProbeProvider.overrideWithValue(
         () async => (statusCode: 200, rttMs: 1.0, dbKind: null),
       ),
-      getCurrentPositionProvider.overrideWithValue(() async => _pos(0, 0)),
+      locationCurrentFnProvider.overrideWithValue(() async => _pos(0, 0)),
       locationProvider.overrideWith(
         (ref) => locationStream ?? const Stream<Position>.empty(),
       ),
-      previewSelectionProvider.overrideWith(
+      clusterPreviewSelectionProvider.overrideWith(
         () => _FakePreviewSelectionNotifier(),
       ),
     ],
@@ -271,7 +271,7 @@ void main() {
         await tester.tap(find.byKey(const Key('fab-create')));
         await tester.pump(); // resolves the location fix, opens the surface
 
-        expect(container.read(createPostProvider).active, isTrue);
+        expect(container.read(composeProvider).active, isTrue);
         expect(find.byKey(const Key('pin-overlay')), findsNothing);
         expect(find.byKey(const Key('pin-cancel')), findsNothing);
 

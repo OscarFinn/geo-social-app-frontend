@@ -5,13 +5,13 @@ import '../posts/posts_api.dart' as posts_api;
 import './deleted_post_summary.dart';
 import './me_posts_provider.dart';
 
-abstract class DeletedPostsApi {
+abstract class MeDeletedPostsApi {
   Future<List<DeletedPostSummary>> getDeletedPosts();
   Future<void> restorePost(String id);
   Future<void> permanentDeletePost(String id);
 }
 
-class _HttpDeletedPostsApi implements DeletedPostsApi {
+class _HttpMeDeletedPostsApi implements MeDeletedPostsApi {
   @override
   Future<List<DeletedPostSummary>> getDeletedPosts() =>
       me_api.getDeletedPosts();
@@ -24,24 +24,24 @@ class _HttpDeletedPostsApi implements DeletedPostsApi {
       posts_api.permanentDeletePost(id);
 }
 
-final deletedPostsApiProvider = Provider<DeletedPostsApi>(
-  (ref) => _HttpDeletedPostsApi(),
-  name: 'deletedPostsApi',
+final meDeletedPostsApiProvider = Provider<MeDeletedPostsApi>(
+  (ref) => _HttpMeDeletedPostsApi(),
+  name: 'meDeletedPostsApi',
 );
 
-class DeletedPostsNotifier extends AsyncNotifier<List<DeletedPostSummary>> {
+class MeDeletedPostsNotifier extends AsyncNotifier<List<DeletedPostSummary>> {
   @override
   Future<List<DeletedPostSummary>> build() =>
-      ref.read(deletedPostsApiProvider).getDeletedPosts();
+      ref.read(meDeletedPostsApiProvider).getDeletedPosts();
 
   Future<void> restore(String id) async {
-    await ref.read(deletedPostsApiProvider).restorePost(id);
+    await ref.read(meDeletedPostsApiProvider).restorePost(id);
     _remove(id);
     ref.invalidate(mePostsProvider);
   }
 
   Future<void> permanentDelete(String id) async {
-    await ref.read(deletedPostsApiProvider).permanentDeletePost(id);
+    await ref.read(meDeletedPostsApiProvider).permanentDeletePost(id);
     _remove(id);
   }
 
@@ -52,8 +52,8 @@ class DeletedPostsNotifier extends AsyncNotifier<List<DeletedPostSummary>> {
   }
 }
 
-final deletedPostsProvider =
+final meDeletedPostsProvider =
     AsyncNotifierProvider.autoDispose<
-      DeletedPostsNotifier,
+      MeDeletedPostsNotifier,
       List<DeletedPostSummary>
-    >(DeletedPostsNotifier.new, name: 'deletedPosts');
+    >(MeDeletedPostsNotifier.new, name: 'meDeletedPosts');

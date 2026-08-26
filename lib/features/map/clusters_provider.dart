@@ -191,7 +191,7 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
     // Derived, not mutated: a guest payload carries no own/friend flag bits,
     // so honouring a people scope while logged out would silently empty the
     // map. The stored preference stays intact for the next login.
-    final isAuthenticated = ref.watch(isAuthenticatedProvider);
+    final isAuthenticated = ref.watch(authSignedInProvider);
     final filter = !isAuthenticated && rawFilter.people != PeopleScope.everyone
         ? rawFilter.copyWith(people: PeopleScope.everyone)
         : rawFilter;

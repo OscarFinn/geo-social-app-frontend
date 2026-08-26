@@ -158,7 +158,7 @@ class ClusterEntry extends PanelEntry {
   final String seedId;
   final List<String> memberIds;
 
-  /// User's position — passed to [pagedPostsProvider] for distance ordering.
+  /// User's position — passed to [postsPagedProvider] for distance ordering.
   final double lat;
   final double lng;
 

@@ -29,7 +29,7 @@ import 'package:geo_social/core/network/health.dart';
 import 'package:geo_social/features/map/clusters_provider.dart';
 import 'package:geo_social/features/map/map_api.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
-import 'package:geo_social/features/map/preview_selection_provider.dart';
+import 'package:geo_social/features/map/cluster_preview_selection_provider.dart';
 import 'package:geo_social/features/map/ui/map_screen/map_screen.dart';
 
 import '../../../../support/pump_map_patina.dart';
@@ -93,7 +93,7 @@ class _NullMapApi implements MapApi {
   );
 }
 
-class _FakePreviewSelectionNotifier extends PreviewSelectionNotifier {
+class _FakePreviewSelectionNotifier extends ClusterPreviewSelectionNotifier {
   @override
   List<MarkerCluster> build() => const [];
 }
@@ -170,11 +170,11 @@ Future<_FakeClustersNotifier> _pumpMapScreen(WidgetTester tester) async {
   final container = ProviderContainer(
     overrides: [
       mapApiProvider.overrideWithValue(_NullMapApi()),
-      healthProbeProvider.overrideWithValue(
+      networkHealthProbeProvider.overrideWithValue(
         () async => (statusCode: 200, rttMs: 1.0, dbKind: null),
       ),
       locationProvider.overrideWith((ref) => const Stream<Position>.empty()),
-      previewSelectionProvider.overrideWith(
+      clusterPreviewSelectionProvider.overrideWith(
         () => _FakePreviewSelectionNotifier(),
       ),
       clustersProvider.overrideWith(() => fakeClusters),

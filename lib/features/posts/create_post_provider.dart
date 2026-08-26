@@ -15,7 +15,7 @@ import 'posts_api.dart' as posts_api;
 // Providers that inject the real API calls so tests can substitute fakes via
 // ProviderContainer overrides without touching widget constructors.
 
-typedef CreatePostFn =
+typedef ComposeCreateFn =
     Future<String> Function({
       required String body,
       required double lat,
@@ -26,16 +26,16 @@ typedef CreatePostFn =
       String? imageKey,
     });
 
-typedef EditPostFn =
+typedef ComposeEditFn =
     Future<void> Function(String id, {String? body, Visibility? visibility});
 
-typedef PublishPostFn = Future<String> Function(String id);
+typedef ComposePublishFn = Future<String> Function(String id);
 
 /// Resizes a photo file (by path) to the upload master and returns WebP bytes.
-typedef ResizeImageFn = Future<Uint8List> Function(String filePath);
+typedef MediaResizeFn = Future<Uint8List> Function(String filePath);
 
 /// Requests a presigned upload URL from the backend.
-typedef RequestUploadUrlFn =
+typedef MediaUploadUrlFn =
     Future<({String uploadUrl, String key})> Function({
       required String kind,
       required String contentType,
@@ -43,14 +43,14 @@ typedef RequestUploadUrlFn =
     });
 
 /// PUTs bytes to a presigned R2 upload URL.
-typedef PutBytesFn =
+typedef MediaPutBytesFn =
     Future<void> Function(
       String uploadUrl,
       Uint8List bytes,
       String contentType,
     );
 
-final createPostFnProvider = Provider<CreatePostFn>(
+final composeCreateFnProvider = Provider<ComposeCreateFn>(
   (ref) =>
       ({
         required body,
@@ -69,32 +69,32 @@ final createPostFnProvider = Provider<CreatePostFn>(
         postType: postType,
         imageKey: imageKey,
       ),
-  name: 'createPostFn',
+  name: 'composeCreateFn',
 );
 
-final editPostFnProvider = Provider<EditPostFn>(
+final composeEditFnProvider = Provider<ComposeEditFn>(
   (ref) => posts_api.editPost,
-  name: 'editPostFn',
+  name: 'composeEditFn',
 );
 
-final publishPostFnProvider = Provider<PublishPostFn>(
+final composePublishFnProvider = Provider<ComposePublishFn>(
   (ref) => posts_api.publishPost,
-  name: 'publishPostFn',
+  name: 'composePublishFn',
 );
 
-final resizeImageProvider = Provider<ResizeImageFn>(
+final mediaResizeFnProvider = Provider<MediaResizeFn>(
   (_) => resizeForUpload,
-  name: 'resizeImage',
+  name: 'mediaResizeFn',
 );
 
-final requestUploadUrlProvider = Provider<RequestUploadUrlFn>(
+final mediaUploadUrlFnProvider = Provider<MediaUploadUrlFn>(
   (_) => media_api.requestUploadUrl,
-  name: 'requestUploadUrl',
+  name: 'mediaUploadUrlFn',
 );
 
-final putBytesProvider = Provider<PutBytesFn>(
+final mediaPutBytesFnProvider = Provider<MediaPutBytesFn>(
   (_) => media_api.putBytes,
-  name: 'putBytes',
+  name: 'mediaPutBytesFn',
 );
 
 // ── State ─────────────────────────────────────────────────────────────────────
@@ -105,8 +105,8 @@ final putBytesProvider = Provider<PutBytesFn>(
 /// Survives navigating between pin placement and the compose form: body and
 /// visibility typed into the form are preserved when the user pops back to
 /// adjust the pin.
-class CreatePostState {
-  const CreatePostState({
+class ComposeState {
+  const ComposeState({
     this.active = false,
     this.originalDraft,
     this.lat,
@@ -162,7 +162,7 @@ class CreatePostState {
   // Sentinel lets copyWith distinguish "pass null" from "omit photo".
   static const _absent = Object();
 
-  CreatePostState copyWith({
+  ComposeState copyWith({
     bool? active,
     Post? originalDraft,
     double? lat,
@@ -175,7 +175,7 @@ class CreatePostState {
     Object? photo = _absent,
     bool? photoCleared,
     bool clearPhoto = false,
-  }) => CreatePostState(
+  }) => ComposeState(
     active: active ?? this.active,
     originalDraft: originalDraft ?? this.originalDraft,
     lat: lat ?? this.lat,
@@ -193,7 +193,7 @@ class CreatePostState {
 
   @override
   bool operator ==(Object other) =>
-      other is CreatePostState &&
+      other is ComposeState &&
       other.active == active &&
       identical(other.originalDraft, originalDraft) &&
       other.lat == lat &&
@@ -224,19 +224,19 @@ class CreatePostState {
 
 // ── Notifier ──────────────────────────────────────────────────────────────────
 
-class CreatePostNotifier extends Notifier<CreatePostState> {
+class ComposeNotifier extends Notifier<ComposeState> {
   @override
-  CreatePostState build() => const CreatePostState();
+  ComposeState build() => const ComposeState();
 
   /// Activates a fresh create flow. Called by the FAB before pin placement begins.
   void beginCreate() {
-    state = const CreatePostState(active: true);
+    state = const ComposeState(active: true);
   }
 
   /// Activates an edit-draft flow. The compose form opens immediately;
   /// placement is disabled because the location is already fixed.
   void beginEdit(Post draft) {
-    state = CreatePostState(
+    state = ComposeState(
       active: true,
       originalDraft: draft,
       lat: draft.lat,
@@ -303,7 +303,7 @@ class CreatePostNotifier extends Notifier<CreatePostState> {
     try {
       if (state.draftId == null) {
         final imageKey = await _uploadPhotoIfPresent();
-        final fn = ref.read(createPostFnProvider);
+        final fn = ref.read(composeCreateFnProvider);
         await fn(
           body: state.body,
           lat: state.lat!,
@@ -317,7 +317,7 @@ class CreatePostNotifier extends Notifier<CreatePostState> {
         final bodyChanged = state.body.trim() != state.originalBody.trim();
         final visChanged = state.visibility != state.originalVisibility;
         if (bodyChanged || visChanged) {
-          final fn = ref.read(editPostFnProvider);
+          final fn = ref.read(composeEditFnProvider);
           await fn(
             state.draftId!,
             body: bodyChanged ? state.body.trim() : null,
@@ -331,7 +331,7 @@ class CreatePostNotifier extends Notifier<CreatePostState> {
           ref.read(draftsProvider.notifier).updateDraft(updated);
         }
       }
-      state = const CreatePostState();
+      state = const ComposeState();
     } catch (_) {
       state = state.copyWith(submitting: false);
       rethrow;
@@ -342,9 +342,9 @@ class CreatePostNotifier extends Notifier<CreatePostState> {
   Future<String?> _uploadPhotoIfPresent() async {
     final photo = state.photo;
     if (photo == null) return null;
-    final resize = ref.read(resizeImageProvider);
-    final requestUrl = ref.read(requestUploadUrlProvider);
-    final put = ref.read(putBytesProvider);
+    final resize = ref.read(mediaResizeFnProvider);
+    final requestUrl = ref.read(mediaUploadUrlFnProvider);
+    final put = ref.read(mediaPutBytesFnProvider);
     final bytes = await resize(photo.path);
     final (:uploadUrl, :key) = await requestUrl(
       kind: 'post',
@@ -370,7 +370,7 @@ class CreatePostNotifier extends Notifier<CreatePostState> {
       final String id;
       if (state.draftId == null) {
         final imageKey = await _uploadPhotoIfPresent();
-        final fn = ref.read(createPostFnProvider);
+        final fn = ref.read(composeCreateFnProvider);
         id = await fn(
           body: state.body,
           lat: state.lat!,
@@ -384,19 +384,19 @@ class CreatePostNotifier extends Notifier<CreatePostState> {
         final bodyChanged = state.body.trim() != state.originalBody.trim();
         final visChanged = state.visibility != state.originalVisibility;
         if (bodyChanged || visChanged) {
-          final fn = ref.read(editPostFnProvider);
+          final fn = ref.read(composeEditFnProvider);
           await fn(
             state.draftId!,
             body: bodyChanged ? state.body.trim() : null,
             visibility: visChanged ? state.visibility : null,
           );
         }
-        final pubFn = ref.read(publishPostFnProvider);
+        final pubFn = ref.read(composePublishFnProvider);
         await pubFn(state.draftId!);
         ref.read(draftsProvider.notifier).removeDraft(state.draftId!);
         id = state.draftId!;
       }
-      state = const CreatePostState();
+      state = const ComposeState();
       return id;
     } catch (_) {
       state = state.copyWith(submitting: false);
@@ -406,12 +406,11 @@ class CreatePostNotifier extends Notifier<CreatePostState> {
 
   /// Clears the surface state without making any API call.
   void cancel() {
-    state = const CreatePostState();
+    state = const ComposeState();
   }
 }
 
-final createPostProvider =
-    NotifierProvider<CreatePostNotifier, CreatePostState>(
-      CreatePostNotifier.new,
-      name: 'createPost',
-    );
+final composeProvider = NotifierProvider<ComposeNotifier, ComposeState>(
+  ComposeNotifier.new,
+  name: 'compose',
+);

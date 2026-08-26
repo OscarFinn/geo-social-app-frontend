@@ -12,7 +12,7 @@ import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/features/map/camera_settled_provider.dart';
 import 'package:geo_social/features/map/camera_viewport_provider.dart';
 import 'package:geo_social/features/map/clusters_provider.dart';
-import 'package:geo_social/features/map/preview_selection_provider.dart';
+import 'package:geo_social/features/map/cluster_preview_selection_provider.dart';
 
 // Extends the real notifier type so overrideWith type-checks, but skips its
 // worker/memo machinery — tests drive clustersProvider's fake value directly.
@@ -113,8 +113,8 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         clustersProvider.overrideWith(() => fakeClusters),
-        previewSelectionProvider.overrideWith(
-          () => PreviewSelectionNotifier(
+        clusterPreviewSelectionProvider.overrideWith(
+          () => ClusterPreviewSelectionNotifier(
             budget: 5,
             stickinessMargin: 1,
             candidacyQuadPaddingFactor: 1.5,
@@ -126,14 +126,14 @@ void main() {
     addTearDown(container.dispose);
     container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
     container.listen(
-      previewSelectionProvider,
+      clusterPreviewSelectionProvider,
       (_, _) {},
       fireImmediately: true,
     );
 
     fakeClusters.set([_cluster('a'), _cluster('b')]);
 
-    final selection = container.read(previewSelectionProvider);
+    final selection = container.read(clusterPreviewSelectionProvider);
     expect(selection.map((c) => c.seed.id), unorderedEquals(['a', 'b']));
   });
 
@@ -146,8 +146,8 @@ void main() {
         cameraSettledProvider.overrideWith(
           () => _FixedCameraSettled(quad: quad),
         ),
-        previewSelectionProvider.overrideWith(
-          () => PreviewSelectionNotifier(
+        clusterPreviewSelectionProvider.overrideWith(
+          () => ClusterPreviewSelectionNotifier(
             budget: 5,
             stickinessMargin: 1,
             candidacyQuadPaddingFactor: 1.5,
@@ -159,7 +159,7 @@ void main() {
     addTearDown(container.dispose);
     container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
     container.listen(
-      previewSelectionProvider,
+      clusterPreviewSelectionProvider,
       (_, _) {},
       fireImmediately: true,
     );
@@ -169,7 +169,7 @@ void main() {
       _cluster('out', centroid: const (lat: 50, lng: 50)),
     ]);
 
-    final selection = container.read(previewSelectionProvider);
+    final selection = container.read(clusterPreviewSelectionProvider);
     expect(selection.map((c) => c.seed.id), ['in']);
   });
 
@@ -184,8 +184,8 @@ void main() {
           cameraViewportProvider.overrideWith(
             () => _FixedCameraViewport(bounds),
           ),
-          previewSelectionProvider.overrideWith(
-            () => PreviewSelectionNotifier(
+          clusterPreviewSelectionProvider.overrideWith(
+            () => ClusterPreviewSelectionNotifier(
               budget: 5,
               stickinessMargin: 1,
               candidacyQuadPaddingFactor: 1.5,
@@ -197,7 +197,7 @@ void main() {
       addTearDown(container.dispose);
       container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
       container.listen(
-        previewSelectionProvider,
+        clusterPreviewSelectionProvider,
         (_, _) {},
         fireImmediately: true,
       );
@@ -209,7 +209,7 @@ void main() {
         _cluster('out', centroid: const (lat: 50, lng: 50)),
       ]);
 
-      final selection = container.read(previewSelectionProvider);
+      final selection = container.read(clusterPreviewSelectionProvider);
       expect(selection.map((c) => c.seed.id), ['in']);
     },
   );
@@ -248,8 +248,8 @@ void main() {
         cameraSettledProvider.overrideWith(
           () => _FixedCameraSettled(quad: pairs, pose: pose),
         ),
-        previewSelectionProvider.overrideWith(
-          () => PreviewSelectionNotifier(
+        clusterPreviewSelectionProvider.overrideWith(
+          () => ClusterPreviewSelectionNotifier(
             budget: 5,
             stickinessMargin: 1,
             candidacyQuadPaddingFactor: 1.5,
@@ -261,7 +261,7 @@ void main() {
     addTearDown(container.dispose);
     container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
     container.listen(
-      previewSelectionProvider,
+      clusterPreviewSelectionProvider,
       (_, _) {},
       fireImmediately: true,
     );
@@ -274,7 +274,7 @@ void main() {
       _cluster('wedge', centroid: _latLngAt(0.55, 0.42)),
     ]);
 
-    final selection = container.read(previewSelectionProvider);
+    final selection = container.read(clusterPreviewSelectionProvider);
     expect(selection.map((c) => c.seed.id), ['centre']);
   });
 
@@ -306,8 +306,8 @@ void main() {
         cameraSettledProvider.overrideWith(
           () => _FixedCameraSettled(quad: quad, pose: pose),
         ),
-        previewSelectionProvider.overrideWith(
-          () => PreviewSelectionNotifier(
+        clusterPreviewSelectionProvider.overrideWith(
+          () => ClusterPreviewSelectionNotifier(
             budget: 1,
             stickinessMargin: 1,
             candidacyQuadPaddingFactor: 1.5,
@@ -319,7 +319,7 @@ void main() {
     addTearDown(container.dispose);
     container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
     container.listen(
-      previewSelectionProvider,
+      clusterPreviewSelectionProvider,
       (_, _) {},
       fireImmediately: true,
     );
@@ -329,7 +329,7 @@ void main() {
       _cluster('vis', count: 2, centroid: const (lat: 5, lng: 5)),
     ]);
 
-    final selection = container.read(previewSelectionProvider);
+    final selection = container.read(clusterPreviewSelectionProvider);
     expect(selection.map((c) => c.seed.id), ['vis']);
   });
 
@@ -343,8 +343,8 @@ void main() {
         cameraSettledProvider.overrideWith(
           () => _FixedCameraSettled(quad: quad),
         ),
-        previewSelectionProvider.overrideWith(
-          () => PreviewSelectionNotifier(
+        clusterPreviewSelectionProvider.overrideWith(
+          () => ClusterPreviewSelectionNotifier(
             budget: 1,
             stickinessMargin: 1,
             candidacyQuadPaddingFactor: 1.5,
@@ -356,7 +356,7 @@ void main() {
     addTearDown(container.dispose);
     container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
     container.listen(
-      previewSelectionProvider,
+      clusterPreviewSelectionProvider,
       (_, _) {},
       fireImmediately: true,
     );
@@ -368,7 +368,7 @@ void main() {
       _cluster('vis', count: 2, centroid: const (lat: 5, lng: 5)),
     ]);
 
-    final selection = container.read(previewSelectionProvider);
+    final selection = container.read(clusterPreviewSelectionProvider);
     expect(selection.map((c) => c.seed.id), ['pad']);
   });
 
@@ -377,8 +377,8 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         clustersProvider.overrideWith(() => fakeClusters),
-        previewSelectionProvider.overrideWith(
-          () => PreviewSelectionNotifier(
+        clusterPreviewSelectionProvider.overrideWith(
+          () => ClusterPreviewSelectionNotifier(
             budget: 1,
             stickinessMargin: 1,
             candidacyQuadPaddingFactor: 1.5,
@@ -390,13 +390,13 @@ void main() {
     addTearDown(container.dispose);
     container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
     container.listen(
-      previewSelectionProvider,
+      clusterPreviewSelectionProvider,
       (_, _) {},
       fireImmediately: true,
     );
 
     fakeClusters.set([_cluster('incumbent', count: 5)]);
-    final first = container.read(previewSelectionProvider);
+    final first = container.read(clusterPreviewSelectionProvider);
     expect(first.map((c) => c.seed.id), ['incumbent']);
 
     // A marginal newcomer (deficit 1) shouldn't unseat the incumbent across
@@ -406,7 +406,7 @@ void main() {
       _cluster('incumbent', count: 5),
       _cluster('newcomer', count: 6),
     ]);
-    final second = container.read(previewSelectionProvider);
+    final second = container.read(clusterPreviewSelectionProvider);
     expect(second.map((c) => c.seed.id), ['incumbent']);
   });
 
@@ -455,8 +455,8 @@ void main() {
         cameraSettledProvider.overrideWith(
           () => _FixedCameraSettled(pose: pose),
         ),
-        previewSelectionProvider.overrideWith(
-          () => PreviewSelectionNotifier(
+        clusterPreviewSelectionProvider.overrideWith(
+          () => ClusterPreviewSelectionNotifier(
             budget: 5,
             stickinessMargin: 1,
             candidacyQuadPaddingFactor: 1.5,
@@ -472,7 +472,7 @@ void main() {
       addTearDown(container.dispose);
       container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
       container.listen(
-        previewSelectionProvider,
+        clusterPreviewSelectionProvider,
         (_, _) {},
         fireImmediately: true,
       );
@@ -486,7 +486,7 @@ void main() {
         _cluster('p2', centroid: (lat: farPoint.lat, lng: farPoint.lng)),
       ]);
 
-      final selection = container.read(previewSelectionProvider);
+      final selection = container.read(clusterPreviewSelectionProvider);
       expect(selection.map((c) => c.seed.id), ['p1']);
     });
 
@@ -496,7 +496,7 @@ void main() {
       addTearDown(container.dispose);
       container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
       container.listen(
-        previewSelectionProvider,
+        clusterPreviewSelectionProvider,
         (_, _) {},
         fireImmediately: true,
       );
@@ -506,7 +506,7 @@ void main() {
         _cluster('p2', centroid: (lat: farPoint.lat, lng: farPoint.lng)),
       ]);
 
-      final selection = container.read(previewSelectionProvider);
+      final selection = container.read(clusterPreviewSelectionProvider);
       expect(selection.map((c) => c.seed.id), unorderedEquals(['p1', 'p2']));
     });
   });

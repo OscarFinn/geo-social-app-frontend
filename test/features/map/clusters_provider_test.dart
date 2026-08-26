@@ -230,7 +230,7 @@ _setup({
     overrides: [
       mapDataProvider.overrideWith(() => fakePoints),
       clusterWorkerProvider.overrideWithValue(compute),
-      isAuthenticatedProvider.overrideWithValue(authenticated),
+      authSignedInProvider.overrideWithValue(authenticated),
       clusterBinProvider.overrideWith(
         () => ClusterBinNotifier(boundariesMetres: _pinnedBoundaries),
       ),

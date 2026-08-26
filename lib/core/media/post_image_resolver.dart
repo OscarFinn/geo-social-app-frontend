@@ -17,9 +17,9 @@ const _placeholderRoot = 'assets/placeholder-photos/';
 /// The bundle's asset manifest, loaded once and shared by
 /// [postImageResolverProvider] to check whether the dev placeholder tree was
 /// bundled into this build.
-final assetManifestProvider = FutureProvider<AssetManifest>(
+final mediaAssetManifestProvider = FutureProvider<AssetManifest>(
   (ref) => AssetManifest.loadFromAssetBundle(rootBundle),
-  name: 'assetManifest',
+  name: 'mediaAssetManifest',
 );
 
 /// The active placeholder resolver, or `null` when placeholders aren't in
@@ -27,11 +27,11 @@ final assetManifestProvider = FutureProvider<AssetManifest>(
 /// bundled placeholder assets). The shared production/placeholder decision:
 /// [postImageResolverProvider] and any byte-level resolver key off this one
 /// provider rather than each re-deriving it.
-final activePlaceholderResolverProvider =
+final mediaPlaceholderResolverProvider =
     Provider<PlaceholderPostImageResolver?>((ref) {
       if (!_placeholdersRequested(ref)) return null;
 
-      final manifest = ref.watch(assetManifestProvider).value;
+      final manifest = ref.watch(mediaAssetManifestProvider).value;
       if (manifest == null) return null;
 
       final placeholderKeys = manifest
@@ -41,7 +41,7 @@ final activePlaceholderResolverProvider =
       if (placeholderKeys.isEmpty) return null;
 
       return PlaceholderPostImageResolver(placeholderKeys);
-    }, name: 'activePlaceholderResolver');
+    }, name: 'mediaPlaceholderResolver');
 
 /// The single seam every photo render site resolves images through, so an
 /// `.env` override can swap production network loads for local placeholder
@@ -55,7 +55,7 @@ final postImageResolverProvider =
     Provider<ImageProvider Function(SignedMedia media, MediaVariant variant)>((
       ref,
     ) {
-      final placeholder = ref.watch(activePlaceholderResolverProvider);
+      final placeholder = ref.watch(mediaPlaceholderResolverProvider);
       return placeholder == null ? _productionResolve : placeholder.resolve;
     }, name: 'postImageResolver');
 

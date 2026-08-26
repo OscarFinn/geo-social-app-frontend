@@ -24,7 +24,7 @@ abstract class ClusterThumbnailApi {
 /// Fetches [variant] bytes for [media]: a bundled placeholder asset when
 /// [PlaceholderPostImageResolver] resolves one — sharing the exact
 /// production/placeholder decision [postImageResolverProvider] makes, via
-/// [activePlaceholderResolverProvider] — otherwise the production URL. Uses a
+/// [mediaPlaceholderResolverProvider] — otherwise the production URL. Uses a
 /// bare [Dio] rather than the app's shared client, since the shared client's
 /// interceptor attaches the API's own bearer token, which the media host
 /// neither expects nor should receive; the media token travels as
@@ -55,6 +55,6 @@ class _HttpClusterThumbnailApi implements ClusterThumbnailApi {
 
 final clusterThumbnailApiProvider = Provider<ClusterThumbnailApi>(
   (ref) =>
-      _HttpClusterThumbnailApi(ref.watch(activePlaceholderResolverProvider)),
+      _HttpClusterThumbnailApi(ref.watch(mediaPlaceholderResolverProvider)),
   name: 'clusterThumbnailApi',
 );

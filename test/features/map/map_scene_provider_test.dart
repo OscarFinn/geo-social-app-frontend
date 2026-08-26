@@ -23,7 +23,7 @@ import 'package:geo_social/features/map/clusters_provider.dart';
 import 'package:geo_social/features/map/drill_focal_provider.dart';
 import 'package:geo_social/features/map/drill_ghosts_provider.dart';
 import 'package:geo_social/features/map/map_scene_provider.dart';
-import 'package:geo_social/features/map/preview_selection_provider.dart';
+import 'package:geo_social/features/map/cluster_preview_selection_provider.dart';
 import 'package:geo_social/features/map/camera_settled_provider.dart';
 import 'package:geo_social/features/posts/create_post_provider.dart';
 import 'package:geo_social/features/posts/paged_posts_provider.dart';
@@ -34,7 +34,7 @@ import '../../support/fixtures.dart';
 
 // ── Fakes ─────────────────────────────────────────────────────────────────────
 
-class _FakePreviewSelection extends PreviewSelectionNotifier {
+class _FakePreviewSelection extends ClusterPreviewSelectionNotifier {
   @override
   List<MarkerCluster> build() => const [];
   void set(List<MarkerCluster> v) => state = v;
@@ -86,12 +86,12 @@ class _FakeStickyLeaders extends FocalCoordinatorNotifier {
   );
 }
 
-class _FakePagedPosts extends PagedPostsNotifier {
+class _FakePagedPosts extends PostsPagedNotifier {
   _FakePagedPosts(this._posts);
   final List<Post> _posts;
   @override
-  Future<PagedPostsState> build() async =>
-      PagedPostsState(posts: _posts, totalCount: _posts.length);
+  Future<PostsPagedState> build() async =>
+      PostsPagedState(posts: _posts, totalCount: _posts.length);
 }
 
 class _FakeMapNotifier extends MapNotifier {
@@ -289,7 +289,7 @@ void main() {
         clusters.set([_cluster('p1')]);
         expect(container.read(mapSceneProvider).clusters, hasLength(1));
 
-        container.read(createPostProvider.notifier).beginCreate();
+        container.read(composeProvider.notifier).beginCreate();
 
         // The surface fades its content rather than removing it (see
         // MapDirector.contentOpacity) — a scene emptied mid-flight would
@@ -334,7 +334,7 @@ void main() {
         map.set(MapState.initial().copyWith(far: [_farCell('a')]));
         expect(container.read(mapSceneProvider).far, hasLength(1));
 
-        container.read(createPostProvider.notifier).beginCreate();
+        container.read(composeProvider.notifier).beginCreate();
 
         expect(container.read(mapSceneProvider).far, hasLength(1));
       });
@@ -581,7 +581,7 @@ void main() {
         overrides: [
           clustersProvider.overrideWith(() => fakeClusters),
           mapDataProvider.overrideWith(() => fakeMap),
-          previewSelectionProvider.overrideWith(() => fakeSelection),
+          clusterPreviewSelectionProvider.overrideWith(() => fakeSelection),
           clusterMediaCacheProvider.overrideWith(
             () => _FakeClusterMediaCache(previewImages: images),
           ),
@@ -591,7 +591,7 @@ void main() {
       container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
       container.listen(mapDataProvider, (_, _) {}, fireImmediately: true);
       container.listen(
-        previewSelectionProvider,
+        clusterPreviewSelectionProvider,
         (_, _) {},
         fireImmediately: true,
       );
@@ -660,7 +660,7 @@ void main() {
         overrides: [
           clustersProvider.overrideWith(() => fakeClusters),
           mapDataProvider.overrideWith(() => fakeMap),
-          previewSelectionProvider.overrideWith(() => fakeSelection),
+          clusterPreviewSelectionProvider.overrideWith(() => fakeSelection),
           clusterMediaCacheProvider.overrideWith(
             () => _FakeClusterMediaCache(snippets: posts),
           ),
@@ -670,7 +670,7 @@ void main() {
       container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
       container.listen(mapDataProvider, (_, _) {}, fireImmediately: true);
       container.listen(
-        previewSelectionProvider,
+        clusterPreviewSelectionProvider,
         (_, _) {},
         fireImmediately: true,
       );
@@ -747,23 +747,23 @@ void main() {
         overrides: [
           clustersProvider.overrideWith(() => fakeClusters),
           mapDataProvider.overrideWith(() => fakeMap),
-          previewSelectionProvider.overrideWith(() => fakeSelection),
+          clusterPreviewSelectionProvider.overrideWith(() => fakeSelection),
           clusterMediaCacheProvider.overrideWith(
             () => _FakeClusterMediaCache(snippets: {'a': seedPost}),
           ),
           focalCoordinatorProvider.overrideWith(() => fakeSticky),
-          pagedPostsProvider.overrideWith(
+          postsPagedProvider.overrideWith(
             () => _FakePagedPosts([seedPost, stickyPost]),
           ),
         ],
       );
       addTearDown(container.dispose);
-      container.listen(pagedPostsProvider, (_, _) {});
-      await container.read(pagedPostsProvider.future);
+      container.listen(postsPagedProvider, (_, _) {});
+      await container.read(postsPagedProvider.future);
       // Forces build() on every fake below before any .set() call.
       container.read(focalCoordinatorProvider);
       container.read(clustersProvider);
-      container.read(previewSelectionProvider);
+      container.read(clusterPreviewSelectionProvider);
 
       final a = _cluster('a', postType: PostType.textOnly);
       fakeClusters.set([a]);
@@ -787,22 +787,22 @@ void main() {
         overrides: [
           clustersProvider.overrideWith(() => fakeClusters),
           mapDataProvider.overrideWith(() => fakeMap),
-          previewSelectionProvider.overrideWith(() => fakeSelection),
+          clusterPreviewSelectionProvider.overrideWith(() => fakeSelection),
           clusterMediaCacheProvider.overrideWith(
             () => _FakeClusterMediaCache(snippets: {'a': seedPost}),
           ),
           focalCoordinatorProvider.overrideWith(() => fakeSticky),
-          pagedPostsProvider.overrideWith(
+          postsPagedProvider.overrideWith(
             () => _FakePagedPosts([seedPost, stickyPost]),
           ),
         ],
       );
       addTearDown(container.dispose);
-      container.listen(pagedPostsProvider, (_, _) {});
-      await container.read(pagedPostsProvider.future);
+      container.listen(postsPagedProvider, (_, _) {});
+      await container.read(postsPagedProvider.future);
       container.read(focalCoordinatorProvider);
       container.read(clustersProvider);
-      container.read(previewSelectionProvider);
+      container.read(clusterPreviewSelectionProvider);
 
       final a = _cluster('a');
       fakeClusters.set([a]);

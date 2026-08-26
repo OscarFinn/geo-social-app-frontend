@@ -71,7 +71,7 @@ void main() {
 
         final container = ProviderContainer(
           overrides: [
-            assetManifestProvider.overrideWith(
+            mediaAssetManifestProvider.overrideWith(
               (ref) async => _FakeAssetManifest(const [
                 'assets/placeholder-photos/posts/abc123.webp',
               ]),
@@ -79,7 +79,7 @@ void main() {
           ],
         );
         addTearDown(container.dispose);
-        await container.read(assetManifestProvider.future);
+        await container.read(mediaAssetManifestProvider.future);
 
         final resolve = container.read(postImageResolverProvider);
         final provider = resolve(media, MediaVariant.postFull);
@@ -95,7 +95,7 @@ void main() {
 
         final container = ProviderContainer(
           overrides: [
-            assetManifestProvider.overrideWith(
+            mediaAssetManifestProvider.overrideWith(
               (ref) => Completer<AssetManifest>().future,
             ),
           ],
@@ -116,13 +116,13 @@ void main() {
 
         final container = ProviderContainer(
           overrides: [
-            assetManifestProvider.overrideWith(
+            mediaAssetManifestProvider.overrideWith(
               (ref) async => _FakeAssetManifest(const ['.env']),
             ),
           ],
         );
         addTearDown(container.dispose);
-        await container.read(assetManifestProvider.future);
+        await container.read(mediaAssetManifestProvider.future);
 
         final resolve = container.read(postImageResolverProvider);
         final provider = resolve(media, MediaVariant.postFull);
@@ -138,7 +138,7 @@ void main() {
 
         final container = ProviderContainer(
           overrides: [
-            assetManifestProvider.overrideWith(
+            mediaAssetManifestProvider.overrideWith(
               (ref) async => _FakeAssetManifest(const [
                 'assets/placeholder-photos/posts/abc123.webp',
               ]),
@@ -146,7 +146,7 @@ void main() {
           ],
         );
         addTearDown(container.dispose);
-        await container.read(assetManifestProvider.future);
+        await container.read(mediaAssetManifestProvider.future);
 
         final resolve = container.read(postImageResolverProvider);
         final provider = resolve(media, MediaVariant.postFull);
@@ -183,7 +183,7 @@ void main() {
       () async {
         final container = ProviderContainer(
           overrides: [
-            assetManifestProvider.overrideWith(
+            mediaAssetManifestProvider.overrideWith(
               (ref) async => _FakeAssetManifest(const [
                 'assets/placeholder-photos/posts/abc123.webp',
               ]),
@@ -193,7 +193,7 @@ void main() {
         addTearDown(container.dispose);
         container.read(networkHealthProvider.notifier).state =
             const NetworkHealth(dbKind: kDbKindDev);
-        await container.read(assetManifestProvider.future);
+        await container.read(mediaAssetManifestProvider.future);
 
         final resolve = container.read(postImageResolverProvider);
         final provider = resolve(media, MediaVariant.postFull);
@@ -210,7 +210,7 @@ void main() {
         'resolves to a bundled placeholder', () async {
       final container = ProviderContainer(
         overrides: [
-          assetManifestProvider.overrideWith(
+          mediaAssetManifestProvider.overrideWith(
             (ref) async => _FakeAssetManifest(const [
               'assets/placeholder-photos/posts/abc123.webp',
             ]),
@@ -219,7 +219,7 @@ void main() {
       );
       addTearDown(container.dispose);
       // networkHealthProvider defaults to dbKind: null — no probe ever run.
-      await container.read(assetManifestProvider.future);
+      await container.read(mediaAssetManifestProvider.future);
 
       final resolve = container.read(postImageResolverProvider);
       final provider = resolve(media, MediaVariant.postFull);
@@ -231,7 +231,7 @@ void main() {
         'through to production', () async {
       final container = ProviderContainer(
         overrides: [
-          assetManifestProvider.overrideWith(
+          mediaAssetManifestProvider.overrideWith(
             (ref) async => _FakeAssetManifest(const ['.env']),
           ),
         ],
@@ -239,7 +239,7 @@ void main() {
       addTearDown(container.dispose);
       container.read(networkHealthProvider.notifier).state =
           const NetworkHealth(dbKind: kDbKindDev);
-      await container.read(assetManifestProvider.future);
+      await container.read(mediaAssetManifestProvider.future);
 
       final resolve = container.read(postImageResolverProvider);
       final provider = resolve(media, MediaVariant.postFull);
@@ -261,7 +261,7 @@ void main() {
 
           final container = ProviderContainer(
             overrides: [
-              assetManifestProvider.overrideWith(
+              mediaAssetManifestProvider.overrideWith(
                 (ref) async => _FakeAssetManifest(const [
                   'assets/placeholder-photos/posts/abc123.webp',
                 ]),
@@ -271,7 +271,7 @@ void main() {
           addTearDown(container.dispose);
           container.read(networkHealthProvider.notifier).state =
               const NetworkHealth(dbKind: kDbKindProd);
-          await container.read(assetManifestProvider.future);
+          await container.read(mediaAssetManifestProvider.future);
 
           final resolve = container.read(postImageResolverProvider);
           final provider = resolve(media, MediaVariant.postFull);
@@ -288,7 +288,7 @@ void main() {
 
           final container = ProviderContainer(
             overrides: [
-              assetManifestProvider.overrideWith(
+              mediaAssetManifestProvider.overrideWith(
                 (ref) async => _FakeAssetManifest(const [
                   'assets/placeholder-photos/posts/abc123.webp',
                 ]),
@@ -298,7 +298,7 @@ void main() {
           addTearDown(container.dispose);
           container.read(networkHealthProvider.notifier).state =
               const NetworkHealth(dbKind: kDbKindDev);
-          await container.read(assetManifestProvider.future);
+          await container.read(mediaAssetManifestProvider.future);
 
           final resolve = container.read(postImageResolverProvider);
           final provider = resolve(media, MediaVariant.postFull);

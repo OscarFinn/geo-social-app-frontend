@@ -11,16 +11,16 @@ import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
 import './camera_settled_provider.dart';
 import './camera_viewport_provider.dart';
-import './card_bodies_provider.dart';
+import './cluster_card_bodies_provider.dart';
 import './cluster_media_cache_provider.dart';
 import './clusters_provider.dart';
 import './drill_focal_provider.dart';
 import './drill_ghosts_provider.dart';
-import './last_known_position_provider.dart';
+import './location_last_known_provider.dart';
 import './map_debug.dart' show kMapDebug;
 import './map_director_provider.dart';
 import './map_fetch_provider.dart';
-import './preview_selection_provider.dart';
+import './cluster_preview_selection_provider.dart';
 import './ui/camera_control_glyphs.dart' show kPitchGlyphMaxTiltDegrees;
 
 export 'package:geo_social/core/engines/map_render/map_scene.dart'
@@ -44,7 +44,7 @@ List<FarCell> farBeyondDisc(
 }
 
 /// Padding factor for this scene's own quad-based candidacy cull —
-/// independent of [PreviewSelectionNotifier.candidacyQuadPaddingFactor] so
+/// independent of [ClusterPreviewSelectionNotifier.candidacyQuadPaddingFactor] so
 /// the two sites can be retuned apart later. Same numeric default as
 /// [kDefaultCandidacyQuadPaddingFactor] today, but its own named constant
 /// rather than a shared reference.
@@ -55,7 +55,7 @@ const double kSceneCullQuadPaddingFactor = kDefaultCandidacyQuadPaddingFactor;
 final mapSceneProvider = Provider<MapScene>((ref) {
   final director = ref.watch(mapDirectorProvider);
 
-  final origin = ref.watch(lastKnownPositionProvider);
+  final origin = ref.watch(locationLastKnownProvider);
   final far = ref.watch(mapDataProvider.select((s) => s.far));
   // No origin means no disc on screen yet, hence nothing to mask.
   final visibleFar = origin == null
@@ -66,7 +66,7 @@ final mapSceneProvider = Provider<MapScene>((ref) {
           originLng: origin.lng,
           radiusMetres: kNearRadius,
         );
-  final selection = ref.watch(previewSelectionProvider);
+  final selection = ref.watch(clusterPreviewSelectionProvider);
   final sortCullStopwatch = settleProfiler.enabled
       ? (Stopwatch()..start())
       : null;
@@ -120,7 +120,7 @@ final mapSceneProvider = Provider<MapScene>((ref) {
   final photoImages = ref.watch(
     clusterMediaCacheProvider.select((s) => s.previewImages),
   );
-  final cardBodies = ref.watch(cardBodiesProvider);
+  final cardBodies = ref.watch(clusterCardBodiesProvider);
   final displayPosts = ref.watch(clusterDisplayPostsProvider);
   // Debug-only marking of which selected markers the camera can't actually
   // see (the unpadded quad, not the padded cull above) — the debug capture

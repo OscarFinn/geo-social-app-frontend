@@ -11,7 +11,7 @@ class RecentlyDeletedScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(deletedPostsProvider);
+    final state = ref.watch(meDeletedPostsProvider);
 
     return PanelScaffold(
       scrollController: scrollController,
@@ -47,13 +47,13 @@ class RecentlyDeletedScreen extends ConsumerWidget {
                         children: [
                           TextButton(
                             onPressed: () => ref
-                                .read(deletedPostsProvider.notifier)
+                                .read(meDeletedPostsProvider.notifier)
                                 .restore(post.id),
                             child: const Text('Restore'),
                           ),
                           TextButton(
                             onPressed: () => ref
-                                .read(deletedPostsProvider.notifier)
+                                .read(meDeletedPostsProvider.notifier)
                                 .permanentDelete(post.id),
                             child: const Text('Delete'),
                           ),

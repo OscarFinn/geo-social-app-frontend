@@ -124,7 +124,7 @@ class FilterSheet extends ConsumerWidget {
             // Guests have no identity to scope by; evaluation ignores the
             // people scope while logged out (see ClustersNotifier), so the
             // control hides rather than presenting a dead switch.
-            if (ref.watch(isAuthenticatedProvider)) ...[
+            if (ref.watch(authSignedInProvider)) ...[
               Text('People', style: Theme.of(context).textTheme.labelLarge),
               const SizedBox(height: 8),
               SegmentedButton<PeopleScope>(

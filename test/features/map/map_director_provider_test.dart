@@ -29,7 +29,7 @@ void main() {
         final container = ProviderContainer();
         addTearDown(container.dispose);
 
-        container.read(createPostProvider.notifier).beginCreate();
+        container.read(composeProvider.notifier).beginCreate();
 
         final director = container.read(mapDirectorProvider);
 
@@ -126,7 +126,7 @@ void main() {
 
           expect(container.read(mapDirectorProvider).locked, isFalse);
 
-          container.read(createPostProvider.notifier).beginCreate();
+          container.read(composeProvider.notifier).beginCreate();
           expect(container.read(mapDirectorProvider).locked, isTrue);
         },
       );
@@ -201,7 +201,7 @@ void main() {
             .read(mapFocusProvider.notifier)
             .centreOnPost(buildPost(id: 'p1', lat: 51.6, lng: -0.2));
 
-        container.read(createPostProvider.notifier).beginCreate();
+        container.read(composeProvider.notifier).beginCreate();
 
         final director = container.read(mapDirectorProvider);
 
@@ -214,8 +214,8 @@ void main() {
         final container = ProviderContainer();
         addTearDown(container.dispose);
 
-        container.read(createPostProvider.notifier).beginCreate();
-        container.read(createPostProvider.notifier).commitPin(51.5, -0.1);
+        container.read(composeProvider.notifier).beginCreate();
+        container.read(composeProvider.notifier).commitPin(51.5, -0.1);
         container
             .read(panelStackProvider.notifier)
             .push(const CreatePostEntry());
@@ -237,8 +237,8 @@ void main() {
               .read(mapFocusProvider.notifier)
               .centreOnPosition(51.6, -0.2, extentMetres: 80);
 
-          container.read(createPostProvider.notifier).beginCreate();
-          container.read(createPostProvider.notifier).commitPin(51.5, -0.1);
+          container.read(composeProvider.notifier).beginCreate();
+          container.read(composeProvider.notifier).commitPin(51.5, -0.1);
           container
               .read(panelStackProvider.notifier)
               .push(const CreatePostEntry());
@@ -252,8 +252,8 @@ void main() {
         final container = ProviderContainer();
         addTearDown(container.dispose);
 
-        container.read(createPostProvider.notifier).beginCreate();
-        container.read(createPostProvider.notifier).commitPin(51.5, -0.1);
+        container.read(composeProvider.notifier).beginCreate();
+        container.read(composeProvider.notifier).commitPin(51.5, -0.1);
 
         // Placing: panel stack empty.
         expect(container.read(mapDirectorProvider).composing, isFalse);
@@ -281,7 +281,7 @@ void main() {
         final container = ProviderContainer();
         addTearDown(container.dispose);
 
-        final pin = container.read(createPostProvider.notifier);
+        final pin = container.read(composeProvider.notifier);
         pin.beginCreate();
         pin.commitPin(51.5, -0.1);
         container
@@ -299,7 +299,7 @@ void main() {
         addTearDown(container.dispose);
 
         final draft = buildPost(id: 'd1', lat: 51.7, lng: -0.3);
-        container.read(createPostProvider.notifier).beginEdit(draft);
+        container.read(composeProvider.notifier).beginEdit(draft);
         container
             .read(panelStackProvider.notifier)
             .push(CreatePostEntry(draft: draft));
@@ -314,7 +314,7 @@ void main() {
         final container = ProviderContainer();
         addTearDown(container.dispose);
 
-        container.read(createPostProvider.notifier).beginCreate();
+        container.read(composeProvider.notifier).beginCreate();
 
         expect(
           container.read(mapDirectorProvider).tapPolicy.onEmptyMap,
@@ -388,7 +388,7 @@ void main() {
           );
           addTearDown(container.dispose);
 
-          final pin = container.read(createPostProvider.notifier);
+          final pin = container.read(composeProvider.notifier);
           pin.beginCreate();
           pin.commitPin(51.5, -0.1);
           container

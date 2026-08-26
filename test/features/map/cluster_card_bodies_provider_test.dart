@@ -5,16 +5,16 @@ import 'package:geo_social/core/models/near_point.dart';
 import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
-import 'package:geo_social/features/map/card_bodies_provider.dart';
+import 'package:geo_social/features/map/cluster_card_bodies_provider.dart';
 import 'package:geo_social/features/map/cluster_media_cache_provider.dart';
 import 'package:geo_social/features/map/drill_focal_provider.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
-import 'package:geo_social/features/map/preview_selection_provider.dart';
+import 'package:geo_social/features/map/cluster_preview_selection_provider.dart';
 import 'package:geo_social/features/posts/paged_posts_provider.dart';
 
 import '../../support/fixtures.dart';
 
-class _FakePreviewSelection extends PreviewSelectionNotifier {
+class _FakePreviewSelection extends ClusterPreviewSelectionNotifier {
   @override
   List<MarkerCluster> build() => const [];
   void set(List<MarkerCluster> v) => state = v;
@@ -54,12 +54,12 @@ class _FakeMapNotifier extends MapNotifier {
   MapState build() => MapState.initial();
 }
 
-class _FakePagedPosts extends PagedPostsNotifier {
+class _FakePagedPosts extends PostsPagedNotifier {
   _FakePagedPosts(this._posts);
   final List<Post> _posts;
   @override
-  Future<PagedPostsState> build() async =>
-      PagedPostsState(posts: _posts, totalCount: _posts.length);
+  Future<PostsPagedState> build() async =>
+      PostsPagedState(posts: _posts, totalCount: _posts.length);
 }
 
 MarkerCluster _cluster(String id, {PostType postType = PostType.textOnly}) =>
@@ -89,7 +89,7 @@ MarkerCluster _cluster(String id, {PostType postType = PostType.textOnly}) =>
   final fakeSelection = _FakePreviewSelection();
   final container = ProviderContainer(
     overrides: [
-      previewSelectionProvider.overrideWith(() => fakeSelection),
+      clusterPreviewSelectionProvider.overrideWith(() => fakeSelection),
       mapDataProvider.overrideWith(() => _FakeMapNotifier()),
       clusterMediaCacheProvider.overrideWith(
         () => _FakeClusterMediaCache(posts),
@@ -97,7 +97,11 @@ MarkerCluster _cluster(String id, {PostType postType = PostType.textOnly}) =>
     ],
   );
   addTearDown(container.dispose);
-  container.listen(previewSelectionProvider, (_, _) {}, fireImmediately: true);
+  container.listen(
+    clusterPreviewSelectionProvider,
+    (_, _) {},
+    fireImmediately: true,
+  );
   return (container: container, selection: fakeSelection);
 }
 
@@ -116,7 +120,7 @@ void main() {
 
       selection.set([_cluster('a')]);
 
-      expect(container.read(cardBodiesProvider), {'a': 'hello world'});
+      expect(container.read(clusterCardBodiesProvider), {'a': 'hello world'});
     },
   );
 
@@ -125,7 +129,7 @@ void main() {
 
     selection.set([_cluster('a')]);
 
-    expect(container.read(cardBodiesProvider), isEmpty);
+    expect(container.read(clusterCardBodiesProvider), isEmpty);
   });
 
   test('a selected photo-form post never contributes a body', () {
@@ -136,7 +140,7 @@ void main() {
 
     selection.set([_cluster('a', postType: PostType.camera)]);
 
-    expect(container.read(cardBodiesProvider), isEmpty);
+    expect(container.read(clusterCardBodiesProvider), isEmpty);
   });
 
   test('a post no longer selected drops out of the map', () async {
@@ -146,43 +150,46 @@ void main() {
     final (:container, :selection) = _setup(posts: posts);
 
     selection.set([_cluster('a')]);
-    expect(container.read(cardBodiesProvider), isNotEmpty);
+    expect(container.read(clusterCardBodiesProvider), isNotEmpty);
 
     selection.set(const []);
-    expect(container.read(cardBodiesProvider), isEmpty);
+    expect(container.read(clusterCardBodiesProvider), isEmpty);
   });
 
-  test("a sticky leader post's body reaches cardBodiesProvider under its "
-      "cluster's seed id, not the seed's own body", () async {
-    final seedPost = buildPost(id: 'a', body: 'seed body');
-    final stickyPost = buildPost(id: 'a2', body: 'sticky body');
-    final fakeSelection = _FakePreviewSelection();
-    final fakeSticky = _FakeStickyLeaders();
-    final container = ProviderContainer(
-      overrides: [
-        previewSelectionProvider.overrideWith(() => fakeSelection),
-        mapDataProvider.overrideWith(() => _FakeMapNotifier()),
-        clusterMediaCacheProvider.overrideWith(
-          () => _FakeClusterMediaCache({'a': seedPost}),
-        ),
-        focalCoordinatorProvider.overrideWith(() => fakeSticky),
-        pagedPostsProvider.overrideWith(
-          () => _FakePagedPosts([seedPost, stickyPost]),
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
-    // Pins the autoDispose pagedPostsProvider alive -- a mounted panel
-    // does this in the real app by watching it.
-    container.listen(pagedPostsProvider, (_, _) {});
-    await container.read(pagedPostsProvider.future);
-    // Forces build() on both fakes before any .set() call below.
-    container.read(focalCoordinatorProvider);
-    container.read(previewSelectionProvider);
+  test(
+    "a sticky leader post's body reaches clusterCardBodiesProvider under its "
+    "cluster's seed id, not the seed's own body",
+    () async {
+      final seedPost = buildPost(id: 'a', body: 'seed body');
+      final stickyPost = buildPost(id: 'a2', body: 'sticky body');
+      final fakeSelection = _FakePreviewSelection();
+      final fakeSticky = _FakeStickyLeaders();
+      final container = ProviderContainer(
+        overrides: [
+          clusterPreviewSelectionProvider.overrideWith(() => fakeSelection),
+          mapDataProvider.overrideWith(() => _FakeMapNotifier()),
+          clusterMediaCacheProvider.overrideWith(
+            () => _FakeClusterMediaCache({'a': seedPost}),
+          ),
+          focalCoordinatorProvider.overrideWith(() => fakeSticky),
+          postsPagedProvider.overrideWith(
+            () => _FakePagedPosts([seedPost, stickyPost]),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      // Pins the autoDispose postsPagedProvider alive -- a mounted panel
+      // does this in the real app by watching it.
+      container.listen(postsPagedProvider, (_, _) {});
+      await container.read(postsPagedProvider.future);
+      // Forces build() on both fakes before any .set() call below.
+      container.read(focalCoordinatorProvider);
+      container.read(clusterPreviewSelectionProvider);
 
-    fakeSticky.set({'a': 'a2'});
-    fakeSelection.set([_cluster('a')]);
+      fakeSticky.set({'a': 'a2'});
+      fakeSelection.set([_cluster('a')]);
 
-    expect(container.read(cardBodiesProvider), {'a': 'sticky body'});
-  });
+      expect(container.read(clusterCardBodiesProvider), {'a': 'sticky body'});
+    },
+  );
 }

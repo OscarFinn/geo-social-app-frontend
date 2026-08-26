@@ -93,7 +93,7 @@ const _kTransparentPixelBytes = <int>[
   0x82,
 ];
 
-class _FakePagedPostsApi implements PagedPostsApi {
+class _FakePagedPostsApi implements PostsPagedApi {
   _FakePagedPostsApi(this.posts);
   final List<Post> posts;
 
@@ -143,14 +143,14 @@ Future<ProviderContainer> _pump(
   List<PanelEntry> under = const [],
   _FakePagedPostsApi? api,
   // True mimics the list→detail path: the sibling posts are already in
-  // pagedPostsProvider (loaded by the cluster list) before the panel mounts.
+  // postsPagedProvider (loaded by the cluster list) before the panel mounts.
   // False mimics the lone-post flows, where nothing has loaded yet.
   bool preloaded = false,
   bool withImages = false,
 }) async {
   final container = ProviderContainer(
     overrides: [
-      pagedPostsApiProvider.overrideWithValue(api ?? _FakePagedPostsApi(posts)),
+      postsPagedApiProvider.overrideWithValue(api ?? _FakePagedPostsApi(posts)),
       commentsApiProvider.overrideWithValue(_FakeCommentsApi()),
       locationProvider.overrideWith((ref) => Stream.value(_pos(51.5, -0.1))),
       if (withImages)
@@ -170,11 +170,11 @@ Future<ProviderContainer> _pump(
 
   if (preloaded) {
     // Hold the provider alive across the load→mount gap the way the cluster
-    // list's own watch does in the real handoff (pagedPostsProvider is
+    // list's own watch does in the real handoff (postsPagedProvider is
     // autoDispose).
-    container.listen(pagedPostsProvider, (_, _) {});
+    container.listen(postsPagedProvider, (_, _) {});
     await container
-        .read(pagedPostsProvider.notifier)
+        .read(postsPagedProvider.notifier)
         .load(allMemberIds: entry.siblingIds, lat: 51.5, lng: -0.1);
   }
 

@@ -19,9 +19,9 @@ import 'package:geo_social/core/observability/settle_profile.dart';
 import 'package:geo_social/features/map/cluster_media_cache_provider.dart';
 import 'package:geo_social/features/map/cluster_snippets_provider.dart';
 import 'package:geo_social/features/map/cluster_thumbnail_provider.dart';
-import 'package:geo_social/features/map/last_known_position_provider.dart';
+import 'package:geo_social/features/map/location_last_known_provider.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
-import 'package:geo_social/features/map/preview_selection_provider.dart';
+import 'package:geo_social/features/map/cluster_preview_selection_provider.dart';
 
 import '../../support/fixtures.dart';
 
@@ -106,7 +106,7 @@ Future<void> _awaitScheduledFlush() async {
   }
 }
 
-class _FakePreviewSelection extends PreviewSelectionNotifier {
+class _FakePreviewSelection extends ClusterPreviewSelectionNotifier {
   @override
   List<MarkerCluster> build() => const [];
   void set(List<MarkerCluster> v) => state = v;
@@ -221,10 +221,10 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           clusterSnippetsApiProvider.overrideWithValue(api),
-          lastKnownPositionProvider.overrideWithValue(
+          locationLastKnownProvider.overrideWithValue(
             lat == null || lng == null ? null : (lat: lat, lng: lng),
           ),
-          previewSelectionProvider.overrideWith(() => fakeSelection),
+          clusterPreviewSelectionProvider.overrideWith(() => fakeSelection),
           // The merged notifier always watches mapDataProvider for the
           // image-compose stage's eviction check -- fake it so the real
           // notifier's GPS/location plugin calls never run here.
@@ -460,7 +460,7 @@ void main() {
       final fakeApi = api ?? _FakeThumbnailApi();
       final container = ProviderContainer(
         overrides: [
-          previewSelectionProvider.overrideWith(() => fakeSelection),
+          clusterPreviewSelectionProvider.overrideWith(() => fakeSelection),
           clusterThumbnailApiProvider.overrideWithValue(fakeApi),
           mapDataProvider.overrideWith(() => _FakeMapNotifier()),
           clusterMediaCacheProvider.overrideWith(
@@ -750,7 +750,7 @@ void main() {
       final fakeMap = _FakeMapNotifier();
       final container = ProviderContainer(
         overrides: [
-          previewSelectionProvider.overrideWith(() => fakeSelection),
+          clusterPreviewSelectionProvider.overrideWith(() => fakeSelection),
           mapDataProvider.overrideWith(() => fakeMap),
           clusterMediaCacheProvider.overrideWith(
             () => maxEntries == null
@@ -912,7 +912,7 @@ void main() {
     });
 
     test('a text-only selection never composes anything here -- its card gets '
-        'its content from cardBodiesProvider instead', () async {
+        'its content from clusterCardBodiesProvider instead', () async {
       final posts = {
         'text-a': buildPost(
           id: 'text-a',

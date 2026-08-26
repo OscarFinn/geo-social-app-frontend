@@ -45,16 +45,16 @@ class _FakeDraftsApi implements DraftsApi {
 }
 
 ProviderContainer _setup({
-  CreatePostFn? createFn,
-  EditPostFn? editFn,
-  PublishPostFn? pubFn,
-  ResizeImageFn? resizeFn,
-  RequestUploadUrlFn? requestUrlFn,
-  PutBytesFn? putBytesFn,
+  ComposeCreateFn? createFn,
+  ComposeEditFn? editFn,
+  ComposePublishFn? pubFn,
+  MediaResizeFn? resizeFn,
+  MediaUploadUrlFn? requestUrlFn,
+  MediaPutBytesFn? putBytesFn,
 }) {
   final c = ProviderContainer(
     overrides: [
-      createPostFnProvider.overrideWithValue(
+      composeCreateFnProvider.overrideWithValue(
         createFn ??
             ({
               required body,
@@ -66,14 +66,14 @@ ProviderContainer _setup({
               imageKey,
             }) async => 'new-id',
       ),
-      editPostFnProvider.overrideWithValue(
+      composeEditFnProvider.overrideWithValue(
         editFn ?? (id, {body, visibility}) async {},
       ),
-      publishPostFnProvider.overrideWithValue(pubFn ?? (id) async => id),
-      resizeImageProvider.overrideWithValue(
+      composePublishFnProvider.overrideWithValue(pubFn ?? (id) async => id),
+      mediaResizeFnProvider.overrideWithValue(
         resizeFn ?? (_) async => Uint8List(0),
       ),
-      requestUploadUrlProvider.overrideWithValue(
+      mediaUploadUrlFnProvider.overrideWithValue(
         requestUrlFn ??
             ({
               required kind,
@@ -84,7 +84,7 @@ ProviderContainer _setup({
               key: 'posts/key.webp',
             ),
       ),
-      putBytesProvider.overrideWithValue(
+      mediaPutBytesFnProvider.overrideWithValue(
         putBytesFn ?? (url, bytes, contentType) async {},
       ),
       draftsApiProvider.overrideWith((ref) => _FakeDraftsApi()),
@@ -97,9 +97,9 @@ ProviderContainer _setup({
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 void main() {
-  group('CreatePostState', () {
+  group('ComposeState', () {
     test('default state is inactive with blank content', () {
-      const s = CreatePostState();
+      const s = ComposeState();
       expect(s.active, false);
       expect(s.originalDraft, null);
       expect(s.lat, null);
@@ -112,7 +112,7 @@ void main() {
 
     test('equality holds when all fields match', () {
       final post = _post();
-      final a = CreatePostState(
+      final a = ComposeState(
         active: true,
         originalDraft: post,
         lat: 1.0,
@@ -129,8 +129,8 @@ void main() {
     });
 
     test('differs when any field changes', () {
-      const a = CreatePostState(active: true, body: 'a');
-      const b = CreatePostState(active: true, body: 'b');
+      const a = ComposeState(active: true, body: 'a');
+      const b = ComposeState(active: true, body: 'b');
       expect(a == b, false);
     });
   });
@@ -139,12 +139,12 @@ void main() {
     test('sets active=true and resets all fields', () {
       final c = _setup();
       // Start from a non-default state.
-      c.read(createPostProvider.notifier).beginCreate();
-      c.read(createPostProvider.notifier).commitPin(51.5, -0.1);
-      c.read(createPostProvider.notifier).setBody('draft text');
+      c.read(composeProvider.notifier).beginCreate();
+      c.read(composeProvider.notifier).commitPin(51.5, -0.1);
+      c.read(composeProvider.notifier).setBody('draft text');
       // Re-enter create — everything resets.
-      c.read(createPostProvider.notifier).beginCreate();
-      final s = c.read(createPostProvider);
+      c.read(composeProvider.notifier).beginCreate();
+      final s = c.read(composeProvider);
       expect(s.active, true);
       expect(s.lat, null);
       expect(s.body, '');
@@ -161,8 +161,8 @@ void main() {
         visibility: Visibility.private,
       );
       final c = _setup();
-      c.read(createPostProvider.notifier).beginEdit(draft);
-      final s = c.read(createPostProvider);
+      c.read(composeProvider.notifier).beginEdit(draft);
+      final s = c.read(composeProvider);
       expect(s.active, true);
       expect(s.originalDraft, draft);
       expect(s.draftId, 'p1');
@@ -178,9 +178,9 @@ void main() {
   group('commitPin', () {
     test('records coords during a fresh create', () {
       final c = _setup();
-      c.read(createPostProvider.notifier).beginCreate();
-      c.read(createPostProvider.notifier).commitPin(51.5, -0.1);
-      final s = c.read(createPostProvider);
+      c.read(composeProvider.notifier).beginCreate();
+      c.read(composeProvider.notifier).commitPin(51.5, -0.1);
+      final s = c.read(composeProvider);
       expect(s.lat, 51.5);
       expect(s.lng, -0.1);
     });
@@ -188,64 +188,64 @@ void main() {
     test('is a no-op when editing a draft (location locked)', () {
       final draft = _post(lat: 51.6, lng: -0.2);
       final c = _setup();
-      c.read(createPostProvider.notifier).beginEdit(draft);
-      c.read(createPostProvider.notifier).commitPin(99.9, 99.9);
-      final s = c.read(createPostProvider);
+      c.read(composeProvider.notifier).beginEdit(draft);
+      c.read(composeProvider.notifier).commitPin(99.9, 99.9);
+      final s = c.read(composeProvider);
       expect(s.lat, 51.6);
       expect(s.lng, -0.2);
     });
 
     test('is a no-op when inactive', () {
       final c = _setup();
-      c.read(createPostProvider.notifier).commitPin(51.5, -0.1);
-      expect(c.read(createPostProvider).lat, null);
+      c.read(composeProvider.notifier).commitPin(51.5, -0.1);
+      expect(c.read(composeProvider).lat, null);
     });
   });
 
   group('setBody / setVisibility guards', () {
     test('setBody updates state while active', () {
       final c = _setup();
-      c.read(createPostProvider.notifier).beginCreate();
-      c.read(createPostProvider.notifier).setBody('new body');
-      expect(c.read(createPostProvider).body, 'new body');
+      c.read(composeProvider.notifier).beginCreate();
+      c.read(composeProvider.notifier).setBody('new body');
+      expect(c.read(composeProvider).body, 'new body');
     });
 
     test('setBody is a no-op when inactive', () {
       final c = _setup();
-      c.read(createPostProvider.notifier).setBody('ignored');
-      expect(c.read(createPostProvider).body, '');
+      c.read(composeProvider.notifier).setBody('ignored');
+      expect(c.read(composeProvider).body, '');
     });
 
     test('setBody is a no-op after cancel', () {
       final c = _setup();
-      c.read(createPostProvider.notifier).beginCreate();
-      c.read(createPostProvider.notifier).cancel();
-      c.read(createPostProvider.notifier).setBody('stale');
-      expect(c.read(createPostProvider).body, '');
+      c.read(composeProvider.notifier).beginCreate();
+      c.read(composeProvider.notifier).cancel();
+      c.read(composeProvider.notifier).setBody('stale');
+      expect(c.read(composeProvider).body, '');
     });
 
     test('setVisibility updates state while active', () {
       final c = _setup();
-      c.read(createPostProvider.notifier).beginCreate();
-      c.read(createPostProvider.notifier).setVisibility(Visibility.private);
-      expect(c.read(createPostProvider).visibility, Visibility.private);
+      c.read(composeProvider.notifier).beginCreate();
+      c.read(composeProvider.notifier).setVisibility(Visibility.private);
+      expect(c.read(composeProvider).visibility, Visibility.private);
     });
 
     test('setVisibility is a no-op when inactive', () {
       final c = _setup();
-      c.read(createPostProvider.notifier).setVisibility(Visibility.private);
-      expect(c.read(createPostProvider).visibility, Visibility.public);
+      c.read(composeProvider.notifier).setVisibility(Visibility.private);
+      expect(c.read(composeProvider).visibility, Visibility.public);
     });
   });
 
   group('cancel', () {
     test('clears all state back to the default', () {
       final c = _setup();
-      c.read(createPostProvider.notifier).beginCreate();
-      c.read(createPostProvider.notifier).commitPin(51.5, -0.1);
-      c.read(createPostProvider.notifier).setBody('text');
-      c.read(createPostProvider.notifier).cancel();
-      final s = c.read(createPostProvider);
+      c.read(composeProvider.notifier).beginCreate();
+      c.read(composeProvider.notifier).commitPin(51.5, -0.1);
+      c.read(composeProvider.notifier).setBody('text');
+      c.read(composeProvider.notifier).cancel();
+      final s = c.read(composeProvider);
       expect(s.active, false);
       expect(s.lat, null);
       expect(s.body, '');
@@ -278,7 +278,7 @@ void main() {
                 return 'new-id';
               },
         );
-        final n = c.read(createPostProvider.notifier);
+        final n = c.read(composeProvider.notifier);
         n.beginCreate();
         n.commitPin(51.5, -0.1);
         n.setBody('my post');
@@ -292,7 +292,7 @@ void main() {
         expect(captured!['visibility'], Visibility.private);
         expect(captured!['publish'], false);
         // State is cleared after success.
-        expect(c.read(createPostProvider).active, false);
+        expect(c.read(composeProvider).active, false);
       },
     );
 
@@ -313,13 +313,13 @@ void main() {
               return 'new-id';
             },
       );
-      final n = c.read(createPostProvider.notifier);
+      final n = c.read(composeProvider.notifier);
       n.beginCreate();
       n.commitPin(51.5, -0.1);
       // body stays ''
       await n.saveDraft();
       expect(called, true);
-      expect(c.read(createPostProvider).active, false);
+      expect(c.read(composeProvider).active, false);
     });
 
     test('resets submitting and rethrows on API error', () async {
@@ -335,11 +335,11 @@ void main() {
               imageKey,
             }) async => throw Exception('network'),
       );
-      final n = c.read(createPostProvider.notifier);
+      final n = c.read(composeProvider.notifier);
       n.beginCreate();
       n.commitPin(51.5, -0.1);
       await expectLater(n.saveDraft(), throwsException);
-      final s = c.read(createPostProvider);
+      final s = c.read(composeProvider);
       expect(s.submitting, false);
       // Still active so the user can retry.
       expect(s.active, true);
@@ -355,12 +355,12 @@ void main() {
           editCalled = true;
         },
       );
-      final n = c.read(createPostProvider.notifier);
+      final n = c.read(composeProvider.notifier);
       n.beginEdit(draft);
       // No changes made.
       await n.saveDraft();
       expect(editCalled, false);
-      expect(c.read(createPostProvider).active, false);
+      expect(c.read(composeProvider).active, false);
     });
 
     test('calls editPostFn only for changed fields (body only)', () async {
@@ -371,7 +371,7 @@ void main() {
           editArgs = {'id': id, 'body': body, 'visibility': visibility};
         },
       );
-      final n = c.read(createPostProvider.notifier);
+      final n = c.read(composeProvider.notifier);
       n.beginEdit(draft);
       n.setBody('new text');
       await n.saveDraft();
@@ -391,7 +391,7 @@ void main() {
             editArgs = {'id': id, 'body': body, 'visibility': visibility};
           },
         );
-        final n = c.read(createPostProvider.notifier);
+        final n = c.read(composeProvider.notifier);
         n.beginEdit(draft);
         n.setVisibility(Visibility.private);
         await n.saveDraft();
@@ -410,7 +410,7 @@ void main() {
           editArgs = {'body': body};
         },
       );
-      final n = c.read(createPostProvider.notifier);
+      final n = c.read(composeProvider.notifier);
       n.beginEdit(draft);
       n.setBody('  trimmed  ');
       // After trimming, identical to original — no edit call.
@@ -424,12 +424,12 @@ void main() {
         editFn: (id, {body, visibility}) async =>
             throw Exception('server error'),
       );
-      final n = c.read(createPostProvider.notifier);
+      final n = c.read(composeProvider.notifier);
       n.beginEdit(draft);
       n.setBody('changed');
       await expectLater(n.saveDraft(), throwsException);
-      expect(c.read(createPostProvider).submitting, false);
-      expect(c.read(createPostProvider).active, true);
+      expect(c.read(composeProvider).submitting, false);
+      expect(c.read(composeProvider).active, true);
     });
   });
 
@@ -451,14 +451,14 @@ void main() {
               return 'new-id';
             },
       );
-      final n = c.read(createPostProvider.notifier);
+      final n = c.read(composeProvider.notifier);
       n.beginCreate();
       n.commitPin(51.5, -0.1);
       n.setBody('published');
       await n.publish();
 
       expect(publishFlag, true);
-      expect(c.read(createPostProvider).active, false);
+      expect(c.read(composeProvider).active, false);
     });
 
     test('resets submitting and rethrows on error', () async {
@@ -474,75 +474,75 @@ void main() {
               imageKey,
             }) async => throw Exception('fail'),
       );
-      final n = c.read(createPostProvider.notifier);
+      final n = c.read(composeProvider.notifier);
       n.beginCreate();
       n.commitPin(51.5, -0.1);
       await expectLater(n.publish(), throwsException);
-      expect(c.read(createPostProvider).submitting, false);
-      expect(c.read(createPostProvider).active, true);
+      expect(c.read(composeProvider).submitting, false);
+      expect(c.read(composeProvider).active, true);
     });
   });
 
   // ── Photo state ───────────────────────────────────────────────────────────
 
-  group('CreatePostState — photo defaults', () {
+  group('ComposeState — photo defaults', () {
     test('photo is null and photoCleared is false in default state', () {
-      const s = CreatePostState();
+      const s = ComposeState();
       expect(s.photo, isNull);
       expect(s.photoCleared, false);
       expect(s.postType, PostType.textOnly);
     });
   });
 
-  group('CreatePostState — equality and copyWith with photo', () {
+  group('ComposeState — equality and copyWith with photo', () {
     test('equality holds when photo paths match', () {
       final file = XFile('path.jpg');
-      final a = CreatePostState(active: true, photo: file);
-      final b = CreatePostState(active: true, photo: XFile('path.jpg'));
+      final a = ComposeState(active: true, photo: file);
+      final b = ComposeState(active: true, photo: XFile('path.jpg'));
       expect(a, b);
       expect(a.hashCode, b.hashCode);
     });
 
     test('differs when photo paths differ', () {
-      final a = CreatePostState(active: true, photo: XFile('a.jpg'));
-      final b = CreatePostState(active: true, photo: XFile('b.jpg'));
+      final a = ComposeState(active: true, photo: XFile('a.jpg'));
+      final b = ComposeState(active: true, photo: XFile('b.jpg'));
       expect(a == b, false);
     });
 
     test('copyWith can set a photo', () {
-      const s = CreatePostState(active: true);
+      const s = ComposeState(active: true);
       final file = XFile('photo.jpg');
       final s2 = s.copyWith(photo: file);
       expect(s2.photo?.path, 'photo.jpg');
     });
 
     test('copyWith can clear a photo by passing clearPhoto: true', () {
-      final s = CreatePostState(active: true, photo: XFile('photo.jpg'));
+      final s = ComposeState(active: true, photo: XFile('photo.jpg'));
       final s2 = s.copyWith(clearPhoto: true);
       expect(s2.photo, isNull);
     });
 
     test('copyWith without clearPhoto preserves existing photo', () {
       final file = XFile('photo.jpg');
-      final s = CreatePostState(active: true, photo: file);
+      final s = ComposeState(active: true, photo: file);
       final s2 = s.copyWith(body: 'hi');
       expect(s2.photo?.path, 'photo.jpg');
     });
 
     test('photoCleared true vs false differs in equality', () {
-      const a = CreatePostState(active: true, photoCleared: false);
-      const b = CreatePostState(active: true, photoCleared: true);
+      const a = ComposeState(active: true, photoCleared: false);
+      const b = ComposeState(active: true, photoCleared: true);
       expect(a == b, false);
     });
   });
 
-  group('CreatePostState — postType derived from photo', () {
+  group('ComposeState — postType derived from photo', () {
     test('no photo → textOnly', () {
-      expect(const CreatePostState().postType, PostType.textOnly);
+      expect(const ComposeState().postType, PostType.textOnly);
     });
 
     test('photo set → camera', () {
-      final s = CreatePostState(active: true, photo: XFile('x.jpg'));
+      final s = ComposeState(active: true, photo: XFile('x.jpg'));
       expect(s.postType, PostType.camera);
     });
   });
@@ -550,41 +550,41 @@ void main() {
   group('setPhoto', () {
     test('sets photo while active on fresh create', () {
       final c = _setup();
-      c.read(createPostProvider.notifier).beginCreate();
-      c.read(createPostProvider.notifier).setPhoto(XFile('img.jpg'));
-      expect(c.read(createPostProvider).photo?.path, 'img.jpg');
+      c.read(composeProvider.notifier).beginCreate();
+      c.read(composeProvider.notifier).setPhoto(XFile('img.jpg'));
+      expect(c.read(composeProvider).photo?.path, 'img.jpg');
     });
 
     test('is a no-op when inactive', () {
       final c = _setup();
-      c.read(createPostProvider.notifier).setPhoto(XFile('img.jpg'));
-      expect(c.read(createPostProvider).photo, isNull);
+      c.read(composeProvider.notifier).setPhoto(XFile('img.jpg'));
+      expect(c.read(composeProvider).photo, isNull);
     });
 
     test('is a no-op when editing a draft (location + photo locked)', () {
       final draft = _post();
       final c = _setup();
-      c.read(createPostProvider.notifier).beginEdit(draft);
-      c.read(createPostProvider.notifier).setPhoto(XFile('img.jpg'));
-      expect(c.read(createPostProvider).photo, isNull);
+      c.read(composeProvider.notifier).beginEdit(draft);
+      c.read(composeProvider.notifier).setPhoto(XFile('img.jpg'));
+      expect(c.read(composeProvider).photo, isNull);
     });
 
     test('allows swapping photo on fresh create', () {
       final c = _setup();
-      c.read(createPostProvider.notifier).beginCreate();
-      c.read(createPostProvider.notifier).setPhoto(XFile('first.jpg'));
-      c.read(createPostProvider.notifier).setPhoto(XFile('second.jpg'));
-      expect(c.read(createPostProvider).photo?.path, 'second.jpg');
+      c.read(composeProvider.notifier).beginCreate();
+      c.read(composeProvider.notifier).setPhoto(XFile('first.jpg'));
+      c.read(composeProvider.notifier).setPhoto(XFile('second.jpg'));
+      expect(c.read(composeProvider).photo?.path, 'second.jpg');
     });
   });
 
   group('clearPhoto', () {
     test('clears local photo on fresh compose', () {
       final c = _setup();
-      c.read(createPostProvider.notifier).beginCreate();
-      c.read(createPostProvider.notifier).setPhoto(XFile('img.jpg'));
-      c.read(createPostProvider.notifier).clearPhoto();
-      final s = c.read(createPostProvider);
+      c.read(composeProvider.notifier).beginCreate();
+      c.read(composeProvider.notifier).setPhoto(XFile('img.jpg'));
+      c.read(composeProvider.notifier).clearPhoto();
+      final s = c.read(composeProvider);
       expect(s.photo, isNull);
       expect(s.photoCleared, false);
     });
@@ -594,17 +594,17 @@ void main() {
         image: const SignedMedia(key: 'posts/key.webp', token: 'tok'),
       );
       final c = _setup();
-      c.read(createPostProvider.notifier).beginEdit(draft);
-      c.read(createPostProvider.notifier).clearPhoto();
-      final s = c.read(createPostProvider);
+      c.read(composeProvider.notifier).beginEdit(draft);
+      c.read(composeProvider.notifier).clearPhoto();
+      final s = c.read(composeProvider);
       expect(s.photo, isNull);
       expect(s.photoCleared, true);
     });
 
     test('is a no-op when inactive', () {
       final c = _setup();
-      c.read(createPostProvider.notifier).clearPhoto();
-      final s = c.read(createPostProvider);
+      c.read(composeProvider.notifier).clearPhoto();
+      final s = c.read(composeProvider);
       expect(s.photo, isNull);
       expect(s.photoCleared, false);
     });
@@ -613,10 +613,10 @@ void main() {
   group('cancel clears photo state', () {
     test('clears photo and photoCleared on cancel', () {
       final c = _setup();
-      c.read(createPostProvider.notifier).beginCreate();
-      c.read(createPostProvider.notifier).setPhoto(XFile('img.jpg'));
-      c.read(createPostProvider.notifier).cancel();
-      final s = c.read(createPostProvider);
+      c.read(composeProvider.notifier).beginCreate();
+      c.read(composeProvider.notifier).setPhoto(XFile('img.jpg'));
+      c.read(composeProvider.notifier).cancel();
+      final s = c.read(composeProvider);
       expect(s.photo, isNull);
       expect(s.photoCleared, false);
     });
@@ -628,9 +628,9 @@ void main() {
         image: const SignedMedia(key: 'posts/key.webp', token: 'tok'),
       );
       final c = _setup();
-      c.read(createPostProvider.notifier).beginEdit(draft);
-      expect(c.read(createPostProvider).photo, isNull);
-      expect(c.read(createPostProvider).photoCleared, false);
+      c.read(composeProvider.notifier).beginEdit(draft);
+      expect(c.read(composeProvider).photo, isNull);
+      expect(c.read(composeProvider).photoCleared, false);
     });
   });
 
@@ -681,7 +681,7 @@ void main() {
               },
         );
 
-        final n = c.read(createPostProvider.notifier);
+        final n = c.read(composeProvider.notifier);
         n.beginCreate();
         n.commitPin(51.5, -0.1);
         n.setBody('photo post');
@@ -693,7 +693,7 @@ void main() {
         expect(capturedCreate!['postType'], PostType.camera);
         expect(capturedCreate!['imageKey'], 'posts/abc.webp');
         expect(capturedCreate!['publish'], false);
-        expect(c.read(createPostProvider).active, false);
+        expect(c.read(composeProvider).active, false);
       },
     );
 
@@ -705,7 +705,7 @@ void main() {
           return Uint8List(0);
         },
       );
-      final n = c.read(createPostProvider.notifier);
+      final n = c.read(composeProvider.notifier);
       n.beginCreate();
       n.commitPin(51.5, -0.1);
       await n.saveDraft();
@@ -716,13 +716,13 @@ void main() {
       final c = _setup(
         resizeFn: (_) async => throw Exception('compress error'),
       );
-      final n = c.read(createPostProvider.notifier);
+      final n = c.read(composeProvider.notifier);
       n.beginCreate();
       n.commitPin(51.5, -0.1);
       n.setPhoto(XFile('img.jpg'));
       await expectLater(n.saveDraft(), throwsException);
-      expect(c.read(createPostProvider).submitting, false);
-      expect(c.read(createPostProvider).active, true);
+      expect(c.read(composeProvider).submitting, false);
+      expect(c.read(composeProvider).active, true);
     });
   });
 
@@ -749,7 +749,7 @@ void main() {
                 return 'new-id';
               },
         );
-        final n = c.read(createPostProvider.notifier);
+        final n = c.read(composeProvider.notifier);
         n.beginCreate();
         n.commitPin(51.5, -0.1);
         n.setBody('hello');
@@ -778,13 +778,13 @@ void main() {
             editCalled = true;
           },
         );
-        final n = c.read(createPostProvider.notifier);
+        final n = c.read(composeProvider.notifier);
         n.beginEdit(draft);
         n.clearPhoto();
         await n.saveDraft();
 
         expect(editCalled, false);
-        expect(c.read(createPostProvider).active, false);
+        expect(c.read(composeProvider).active, false);
       },
     );
 
@@ -800,7 +800,7 @@ void main() {
             editCalled = true;
           },
         );
-        final n = c.read(createPostProvider.notifier);
+        final n = c.read(composeProvider.notifier);
         n.beginEdit(draft);
         // No changes at all.
         await n.saveDraft();
@@ -820,13 +820,13 @@ void main() {
           return id;
         },
       );
-      final n = c.read(createPostProvider.notifier);
+      final n = c.read(composeProvider.notifier);
       n.beginEdit(draft);
       n.setBody('new');
       await n.publish();
 
       expect(calls, ['edit', 'publish']);
-      expect(c.read(createPostProvider).active, false);
+      expect(c.read(composeProvider).active, false);
     });
 
     test(
@@ -841,7 +841,7 @@ void main() {
             return id;
           },
         );
-        final n = c.read(createPostProvider.notifier);
+        final n = c.read(composeProvider.notifier);
         n.beginEdit(draft);
         // No changes.
         await n.publish();
@@ -853,11 +853,11 @@ void main() {
     test('resets submitting and rethrows when publishPostFn fails', () async {
       final draft = _post();
       final c = _setup(pubFn: (id) async => throw Exception('publish failed'));
-      final n = c.read(createPostProvider.notifier);
+      final n = c.read(composeProvider.notifier);
       n.beginEdit(draft);
       await expectLater(n.publish(), throwsException);
-      expect(c.read(createPostProvider).submitting, false);
-      expect(c.read(createPostProvider).active, true);
+      expect(c.read(composeProvider).submitting, false);
+      expect(c.read(composeProvider).active, true);
     });
   });
 }

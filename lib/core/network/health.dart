@@ -52,10 +52,10 @@ checkServerHealth() async {
 /// Injection seam for [NetworkHealthNotifier]'s probe function, so tests can
 /// fake `/health` timing without touching the global [dio] singleton —
 /// mirrors how the map feature's `mapApiProvider` is faked.
-final healthProbeProvider =
+final networkHealthProbeProvider =
     Provider<
       Future<({int? statusCode, double? rttMs, String? dbKind})> Function()
-    >((ref) => checkServerHealth, name: 'healthProbe');
+    >((ref) => checkServerHealth, name: 'networkHealthProbe');
 
 const _kDefaultMaxAge = Duration(seconds: 60);
 const _kMinProbes = 3;
@@ -157,7 +157,7 @@ class NetworkHealthNotifier extends Notifier<NetworkHealth> {
   /// an unbounded burst isn't acceptable either. Also carries the first
   /// non-null db kind seen across the burst's probes, alongside the rtt.
   Future<({double rttMs, String? dbKind})> _probeBurst() async {
-    final probe = ref.read(healthProbeProvider);
+    final probe = ref.read(networkHealthProbeProvider);
     double? min;
     String? dbKind;
     var count = 0;

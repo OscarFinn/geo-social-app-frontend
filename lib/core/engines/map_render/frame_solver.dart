@@ -1,6 +1,6 @@
 /// Engine-side owner of a marker's frame geometry: camera pose + marker →
 /// the drawn frame's screen rect and depth scale. The screen-priority-window
-/// classification (`features/map/preview_selection_provider.dart`) calls
+/// classification (`features/map/cluster_preview_selection_provider.dart`) calls
 /// through here rather than solving the maths itself.
 ///
 /// Nothing here reads a controller or a Riverpod provider: every input is a

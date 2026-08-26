@@ -14,7 +14,7 @@ import 'package:geo_social/features/posts/ui/post_panel.dart';
 
 import '../../../support/fixtures.dart';
 
-class _FakePagedPostsApi implements PagedPostsApi {
+class _FakePagedPostsApi implements PostsPagedApi {
   _FakePagedPostsApi(this.posts);
 
   final List<Post> posts;
@@ -37,7 +37,7 @@ class _FakePagedPostsApi implements PagedPostsApi {
 /// "some ids are deleted/invisible" case `_inRequestOrder` already handles),
 /// so `hasMore` stays true past a short loaded list without needing 50 real
 /// posts.
-class _FilteringPagedPostsApi implements PagedPostsApi {
+class _FilteringPagedPostsApi implements PostsPagedApi {
   _FilteringPagedPostsApi(this.posts);
   final List<Post> posts;
 
@@ -56,12 +56,12 @@ Future<ProviderContainer> _pump(
   WidgetTester tester,
   List<Post> posts, {
   List<String> memberIds = const ['p1', 'p2'],
-  PagedPostsApi? api,
+  PostsPagedApi? api,
   ScrollController? scrollController,
 }) async {
   final container = ProviderContainer(
     overrides: [
-      pagedPostsApiProvider.overrideWithValue(api ?? _FakePagedPostsApi(posts)),
+      postsPagedApiProvider.overrideWithValue(api ?? _FakePagedPostsApi(posts)),
     ],
   );
   addTearDown(container.dispose);
@@ -256,7 +256,7 @@ void main() {
         );
         final api = _FakePagedPostsApi(posts);
         final container = ProviderContainer(
-          overrides: [pagedPostsApiProvider.overrideWithValue(api)],
+          overrides: [postsPagedApiProvider.overrideWithValue(api)],
         );
         addTearDown(container.dispose);
         container
@@ -374,15 +374,15 @@ void main() {
 
         // At the last loaded post with more members to fetch: disabled, not
         // hidden — the load-more row is the next row in the list.
-        expect(c.read(pagedPostsProvider).value!.hasMore, isTrue);
+        expect(c.read(postsPagedProvider).value!.hasMore, isTrue);
         expect(stepperEnabled(tester), isFalse);
 
         // Loading more grows the list past the current (unchanged) focal —
         // the stepper resumes on its own, no re-tap needed to "notice".
-        await c.read(pagedPostsProvider.notifier).loadMore();
+        await c.read(postsPagedProvider.notifier).loadMore();
         await tester.pumpAndSettle();
         expect(c.read(focalPostProvider).current, 'id2');
-        expect(c.read(pagedPostsProvider).value!.hasMore, isFalse);
+        expect(c.read(postsPagedProvider).value!.hasMore, isFalse);
         expect(stepperEnabled(tester), isTrue);
 
         // Stepping onto the newly-loaded last post reaches the true end —

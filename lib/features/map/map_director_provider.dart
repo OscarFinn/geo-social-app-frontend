@@ -204,7 +204,7 @@ ClusterDrillScope? _drillScopeFor(List<PanelEntry> stack) {
 }
 
 final mapDirectorProvider = Provider<MapDirector>((ref) {
-  final createPost = ref.watch(createPostProvider);
+  final createPost = ref.watch(composeProvider);
   final active = createPost.active;
   final top = ref.watch(
     panelStackProvider.select((s) => s.isEmpty ? null : s.last),

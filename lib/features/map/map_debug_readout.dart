@@ -5,11 +5,11 @@ import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
 import './camera_settled_provider.dart';
 import './map_debug.dart';
 import './map_scene_provider.dart';
-import './preview_selection_provider.dart';
+import './cluster_preview_selection_provider.dart';
 
 /// How many of the cells actually being rendered, and of the selected
 /// markers, fall inside the settle's view quad — and how many do not.
-typedef ViewQuadSplit = ({
+typedef CameraQuadSplit = ({
   int cellsOn,
   int cellsOff,
   int markersOn,
@@ -32,7 +32,7 @@ typedef ViewQuadSplit = ({
 /// so the walk runs when the scene, the selection or the camera change — not
 /// on every unrelated rebuild of a screen that also watches the panel stack,
 /// the director and the create-post surface.
-final viewQuadSplitProvider = Provider<ViewQuadSplit?>((ref) {
+final cameraQuadSplitProvider = Provider<CameraQuadSplit?>((ref) {
   if (!kMapDebug) return null;
   final pairs = ref.watch(cameraSettledProvider.select((s) => s.quad));
   if (pairs == null) return null;
@@ -42,7 +42,7 @@ final viewQuadSplitProvider = Provider<ViewQuadSplit?>((ref) {
     quad,
   );
   final markers = partitionClustersByQuad(
-    ref.watch(previewSelectionProvider),
+    ref.watch(clusterPreviewSelectionProvider),
     quad,
   );
   return (
@@ -51,4 +51,4 @@ final viewQuadSplitProvider = Provider<ViewQuadSplit?>((ref) {
     markersOn: markers.inside.length,
     markersOff: markers.outside.length,
   );
-}, name: 'viewQuadSplit');
+}, name: 'cameraQuadSplit');

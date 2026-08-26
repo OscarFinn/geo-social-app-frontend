@@ -44,12 +44,12 @@ const Map<String, Set<String>> _pureDirBannedPackageViolations = {};
 const Map<String, Set<String>> _providerInUiAllowlist = {};
 
 /// System nouns a provider name may lead with — the app's vocabulary of
-/// systems, one prefix per system. `compose` and `focal` name target
-/// systems whose current providers don't yet lead with them. Edit like any
-/// tunable: adding a system here is the deliberate act that admits it.
+/// systems, one prefix per system. Edit like any tunable: adding a system
+/// here is the deliberate act that admits it.
 const List<String> _systemPrefixRegistry = [
   'auth',
   'camera',
+  'capture',
   'cluster',
   'comment',
   'compose',
@@ -61,6 +61,7 @@ const List<String> _systemPrefixRegistry = [
   'location',
   'map',
   'me',
+  'media',
   'network',
   'panel',
   'post',
@@ -72,31 +73,7 @@ const List<String> _systemPrefixRegistry = [
 /// Provider names not yet led by a registered system prefix — the Naming
 /// scheme's rename queue. Emptying this means every provider name conforms
 /// to the registry above.
-const Set<String> _nonConformingProviderNames = {
-  'activePlaceholderResolverProvider',
-  'assetManifestProvider',
-  'bandPlannerProvider',
-  'capturePhotoProvider',
-  'cardBodiesProvider',
-  'createPostFnProvider',
-  'createPostProvider',
-  'deletedPostsApiProvider',
-  'deletedPostsProvider',
-  'editPostFnProvider',
-  'getCurrentPositionProvider',
-  'healthProbeProvider',
-  'isAuthenticatedProvider',
-  'lastKnownPositionProvider',
-  'memoryProbeProvider',
-  'pagedPostsApiProvider',
-  'pagedPostsProvider',
-  'previewSelectionProvider',
-  'publishPostFnProvider',
-  'putBytesProvider',
-  'requestUploadUrlProvider',
-  'resizeImageProvider',
-  'viewQuadSplitProvider',
-};
+const Set<String> _nonConformingProviderNames = {'memoryProbeProvider'};
 
 const String _packagePrefix = 'package:geo_social/';
 

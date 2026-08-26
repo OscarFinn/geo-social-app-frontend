@@ -133,9 +133,9 @@ final mapApiProvider = Provider<MapApi>(
 /// Overridable so tests can force deterministic banding via a lowered
 /// [BandPlanner.coldStartOuter] instead of relying on emergent density
 /// feedback.
-final bandPlannerProvider = Provider<BandPlanner>(
+final mapBandPlannerProvider = Provider<BandPlanner>(
   (ref) => BandPlanner(),
-  name: 'bandPlanner',
+  name: 'mapBandPlanner',
 );
 
 // ── Notifier ──────────────────────────────────────────────────────────────────
@@ -180,7 +180,7 @@ class MapNotifier extends Notifier<MapState> {
     _generation++;
 
     ref.onDispose(() => _disposed = true);
-    _planner = ref.read(bandPlannerProvider);
+    _planner = ref.read(mapBandPlannerProvider);
     ref.listen(locationProvider, (_, next) {
       next.whenData(_onPosition);
     });

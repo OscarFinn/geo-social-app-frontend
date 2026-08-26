@@ -1,8 +1,5 @@
 /// Which drill cluster owns focus, debounced for markers/camera, and each
 /// cluster's resolved display post (a sticky leader or its default seed).
-///
-/// // seam: map→posts — `pagedPostsProvider`/`focalPostProvider` are posts
-/// vocabulary, not map geometry.
 library;
 
 import 'dart:async';
@@ -11,12 +8,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/models/post.dart';
+// seam: map→posts — focal/paged posts are posts vocabulary.
 import '../posts/focal_post_provider.dart';
 import '../posts/paged_posts_provider.dart';
 import './cluster_media_cache_provider.dart';
 import './clusters_provider.dart';
 import './map_director_provider.dart';
-import './preview_selection_provider.dart';
+import './cluster_preview_selection_provider.dart';
 
 /// How long focus must rest on a post before markers/camera react — the
 /// list's own tint stays instant. Tunable, judged on device.
@@ -155,16 +153,16 @@ Map<String, Post> resolveClusterDisplayPosts({
 
 /// Reactive wrapper over [resolveClusterDisplayPosts] for consumers that
 /// only need the resolved posts, not the caches behind them (e.g.
-/// `cardBodiesProvider`).
+/// `clusterCardBodiesProvider`).
 final clusterDisplayPostsProvider = Provider<Map<String, Post>>((ref) {
-  final selection = ref.watch(previewSelectionProvider);
+  final selection = ref.watch(clusterPreviewSelectionProvider);
   final seedPosts = ref.watch(
     clusterMediaCacheProvider.select((s) => s.snippets),
   );
   final sticky = ref.watch(
     focalCoordinatorProvider.select((s) => s.stickyLeaders),
   );
-  final pagedPosts = ref.watch(pagedPostsProvider).value?.posts ?? const [];
+  final pagedPosts = ref.watch(postsPagedProvider).value?.posts ?? const [];
   return resolveClusterDisplayPosts(
     selection: selection,
     seedPosts: seedPosts,

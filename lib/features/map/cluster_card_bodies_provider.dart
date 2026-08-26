@@ -1,4 +1,4 @@
-/// Resolved body text for every text-form post [previewSelectionProvider]
+/// Resolved body text for every text-form post [clusterPreviewSelectionProvider]
 /// currently selects, straight off [clusterDisplayPostsProvider] — a
 /// cluster's sticky leader post once it has one, its seed post otherwise.
 /// Unlike [ClusterMediaCacheState.previewImages]'s photo bitmaps, this needs no
@@ -13,14 +13,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:geo_social/core/models/post_type.dart';
 import './drill_focal_provider.dart';
-import './preview_selection_provider.dart';
+import './cluster_preview_selection_provider.dart';
 
-final cardBodiesProvider = Provider<Map<String, String>>((ref) {
-  final selection = ref.watch(previewSelectionProvider);
+final clusterCardBodiesProvider = Provider<Map<String, String>>((ref) {
+  final selection = ref.watch(clusterPreviewSelectionProvider);
   final displayPosts = ref.watch(clusterDisplayPostsProvider);
   return {
     for (final cluster in selection)
       if (displayPosts[cluster.seed.id] case final post?)
         if (post.postType == PostType.textOnly) cluster.seed.id: post.body,
   };
-}, name: 'cardBodies');
+}, name: 'clusterCardBodies');

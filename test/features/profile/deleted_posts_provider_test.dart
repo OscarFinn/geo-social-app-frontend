@@ -9,7 +9,7 @@ import 'package:geo_social/features/profile/me_posts_provider.dart';
 
 import '../../support/fixtures.dart';
 
-class _FakeDeletedPostsApi implements DeletedPostsApi {
+class _FakeDeletedPostsApi implements MeDeletedPostsApi {
   _FakeDeletedPostsApi({required this._posts});
 
   final List<DeletedPostSummary> _posts;
@@ -34,14 +34,14 @@ class _FakeMePostsApi implements MePostsApi {
 }
 
 ProviderContainer _containerWith(_FakeDeletedPostsApi api) => ProviderContainer(
-  overrides: [deletedPostsApiProvider.overrideWithValue(api)],
+  overrides: [meDeletedPostsApiProvider.overrideWithValue(api)],
 );
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
-  group('deletedPostsProvider', () {
+  group('meDeletedPostsProvider', () {
     group('given a successful load', () {
       test('build loads deleted posts into state', () async {
         final posts = [
@@ -51,7 +51,7 @@ void main() {
         final container = _containerWith(_FakeDeletedPostsApi(posts: posts));
         addTearDown(container.dispose);
 
-        final result = await container.read(deletedPostsProvider.future);
+        final result = await container.read(meDeletedPostsProvider.future);
 
         expect(result.map((p) => p.id), ['p1', 'p2']);
       });
@@ -68,18 +68,18 @@ void main() {
         final container = _containerWith(api);
         addTearDown(container.dispose);
 
-        await container.read(deletedPostsProvider.future);
-        await container.read(deletedPostsProvider.notifier).restore('p1');
+        await container.read(meDeletedPostsProvider.future);
+        await container.read(meDeletedPostsProvider.notifier).restore('p1');
 
         expect(api.restoredIds, ['p1']);
-        final posts = container.read(deletedPostsProvider).value!;
+        final posts = container.read(meDeletedPostsProvider).value!;
         expect(posts.map((p) => p.id), ['p2']);
       });
 
       test('restore invalidates mePostsProvider', () async {
         final container = ProviderContainer(
           overrides: [
-            deletedPostsApiProvider.overrideWithValue(
+            meDeletedPostsApiProvider.overrideWithValue(
               _FakeDeletedPostsApi(posts: [buildDeletedPostSummary(id: 'p1')]),
             ),
             mePostsApiProvider.overrideWithValue(_FakeMePostsApi()),
@@ -90,8 +90,8 @@ void main() {
         await container.read(mePostsProvider.future);
         final beforeState = container.read(mePostsProvider);
 
-        await container.read(deletedPostsProvider.future);
-        await container.read(deletedPostsProvider.notifier).restore('p1');
+        await container.read(meDeletedPostsProvider.future);
+        await container.read(meDeletedPostsProvider.notifier).restore('p1');
 
         final afterState = container.read(mePostsProvider);
         expect(identical(beforeState, afterState), false);
@@ -111,13 +111,13 @@ void main() {
           final container = _containerWith(api);
           addTearDown(container.dispose);
 
-          await container.read(deletedPostsProvider.future);
+          await container.read(meDeletedPostsProvider.future);
           await container
-              .read(deletedPostsProvider.notifier)
+              .read(meDeletedPostsProvider.notifier)
               .permanentDelete('p1');
 
           expect(api.permanentlyDeletedIds, ['p1']);
-          final posts = container.read(deletedPostsProvider).value!;
+          final posts = container.read(meDeletedPostsProvider).value!;
           expect(posts.map((p) => p.id), ['p2']);
         },
       );

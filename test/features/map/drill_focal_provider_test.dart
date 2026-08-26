@@ -11,7 +11,7 @@ import 'package:geo_social/features/map/clusters_provider.dart';
 import 'package:geo_social/features/map/cluster_media_cache_provider.dart';
 import 'package:geo_social/features/map/drill_focal_provider.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
-import 'package:geo_social/features/map/preview_selection_provider.dart';
+import 'package:geo_social/features/map/cluster_preview_selection_provider.dart';
 import 'package:geo_social/features/posts/focal_post_provider.dart';
 import 'package:geo_social/features/posts/paged_posts_provider.dart';
 
@@ -23,7 +23,7 @@ class _FakeClusters extends ClustersNotifier {
   void set(List<MarkerCluster> v) => state = v;
 }
 
-class _FakePreviewSelection extends PreviewSelectionNotifier {
+class _FakePreviewSelection extends ClusterPreviewSelectionNotifier {
   @override
   List<MarkerCluster> build() => const [];
   void set(List<MarkerCluster> v) => state = v;
@@ -48,11 +48,11 @@ class _FakeClusterMediaCache extends ClusterMediaCacheNotifier {
   }
 }
 
-class _FakePagedPosts extends PagedPostsNotifier {
+class _FakePagedPosts extends PostsPagedNotifier {
   _FakePagedPosts(this._state);
-  final PagedPostsState _state;
+  final PostsPagedState _state;
   @override
-  Future<PagedPostsState> build() async => _state;
+  Future<PostsPagedState> build() async => _state;
 }
 
 class _FakeMapNotifier extends MapNotifier {
@@ -396,7 +396,7 @@ void main() {
       final fakeClusters = _FakeClusters();
       final container = ProviderContainer(
         overrides: [
-          previewSelectionProvider.overrideWith(() => fakeSelection),
+          clusterPreviewSelectionProvider.overrideWith(() => fakeSelection),
           // The merged notifier always watches mapDataProvider for the
           // image-compose stage's eviction check -- fake it so the real
           // notifier's GPS/location plugin calls never run here.
@@ -405,19 +405,19 @@ void main() {
             () => _FakeClusterMediaCache(seedPosts),
           ),
           clustersProvider.overrideWith(() => fakeClusters),
-          pagedPostsProvider.overrideWith(
+          postsPagedProvider.overrideWith(
             () => _FakePagedPosts(
-              PagedPostsState(posts: pagedPosts, totalCount: pagedPosts.length),
+              PostsPagedState(posts: pagedPosts, totalCount: pagedPosts.length),
             ),
           ),
         ],
       );
       addTearDown(container.dispose);
       // Forces build() before any .set() call, and pins the autoDispose
-      // pagedPostsProvider alive for the container's life.
+      // postsPagedProvider alive for the container's life.
       container.read(clustersProvider);
-      container.read(previewSelectionProvider);
-      container.listen(pagedPostsProvider, (_, _) {});
+      container.read(clusterPreviewSelectionProvider);
+      container.listen(postsPagedProvider, (_, _) {});
       return (
         container: container,
         selection: fakeSelection,
@@ -500,7 +500,7 @@ void main() {
       });
     });
 
-    test('a sticky post id absent from pagedPostsProvider falls back to '
+    test('a sticky post id absent from postsPagedProvider falls back to '
         "the cluster's own seed post", () {
       fakeAsync((async) {
         final seedPost = buildPost(id: 'a', body: 'seed body');

@@ -16,7 +16,7 @@ import 'detail_dots.dart';
 
 /// Panel content for a single post opened from a cluster list — the shared
 /// target of [PostDetailEntry]. Resolves its sibling posts from
-/// [pagedPostsProvider] (the same state the cluster list panel loaded) and
+/// [postsPagedProvider] (the same state the cluster list panel loaded) and
 /// hosts a [CardStack] positioned at the entry's post; paging replaces the
 /// stack's top entry rather than pushing, so a different post is a fresh
 /// panel.
@@ -54,9 +54,9 @@ class _PostDetailPanelState extends ConsumerState<PostDetailPanel> {
       // The drill list beneath this is unmounted, so it can't publish focal
       // itself; this panel does instead while it's on top.
       ref.read(focalPostProvider.notifier).publish(widget.entry.postId);
-      final PagedPostsState loaded;
+      final PostsPagedState loaded;
       try {
-        loaded = await ref.read(pagedPostsProvider.future);
+        loaded = await ref.read(postsPagedProvider.future);
       } catch (_) {
         return; // Body already renders the error state.
       }
@@ -65,7 +65,7 @@ class _PostDetailPanelState extends ConsumerState<PostDetailPanel> {
       final pos = ref.read(locationProvider).value;
       if (pos == null) return;
       ref
-          .read(pagedPostsProvider.notifier)
+          .read(postsPagedProvider.notifier)
           .load(
             allMemberIds: widget.entry.siblingIds,
             lat: pos.latitude,
@@ -95,7 +95,7 @@ class _PostDetailPanelState extends ConsumerState<PostDetailPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(pagedPostsProvider);
+    final state = ref.watch(postsPagedProvider);
     final depth = ref.watch(panelStackProvider.select((s) => s.length));
     final policy = ref.watch(panelUxPolicyProvider);
     final showsBack = policy.showsBack(depth);
@@ -117,7 +117,7 @@ class _PostDetailPanelState extends ConsumerState<PostDetailPanel> {
   }
 
   Widget _buildContent(
-    PagedPostsState s, {
+    PostsPagedState s, {
     required bool showsBack,
     required PanelDetent detent,
     required PanelUxPolicy policy,

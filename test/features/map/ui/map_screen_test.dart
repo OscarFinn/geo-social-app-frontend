@@ -35,7 +35,7 @@ import 'package:geo_social/features/posts/ui/post_compose_form.dart';
 import 'package:geo_social/features/posts/ui/post_detail_panel.dart';
 import 'package:geo_social/features/profile/drafts_provider.dart';
 import 'package:geo_social/features/map/drill_focal_provider.dart';
-import 'package:geo_social/features/map/get_current_position_provider.dart';
+import 'package:geo_social/features/map/location_current_fn_provider.dart';
 import 'package:geo_social/features/map/map_api.dart';
 import 'package:geo_social/features/map/ui/hold_adjust_control.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
@@ -130,7 +130,7 @@ Position _pos(double lat, double lng) => Position(
 
 /// Resolves with no posts — enough for tests that push a [ClusterEntry] and
 /// only care about the map/panel-stack side effects, not cluster content.
-class _NullPagedPostsApi implements PagedPostsApi {
+class _NullPagedPostsApi implements PostsPagedApi {
   @override
   Future<(List<Post>, Map<String, PostStats>)> getPostsByIds(
     List<String> ids, {
@@ -142,7 +142,7 @@ class _NullPagedPostsApi implements PagedPostsApi {
 /// Resolves with a fixed, real post list — for tests that need a genuinely
 /// rendered [PostCard] (e.g. to drag its scrollable body), unlike
 /// [_NullPagedPostsApi]'s permanent not-found spinner.
-class _FakePagedPostsApi implements PagedPostsApi {
+class _FakePagedPostsApi implements PostsPagedApi {
   _FakePagedPostsApi(this.posts);
   final List<Post> posts;
 
@@ -246,7 +246,7 @@ class _FakeDraftsApi implements DraftsApi {
 /// overrides literal, which infers the real type from context.
 List<dynamic> _publishOverrides({String id = 'new-id'}) => [
   authProvider.overrideWith(_AuthenticatedNotifier.new),
-  createPostFnProvider.overrideWithValue(
+  composeCreateFnProvider.overrideWithValue(
     ({
       required body,
       required lat,
@@ -257,14 +257,16 @@ List<dynamic> _publishOverrides({String id = 'new-id'}) => [
       imageKey,
     }) async => id,
   ),
-  editPostFnProvider.overrideWithValue((draftId, {body, visibility}) async {}),
-  publishPostFnProvider.overrideWithValue((draftId) async => id),
-  resizeImageProvider.overrideWithValue((_) async => Uint8List(0)),
-  requestUploadUrlProvider.overrideWithValue(
+  composeEditFnProvider.overrideWithValue(
+    (draftId, {body, visibility}) async {},
+  ),
+  composePublishFnProvider.overrideWithValue((draftId) async => id),
+  mediaResizeFnProvider.overrideWithValue((_) async => Uint8List(0)),
+  mediaUploadUrlFnProvider.overrideWithValue(
     ({required kind, required contentType, required contentLength}) async =>
         (uploadUrl: 'https://r2.example.com/upload', key: 'posts/key.webp'),
   ),
-  putBytesProvider.overrideWithValue((url, bytes, contentType) async {}),
+  mediaPutBytesFnProvider.overrideWithValue((url, bytes, contentType) async {}),
   draftsApiProvider.overrideWith((ref) => _FakeDraftsApi()),
 ];
 
@@ -276,7 +278,7 @@ List<dynamic> _publishOverrides({String id = 'new-id'}) => [
 ProviderContainer _containerWithLocation(
   double lat,
   double lng, {
-  PagedPostsApi? pagedPostsApi,
+  PostsPagedApi? pagedPostsApi,
   CommentsApi? commentsApi,
   ImageProvider Function(SignedMedia media, MediaVariant variant)?
   imageResolver,
@@ -286,15 +288,15 @@ ProviderContainer _containerWithLocation(
 }) {
   final c = ProviderContainer(
     overrides: [
-      getCurrentPositionProvider.overrideWithValue(() async => _pos(lat, lng)),
+      locationCurrentFnProvider.overrideWithValue(() async => _pos(lat, lng)),
       locationProvider.overrideWith((ref) => Stream.value(_pos(lat, lng))),
       mapApiProvider.overrideWithValue(_NullMapApi()),
-      pagedPostsApiProvider.overrideWithValue(
+      postsPagedApiProvider.overrideWithValue(
         pagedPostsApi ?? _NullPagedPostsApi(),
       ),
       // A GPS stream value triggers a real sweep, which gates on a health probe
       // — fake it so the sweep never reaches a real socket in these tests.
-      healthProbeProvider.overrideWithValue(
+      networkHealthProbeProvider.overrideWithValue(
         () async => (statusCode: 200, rttMs: 1.0, dbKind: null),
       ),
       // Pushing ProfileEntry with no auth override renders the "other user"
@@ -762,7 +764,7 @@ void main() {
 
           await openPinPlacement(tester);
 
-          expect(container.read(createPostProvider).active, isTrue);
+          expect(container.read(composeProvider).active, isTrue);
           expect(container.read(panelStackProvider), isEmpty);
           // FAB places the pin immediately, so the options bar is visible.
           expect(find.byKey(const Key('pin-cancel')), findsOneWidget);
@@ -777,7 +779,7 @@ void main() {
           final container = ProviderContainer(
             overrides: [
               // One-shot seam throws (e.g. plugin not available).
-              getCurrentPositionProvider.overrideWithValue(
+              locationCurrentFnProvider.overrideWithValue(
                 () async => throw Exception('no gps'),
               ),
               // Ambient stream empty → no last-known fallback.
@@ -796,7 +798,7 @@ void main() {
           await tester.tap(find.byKey(const Key('fab-create')));
           await tester.pumpAndSettle();
 
-          expect(container.read(createPostProvider).active, isFalse);
+          expect(container.read(composeProvider).active, isFalse);
           expect(container.read(panelStackProvider), isEmpty);
         },
       );
@@ -815,7 +817,7 @@ void main() {
         await tester.pump();
         expect(find.byKey(const Key('fab-create')), findsOneWidget);
 
-        container.read(createPostProvider.notifier).beginCreate();
+        container.read(composeProvider.notifier).beginCreate();
         await tester.pump();
 
         expect(find.byKey(const Key('fab-create')), findsNothing);
@@ -860,7 +862,7 @@ void main() {
         await tester.tap(find.byKey(const Key('pin-cancel')));
         await tester.pump();
 
-        expect(container.read(createPostProvider).active, isFalse);
+        expect(container.read(composeProvider).active, isFalse);
         expect(find.byKey(const Key('pin-overlay')), findsNothing);
       });
 
@@ -1044,7 +1046,7 @@ void main() {
             child: const MaterialApp(home: MapScreen()),
           ),
         );
-        container.read(createPostProvider.notifier).beginCreate();
+        container.read(composeProvider.notifier).beginCreate();
         container
             .read(panelStackProvider.notifier)
             .push(const CreatePostEntry());
@@ -1076,7 +1078,7 @@ void main() {
               .read(panelStackProvider.notifier)
               .push(CreatePostEntry(draft: draft));
           await tester.pumpAndSettle();
-          expect(container.read(createPostProvider).active, isTrue);
+          expect(container.read(composeProvider).active, isTrue);
           bindings.calls.clear();
 
           await tester.drag(
@@ -1085,7 +1087,7 @@ void main() {
           );
           await tester.pumpAndSettle();
 
-          expect(container.read(createPostProvider).active, isFalse);
+          expect(container.read(composeProvider).active, isFalse);
           expect(container.read(panelStackProvider), isEmpty);
           expect(find.byKey(const Key('pin-overlay')), findsNothing);
           // Pins that dismissal never triggers the placement return — no
@@ -1122,7 +1124,7 @@ void main() {
           );
           await tester.pumpAndSettle();
 
-          expect(container.read(createPostProvider).active, isTrue);
+          expect(container.read(composeProvider).active, isTrue);
           expect(container.read(panelStackProvider), isEmpty);
           expect(find.byKey(const Key('pin-overlay')), findsOneWidget);
         },
@@ -1198,9 +1200,7 @@ void main() {
           await attachMapPatinaEngine(tester);
           await tester.tap(find.byKey(const Key('fab-create')));
           await tester.pumpAndSettle();
-          container
-              .read(createPostProvider.notifier)
-              .setPhoto(XFile('img.jpg'));
+          container.read(composeProvider.notifier).setPhoto(XFile('img.jpg'));
 
           await tester.tap(find.byKey(const Key('pin-create-post')));
           await tester.pumpAndSettle();
@@ -2385,9 +2385,7 @@ void main() {
                 .where((c) => c.method == 'mapSetInsets')
                 .length;
 
-            container
-                .read(createPostProvider.notifier)
-                .setPhoto(XFile('img.jpg'));
+            container.read(composeProvider.notifier).setPhoto(XFile('img.jpg'));
             await tester.pumpAndSettle();
 
             final after = bindings.calls

@@ -9,7 +9,7 @@ import 'package:geo_social/features/map/ui/map_screen/map_screen.dart';
 
 class _RouterNotifier extends ChangeNotifier {
   _RouterNotifier(Ref ref) {
-    ref.listen(isAuthenticatedProvider, (previous, next) => notifyListeners());
+    ref.listen(authSignedInProvider, (previous, next) => notifyListeners());
   }
 }
 
@@ -21,7 +21,7 @@ final routerProvider = Provider<GoRouter>((ref) {
     initialLocation: '/home',
     refreshListenable: notifier,
     redirect: (context, state) {
-      final isAuthenticated = ref.read(isAuthenticatedProvider);
+      final isAuthenticated = ref.read(authSignedInProvider);
       final isOnAuth =
           state.matchedLocation == '/login' ||
           state.matchedLocation == '/register';

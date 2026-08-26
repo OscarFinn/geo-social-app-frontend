@@ -24,8 +24,8 @@ import './ui/marker/marker_style.dart';
 /// feeds the next one as its incumbents — so this is the one place both the
 /// marker overlay and the thumbnail fetch provider read, rather than each
 /// keeping its own copy that could drift out of sync.
-class PreviewSelectionNotifier extends Notifier<List<MarkerCluster>> {
-  PreviewSelectionNotifier({
+class ClusterPreviewSelectionNotifier extends Notifier<List<MarkerCluster>> {
+  ClusterPreviewSelectionNotifier({
     this.budget = kDefaultPreviewBudget,
     this.stickinessMargin = kDefaultStickinessMargin,
     this.priorityWindow = const PriorityWindow(),
@@ -168,8 +168,8 @@ _CandidateGeometry _tierFor(
   return (tier: window.classify(frame.rect, screenSize).tier, rect: frame.rect);
 }
 
-final previewSelectionProvider =
-    NotifierProvider<PreviewSelectionNotifier, List<MarkerCluster>>(
-      PreviewSelectionNotifier.new,
-      name: 'previewSelection',
+final clusterPreviewSelectionProvider =
+    NotifierProvider<ClusterPreviewSelectionNotifier, List<MarkerCluster>>(
+      ClusterPreviewSelectionNotifier.new,
+      name: 'clusterPreviewSelection',
     );

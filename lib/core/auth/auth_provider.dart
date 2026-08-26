@@ -131,7 +131,7 @@ final authProvider = NotifierProvider<AuthNotifier, AuthAndSession>(
 
 // Derived read-only bool kept here (alongside authProvider) so router and
 // tests can depend on it without importing the full AuthState.
-final isAuthenticatedProvider = Provider<bool>(
+final authSignedInProvider = Provider<bool>(
   (ref) => ref.watch(authProvider.select((s) => s.account)) != null,
-  name: 'isAuthenticated',
+  name: 'authSignedIn',
 );

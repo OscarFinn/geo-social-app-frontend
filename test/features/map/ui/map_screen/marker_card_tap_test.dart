@@ -34,7 +34,7 @@ import 'package:geo_social/features/map/clusters_provider.dart';
 import 'package:geo_social/features/map/drill_focal_provider.dart';
 import 'package:geo_social/features/map/map_api.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
-import 'package:geo_social/features/map/preview_selection_provider.dart';
+import 'package:geo_social/features/map/cluster_preview_selection_provider.dart';
 import 'package:geo_social/features/map/ui/map_screen/map_screen.dart';
 import 'package:geo_social/features/map/ui/map_screen/marker_connector_path.dart'
     show cardFrameSizeFor;
@@ -105,7 +105,7 @@ class _NullMapApi implements MapApi {
 
 /// The drilled cluster's panel loads its members over HTTP; a widget test has
 /// no server, so the real call throws before the assertion runs.
-class _EmptyPagedPostsApi implements PagedPostsApi {
+class _EmptyPagedPostsApi implements PostsPagedApi {
   @override
   Future<(List<Post>, Map<String, PostStats>)> getPostsByIds(
     List<String> ids, {
@@ -117,7 +117,7 @@ class _EmptyPagedPostsApi implements PagedPostsApi {
 /// Selection drives which clusters get a marker at all — the real notifier
 /// needs a settled camera and a preview budget run, neither of which this
 /// test is about.
-class _FakePreviewSelectionNotifier extends PreviewSelectionNotifier {
+class _FakePreviewSelectionNotifier extends ClusterPreviewSelectionNotifier {
   @override
   List<MarkerCluster> build() => const [];
 
@@ -254,16 +254,16 @@ Future<ProviderContainer> _pumpMapScreen(
   final container = ProviderContainer(
     overrides: [
       mapApiProvider.overrideWithValue(_NullMapApi()),
-      healthProbeProvider.overrideWithValue(
+      networkHealthProbeProvider.overrideWithValue(
         () async => (statusCode: 200, rttMs: 1.0, dbKind: null),
       ),
       locationProvider.overrideWith(
         (ref) => Stream.value(_pos(_kCentroid.lat, _kCentroid.lng)),
       ),
-      previewSelectionProvider.overrideWith(() => fakeSelection),
+      clusterPreviewSelectionProvider.overrideWith(() => fakeSelection),
       clustersProvider.overrideWith(() => fakeClusters),
       clusterDisplayPostsProvider.overrideWithValue(displayPosts),
-      pagedPostsApiProvider.overrideWithValue(_EmptyPagedPostsApi()),
+      postsPagedApiProvider.overrideWithValue(_EmptyPagedPostsApi()),
     ],
   );
   addTearDown(container.dispose);
