@@ -18,15 +18,13 @@ import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
 import 'package:geo_social/features/map/camera_viewport_provider.dart';
-import 'package:geo_social/features/map/cluster_preview_images_provider.dart';
-import 'package:geo_social/features/map/cluster_snippets_provider.dart';
+import 'package:geo_social/features/map/cluster_media_cache_provider.dart';
 import 'package:geo_social/features/map/clusters_provider.dart';
 import 'package:geo_social/features/map/drill_focal_provider.dart';
 import 'package:geo_social/features/map/drill_ghosts_provider.dart';
 import 'package:geo_social/features/map/map_scene_provider.dart';
 import 'package:geo_social/features/map/preview_selection_provider.dart';
-import 'package:geo_social/features/map/settled_camera_pose_provider.dart';
-import 'package:geo_social/features/map/view_quad_provider.dart';
+import 'package:geo_social/features/map/camera_settled_provider.dart';
 import 'package:geo_social/features/posts/create_post_provider.dart';
 import 'package:geo_social/features/posts/paged_posts_provider.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
@@ -42,11 +40,33 @@ class _FakePreviewSelection extends PreviewSelectionNotifier {
   void set(List<MarkerCluster> v) => state = v;
 }
 
-class _FakePreviewImages extends ClusterPreviewImagesNotifier {
-  _FakePreviewImages(this._images);
-  final Map<String, ui.Image> _images;
+/// Skips both network fetches; [snippets]/[previewImages] seed their caches
+/// directly. composeImages' own real logic never overwrites a seeded bitmap
+/// -- there are no thumbnail bytes for it to react to -- so retention/
+/// eviction here still follows the real rules.
+class _FakeClusterMediaCache extends ClusterMediaCacheNotifier {
+  _FakeClusterMediaCache({
+    this.snippets = const {},
+    this.previewImages = const {},
+  });
+  final Map<String, Post> snippets;
+  final Map<String, ui.Image> previewImages;
+
   @override
-  Map<String, ui.Image> build() => _images;
+  void fetchSnippets() {}
+  @override
+  void fetchThumbnails() {}
+
+  @override
+  ClusterMediaCacheState build() {
+    super.build();
+    // Unconditional: state isn't initialized until something assigns it
+    // during this build, and both debugSeed* calls do that internally --
+    // gating on non-empty would leave state unset for an all-empty fake.
+    debugSeedSnippets(snippets);
+    debugSeedPreviewImages(previewImages);
+    return state;
+  }
 }
 
 Future<ui.Image> _tinyImage() async {
@@ -56,17 +76,14 @@ Future<ui.Image> _tinyImage() async {
   return picture.toImage(1, 1);
 }
 
-class _FakeClusterSnippets extends ClusterSnippetsNotifier {
-  _FakeClusterSnippets(this._posts);
-  final Map<String, Post> _posts;
+class _FakeStickyLeaders extends FocalCoordinatorNotifier {
   @override
-  Future<Map<String, Post>> build() async => _posts;
-}
-
-class _FakeStickyLeaders extends DrillStickyLeadersNotifier {
-  @override
-  Map<String, String> build() => const {};
-  void set(Map<String, String> v) => state = v;
+  FocalCoordinatorState build() =>
+      const FocalCoordinatorState(focalPost: null, stickyLeaders: {});
+  void set(Map<String, String> v) => state = FocalCoordinatorState(
+    focalPost: state.focalPost,
+    stickyLeaders: v,
+  );
 }
 
 class _FakePagedPosts extends PagedPostsNotifier {
@@ -101,22 +118,15 @@ class _FixedCameraViewport extends CameraViewportNotifier {
   ViewportBounds? build() => _bounds;
 }
 
-// Pins viewQuadProvider to a fixed set of corner pairs, rather than the real
-// notifier's null-until-settle build.
-class _FixedViewQuad extends ViewQuadNotifier {
-  _FixedViewQuad(this._pairs);
-  final List<CornerPair>? _pairs;
+// Pins cameraSettledProvider's quad and/or pose to fixed values, rather
+// than the real notifier's null-until-settle build. Either half left unset
+// stays null, matching leaving the old separate provider un-overridden.
+class _FixedCameraSettled extends CameraSettledNotifier {
+  _FixedCameraSettled({this.quad, this.pose});
+  final List<CornerPair>? quad;
+  final SettledCameraPose? pose;
   @override
-  List<CornerPair>? build() => _pairs;
-}
-
-// Pins settledCameraPoseProvider to a fixed pose, rather than the real
-// notifier's null-until-settle build.
-class _FixedSettledCameraPose extends SettledCameraPoseNotifier {
-  _FixedSettledCameraPose(this._pose);
-  final SettledCameraPose _pose;
-  @override
-  SettledCameraPose? build() => _pose;
+  CameraSettled build() => (pose: pose, quad: quad);
 }
 
 // ── Data helpers ──────────────────────────────────────────────────────────────
@@ -478,9 +488,8 @@ void main() {
         overrides: [
           clustersProvider.overrideWith(() => fakeClusters),
           mapDataProvider.overrideWith(() => fakeMap),
-          viewQuadProvider.overrideWith(() => _FixedViewQuad(pairs)),
-          settledCameraPoseProvider.overrideWith(
-            () => _FixedSettledCameraPose(pose),
+          cameraSettledProvider.overrideWith(
+            () => _FixedCameraSettled(quad: pairs, pose: pose),
           ),
         ],
       );
@@ -532,7 +541,9 @@ void main() {
         overrides: [
           clustersProvider.overrideWith(() => fakeClusters),
           mapDataProvider.overrideWith(() => fakeMap),
-          viewQuadProvider.overrideWith(() => _FixedViewQuad(quad)),
+          cameraSettledProvider.overrideWith(
+            () => _FixedCameraSettled(quad: quad),
+          ),
           // Generous enough that the AABB broad-phase doesn't bite —
           // isolates the padded-quad refine as the thing under test.
           cameraViewportProvider.overrideWith(
@@ -571,8 +582,8 @@ void main() {
           clustersProvider.overrideWith(() => fakeClusters),
           mapDataProvider.overrideWith(() => fakeMap),
           previewSelectionProvider.overrideWith(() => fakeSelection),
-          clusterPreviewImagesProvider.overrideWith(
-            () => _FakePreviewImages(images),
+          clusterMediaCacheProvider.overrideWith(
+            () => _FakeClusterMediaCache(previewImages: images),
           ),
         ],
       );
@@ -650,8 +661,8 @@ void main() {
           clustersProvider.overrideWith(() => fakeClusters),
           mapDataProvider.overrideWith(() => fakeMap),
           previewSelectionProvider.overrideWith(() => fakeSelection),
-          clusterSnippetsProvider.overrideWith(
-            () => _FakeClusterSnippets(posts),
+          clusterMediaCacheProvider.overrideWith(
+            () => _FakeClusterMediaCache(snippets: posts),
           ),
         ],
       );
@@ -673,7 +684,6 @@ void main() {
     test('a selected text-only cluster with no resolved post yet still gets '
         'its marker, with no body for the card to find', () async {
       final (:container, :clusters, :selection) = setupWithPosts(const {});
-      await container.read(clusterSnippetsProvider.future);
       final a = _cluster('a', postType: PostType.textOnly);
       clusters.set([a]);
       selection.set([a]);
@@ -694,7 +704,6 @@ void main() {
         ),
       };
       final (:container, :clusters, :selection) = setupWithPosts(posts);
-      await container.read(clusterSnippetsProvider.future);
       final a = _cluster('a', postType: PostType.textOnly);
       clusters.set([a]);
       selection.set([a]);
@@ -715,7 +724,6 @@ void main() {
           ),
         };
         final (:container, :clusters, :selection) = setupWithPosts(posts);
-        await container.read(clusterSnippetsProvider.future);
         final a = _cluster('a', postType: PostType.camera);
         clusters.set([a]);
         selection.set([a]);
@@ -740,10 +748,10 @@ void main() {
           clustersProvider.overrideWith(() => fakeClusters),
           mapDataProvider.overrideWith(() => fakeMap),
           previewSelectionProvider.overrideWith(() => fakeSelection),
-          clusterSnippetsProvider.overrideWith(
-            () => _FakeClusterSnippets({'a': seedPost}),
+          clusterMediaCacheProvider.overrideWith(
+            () => _FakeClusterMediaCache(snippets: {'a': seedPost}),
           ),
-          drillStickyLeadersProvider.overrideWith(() => fakeSticky),
+          focalCoordinatorProvider.overrideWith(() => fakeSticky),
           pagedPostsProvider.overrideWith(
             () => _FakePagedPosts([seedPost, stickyPost]),
           ),
@@ -751,10 +759,9 @@ void main() {
       );
       addTearDown(container.dispose);
       container.listen(pagedPostsProvider, (_, _) {});
-      await container.read(clusterSnippetsProvider.future);
       await container.read(pagedPostsProvider.future);
       // Forces build() on every fake below before any .set() call.
-      container.read(drillStickyLeadersProvider);
+      container.read(focalCoordinatorProvider);
       container.read(clustersProvider);
       container.read(previewSelectionProvider);
 
@@ -781,10 +788,10 @@ void main() {
           clustersProvider.overrideWith(() => fakeClusters),
           mapDataProvider.overrideWith(() => fakeMap),
           previewSelectionProvider.overrideWith(() => fakeSelection),
-          clusterSnippetsProvider.overrideWith(
-            () => _FakeClusterSnippets({'a': seedPost}),
+          clusterMediaCacheProvider.overrideWith(
+            () => _FakeClusterMediaCache(snippets: {'a': seedPost}),
           ),
-          drillStickyLeadersProvider.overrideWith(() => fakeSticky),
+          focalCoordinatorProvider.overrideWith(() => fakeSticky),
           pagedPostsProvider.overrideWith(
             () => _FakePagedPosts([seedPost, stickyPost]),
           ),
@@ -792,9 +799,8 @@ void main() {
       );
       addTearDown(container.dispose);
       container.listen(pagedPostsProvider, (_, _) {});
-      await container.read(clusterSnippetsProvider.future);
       await container.read(pagedPostsProvider.future);
-      container.read(drillStickyLeadersProvider);
+      container.read(focalCoordinatorProvider);
       container.read(clustersProvider);
       container.read(previewSelectionProvider);
 

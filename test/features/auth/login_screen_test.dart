@@ -7,7 +7,7 @@ import 'package:geo_social/features/auth/ui/login_screen.dart';
 
 class _FakeAuthNotifier extends AuthNotifier {
   @override
-  AuthState? build() => null; // skip storage restore
+  AuthAndSession build() => (account: null, sessionExpired: false); // skip storage restore
   @override
   Future<void> login(String email, String password) async {}
 }

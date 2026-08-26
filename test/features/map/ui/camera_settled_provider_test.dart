@@ -1,6 +1,7 @@
-/// Pins `settledCameraPoseProvider`'s update cadence against a real
-/// `MapScreen` host tree: a camera move must never publish a pose, and a
-/// camera settle must publish exactly the settled pose's own fields.
+/// Pins `cameraSettledProvider`'s update cadence against a real `MapScreen`
+/// host tree: a camera move must never publish a pose, and a camera settle
+/// must publish exactly the settled pose's own fields, pose and quad
+/// together in one notification.
 ///
 /// Driven through the `map_patina` testing seam (`pump_map_patina.dart`):
 /// `MapScreen` mounts `MapPatina`, so a real engine attaches via
@@ -29,8 +30,8 @@ import 'package:geo_social/core/network/health.dart';
 import 'package:geo_social/features/map/get_current_position_provider.dart';
 import 'package:geo_social/features/map/map_api.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';
+import 'package:geo_social/features/map/camera_settled_provider.dart';
 import 'package:geo_social/features/map/preview_selection_provider.dart';
-import 'package:geo_social/features/map/settled_camera_pose_provider.dart';
 import 'package:geo_social/features/map/ui/map_screen/map_screen.dart';
 
 import '../../../support/pump_map_patina.dart';
@@ -183,7 +184,7 @@ void main() {
       tester,
     ) async {
       final container = await _pumpMapScreen(tester);
-      final beforeMove = container.read(settledCameraPoseProvider);
+      final beforeMove = container.read(cameraSettledProvider).pose;
       expect(beforeMove, isNull, reason: 'nothing has settled yet');
 
       final bindings = _ScriptedMapBindings()
@@ -196,13 +197,16 @@ void main() {
       // move alone (never followed by an idle tick) can't be mistaken for one.
       await attachMapPatinaEngine(tester, bindings: bindings);
 
-      expect(container.read(settledCameraPoseProvider), beforeMove);
+      expect(container.read(cameraSettledProvider).pose, beforeMove);
     });
 
     testWidgets(
-      'a camera settle publishes the settled pose, viewport size and insets',
+      'a camera settle publishes the settled pose, viewport size and insets, '
+      'quad included, in one notification',
       (tester) async {
         final container = await _pumpMapScreen(tester);
+        var notifications = 0;
+        container.listen(cameraSettledProvider, (_, _) => notifications++);
         final bindings = _ScriptedMapBindings()
           ..queueTick(
             1, // active tick first — the settle below must be the edge,
@@ -223,7 +227,8 @@ void main() {
         // Consumes the second (settled) queued tick.
         await tester.pump();
 
-        final published = container.read(settledCameraPoseProvider);
+        final settled = container.read(cameraSettledProvider);
+        final published = settled.pose;
         expect(published, isNotNull);
         expect(published!.targetLat, 12.5);
         expect(published.targetLng, 34.25);
@@ -238,6 +243,10 @@ void main() {
         expect(published.insetBottom, 0.0);
         expect(published.insetLeft, 0.0);
         expect(published.insetRight, 0.0);
+        // pose and quad are written in one combined update -- see
+        // CameraSettledNotifier.update.
+        expect(settled.quad, isNotNull);
+        expect(notifications, 1);
       },
     );
   });

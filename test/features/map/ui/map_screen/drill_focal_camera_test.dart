@@ -1,5 +1,5 @@
 /// The large-detent drill focal pan: `map_screen.dart`'s
-/// `debouncedFocalClusterIdProvider` listener eases the camera to the focal
+/// `focalClusterIdProvider` listener eases the camera to the focal
 /// cluster's centroid, lat/lng only, on each debounced focal-cluster change
 /// — never at medium, never a fit (no zoom).
 library;

@@ -85,7 +85,10 @@ class _FakeFriendsApi implements FriendsApi {
 
 class _AuthNotifier extends AuthNotifier {
   @override
-  AuthState? build() => const AuthState(accessToken: 'fake', userId: 'me');
+  AuthAndSession build() => (
+    account: const AuthState(accessToken: 'fake', userId: 'me'),
+    sessionExpired: false,
+  );
 }
 
 // ── Pump helper ───────────────────────────────────────────────────────────────

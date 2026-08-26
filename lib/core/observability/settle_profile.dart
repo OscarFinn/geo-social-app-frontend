@@ -514,7 +514,7 @@ class _SettleAccumulator {
 /// handful of `recordX` calls feed it from wherever each phase actually runs
 /// (`clusters_provider.dart`, `map_scene_provider.dart`,
 /// `map_scene_renderer.dart`, `map_screen.dart`,
-/// `cluster_preview_images_provider.dart`, `cluster_thumbnail_provider.dart`);
+/// `cluster_media_cache_provider.dart`);
 /// [records]/[dump] read the accumulated result back.
 ///
 /// Every method no-ops when [enabled] is false, so instrumented call sites

@@ -1,5 +1,5 @@
-/// Coverage for the camera plumbing `settled_camera_pose_provider_test.dart`
-/// doesn't already pin (that file is scoped to `settledCameraPoseProvider`
+/// Coverage for the camera plumbing `camera_settled_provider_test.dart`
+/// doesn't already pin (that file is scoped to `cameraSettledProvider`
 /// alone): `camera.dart`'s `_onPoseChanged` (pose → HUD glyphs, cluster bin),
 /// `_onSettledPoseChanged`'s viewport-cull/view-quad fan-out, and
 /// `_maybeCentreOnUser`'s one-shot centring. Driven through the same
@@ -28,6 +28,7 @@ import 'package:geo_social/core/engines/mercator.dart';
 import 'package:geo_social/core/location/location_provider.dart';
 import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/network/health.dart';
+import 'package:geo_social/features/map/camera_settled_provider.dart';
 import 'package:geo_social/features/map/camera_viewport_provider.dart';
 import 'package:geo_social/features/map/cluster_bin_provider.dart';
 import 'package:geo_social/features/map/get_current_position_provider.dart';
@@ -37,7 +38,6 @@ import 'package:geo_social/features/map/map_fetch_provider.dart';
 import 'package:geo_social/features/map/preview_selection_provider.dart';
 import 'package:geo_social/features/map/ui/camera_control_glyphs.dart';
 import 'package:geo_social/features/map/ui/map_screen/map_screen.dart';
-import 'package:geo_social/features/map/view_quad_provider.dart';
 
 import '../../../support/pump_map_patina.dart';
 
@@ -119,7 +119,7 @@ class _FakePreviewSelectionNotifier extends PreviewSelectionNotifier {
 }
 
 /// Scripts `map_render`'s per-call status and pose — see
-/// `settled_camera_pose_provider_test.dart`'s doc comment for why
+/// `camera_settled_provider_test.dart`'s doc comment for why
 /// `RecordingMapBindings` alone can't produce a "moving" (non-settled) tick.
 class _ScriptedMapBindings extends RecordingMapBindings {
   _ScriptedMapBindings({super.cannedUnprojection});
@@ -373,7 +373,7 @@ void main() {
       tester,
     ) async {
       final container = await _pumpMapScreen(tester);
-      expect(container.read(viewQuadProvider), isNull);
+      expect(container.read(cameraSettledProvider).quad, isNull);
 
       final bindings = _ScriptedMapBindings(cannedUnprojection: cornerLngLat)
         ..queueTick(
@@ -401,7 +401,7 @@ void main() {
       expect(padded.minLng, closeTo(expectedPadded.minLng, 1e-9));
       expect(padded.maxLng, closeTo(expectedPadded.maxLng, 1e-9));
 
-      final pairs = container.read(viewQuadProvider);
+      final pairs = container.read(cameraSettledProvider).quad;
       expect(pairs, isNotNull);
       expect(pairs!.length, 4);
       for (var i = 0; i < 4; i++) {

@@ -9,11 +9,10 @@ import 'package:geo_social/core/engines/mercator.dart';
 import 'package:geo_social/core/models/near_point.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
+import 'package:geo_social/features/map/camera_settled_provider.dart';
 import 'package:geo_social/features/map/camera_viewport_provider.dart';
 import 'package:geo_social/features/map/clusters_provider.dart';
 import 'package:geo_social/features/map/preview_selection_provider.dart';
-import 'package:geo_social/features/map/settled_camera_pose_provider.dart';
-import 'package:geo_social/features/map/view_quad_provider.dart';
 
 // Extends the real notifier type so overrideWith type-checks, but skips its
 // worker/memo machinery — tests drive clustersProvider's fake value directly.
@@ -32,22 +31,15 @@ class _FixedCameraViewport extends CameraViewportNotifier {
   ViewportBounds? build() => _bounds;
 }
 
-// Pins settledCameraPoseProvider to a fixed pose, rather than the real
-// notifier's null-until-settle build.
-class _FixedSettledCameraPose extends SettledCameraPoseNotifier {
-  _FixedSettledCameraPose(this._pose);
-  final SettledCameraPose _pose;
+// Pins cameraSettledProvider's pose and/or quad to fixed values, rather than
+// the real notifier's null-until-settle build. Either half left unset stays
+// null, matching leaving the old separate provider un-overridden.
+class _FixedCameraSettled extends CameraSettledNotifier {
+  _FixedCameraSettled({this.pose, this.quad});
+  final SettledCameraPose? pose;
+  final List<CornerPair>? quad;
   @override
-  SettledCameraPose? build() => _pose;
-}
-
-// Pins viewQuadProvider to a fixed set of corner pairs, rather than the real
-// notifier's null-until-settle build.
-class _FixedViewQuad extends ViewQuadNotifier {
-  _FixedViewQuad(this._pairs);
-  final List<CornerPair>? _pairs;
-  @override
-  List<CornerPair>? build() => _pairs;
+  CameraSettled build() => (pose: pose, quad: quad);
 }
 
 MarkerCluster _cluster(
@@ -151,7 +143,9 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         clustersProvider.overrideWith(() => fakeClusters),
-        viewQuadProvider.overrideWith(() => _FixedViewQuad(quad)),
+        cameraSettledProvider.overrideWith(
+          () => _FixedCameraSettled(quad: quad),
+        ),
         previewSelectionProvider.overrideWith(
           () => PreviewSelectionNotifier(
             budget: 5,
@@ -208,8 +202,8 @@ void main() {
         fireImmediately: true,
       );
 
-      // viewQuadProvider is left at its real, null-until-settle build — no
-      // override above — so startup falls back to the viewport cull.
+      // cameraSettledProvider is left at its real, null-until-settle build —
+      // no override above — so startup falls back to the viewport cull.
       fakeClusters.set([
         _cluster('in', centroid: const (lat: 5, lng: 5)),
         _cluster('out', centroid: const (lat: 50, lng: 50)),
@@ -251,9 +245,8 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         clustersProvider.overrideWith(() => fakeClusters),
-        viewQuadProvider.overrideWith(() => _FixedViewQuad(pairs)),
-        settledCameraPoseProvider.overrideWith(
-          () => _FixedSettledCameraPose(pose),
+        cameraSettledProvider.overrideWith(
+          () => _FixedCameraSettled(quad: pairs, pose: pose),
         ),
         previewSelectionProvider.overrideWith(
           () => PreviewSelectionNotifier(
@@ -310,9 +303,8 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         clustersProvider.overrideWith(() => fakeClusters),
-        viewQuadProvider.overrideWith(() => _FixedViewQuad(quad)),
-        settledCameraPoseProvider.overrideWith(
-          () => _FixedSettledCameraPose(pose),
+        cameraSettledProvider.overrideWith(
+          () => _FixedCameraSettled(quad: quad, pose: pose),
         ),
         previewSelectionProvider.overrideWith(
           () => PreviewSelectionNotifier(
@@ -348,7 +340,9 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         clustersProvider.overrideWith(() => fakeClusters),
-        viewQuadProvider.overrideWith(() => _FixedViewQuad(quad)),
+        cameraSettledProvider.overrideWith(
+          () => _FixedCameraSettled(quad: quad),
+        ),
         previewSelectionProvider.overrideWith(
           () => PreviewSelectionNotifier(
             budget: 1,
@@ -367,8 +361,8 @@ void main() {
       fireImmediately: true,
     );
 
-    // settledCameraPoseProvider is left at its real, null-until-settle
-    // build — no override above.
+    // cameraSettledProvider's pose is left null (only quad is overridden
+    // above) — the real, null-until-settle default for pose.
     fakeClusters.set([
       _cluster('pad', count: 9, centroid: const (lat: 1, lng: 1)),
       _cluster('vis', count: 2, centroid: const (lat: 5, lng: 5)),
@@ -458,8 +452,8 @@ void main() {
     ) => ProviderContainer(
       overrides: [
         clustersProvider.overrideWith(() => fakeClusters),
-        settledCameraPoseProvider.overrideWith(
-          () => _FixedSettledCameraPose(pose),
+        cameraSettledProvider.overrideWith(
+          () => _FixedCameraSettled(pose: pose),
         ),
         previewSelectionProvider.overrideWith(
           () => PreviewSelectionNotifier(
@@ -483,8 +477,9 @@ void main() {
         fireImmediately: true,
       );
 
-      // viewQuadProvider and cameraViewportProvider are left at their real,
-      // null-until-settle builds, so candidacy passes every cluster through
+      // cameraSettledProvider's quad is left null (only pose is overridden
+      // above) and cameraViewportProvider is left at its real,
+      // null-until-settle build, so candidacy passes every cluster through
       // and the pile-up is entirely the spacing filter's doing.
       fakeClusters.set([
         _cluster('p1', centroid: (lat: farPoint.lat, lng: farPoint.lng)),

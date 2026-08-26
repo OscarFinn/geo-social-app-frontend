@@ -44,7 +44,7 @@ class PostListItem extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isFocal = ref.watch(
-      focalPostProvider.select((focalId) => focalId == post.id),
+      focalPostProvider.select((s) => s.current == post.id),
     );
 
     final authorRow = Row(

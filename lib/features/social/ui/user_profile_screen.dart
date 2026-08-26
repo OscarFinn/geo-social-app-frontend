@@ -32,7 +32,7 @@ class UserProfileScreen extends ConsumerStatefulWidget {
 class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
   @override
   Widget build(BuildContext context) {
-    final myId = ref.watch(authProvider)?.userId;
+    final myId = ref.watch(authProvider.select((s) => s.account?.userId));
     final isSelf = myId != null && widget.userId == myId;
 
     if (isSelf) {

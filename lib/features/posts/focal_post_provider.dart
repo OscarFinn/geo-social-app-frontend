@@ -54,41 +54,35 @@ String? computeFocalPostId({
   return nearestAbove?.postId ?? items.first.postId;
 }
 
-/// Holds the drill list's (or, while topmost, post detail's) focal post id
-/// — null before first measurement and once neither is on screen.
-class FocalPostNotifier extends Notifier<String?> {
+/// [current] is the drill list's (or, while topmost, post detail's) focal
+/// post id — null before first measurement and once neither is on screen.
+/// [requestedStep] is the ∨ stepper's one-shot bid to scroll the list to a
+/// given post — [PostList] is the sole consumer, clearing it once handled
+/// via [FocalPostNotifier.clearStepRequest], so it's null between bids
+/// rather than "the last requested post".
+typedef FocalPostState = ({String? current, String? requestedStep});
+
+class FocalPostNotifier extends Notifier<FocalPostState> {
   @override
-  String? build() => null;
+  FocalPostState build() => (current: null, requestedStep: null);
 
   /// Sets the focal post id. A no-op when it's already the current value —
   /// [PostList] republishes on every recompute, and only an actual change
   /// should notify listeners (e.g. [PostListItem]'s highlight).
   void publish(String? postId) {
-    if (state == postId) return;
-    state = postId;
+    if (state.current == postId) return;
+    state = (current: postId, requestedStep: state.requestedStep);
   }
+
+  /// Records the ∨ stepper's bid to scroll the list to [postId].
+  void requestStep(String postId) =>
+      state = (current: state.current, requestedStep: postId);
+
+  void clearStepRequest() =>
+      state = (current: state.current, requestedStep: null);
 }
 
-final focalPostProvider = NotifierProvider<FocalPostNotifier, String?>(
+final focalPostProvider = NotifierProvider<FocalPostNotifier, FocalPostState>(
   FocalPostNotifier.new,
   name: 'focalPost',
 );
-
-/// The ∨ stepper's one-shot bid to scroll the drill list to a given post —
-/// [PostList] is the sole consumer, clearing the request once handled, so
-/// the state is null between bids rather than "the last requested post" (see
-/// [PanelDetentRequestNotifier] for the same shape).
-class PostStepRequestNotifier extends Notifier<String?> {
-  @override
-  String? build() => null;
-
-  void request(String postId) => state = postId;
-
-  void clear() => state = null;
-}
-
-final postStepRequestProvider =
-    NotifierProvider<PostStepRequestNotifier, String?>(
-      PostStepRequestNotifier.new,
-      name: 'postStepRequest',
-    );

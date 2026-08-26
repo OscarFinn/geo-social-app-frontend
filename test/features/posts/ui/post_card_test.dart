@@ -25,7 +25,10 @@ import '../../../support/fixtures.dart';
 /// authenticated user, for tests that exercise the vote/comment mechanism.
 class _AuthenticatedNotifier extends AuthNotifier {
   @override
-  AuthState? build() => const AuthState(accessToken: 'tok', userId: 'me');
+  AuthAndSession build() => (
+    account: const AuthState(accessToken: 'tok', userId: 'me'),
+    sessionExpired: false,
+  );
 }
 
 /// Answers every request 200 OK — the content-mode vote buttons hit the

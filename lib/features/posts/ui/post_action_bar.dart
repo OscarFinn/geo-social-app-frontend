@@ -35,7 +35,9 @@ class PostActionBar extends ConsumerWidget {
     final score = stats?.score ?? 0;
     final vote = stats?.userVote;
     final commentCount = stats?.commentCount ?? 0;
-    final currentUserId = ref.watch(authProvider)?.userId;
+    final currentUserId = ref.watch(
+      authProvider.select((s) => s.account?.userId),
+    );
     final isOwnPost = post.userId == currentUserId;
 
     return Row(

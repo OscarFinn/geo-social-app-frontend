@@ -1,7 +1,7 @@
 /// Resolved body text for every text-form post [previewSelectionProvider]
 /// currently selects, straight off [clusterDisplayPostsProvider] — a
 /// cluster's sticky leader post once it has one, its seed post otherwise.
-/// Unlike [clusterPreviewImagesProvider]'s photo bitmaps, this needs no
+/// Unlike [ClusterMediaCacheState.previewImages]'s photo bitmaps, this needs no
 /// decode step and no retention of its own: the underlying post cache
 /// already keeps a fetched post for the rest of the session, so recomputing
 /// this map on every rebuild costs nothing more than a dict comprehension. A

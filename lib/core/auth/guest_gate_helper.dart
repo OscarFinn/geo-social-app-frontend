@@ -14,12 +14,15 @@ import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 /// dismissed without auth (false). Keying off the state transition rather than
 /// a specific login call makes replay method-agnostic.
 Future<bool> requireAuth(WidgetRef ref, {required String reason}) async {
-  if (ref.read(authProvider) != null) return true;
+  if (ref.read(authProvider).account != null) return true;
 
   final completer = Completer<bool>();
 
   // Resolve true when auth state goes non-null.
-  final authSub = ref.listenManual(authProvider, (_, next) {
+  final authSub = ref.listenManual(authProvider.select((s) => s.account), (
+    _,
+    next,
+  ) {
     if (next != null && !completer.isCompleted) completer.complete(true);
   });
 

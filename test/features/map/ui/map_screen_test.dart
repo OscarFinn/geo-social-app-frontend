@@ -218,7 +218,10 @@ class _NullFriendsApi implements FriendsApi {
 /// past `requireAuth`.
 class _AuthenticatedNotifier extends AuthNotifier {
   @override
-  AuthState? build() => const AuthState(accessToken: 'tok', userId: 'me');
+  AuthAndSession build() => (
+    account: const AuthState(accessToken: 'tok', userId: 'me'),
+    sessionExpired: false,
+  );
 }
 
 /// Empty drafts list — `publish()`'s edit-draft branch reads `draftsProvider`

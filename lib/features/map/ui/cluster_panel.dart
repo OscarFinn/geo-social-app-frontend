@@ -107,14 +107,14 @@ class _ClusterPanelState extends ConsumerState<ClusterPanel> {
   }
 
   void _requestStep(String postId) =>
-      ref.read(postStepRequestProvider.notifier).request(postId);
+      ref.read(focalPostProvider.notifier).requestStep(postId);
 
   Widget _buildContent(PagedPostsState s, {required bool showsBack}) {
     // The post after the current focal — null (and the stepper disabled)
     // whenever focal is unset (not yet measured) or is already the last
     // loaded post, including the "landed on the load-more row" end state:
     // stepping resumes on its own once loadMore grows s.posts past it.
-    final focalId = ref.watch(focalPostProvider);
+    final focalId = ref.watch(focalPostProvider.select((s) => s.current));
     final focalIndex = focalId == null
         ? -1
         : s.posts.indexWhere((post) => post.id == focalId);

@@ -6,8 +6,9 @@ import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/features/map/card_bodies_provider.dart';
-import 'package:geo_social/features/map/cluster_snippets_provider.dart';
+import 'package:geo_social/features/map/cluster_media_cache_provider.dart';
 import 'package:geo_social/features/map/drill_focal_provider.dart';
+import 'package:geo_social/features/map/map_fetch_provider.dart';
 import 'package:geo_social/features/map/preview_selection_provider.dart';
 import 'package:geo_social/features/posts/paged_posts_provider.dart';
 
@@ -19,18 +20,38 @@ class _FakePreviewSelection extends PreviewSelectionNotifier {
   void set(List<MarkerCluster> v) => state = v;
 }
 
-class _FakeClusterSnippets extends ClusterSnippetsNotifier {
-  _FakeClusterSnippets(this._posts);
+/// Skips both network fetches -- [_posts] seeds the snippet cache directly
+/// on build, and thumbnails are never needed here.
+class _FakeClusterMediaCache extends ClusterMediaCacheNotifier {
+  _FakeClusterMediaCache(this._posts);
   final Map<String, Post> _posts;
+
   @override
-  Future<Map<String, Post>> build() async => _posts;
-  void set(Map<String, Post> v) => state = AsyncData(v);
+  void fetchSnippets() {}
+  @override
+  void fetchThumbnails() {}
+
+  @override
+  ClusterMediaCacheState build() {
+    super.build();
+    debugSeedSnippets(_posts);
+    return state;
+  }
 }
 
-class _FakeStickyLeaders extends DrillStickyLeadersNotifier {
+class _FakeStickyLeaders extends FocalCoordinatorNotifier {
   @override
-  Map<String, String> build() => const {};
-  void set(Map<String, String> v) => state = v;
+  FocalCoordinatorState build() =>
+      const FocalCoordinatorState(focalPost: null, stickyLeaders: {});
+  void set(Map<String, String> v) => state = FocalCoordinatorState(
+    focalPost: state.focalPost,
+    stickyLeaders: v,
+  );
+}
+
+class _FakeMapNotifier extends MapNotifier {
+  @override
+  MapState build() => MapState.initial();
 }
 
 class _FakePagedPosts extends PagedPostsNotifier {
@@ -62,27 +83,22 @@ MarkerCluster _cluster(String id, {PostType postType = PostType.textOnly}) =>
       centroid: (lat: 0, lng: 0),
     );
 
-({
-  ProviderContainer container,
-  _FakePreviewSelection selection,
-  _FakeClusterSnippets snippets,
-})
-_setup({Map<String, Post> posts = const {}}) {
+({ProviderContainer container, _FakePreviewSelection selection}) _setup({
+  Map<String, Post> posts = const {},
+}) {
   final fakeSelection = _FakePreviewSelection();
-  final fakeSnippets = _FakeClusterSnippets(posts);
   final container = ProviderContainer(
     overrides: [
       previewSelectionProvider.overrideWith(() => fakeSelection),
-      clusterSnippetsProvider.overrideWith(() => fakeSnippets),
+      mapDataProvider.overrideWith(() => _FakeMapNotifier()),
+      clusterMediaCacheProvider.overrideWith(
+        () => _FakeClusterMediaCache(posts),
+      ),
     ],
   );
   addTearDown(container.dispose);
   container.listen(previewSelectionProvider, (_, _) {}, fireImmediately: true);
-  return (
-    container: container,
-    selection: fakeSelection,
-    snippets: fakeSnippets,
-  );
+  return (container: container, selection: fakeSelection);
 }
 
 void main() {
@@ -96,8 +112,7 @@ void main() {
           body: 'hello world',
         ),
       };
-      final (:container, :selection, snippets: _) = _setup(posts: posts);
-      await container.read(clusterSnippetsProvider.future);
+      final (:container, :selection) = _setup(posts: posts);
 
       selection.set([_cluster('a')]);
 
@@ -106,7 +121,7 @@ void main() {
   );
 
   test('a selected text-only post with no resolved post yet is absent', () {
-    final (:container, :selection, snippets: _) = _setup();
+    final (:container, :selection) = _setup();
 
     selection.set([_cluster('a')]);
 
@@ -117,7 +132,7 @@ void main() {
     final posts = {
       'a': buildPost(id: 'a', postType: PostType.camera, body: 'hello world'),
     };
-    final (:container, :selection, snippets: _) = _setup(posts: posts);
+    final (:container, :selection) = _setup(posts: posts);
 
     selection.set([_cluster('a', postType: PostType.camera)]);
 
@@ -128,8 +143,7 @@ void main() {
     final posts = {
       'a': buildPost(id: 'a', postType: PostType.textOnly, body: 'hello world'),
     };
-    final (:container, :selection, snippets: _) = _setup(posts: posts);
-    await container.read(clusterSnippetsProvider.future);
+    final (:container, :selection) = _setup(posts: posts);
 
     selection.set([_cluster('a')]);
     expect(container.read(cardBodiesProvider), isNotEmpty);
@@ -147,10 +161,11 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         previewSelectionProvider.overrideWith(() => fakeSelection),
-        clusterSnippetsProvider.overrideWith(
-          () => _FakeClusterSnippets({'a': seedPost}),
+        mapDataProvider.overrideWith(() => _FakeMapNotifier()),
+        clusterMediaCacheProvider.overrideWith(
+          () => _FakeClusterMediaCache({'a': seedPost}),
         ),
-        drillStickyLeadersProvider.overrideWith(() => fakeSticky),
+        focalCoordinatorProvider.overrideWith(() => fakeSticky),
         pagedPostsProvider.overrideWith(
           () => _FakePagedPosts([seedPost, stickyPost]),
         ),
@@ -160,10 +175,9 @@ void main() {
     // Pins the autoDispose pagedPostsProvider alive -- a mounted panel
     // does this in the real app by watching it.
     container.listen(pagedPostsProvider, (_, _) {});
-    await container.read(clusterSnippetsProvider.future);
     await container.read(pagedPostsProvider.future);
     // Forces build() on both fakes before any .set() call below.
-    container.read(drillStickyLeadersProvider);
+    container.read(focalCoordinatorProvider);
     container.read(previewSelectionProvider);
 
     fakeSticky.set({'a': 'a2'});

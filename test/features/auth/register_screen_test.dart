@@ -6,7 +6,7 @@ import 'package:geo_social/features/auth/ui/register_screen.dart';
 
 class _FakeAuthNotifier extends AuthNotifier {
   @override
-  AuthState? build() => null;
+  AuthAndSession build() => (account: null, sessionExpired: false);
   @override
   Future<void> register(String username, String email, String password) async {}
 }

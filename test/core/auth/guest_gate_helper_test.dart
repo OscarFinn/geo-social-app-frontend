@@ -9,7 +9,7 @@ import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 /// Skips storage restore and HTTP; [login] drives straight to authenticated.
 class _FakeAuthNotifier extends AuthNotifier {
   @override
-  AuthState? build() => null;
+  AuthAndSession build() => (account: null, sessionExpired: false);
 
   @override
   Future<void> login(String email, String password) async =>

@@ -2,10 +2,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:geo_social/core/engines/map_render/view_quad.dart';
 import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
+import './camera_settled_provider.dart';
 import './map_debug.dart';
 import './map_scene_provider.dart';
 import './preview_selection_provider.dart';
-import './view_quad_provider.dart';
 
 /// How many of the cells actually being rendered, and of the selected
 /// markers, fall inside the settle's view quad — and how many do not.
@@ -34,7 +34,7 @@ typedef ViewQuadSplit = ({
 /// the director and the create-post surface.
 final viewQuadSplitProvider = Provider<ViewQuadSplit?>((ref) {
   if (!kMapDebug) return null;
-  final pairs = ref.watch(viewQuadProvider);
+  final pairs = ref.watch(cameraSettledProvider.select((s) => s.quad));
   if (pairs == null) return null;
   final quad = quadFromCornerPairs(pairs);
   final cells = partitionClustersByQuad(

@@ -80,8 +80,6 @@ const Set<String> _nonConformingProviderNames = {
   'cardBodiesProvider',
   'createPostFnProvider',
   'createPostProvider',
-  'debouncedFocalClusterIdProvider',
-  'debouncedFocalPostProvider',
   'deletedPostsApiProvider',
   'deletedPostsProvider',
   'editPostFnProvider',
@@ -97,9 +95,6 @@ const Set<String> _nonConformingProviderNames = {
   'putBytesProvider',
   'requestUploadUrlProvider',
   'resizeImageProvider',
-  'sessionExpiredProvider',
-  'settledCameraPoseProvider',
-  'viewQuadProvider',
   'viewQuadSplitProvider',
 };
 

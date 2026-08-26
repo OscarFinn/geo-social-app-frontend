@@ -307,7 +307,9 @@ class _PostCardState extends ConsumerState<PostCard> {
   }) {
     final post = widget.post;
     final commentsState = ref.watch(commentsProvider(post.id));
-    final currentUserId = ref.watch(authProvider)?.userId;
+    final currentUserId = ref.watch(
+      authProvider.select((s) => s.account?.userId),
+    );
     final isOwnPost = post.userId == currentUserId;
     final hasPhoto = post.image != null;
 

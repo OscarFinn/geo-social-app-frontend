@@ -12,29 +12,20 @@ class AuthState {
   final String userId;
 }
 
-/// Fires (goes true) when the refresh token is found revoked/expired
-/// mid-session. Distinct from [authProvider] going null — which also happens
-/// on intentional logout — so the UI can show a "session expired" prompt.
-/// Reset to false after the UI has handled it.
-class _SessionExpiredNotifier extends Notifier<bool> {
-  @override
-  bool build() => false;
-  void fire() => state = true;
-  void reset() => state = false;
-}
+/// Combined auth state: [account] is the tri-state session (`null` = guest,
+/// otherwise authenticated); [sessionExpired] fires when a mid-session
+/// refresh is found revoked/expired — distinct from [account] going null on
+/// intentional logout — so the UI can show a "session expired" prompt.
+/// Reset via [AuthNotifier.clearSessionExpired] after the UI has handled it.
+typedef AuthAndSession = ({AuthState? account, bool sessionExpired});
 
-final sessionExpiredProvider = NotifierProvider<_SessionExpiredNotifier, bool>(
-  _SessionExpiredNotifier.new,
-  name: 'sessionExpired',
-);
-
-class AuthNotifier extends Notifier<AuthState?> {
+class AuthNotifier extends Notifier<AuthAndSession> {
   static const _storage = FlutterSecureStorage();
   static const _keyRefresh = 'refresh_token';
   static const _keyUserId = 'user_id';
 
   @override
-  AuthState? build() {
+  AuthAndSession build() {
     client.setRefreshCallback(_refreshTokens);
     client.setSessionExpiredCallback(markSessionExpired);
     ref.onDispose(() {
@@ -43,7 +34,7 @@ class AuthNotifier extends Notifier<AuthState?> {
       client.setAccessToken(null);
     });
     _restore();
-    return null;
+    return (account: null, sessionExpired: false);
   }
 
   Future<void> _restore() async {
@@ -71,7 +62,7 @@ class AuthNotifier extends Notifier<AuthState?> {
     await persistTokens(
       result.accessToken,
       result.refreshToken,
-      state?.userId ?? result.userId,
+      state.account?.userId ?? result.userId,
     );
     return result.accessToken;
   }
@@ -82,8 +73,12 @@ class AuthNotifier extends Notifier<AuthState?> {
     _storage.delete(key: _keyRefresh);
     _storage.delete(key: _keyUserId);
     client.setAccessToken(null);
-    state = null;
-    ref.read(sessionExpiredProvider.notifier).fire();
+    state = (account: null, sessionExpired: true);
+  }
+
+  /// Clears the session-expired flag once the UI has shown its prompt.
+  void clearSessionExpired() {
+    state = (account: state.account, sessionExpired: false);
   }
 
   Future<void> login(String email, String password) async {
@@ -108,7 +103,7 @@ class AuthNotifier extends Notifier<AuthState?> {
     await _storage.delete(key: _keyRefresh);
     await _storage.delete(key: _keyUserId);
     client.setAccessToken(null);
-    state = null;
+    state = (account: null, sessionExpired: state.sessionExpired);
   }
 
   /// Persists tokens and transitions to authenticated state.
@@ -122,11 +117,14 @@ class AuthNotifier extends Notifier<AuthState?> {
     await _storage.write(key: _keyRefresh, value: refreshToken);
     await _storage.write(key: _keyUserId, value: userId);
     client.setAccessToken(accessToken);
-    state = AuthState(accessToken: accessToken, userId: userId);
+    state = (
+      account: AuthState(accessToken: accessToken, userId: userId),
+      sessionExpired: state.sessionExpired,
+    );
   }
 }
 
-final authProvider = NotifierProvider<AuthNotifier, AuthState?>(
+final authProvider = NotifierProvider<AuthNotifier, AuthAndSession>(
   AuthNotifier.new,
   name: 'auth',
 );
@@ -134,6 +132,6 @@ final authProvider = NotifierProvider<AuthNotifier, AuthState?>(
 // Derived read-only bool kept here (alongside authProvider) so router and
 // tests can depend on it without importing the full AuthState.
 final isAuthenticatedProvider = Provider<bool>(
-  (ref) => ref.watch(authProvider) != null,
+  (ref) => ref.watch(authProvider.select((s) => s.account)) != null,
   name: 'isAuthenticated',
 );

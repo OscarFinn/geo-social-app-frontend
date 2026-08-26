@@ -327,13 +327,13 @@ void main() {
         memberIds: ['p1', 'p2', 'p3'],
       );
       await tester.pumpAndSettle();
-      expect(c.read(focalPostProvider), 'p1');
+      expect(c.read(focalPostProvider).current, 'p1');
       expect(stepperEnabled(tester), isTrue);
 
       await tester.tap(find.byKey(const Key('post-stepper')));
       await tester.pumpAndSettle();
 
-      expect(c.read(focalPostProvider), 'p2');
+      expect(c.read(focalPostProvider).current, 'p2');
     });
 
     testWidgets(
@@ -361,16 +361,16 @@ void main() {
         ]);
         final c = await _pump(tester, const [], memberIds: memberIds, api: api);
         await tester.pumpAndSettle();
-        expect(c.read(focalPostProvider), 'id0');
+        expect(c.read(focalPostProvider).current, 'id0');
 
         // Step to id1, then to id2 — the last of the first (short) batch.
         await tester.tap(find.byKey(const Key('post-stepper')));
         await tester.pumpAndSettle();
-        expect(c.read(focalPostProvider), 'id1');
+        expect(c.read(focalPostProvider).current, 'id1');
 
         await tester.tap(find.byKey(const Key('post-stepper')));
         await tester.pumpAndSettle();
-        expect(c.read(focalPostProvider), 'id2');
+        expect(c.read(focalPostProvider).current, 'id2');
 
         // At the last loaded post with more members to fetch: disabled, not
         // hidden — the load-more row is the next row in the list.
@@ -381,7 +381,7 @@ void main() {
         // the stepper resumes on its own, no re-tap needed to "notice".
         await c.read(pagedPostsProvider.notifier).loadMore();
         await tester.pumpAndSettle();
-        expect(c.read(focalPostProvider), 'id2');
+        expect(c.read(focalPostProvider).current, 'id2');
         expect(c.read(pagedPostsProvider).value!.hasMore, isFalse);
         expect(stepperEnabled(tester), isTrue);
 
@@ -389,7 +389,7 @@ void main() {
         // hasMore is false, so this time it stays disabled for good.
         await tester.tap(find.byKey(const Key('post-stepper')));
         await tester.pumpAndSettle();
-        expect(c.read(focalPostProvider), 'id50');
+        expect(c.read(focalPostProvider).current, 'id50');
         expect(stepperEnabled(tester), isFalse);
       },
     );

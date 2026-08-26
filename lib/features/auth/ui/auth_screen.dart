@@ -34,7 +34,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   Widget build(BuildContext context) {
     // Auto-dismiss the moment authentication succeeds so the pending action
     // can replay without any extra tap.
-    ref.listen(authProvider, (_, next) {
+    ref.listen(authProvider.select((s) => s.account), (_, next) {
       if (next != null && context.mounted) Navigator.of(context).pop();
     });
 

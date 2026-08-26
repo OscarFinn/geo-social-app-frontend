@@ -9,9 +9,10 @@ import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
 import 'package:geo_social/core/models/far_cell.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
+import './camera_settled_provider.dart';
 import './camera_viewport_provider.dart';
 import './card_bodies_provider.dart';
-import './cluster_preview_images_provider.dart';
+import './cluster_media_cache_provider.dart';
 import './clusters_provider.dart';
 import './drill_focal_provider.dart';
 import './drill_ghosts_provider.dart';
@@ -20,9 +21,7 @@ import './map_debug.dart' show kMapDebug;
 import './map_director_provider.dart';
 import './map_fetch_provider.dart';
 import './preview_selection_provider.dart';
-import './settled_camera_pose_provider.dart';
 import './ui/camera_control_glyphs.dart' show kPitchGlyphMaxTiltDegrees;
-import './view_quad_provider.dart';
 
 export 'package:geo_social/core/engines/map_render/map_scene.dart'
     show MapScene;
@@ -87,13 +86,13 @@ final mapSceneProvider = Provider<MapScene>((ref) {
   final viewport = ref.watch(cameraViewportProvider);
   // Watched unconditionally (not gated behind kMapDebug) — the cull below
   // is production machinery, not a debug read; the debug-only offscreen
-  // marking further down reuses this same value.
-  final cornerPairs = ref.watch(viewQuadProvider);
+  // marking further down reuses this same value. One watch of the merged
+  // provider covers both fields — they publish together, from the one
+  // _onCameraIdle settle.
+  final settledCamera = ref.watch(cameraSettledProvider);
+  final cornerPairs = settledCamera.quad;
   final quad = cornerPairs == null ? null : quadFromCornerPairs(cornerPairs);
-  // Same per-settle cadence as viewQuadProvider (both publish from the one
-  // _onCameraIdle), so this watch adds no reactivity the quad watch above
-  // doesn't already carry.
-  final tiltDegrees = ref.watch(settledCameraPoseProvider)?.tiltDegrees ?? 0.0;
+  final tiltDegrees = settledCamera.pose?.tiltDegrees ?? 0.0;
   clusters = cullClustersForScene(
     clusters,
     viewportBounds: viewport,
@@ -118,7 +117,9 @@ final mapSceneProvider = Provider<MapScene>((ref) {
     );
   }
   final selectedIds = {for (final c in selection) c.seed.id};
-  final photoImages = ref.watch(clusterPreviewImagesProvider);
+  final photoImages = ref.watch(
+    clusterMediaCacheProvider.select((s) => s.previewImages),
+  );
   final cardBodies = ref.watch(cardBodiesProvider);
   final displayPosts = ref.watch(clusterDisplayPostsProvider);
   // Debug-only marking of which selected markers the camera can't actually

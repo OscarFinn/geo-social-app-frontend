@@ -17,7 +17,7 @@ void main() {
         container.read(authProvider);
         await Future<void>.delayed(Duration.zero);
 
-        expect(container.read(authProvider), isNull);
+        expect(container.read(authProvider).account, isNull);
       });
     });
 
@@ -32,7 +32,7 @@ void main() {
 
         await container.read(authProvider.notifier).login('a@b.com', 'pw');
 
-        final s = container.read(authProvider);
+        final s = container.read(authProvider).account;
         expect(s?.userId, 'fake-user-id');
         expect(s?.accessToken, 'fake-access-token');
       });
@@ -48,20 +48,20 @@ void main() {
         addTearDown(container.dispose);
 
         await container.read(authProvider.notifier).login('a@b.com', 'pw');
-        expect(container.read(authProvider), isNotNull);
+        expect(container.read(authProvider).account, isNotNull);
 
         await container.read(authProvider.notifier).logout();
-        expect(container.read(authProvider), isNull);
+        expect(container.read(authProvider).account, isNull);
       });
     });
 
-    group('sessionExpiredProvider', () {
+    group('session expired', () {
       setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
       test('starts as false', () {
         final container = ProviderContainer();
         addTearDown(container.dispose);
-        expect(container.read(sessionExpiredProvider), isFalse);
+        expect(container.read(authProvider).sessionExpired, isFalse);
       });
 
       test(
@@ -73,12 +73,31 @@ void main() {
           addTearDown(container.dispose);
 
           await container.read(authProvider.notifier).login('a@b.com', 'pw');
-          expect(container.read(authProvider), isNotNull);
+          expect(container.read(authProvider).account, isNotNull);
 
           container.read(authProvider.notifier).markSessionExpired();
 
-          expect(container.read(authProvider), isNull);
-          expect(container.read(sessionExpiredProvider), isTrue);
+          expect(container.read(authProvider).account, isNull);
+          expect(container.read(authProvider).sessionExpired, isTrue);
+        },
+      );
+
+      test(
+        'clearSessionExpired resets the flag without touching account',
+        () async {
+          final container = ProviderContainer(
+            overrides: [authProvider.overrideWith(_FakeAuthNotifier.new)],
+          );
+          addTearDown(container.dispose);
+
+          await container.read(authProvider.notifier).login('a@b.com', 'pw');
+          container.read(authProvider.notifier).markSessionExpired();
+          expect(container.read(authProvider).sessionExpired, isTrue);
+
+          container.read(authProvider.notifier).clearSessionExpired();
+
+          expect(container.read(authProvider).sessionExpired, isFalse);
+          expect(container.read(authProvider).account, isNull);
         },
       );
     });
@@ -89,7 +108,7 @@ void main() {
 /// can drive the provider into an authenticated state directly.
 class _FakeAuthNotifier extends AuthNotifier {
   @override
-  AuthState? build() => null;
+  AuthAndSession build() => (account: null, sessionExpired: false);
 
   @override
   Future<void> login(String email, String password) async {
@@ -102,6 +121,6 @@ class _FakeAuthNotifier extends AuthNotifier {
 
   @override
   Future<void> logout() async {
-    state = null;
+    state = (account: null, sessionExpired: state.sessionExpired);
   }
 }

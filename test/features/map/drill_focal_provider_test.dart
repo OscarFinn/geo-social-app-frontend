@@ -8,8 +8,9 @@ import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/features/map/clusters_provider.dart';
-import 'package:geo_social/features/map/cluster_snippets_provider.dart';
+import 'package:geo_social/features/map/cluster_media_cache_provider.dart';
 import 'package:geo_social/features/map/drill_focal_provider.dart';
+import 'package:geo_social/features/map/map_fetch_provider.dart';
 import 'package:geo_social/features/map/preview_selection_provider.dart';
 import 'package:geo_social/features/posts/focal_post_provider.dart';
 import 'package:geo_social/features/posts/paged_posts_provider.dart';
@@ -28,11 +29,23 @@ class _FakePreviewSelection extends PreviewSelectionNotifier {
   void set(List<MarkerCluster> v) => state = v;
 }
 
-class _FakeClusterSnippets extends ClusterSnippetsNotifier {
-  _FakeClusterSnippets(this._posts);
+/// Skips both network fetches -- [_posts] seeds the snippet cache directly
+/// on build, synchronously (no fake-async flush needed to observe it).
+class _FakeClusterMediaCache extends ClusterMediaCacheNotifier {
+  _FakeClusterMediaCache(this._posts);
   final Map<String, Post> _posts;
+
   @override
-  Future<Map<String, Post>> build() async => _posts;
+  void fetchSnippets() {}
+  @override
+  void fetchThumbnails() {}
+
+  @override
+  ClusterMediaCacheState build() {
+    super.build();
+    debugSeedSnippets(_posts);
+    return state;
+  }
 }
 
 class _FakePagedPosts extends PagedPostsNotifier {
@@ -40,6 +53,11 @@ class _FakePagedPosts extends PagedPostsNotifier {
   final PagedPostsState _state;
   @override
   Future<PagedPostsState> build() async => _state;
+}
+
+class _FakeMapNotifier extends MapNotifier {
+  @override
+  MapState build() => MapState.initial();
 }
 
 NearPoint _point(String id) => NearPoint(
@@ -101,50 +119,54 @@ void main() {
     });
   });
 
-  group('postClusterLookupProvider', () {
-    test('rebuilds when clustersProvider changes', () {
-      final fake = _FakeClusters();
+  group('focalCoordinatorProvider — focal post', () {
+    // The debounce timer only tracks while a drill is open — nothing outside
+    // a drill ever observes it (see focalClusterIdProvider and
+    // clusterDisplayPostsProvider, both drill-scoped or sticky-leader-only),
+    // and the coordinator's own build() gates it on drillScope so an
+    // always-on watcher like clusterDisplayPostsProvider can't force a
+    // debounce timer to start with no drill open.
+    // A settle now also attempts a sticky-leader claim, which reads
+    // clustersProvider -- fake it, same as every other group below that
+    // opens a drill, so it never reaches the real (auth-backed) notifier.
+    ProviderContainer openDrillContainer() {
       final container = ProviderContainer(
-        overrides: [clustersProvider.overrideWith(() => fake)],
+        overrides: [clustersProvider.overrideWith(() => _FakeClusters())],
       );
-      addTearDown(container.dispose);
+      container
+          .read(panelStackProvider.notifier)
+          .push(_drillEntry('a', ['a', 'a2']));
+      return container;
+    }
 
-      expect(container.read(postClusterLookupProvider), isEmpty);
-
-      fake.set([
-        _cluster('a', memberIds: ['a', 'a2']),
-      ]);
-
-      expect(container.read(postClusterLookupProvider), {'a': 'a', 'a2': 'a'});
-    });
-  });
-
-  group('debouncedFocalPostProvider', () {
     test('does not react within the rest window', () {
       fakeAsync((async) {
-        final container = ProviderContainer();
+        final container = openDrillContainer();
         addTearDown(container.dispose);
-        container.read(debouncedFocalPostProvider); // starts listening
+        container.read(focalCoordinatorProvider); // starts listening
 
         container.read(focalPostProvider.notifier).publish('a');
         async.elapse(const Duration(milliseconds: kFocalMarkerRestMs - 1));
 
-        expect(container.read(debouncedFocalPostProvider), isNull);
+        expect(container.read(focalCoordinatorProvider).focalPost, isNull);
       });
     });
 
     test('publishes the rested value exactly once the window elapses', () {
       fakeAsync((async) {
-        final container = ProviderContainer();
+        final container = openDrillContainer();
         addTearDown(container.dispose);
-        container.read(debouncedFocalPostProvider);
+        container.read(focalCoordinatorProvider);
         var notifications = 0;
-        container.listen(debouncedFocalPostProvider, (_, _) => notifications++);
+        container.listen(
+          focalCoordinatorProvider.select((s) => s.focalPost),
+          (_, _) => notifications++,
+        );
 
         container.read(focalPostProvider.notifier).publish('a');
         async.elapse(const Duration(milliseconds: kFocalMarkerRestMs));
 
-        expect(container.read(debouncedFocalPostProvider), 'a');
+        expect(container.read(focalCoordinatorProvider).focalPost, 'a');
         expect(notifications, 1);
       });
     });
@@ -152,24 +174,41 @@ void main() {
     test('a change inside the window resets the wait -- only the last '
         'value lands', () {
       fakeAsync((async) {
-        final container = ProviderContainer();
+        final container = openDrillContainer();
         addTearDown(container.dispose);
-        container.read(debouncedFocalPostProvider);
+        container.read(focalCoordinatorProvider);
         var notifications = 0;
-        container.listen(debouncedFocalPostProvider, (_, _) => notifications++);
+        container.listen(
+          focalCoordinatorProvider.select((s) => s.focalPost),
+          (_, _) => notifications++,
+        );
 
         container.read(focalPostProvider.notifier).publish('a');
         async.elapse(const Duration(milliseconds: kFocalMarkerRestMs ~/ 2));
         container.read(focalPostProvider.notifier).publish('b');
         async.elapse(const Duration(milliseconds: kFocalMarkerRestMs));
 
-        expect(container.read(debouncedFocalPostProvider), 'b');
+        expect(container.read(focalCoordinatorProvider).focalPost, 'b');
         expect(notifications, 1);
+      });
+    });
+
+    test('no drill open: publishing never starts a timer or updates '
+        'focalPost', () {
+      fakeAsync((async) {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        container.read(focalCoordinatorProvider);
+
+        container.read(focalPostProvider.notifier).publish('a');
+        async.elapse(const Duration(milliseconds: kFocalMarkerRestMs));
+
+        expect(container.read(focalCoordinatorProvider).focalPost, isNull);
       });
     });
   });
 
-  group('debouncedFocalClusterIdProvider', () {
+  group('focalClusterIdProvider', () {
     ({ProviderContainer container, _FakeClusters clusters}) setup() {
       final fakeClusters = _FakeClusters();
       final container = ProviderContainer(
@@ -186,12 +225,12 @@ void main() {
         clusters.set([
           _cluster('a', memberIds: ['a']),
         ]);
-        container.read(debouncedFocalClusterIdProvider);
+        container.read(focalClusterIdProvider);
 
         container.read(focalPostProvider.notifier).publish('a');
         async.elapse(const Duration(milliseconds: kFocalMarkerRestMs));
 
-        expect(container.read(debouncedFocalClusterIdProvider), isNull);
+        expect(container.read(focalClusterIdProvider), isNull);
       });
     });
 
@@ -206,18 +245,18 @@ void main() {
           container
               .read(panelStackProvider.notifier)
               .push(_drillEntry('a', ['a', 'a2']));
-          container.read(debouncedFocalClusterIdProvider);
+          container.read(focalClusterIdProvider);
 
           container.read(focalPostProvider.notifier).publish('a2');
           async.elapse(const Duration(milliseconds: kFocalMarkerRestMs));
 
-          expect(container.read(debouncedFocalClusterIdProvider), 'a');
+          expect(container.read(focalClusterIdProvider), 'a');
         });
       },
     );
   });
 
-  group('drillStickyLeadersProvider', () {
+  group('focalCoordinatorProvider — sticky leaders', () {
     ({ProviderContainer container, _FakeClusters clusters}) setup() {
       final fakeClusters = _FakeClusters();
       final container = ProviderContainer(
@@ -250,11 +289,13 @@ void main() {
           _cluster('a', memberIds: ['a', 'a2']),
         ]);
         openDrill(container, 'a', ['a', 'a2']);
-        container.read(drillStickyLeadersProvider);
+        container.read(focalCoordinatorProvider);
 
         rest(async, container, 'a2');
 
-        expect(container.read(drillStickyLeadersProvider), {'a': 'a2'});
+        expect(container.read(focalCoordinatorProvider).stickyLeaders, {
+          'a': 'a2',
+        });
       });
     });
 
@@ -266,14 +307,17 @@ void main() {
           _cluster('b', memberIds: ['b']),
         ]);
         openDrill(container, 'a', ['a', 'a2', 'b']);
-        container.read(drillStickyLeadersProvider);
+        container.read(focalCoordinatorProvider);
 
         rest(async, container, 'a2');
         rest(async, container, 'b');
 
         // 'a' keeps its owner even though focus has since rested elsewhere;
         // 'b' additionally owns itself, its own focal landing.
-        expect(container.read(drillStickyLeadersProvider)['a'], 'a2');
+        expect(
+          container.read(focalCoordinatorProvider).stickyLeaders['a'],
+          'a2',
+        );
       });
     });
 
@@ -284,13 +328,16 @@ void main() {
           _cluster('a', memberIds: ['a', 'a2']),
         ]);
         openDrill(container, 'a', ['a', 'a2']);
-        container.read(drillStickyLeadersProvider);
+        container.read(focalCoordinatorProvider);
         rest(async, container, 'a2');
-        expect(container.read(drillStickyLeadersProvider), isNotEmpty);
+        expect(
+          container.read(focalCoordinatorProvider).stickyLeaders,
+          isNotEmpty,
+        );
 
         container.read(panelStackProvider.notifier).pop();
 
-        expect(container.read(drillStickyLeadersProvider), isEmpty);
+        expect(container.read(focalCoordinatorProvider).stickyLeaders, isEmpty);
       });
     });
 
@@ -301,15 +348,18 @@ void main() {
           _cluster('a', memberIds: ['a', 'a2']),
         ]);
         openDrill(container, 'a', ['a', 'a2']);
-        container.read(drillStickyLeadersProvider);
+        container.read(focalCoordinatorProvider);
         rest(async, container, 'a2');
-        expect(container.read(drillStickyLeadersProvider), isNotEmpty);
+        expect(
+          container.read(focalCoordinatorProvider).stickyLeaders,
+          isNotEmpty,
+        );
 
         container
             .read(panelStackProvider.notifier)
             .replaceDrillRoot(_drillEntry('c', ['c', 'c2']));
 
-        expect(container.read(drillStickyLeadersProvider), isEmpty);
+        expect(container.read(focalCoordinatorProvider).stickyLeaders, isEmpty);
       });
     });
 
@@ -320,12 +370,14 @@ void main() {
           _cluster('a', memberIds: ['a', 'a2']),
         ]);
         openDrill(container, 'a', ['a', 'a2']);
-        container.read(drillStickyLeadersProvider);
+        container.read(focalCoordinatorProvider);
         rest(async, container, 'a2');
 
         container.read(panelStackProvider.notifier).push(_kPostDetail);
 
-        expect(container.read(drillStickyLeadersProvider), {'a': 'a2'});
+        expect(container.read(focalCoordinatorProvider).stickyLeaders, {
+          'a': 'a2',
+        });
       });
     });
   });
@@ -345,8 +397,12 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           previewSelectionProvider.overrideWith(() => fakeSelection),
-          clusterSnippetsProvider.overrideWith(
-            () => _FakeClusterSnippets(seedPosts),
+          // The merged notifier always watches mapDataProvider for the
+          // image-compose stage's eviction check -- fake it so the real
+          // notifier's GPS/location plugin calls never run here.
+          mapDataProvider.overrideWith(() => _FakeMapNotifier()),
+          clusterMediaCacheProvider.overrideWith(
+            () => _FakeClusterMediaCache(seedPosts),
           ),
           clustersProvider.overrideWith(() => fakeClusters),
           pagedPostsProvider.overrideWith(
@@ -375,7 +431,6 @@ void main() {
         seedPosts: {'a': seedPost},
         pagedPosts: const [],
       );
-      await container.read(clusterSnippetsProvider.future);
 
       selection.set([
         _cluster('a', memberIds: ['a', 'a2']),
@@ -392,8 +447,7 @@ void main() {
           seedPosts: {'a': seedPost},
           pagedPosts: [seedPost, stickyPost],
         );
-        container.read(clusterSnippetsProvider);
-        async.flushMicrotasks(); // resolves the fake async seed-post source
+        container.read(clusterMediaCacheProvider);
         clusters.set([
           _cluster('a', memberIds: ['a', 'a2']),
         ]);
@@ -403,7 +457,7 @@ void main() {
         container
             .read(panelStackProvider.notifier)
             .push(_drillEntry('a', ['a', 'a2']));
-        container.read(drillStickyLeadersProvider);
+        container.read(focalCoordinatorProvider);
         container.read(focalPostProvider.notifier).publish('a2');
         async.elapse(const Duration(milliseconds: kFocalMarkerRestMs));
 
@@ -425,8 +479,7 @@ void main() {
           seedPosts: {'a': seedPost},
           pagedPosts: [seedPost, stickyPost],
         );
-        container.read(clusterSnippetsProvider);
-        async.flushMicrotasks();
+        container.read(clusterMediaCacheProvider);
         clusters.set([
           _cluster('a', memberIds: ['a', 'a2']),
         ]);
@@ -436,7 +489,7 @@ void main() {
         container
             .read(panelStackProvider.notifier)
             .push(_drillEntry('a', ['a', 'a2']));
-        container.read(drillStickyLeadersProvider);
+        container.read(focalCoordinatorProvider);
         container.read(focalPostProvider.notifier).publish('a2');
         async.elapse(const Duration(milliseconds: kFocalMarkerRestMs));
 
@@ -455,8 +508,7 @@ void main() {
           seedPosts: {'a': seedPost},
           pagedPosts: const [], // sticky post never resolved here
         );
-        container.read(clusterSnippetsProvider);
-        async.flushMicrotasks();
+        container.read(clusterMediaCacheProvider);
         clusters.set([
           _cluster('a', memberIds: ['a', 'a2']),
         ]);
@@ -466,7 +518,7 @@ void main() {
         container
             .read(panelStackProvider.notifier)
             .push(_drillEntry('a', ['a', 'a2']));
-        container.read(drillStickyLeadersProvider);
+        container.read(focalCoordinatorProvider);
         container.read(focalPostProvider.notifier).publish('a2');
         async.elapse(const Duration(milliseconds: kFocalMarkerRestMs));
 

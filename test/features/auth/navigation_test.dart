@@ -42,14 +42,16 @@ Position _pos(double lat, double lng) => Position(
 /// Immediately guest (null) — no storage restore, no HTTP.
 class _GuestNotifier extends AuthNotifier {
   @override
-  AuthState? build() => null;
+  AuthAndSession build() => (account: null, sessionExpired: false);
 }
 
 /// Immediately authenticated — no storage restore, no HTTP.
 class _AuthenticatedNotifier extends AuthNotifier {
   @override
-  AuthState? build() =>
-      const AuthState(accessToken: 'test-token', userId: 'test_user');
+  AuthAndSession build() => (
+    account: const AuthState(accessToken: 'test-token', userId: 'test_user'),
+    sessionExpired: false,
+  );
 }
 
 // ── API stubs ─────────────────────────────────────────────────────────────────

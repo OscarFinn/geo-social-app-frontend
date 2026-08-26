@@ -125,9 +125,9 @@ extension _CameraSection on _MapScreenState {
     ref.read(cameraViewportProvider.notifier).update(padded);
   }
 
-  /// Camera-settle chain: publishes [settledCameraPoseProvider] and
-  /// [viewQuadProvider], recomputes the viewport cull bounds, and confirms
-  /// the cluster bin/ladder settle.
+  /// Camera-settle chain: publishes [cameraSettledProvider] (pose and quad
+  /// together, one notification), recomputes the viewport cull bounds, and
+  /// confirms the cluster bin/ladder settle.
   void _onSettledPoseChanged() {
     final pose = _mapPatinaKey.currentState?.settledPose.value;
     if (pose == null) return;
@@ -162,7 +162,7 @@ extension _CameraSection on _MapScreenState {
     }
 
     final viewportSize = MediaQuery.of(context).size;
-    ref.read(settledCameraPoseProvider.notifier).update((
+    final settledPose = (
       targetLat: pose.lat,
       targetLng: pose.lng,
       zoom: pose.zoom,
@@ -174,7 +174,7 @@ extension _CameraSection on _MapScreenState {
       insetBottom: _appliedContentInsets.bottom,
       insetLeft: _appliedContentInsets.left,
       insetRight: _appliedContentInsets.right,
-    ));
+    );
 
     _bearingNotifier.value = pose.bearing;
     _pitchNotifier.value = pose.pitch;
@@ -189,9 +189,14 @@ extension _CameraSection on _MapScreenState {
     // ClustersNotifier.markCameraBusy).
     ref.read(clustersProvider.notifier).markCameraIdle();
 
+    // One combined write regardless of capture outcome: a failed capture
+    // (no live engine) omits quad, which leaves it at its previous value —
+    // see CameraSettledNotifier.update.
     final capture = _captureViewportCorners(viewportSize);
+    ref
+        .read(cameraSettledProvider.notifier)
+        .update(settledPose, quad: capture?.pairs);
     if (capture == null) return;
-    ref.read(viewQuadProvider.notifier).update(capture.pairs);
     _lastRealRegion = capture.bounds;
     _zoomAtFetch = pose.zoom;
     final padded = padBounds(capture.bounds, kCullPadFraction);

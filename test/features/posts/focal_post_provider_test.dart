@@ -280,14 +280,14 @@ void main() {
     test('starts null', () {
       final container = ProviderContainer();
       addTearDown(container.dispose);
-      expect(container.read(focalPostProvider), isNull);
+      expect(container.read(focalPostProvider).current, isNull);
     });
 
     test('publish sets the value', () {
       final container = ProviderContainer();
       addTearDown(container.dispose);
       container.read(focalPostProvider.notifier).publish('p1');
-      expect(container.read(focalPostProvider), 'p1');
+      expect(container.read(focalPostProvider).current, 'p1');
     });
 
     test('publishing the same value again does not notify listeners', () {
@@ -312,7 +312,7 @@ void main() {
       container.read(focalPostProvider.notifier).publish('p2');
 
       expect(notifications, 1);
-      expect(container.read(focalPostProvider), 'p2');
+      expect(container.read(focalPostProvider).current, 'p2');
     });
 
     test('publish(null) clears the focal post', () {
@@ -322,7 +322,38 @@ void main() {
 
       container.read(focalPostProvider.notifier).publish(null);
 
-      expect(container.read(focalPostProvider), isNull);
+      expect(container.read(focalPostProvider).current, isNull);
+    });
+  });
+
+  group('focalPostProvider — step requests', () {
+    test('starts null', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      expect(container.read(focalPostProvider).requestedStep, isNull);
+    });
+
+    test('requestStep sets the bid, independent of the current focal post', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      container.read(focalPostProvider.notifier).publish('p1');
+
+      container.read(focalPostProvider.notifier).requestStep('p9');
+
+      expect(container.read(focalPostProvider).current, 'p1');
+      expect(container.read(focalPostProvider).requestedStep, 'p9');
+    });
+
+    test('clearStepRequest resets the bid without touching current', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      container.read(focalPostProvider.notifier).publish('p1');
+      container.read(focalPostProvider.notifier).requestStep('p9');
+
+      container.read(focalPostProvider.notifier).clearStepRequest();
+
+      expect(container.read(focalPostProvider).requestedStep, isNull);
+      expect(container.read(focalPostProvider).current, 'p1');
     });
   });
 }

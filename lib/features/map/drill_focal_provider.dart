@@ -13,7 +13,7 @@ import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/models/post.dart';
 import '../posts/focal_post_provider.dart';
 import '../posts/paged_posts_provider.dart';
-import './cluster_snippets_provider.dart';
+import './cluster_media_cache_provider.dart';
 import './clusters_provider.dart';
 import './map_director_provider.dart';
 import './preview_selection_provider.dart';
@@ -34,19 +34,28 @@ Map<String, String> postClusterLookup(List<MarkerCluster> clusters) {
   return lookup;
 }
 
-/// Reactive wrapper over [postClusterLookup] — rebuilds whenever
-/// [clustersProvider]'s list changes.
-final postClusterLookupProvider = Provider<Map<String, String>>(
-  (ref) => postClusterLookup(ref.watch(clustersProvider)),
-  name: 'postClusterLookup',
-);
+/// [FocalCoordinatorNotifier]'s state: [focalPost] is [focalPostProvider]
+/// rested for [kFocalMarkerRestMs] (a structural close — null — clears
+/// immediately, no rest); [stickyLeaders] maps a cluster seed id to the last
+/// rested focal post it owned, kept after focus moves elsewhere.
+class FocalCoordinatorState {
+  const FocalCoordinatorState({
+    required this.focalPost,
+    required this.stickyLeaders,
+  });
 
-/// [focalPostProvider], rested: republishes a non-null value once it has
-/// held steady for [kFocalMarkerRestMs] — every intervening change resets
-/// the wait. A null (nothing focal — the list/detail unmounting) clears
-/// immediately, no rest: it's a structural close, not a scroll settling.
-class DebouncedFocalPostNotifier extends Notifier<String?> {
-  DebouncedFocalPostNotifier({
+  final String? focalPost;
+  final Map<String, String> stickyLeaders;
+}
+
+/// Owns the two stateful pieces of drill focus — the debounced focal post
+/// and the sticky-leader map it feeds — scoped to an open drill per
+/// [mapDirectorProvider]'s `drillScope`: no drill, no tracking, empty
+/// state, and never a running rest timer. A drill-scope change cancels any
+/// in-flight timer and starts clean. A rested focal post and its cluster's
+/// sticky-leader claim land in one state update.
+class FocalCoordinatorNotifier extends Notifier<FocalCoordinatorState> {
+  FocalCoordinatorNotifier({
     this.restDuration = const Duration(milliseconds: kFocalMarkerRestMs),
   });
 
@@ -54,86 +63,112 @@ class DebouncedFocalPostNotifier extends Notifier<String?> {
   Timer? _timer;
 
   @override
-  String? build() {
-    ref.listen(focalPostProvider, (_, next) {
-      _timer?.cancel();
-      if (next == null) {
-        state = null;
-        return;
-      }
-      _timer = Timer(restDuration, () => state = next);
-    });
-    ref.onDispose(() => _timer?.cancel());
-    return ref.read(focalPostProvider);
-  }
-}
-
-final debouncedFocalPostProvider =
-    NotifierProvider<DebouncedFocalPostNotifier, String?>(
-      DebouncedFocalPostNotifier.new,
-      name: 'debouncedFocalPost',
-    );
-
-/// [debouncedFocalPostProvider] resolved to its owning cluster's seed id —
-/// null with no drill open, no rested focal post, or a cluster
-/// [postClusterLookupProvider] doesn't (yet) know.
-final debouncedFocalClusterIdProvider = Provider<String?>((ref) {
-  if (ref.watch(mapDirectorProvider.select((d) => d.drillScope)) == null) {
-    return null;
-  }
-  final postId = ref.watch(debouncedFocalPostProvider);
-  if (postId == null) return null;
-  return ref.watch(postClusterLookupProvider)[postId];
-}, name: 'debouncedFocalClusterId');
-
-/// Cluster seed id → the last rested focal post it owned, kept after focus
-/// moves elsewhere; absent means never focused (shows its seed post).
-/// Watching [MapDirector.drillScope] resets it on drill close or root
-/// change, while a post detail pushed over the drill leaves it intact.
-class DrillStickyLeadersNotifier extends Notifier<Map<String, String>> {
-  @override
-  Map<String, String> build() {
+  FocalCoordinatorState build() {
     final drillScope = ref.watch(
       mapDirectorProvider.select((d) => d.drillScope),
     );
-    if (drillScope == null) return const {};
-    ref.listen(debouncedFocalPostProvider, (_, postId) {
-      if (postId == null) return;
-      final clusterId = ref.read(postClusterLookupProvider)[postId];
-      if (clusterId == null || state[clusterId] == postId) return;
-      state = {...state, clusterId: postId};
+    _timer?.cancel();
+    if (drillScope == null) {
+      return const FocalCoordinatorState(focalPost: null, stickyLeaders: {});
+    }
+    ref.listen(focalPostProvider.select((s) => s.current), (_, next) {
+      _timer?.cancel();
+      if (next == null) {
+        state = FocalCoordinatorState(
+          focalPost: null,
+          stickyLeaders: state.stickyLeaders,
+        );
+        return;
+      }
+      _timer = Timer(restDuration, () => _settle(next));
     });
-    return const {};
+    ref.onDispose(() => _timer?.cancel());
+    return FocalCoordinatorState(
+      focalPost: ref.read(focalPostProvider).current,
+      stickyLeaders: const {},
+    );
+  }
+
+  /// The rest window has elapsed for [postId]: it becomes the settled focal
+  /// post and its owning cluster claims it as sticky leader — both landing
+  /// in one state update. Re-checks the drill is still open: a drill-scope
+  /// change cancels [_timer], but that cancellation and this callback can
+  /// both already be queued in the same microtask flush.
+  void _settle(String postId) {
+    if (ref.read(mapDirectorProvider).drillScope == null) return;
+    final clusterId = postClusterLookup(ref.read(clustersProvider))[postId];
+    var stickyLeaders = state.stickyLeaders;
+    if (clusterId != null && stickyLeaders[clusterId] != postId) {
+      stickyLeaders = {...stickyLeaders, clusterId: postId};
+    }
+    state = FocalCoordinatorState(
+      focalPost: postId,
+      stickyLeaders: stickyLeaders,
+    );
   }
 }
 
-final drillStickyLeadersProvider =
-    NotifierProvider<DrillStickyLeadersNotifier, Map<String, String>>(
-      DrillStickyLeadersNotifier.new,
-      name: 'drillStickyLeaders',
+final focalCoordinatorProvider =
+    NotifierProvider<FocalCoordinatorNotifier, FocalCoordinatorState>(
+      FocalCoordinatorNotifier.new,
+      name: 'focalCoordinator',
     );
+
+/// [FocalCoordinatorState.focalPost] resolved to its owning cluster's seed
+/// id — null with no drill open, no rested focal post, or a cluster
+/// [postClusterLookup] doesn't (yet) know.
+final focalClusterIdProvider = Provider<String?>((ref) {
+  if (ref.watch(mapDirectorProvider.select((d) => d.drillScope)) == null) {
+    return null;
+  }
+  final postId = ref.watch(focalCoordinatorProvider.select((s) => s.focalPost));
+  if (postId == null) return null;
+  return postClusterLookup(ref.watch(clustersProvider))[postId];
+}, name: 'focalClusterId');
 
 /// Cluster seed id → the [Post] its card should display: the sticky
 /// leader's post once resolvable, otherwise the seed's own. A sticky post
-/// resolves off [pagedPostsProvider]'s loaded posts, never refetched — a
-/// focal post is always one the list or detail already shows.
-final clusterDisplayPostsProvider = Provider<Map<String, Post>>((ref) {
-  final selection = ref.watch(previewSelectionProvider);
-  final seedPosts = ref.watch(clusterSnippetsProvider).value ?? const {};
-  final sticky = ref.watch(drillStickyLeadersProvider);
-  final pagedById = {
-    for (final post in ref.watch(pagedPostsProvider).value?.posts ?? const [])
-      post.id: post,
-  };
-
+/// resolves off [pagedPosts], never refetched — a focal post is always one
+/// the list or detail already shows.
+///
+/// A plain function (not a provider) so [ClusterMediaCacheNotifier] can
+/// call it directly against its own snippet cache — see that class's doc
+/// comment for why it can't watch [clusterDisplayPostsProvider] instead.
+Map<String, Post> resolveClusterDisplayPosts({
+  required List<MarkerCluster> selection,
+  required Map<String, Post> seedPosts,
+  required Map<String, String> stickyLeaders,
+  required List<Post> pagedPosts,
+}) {
+  final pagedById = {for (final post in pagedPosts) post.id: post};
   final result = <String, Post>{};
   for (final cluster in selection) {
     final seedId = cluster.seed.id;
-    final stickyPostId = sticky[seedId];
+    final stickyPostId = stickyLeaders[seedId];
     final post = (stickyPostId != null && stickyPostId != seedId)
         ? (pagedById[stickyPostId] ?? seedPosts[seedId])
         : seedPosts[seedId];
     if (post != null) result[seedId] = post;
   }
   return result;
+}
+
+/// Reactive wrapper over [resolveClusterDisplayPosts] for consumers that
+/// only need the resolved posts, not the caches behind them (e.g.
+/// `cardBodiesProvider`).
+final clusterDisplayPostsProvider = Provider<Map<String, Post>>((ref) {
+  final selection = ref.watch(previewSelectionProvider);
+  final seedPosts = ref.watch(
+    clusterMediaCacheProvider.select((s) => s.snippets),
+  );
+  final sticky = ref.watch(
+    focalCoordinatorProvider.select((s) => s.stickyLeaders),
+  );
+  final pagedPosts = ref.watch(pagedPostsProvider).value?.posts ?? const [];
+  return resolveClusterDisplayPosts(
+    selection: selection,
+    seedPosts: seedPosts,
+    stickyLeaders: sticky,
+    pagedPosts: pagedPosts,
+  );
 }, name: 'clusterDisplayPosts');

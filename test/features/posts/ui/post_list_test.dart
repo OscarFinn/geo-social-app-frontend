@@ -173,7 +173,7 @@ void main() {
       final container = await _pump(tester, posts: _posts(10));
       await tester.pumpAndSettle();
 
-      expect(container.read(focalPostProvider), 'p0');
+      expect(container.read(focalPostProvider).current, 'p0');
     });
 
     testWidgets('scrolling far enough moves focal off the first post', (
@@ -187,7 +187,7 @@ void main() {
         scrollController: controller,
       );
       await tester.pumpAndSettle();
-      expect(container.read(focalPostProvider), 'p0');
+      expect(container.read(focalPostProvider).current, 'p0');
 
       // Scroll well past several items' worth of height — the exact item
       // height is intrinsic (text layout), so this asserts the qualitative
@@ -196,7 +196,7 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      final focal = container.read(focalPostProvider);
+      final focal = container.read(focalPostProvider).current;
       expect(focal, isNotNull);
       expect(focal, isNot('p0'));
     });
@@ -228,12 +228,12 @@ void main() {
 
         await tester.pumpWidget(build(_posts(10)));
         await tester.pumpAndSettle();
-        expect(container.read(focalPostProvider), 'p0');
+        expect(container.read(focalPostProvider).current, 'p0');
 
         await tester.pumpWidget(build(_posts(20)));
         await tester.pumpAndSettle();
 
-        expect(container.read(focalPostProvider), 'p0');
+        expect(container.read(focalPostProvider).current, 'p0');
       },
     );
 
@@ -263,19 +263,19 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(container.read(focalPostProvider), isNotNull);
+      expect(container.read(focalPostProvider).current, isNotNull);
 
       await tester.tap(find.byKey(const Key('toggle-post-list')));
       await tester.pumpAndSettle();
 
-      expect(container.read(focalPostProvider), isNull);
+      expect(container.read(focalPostProvider).current, isNull);
     });
 
     testWidgets('an empty post list publishes no focal post', (tester) async {
       final container = await _pump(tester, posts: const []);
       await tester.pumpAndSettle();
 
-      expect(container.read(focalPostProvider), isNull);
+      expect(container.read(focalPostProvider).current, isNull);
     });
   });
 
@@ -339,7 +339,7 @@ void main() {
     });
   });
 
-  group('post stepper (postStepRequestProvider)', () {
+  group('post stepper (focalPostProvider.requestedStep)', () {
     testWidgets('a tall card seats at the ceiling: its top edge lands at '
         'kStepperLandingOffset, tall enough that it still contains the line '
         'from there', (tester) async {
@@ -360,7 +360,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      container.read(postStepRequestProvider.notifier).request('p3');
+      container.read(focalPostProvider.notifier).requestStep('p3');
       await tester.pumpAndSettle();
 
       final viewportTop = tester.getTopLeft(find.byType(PostList)).dy;
@@ -401,7 +401,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        container.read(postStepRequestProvider.notifier).request('p8');
+        container.read(focalPostProvider.notifier).requestStep('p8');
         await tester.pumpAndSettle();
 
         final viewportTop = tester.getTopLeft(find.byType(PostList)).dy;
@@ -446,7 +446,7 @@ void main() {
         await tester.pump();
         final offsetBeforeStep = controller.offset;
 
-        container.read(postStepRequestProvider.notifier).request('p0');
+        container.read(focalPostProvider.notifier).requestStep('p0');
         await tester.pumpAndSettle();
 
         expect(controller.offset, greaterThanOrEqualTo(offsetBeforeStep));
@@ -478,10 +478,10 @@ void main() {
         final container = await _pump(tester, posts: _posts(5));
         await tester.pumpAndSettle();
 
-        container.read(postStepRequestProvider.notifier).request('not-a-post');
+        container.read(focalPostProvider.notifier).requestStep('not-a-post');
         await tester.pump();
 
-        expect(container.read(postStepRequestProvider), isNull);
+        expect(container.read(focalPostProvider).requestedStep, isNull);
       },
     );
   });

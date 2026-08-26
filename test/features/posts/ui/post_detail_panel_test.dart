@@ -243,7 +243,7 @@ void main() {
         ),
       );
 
-      expect(container.read(focalPostProvider), 'p1');
+      expect(container.read(focalPostProvider).current, 'p1');
     });
 
     testWidgets(
@@ -473,12 +473,12 @@ void main() {
           lng: -0.1,
         ),
       );
-      expect(container.read(focalPostProvider), 'p1');
+      expect(container.read(focalPostProvider).current, 'p1');
 
       await tester.fling(find.text('first'), const Offset(-300, 0), 1000);
       await tester.pumpAndSettle();
 
-      expect(container.read(focalPostProvider), 'p2');
+      expect(container.read(focalPostProvider).current, 'p2');
     });
 
     testWidgets('depth below threshold: no back arrow', (tester) async {

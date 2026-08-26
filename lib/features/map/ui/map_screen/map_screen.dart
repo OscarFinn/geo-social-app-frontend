@@ -51,8 +51,7 @@ import '../../drill_focal_provider.dart';
 import '../../get_current_position_provider.dart';
 import '../../map_debug.dart';
 import '../../map_debug_readout.dart';
-import '../../settled_camera_pose_provider.dart';
-import '../../view_quad_provider.dart';
+import '../../camera_settled_provider.dart';
 import '../../drill_ghosts_provider.dart';
 import '../../map_fetch_provider.dart';
 import '../../map_scene_provider.dart';
@@ -160,7 +159,7 @@ const _kCameraEaseDuration = Duration(milliseconds: 300);
 const bool kDrillFlattensPitch = true;
 
 /// One [MapPatinaState.unprojectPoints] capture of the viewport's four screen
-/// corners: the ground/screen pairs [viewQuadProvider] publishes, and the
+/// corners: the ground/screen pairs [CameraSettled.quad] publishes, and the
 /// lat/lng bounding box the cull providers key on — both come from the same
 /// unproject call, so they can never disagree about which settle produced
 /// them.
@@ -1133,11 +1132,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _captureDrillFrame(lat: lat, lng: lng, extentMetres: extent);
   }
 
-  /// Eases to [debouncedFocalClusterIdProvider]'s current cluster centroid,
+  /// Eases to [focalClusterIdProvider]'s current cluster centroid,
   /// lat/lng only. A no-op with no rested focal cluster, or one no longer
   /// in [clustersProvider].
   void _panToFocalCluster() {
-    final clusterId = ref.read(debouncedFocalClusterIdProvider);
+    final clusterId = ref.read(focalClusterIdProvider);
     if (clusterId == null) return;
     final cluster = ref
         .read(clustersProvider)
@@ -1318,9 +1317,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final createPost = ref.watch(createPostProvider);
     final active = createPost.active;
     final director = ref.watch(mapDirectorProvider);
-    final debouncedFocalClusterId = ref.watch(debouncedFocalClusterIdProvider);
+    final debouncedFocalClusterId = ref.watch(focalClusterIdProvider);
 
-    ref.listen(sessionExpiredProvider, (_, expired) {
+    ref.listen(authProvider.select((s) => s.sessionExpired), (_, expired) {
       if (expired && mounted) {
         ref
             .read(panelStackProvider.notifier)
@@ -1328,7 +1327,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               const AuthGateEntry(reason: 'continue', isSessionExpired: true),
             );
         Future.microtask(
-          () => ref.read(sessionExpiredProvider.notifier).reset(),
+          () => ref.read(authProvider.notifier).clearSessionExpired(),
         );
       }
     });
@@ -1479,7 +1478,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
     // Large-detent drill focal pan (see [_panToFocalCluster]); medium never
     // reacts here — its own fit already frames everything.
-    ref.listen(debouncedFocalClusterIdProvider, (prev, next) {
+    ref.listen(focalClusterIdProvider, (prev, next) {
       if (next == null || next == prev) return;
       if (ref.read(panelDetentProvider) != PanelDetent.large) return;
       _panToFocalCluster();
@@ -2023,7 +2022,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     PanelEntry entry,
     ScrollController? scrollController,
   ) {
-    final myId = ref.read(authProvider)?.userId ?? '';
+    final myId = ref.read(authProvider).account?.userId ?? '';
     return switch (entry) {
       AuthGateEntry(:final reason, :final isSessionExpired) => GuestGate(
         reason: reason,

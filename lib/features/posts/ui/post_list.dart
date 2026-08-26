@@ -180,7 +180,7 @@ class _PostListState extends ConsumerState<PostList> {
     return top + index * (_kEstimatedItemExtent + _kDividerHeight);
   }
 
-  /// Handles a [postStepRequestProvider] bid: animates the list so
+  /// Handles a [FocalPostState.requestedStep] bid: animates the list so
   /// [postId]'s top edge lands at [kStepperLandingOffset], or — if the card
   /// is too short to still reach the reading line from there — at
   /// [kStepperLineClearancePx] above the line instead. Never scrolls
@@ -276,9 +276,12 @@ class _PostListState extends ConsumerState<PostList> {
     // regardless of outcome so a stale/unresolvable id (e.g. a post that
     // dropped out of the list between the tap and this rebuild) can never
     // wedge the provider non-null.
-    ref.listen(postStepRequestProvider, (_, requested) {
+    ref.listen(focalPostProvider.select((s) => s.requestedStep), (
+      _,
+      requested,
+    ) {
       if (requested == null) return;
-      ref.read(postStepRequestProvider.notifier).clear();
+      ref.read(focalPostProvider.notifier).clearStepRequest();
       _stepTo(requested);
     });
 

@@ -10,16 +10,15 @@ import 'package:geo_social/core/engines/map_render/priority_window.dart';
 import 'package:geo_social/core/engines/map_render/view_quad.dart';
 import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
 import 'package:geo_social/core/models/post_type.dart';
+import './camera_settled_provider.dart';
 import './camera_viewport_provider.dart';
 import './clusters_provider.dart';
-import './settled_camera_pose_provider.dart';
 import './ui/camera_control_glyphs.dart' show kPitchGlyphMaxTiltDegrees;
 import './ui/marker/marker_style.dart';
-import './view_quad_provider.dart';
 
 /// The current preview selection (see [selectPreviewSeeds]), re-derived from
-/// [clustersProvider], [viewQuadProvider] (candidacy — [cameraViewportProvider]
-/// only until the first settle publishes a quad) and [settledCameraPoseProvider]
+/// [clustersProvider], [CameraSettled.quad] (candidacy — [cameraViewportProvider]
+/// only until the first settle publishes a quad) and [CameraSettled.pose]
 /// on every camera settle or recluster. Owns the stickiness memory
 /// [selectPreviewSeeds] needs across reselections — each call's selection
 /// feeds the next one as its incumbents — so this is the one place both the
@@ -56,9 +55,10 @@ class PreviewSelectionNotifier extends Notifier<List<MarkerCluster>> {
   @override
   List<MarkerCluster> build() {
     final clusters = ref.watch(clustersProvider);
-    final cornerPairs = ref.watch(viewQuadProvider);
+    final settledCamera = ref.watch(cameraSettledProvider);
+    final cornerPairs = settledCamera.quad;
     final viewport = ref.watch(cameraViewportProvider);
-    final pose = ref.watch(settledCameraPoseProvider);
+    final pose = settledCamera.pose;
     // No settle has published a view quad yet (startup, before the first
     // camera idle) — fall back to the padded lat/lng box so startup
     // candidacy is unchanged.
