@@ -362,8 +362,9 @@ extension _PinCaptureSection on _MapScreenState {
 
   Future<void> _openProfile() async {
     final ok = await requireAuth(ref, reason: 'view your profile');
-    if (ok && mounted)
+    if (ok && mounted) {
       ref.read(panelStackProvider.notifier).push(const ProfileEntry());
+    }
   }
 
   /// Sets the camera focal point for the entry revealed on top of the stack,

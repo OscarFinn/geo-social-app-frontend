@@ -37,7 +37,7 @@ Future<T> spanAsync<T>(String name, Future<T> Function() fn) {
 /// Enabled by default when [kProfiling] is true. Pass `enabled: true` in
 /// tests to exercise the counting without the compile-time flag.
 base class ProfilingObserver extends ProviderObserver {
-  ProfilingObserver({bool enabled = kProfiling}) : _enabled = enabled;
+  ProfilingObserver({this._enabled = kProfiling});
 
   final bool _enabled;
   final _counts = <String, int>{};

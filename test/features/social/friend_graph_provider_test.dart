@@ -36,11 +36,10 @@ class _FakeFriendsApi implements FriendsApi {
     List<UserCard>? friends,
     List<FriendRequestView>? incoming,
     List<FriendRequestView>? outgoing,
-    Relationship sendResult = Relationship.requestSent,
+    this._sendResult = Relationship.requestSent,
   }) : _friends = friends ?? [],
        _incoming = incoming ?? [],
-       _outgoing = outgoing ?? [],
-       _sendResult = sendResult;
+       _outgoing = outgoing ?? [];
 
   List<UserCard> _friends;
   List<FriendRequestView> _incoming;

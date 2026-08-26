@@ -199,8 +199,9 @@ Future<ProviderContainer> _pump(
     ],
   );
   container.read(postStatsProvider((post ?? _post).id).notifier).seed(stats);
-  if (detent != null)
+  if (detent != null) {
     container.read(panelDetentProvider.notifier).settle(detent);
+  }
   addTearDown(container.dispose);
   final card = PostCard(
     post: post ?? _post,

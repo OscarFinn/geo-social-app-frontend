@@ -90,8 +90,9 @@ class _RegisterFormState extends ConsumerState<RegisterForm> {
             keyboardType: TextInputType.emailAddress,
             decoration: const InputDecoration(labelText: 'Email'),
             validator: (value) {
-              if (value == null || value.isEmpty)
+              if (value == null || value.isEmpty) {
                 return 'Please enter your email';
+              }
               if (!RegExp(r'^[^@]+@[^@]+\.[^@]+').hasMatch(value)) {
                 return 'Please enter a valid email';
               }
@@ -104,8 +105,9 @@ class _RegisterFormState extends ConsumerState<RegisterForm> {
             controller: _usernameController,
             decoration: const InputDecoration(labelText: 'Username'),
             validator: (value) {
-              if (value == null || value.isEmpty)
+              if (value == null || value.isEmpty) {
                 return 'Please enter a username';
+              }
               return null;
             },
           ),
@@ -116,10 +118,12 @@ class _RegisterFormState extends ConsumerState<RegisterForm> {
             obscureText: true,
             decoration: const InputDecoration(labelText: 'Password'),
             validator: (value) {
-              if (value == null || value.isEmpty)
+              if (value == null || value.isEmpty) {
                 return 'Please enter a password';
-              if (value.length < 8)
+              }
+              if (value.length < 8) {
                 return 'Password must be at least 8 characters';
+              }
               return null;
             },
           ),
@@ -130,10 +134,12 @@ class _RegisterFormState extends ConsumerState<RegisterForm> {
             obscureText: true,
             decoration: const InputDecoration(labelText: 'Confirm password'),
             validator: (value) {
-              if (value == null || value.isEmpty)
+              if (value == null || value.isEmpty) {
                 return 'Please confirm your password';
-              if (value != _passwordController.text)
+              }
+              if (value != _passwordController.text) {
                 return 'Passwords do not match';
+              }
               return null;
             },
           ),

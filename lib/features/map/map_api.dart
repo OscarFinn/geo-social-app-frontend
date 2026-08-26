@@ -144,8 +144,8 @@ class HttpMapApi implements MapApi {
       queryParameters: {
         'lat': lat,
         'lng': lng,
-        if (inner != null) 'inner': inner,
-        if (outer != null) 'outer': outer,
+        'inner': ?inner,
+        'outer': ?outer,
       },
       options: Options(responseType: ResponseType.bytes),
       cancelToken: cancelToken,
@@ -180,8 +180,8 @@ class HttpMapApi implements MapApi {
         'prev_lat': prevLat,
         'prev_lng': prevLng,
         'since': since.toUtc().toIso8601String(),
-        if (inner != null) 'inner': inner,
-        if (outer != null) 'outer': outer,
+        'inner': ?inner,
+        'outer': ?outer,
       },
       options: Options(responseType: ResponseType.bytes),
       cancelToken: cancelToken,
@@ -278,8 +278,6 @@ Uint8List _asBytes(dynamic data) {
   if (data is List<int>) return Uint8List.fromList(data);
   throw StateError('expected binary map response, got ${data.runtimeType}');
 }
-
-final _serverTimingDur = RegExp(r'dur=([\d.]+)');
 
 // Reads the `Server-Timing: total;dur=<ms>` header the backend sends on
 // every map response. Null when the header is missing (e.g. a test fixture

@@ -10,7 +10,6 @@ MeProfile _profile({
   String username = 'alice',
   String email = 'alice@example.com',
   String? displayName,
-  String? bio,
   int friendCount = 0,
   int postCount = 0,
 }) => MeProfile(
@@ -24,7 +23,7 @@ MeProfile _profile({
 );
 
 class _FakeMeApi implements MeApi {
-  _FakeMeApi({required MeProfile profile}) : _profile = profile;
+  _FakeMeApi({required this._profile});
 
   MeProfile _profile;
 

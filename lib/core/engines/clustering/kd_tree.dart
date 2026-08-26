@@ -112,16 +112,18 @@ class KdTree {
       final nextAxis = 1 - axis;
       final coord = axis == 0 ? qx : qy;
       final split = _coords[2 * id + axis];
-      if (coord - r <= split)
+      if (coord - r <= split) {
         stack
           ..add(left)
           ..add(m - 1)
           ..add(nextAxis);
-      if (coord + r >= split)
+      }
+      if (coord + r >= split) {
         stack
           ..add(m + 1)
           ..add(right)
           ..add(nextAxis);
+      }
     }
     return result;
   }

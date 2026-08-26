@@ -117,8 +117,9 @@ class _LoginFormState extends ConsumerState<LoginForm> {
             keyboardType: TextInputType.emailAddress,
             decoration: const InputDecoration(labelText: 'Email'),
             validator: (value) {
-              if (value == null || value.isEmpty)
+              if (value == null || value.isEmpty) {
                 return 'Please enter your email';
+              }
               if (!RegExp(r'^[^@]+@[^@]+\.[^@]+').hasMatch(value)) {
                 return 'Please enter a valid email';
               }
@@ -132,8 +133,9 @@ class _LoginFormState extends ConsumerState<LoginForm> {
             obscureText: true,
             decoration: const InputDecoration(labelText: 'Password'),
             validator: (value) {
-              if (value == null || value.isEmpty)
+              if (value == null || value.isEmpty) {
                 return 'Please enter your password';
+              }
               return null;
             },
           ),

@@ -10,8 +10,7 @@ import 'package:geo_social/features/profile/me_posts_provider.dart';
 import '../../support/fixtures.dart';
 
 class _FakeDeletedPostsApi implements DeletedPostsApi {
-  _FakeDeletedPostsApi({required List<DeletedPostSummary> posts})
-    : _posts = posts;
+  _FakeDeletedPostsApi({required this._posts});
 
   final List<DeletedPostSummary> _posts;
   final List<String> restoredIds = [];

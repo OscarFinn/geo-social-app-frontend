@@ -10,7 +10,7 @@ import 'package:geo_social/core/stats/post_stats_provider.dart';
 import '../../support/fixtures.dart';
 
 class _FakeDraftsApi implements DraftsApi {
-  _FakeDraftsApi({required List<Post> drafts}) : _drafts = drafts;
+  _FakeDraftsApi({required this._drafts});
 
   final List<Post> _drafts;
 
@@ -26,7 +26,7 @@ class _FakeDraftsApi implements DraftsApi {
 }
 
 class _FailingDeleteDraftsApi implements DraftsApi {
-  _FailingDeleteDraftsApi({required List<Post> drafts}) : _drafts = drafts;
+  _FailingDeleteDraftsApi({required this._drafts});
 
   final List<Post> _drafts;
 

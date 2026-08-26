@@ -83,9 +83,9 @@ class _FakeMePostsApi implements MePostsApi {
 }
 
 class _FakeUsersApi implements UsersApi {
-  _FakeUsersApi({required this.profile, this.posts = const []});
+  _FakeUsersApi({required this.profile});
   final UserProfile profile;
-  final List<Post> posts;
+  final List<Post> posts = const [];
 
   @override
   Future<List<UserCard>> searchUsers(String q) async => [];
