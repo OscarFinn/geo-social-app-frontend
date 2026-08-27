@@ -1,7 +1,7 @@
 /// The map screen's camera: what the engine's pose ticks and settles drive
-/// (HUD glyphs, the cluster bin, the viewport cull, the settle publish), what
-/// the camera controls write, and the insets and reframe a panel settle asks
-/// for.
+/// (HUD glyphs, the cluster bin, the viewport cull, the live reselection
+/// gate, the settle publish), what the camera controls write, and the insets
+/// and reframe a panel settle asks for.
 ///
 /// Everything here reaches the engine through [MapEngineHandle], so the
 /// screen's camera behaviour is one object rather than a listener block in a
@@ -15,7 +15,7 @@ import 'package:flutter/foundation.dart' show ValueListenable, kDebugMode;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:map_patina/map_patina.dart' show MapPose;
+import 'package:map_patina/map_patina.dart' show MapPose, MapView, MapViewQuad;
 
 import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
 import 'package:geo_social/core/engines/map_render/view_quad.dart'
@@ -33,6 +33,7 @@ import 'package:geo_social/core/observability/settle_profile.dart';
 import 'package:geo_social/core/widgets/hold_adjust_engine.dart'
     show wrapDegrees;
 import '../posts/create_post_provider.dart';
+import './camera_live_provider.dart';
 import './camera_pitch_stops.dart';
 import './camera_settled_provider.dart';
 import './camera_viewport_provider.dart';
@@ -59,6 +60,14 @@ const kCullPadFraction = 0.25;
 /// a re-cull fires. Absorbs that estimate's error, which ignores
 /// bearing/tilt. Tunable.
 const kCullTriggerMarginFraction = 0.1;
+
+/// Fraction of viewport size the camera must pan before new markers are loaded
+/// mid-movement. Tunable.
+const kLiveCameraMarginFraction = 0.1;
+
+/// Minimum time between mid-movement marker loads. Zero leaves the pan
+/// distance as the only gate. Tunable.
+const kLiveCameraMinPublishInterval = Duration(milliseconds: 200);
 
 /// Number of poses a pitch tap cycles through. Tunable.
 const _kPitchStopCount = 3;
@@ -94,8 +103,10 @@ class MapCameraDriver {
     this._context,
     this._location,
     this._placement,
-    this._cameraEase,
-  );
+    this._cameraEase, {
+    this.liveCameraMarginFraction = kLiveCameraMarginFraction,
+    this.liveCameraMinPublishInterval = kLiveCameraMinPublishInterval,
+  });
 
   final MapEngineHandle _engine;
   final WidgetRef _ref;
@@ -108,6 +119,8 @@ class MapCameraDriver {
   final MapLocationCoordinator _location;
   final PinPlacementController _placement;
   final Duration _cameraEase;
+  final double liveCameraMarginFraction;
+  final Duration liveCameraMinPublishInterval;
 
   /// The drill's own camera moves. Owned here because the two share state in
   /// both directions — the drill's fits are written against this driver's
@@ -166,6 +179,16 @@ class MapCameraDriver {
   // The last bounds actually written to cameraViewportProvider — the
   // re-cull gate compares the approximated live box against this.
   ViewportBounds? _lastWrittenPad;
+
+  // ── Live reselection gate ──────────────────────────────────────────────────
+  // The engine view last seen by a pose tick. The engine hands back the same
+  // instance for an unmoved camera, so identity alone answers "nothing to do"
+  // before any arithmetic runs.
+  MapView? _lastObservedView;
+  // Box of the quad last handed to cameraLiveProvider, and the clock the
+  // cadence floor measures from. Both null/unstarted until the first publish.
+  ViewportBounds? _lastLiveQuadBounds;
+  final _sinceLivePublish = Stopwatch();
 
   // True once the camera has settled from its last move — default true
   // since nothing has moved it yet.
@@ -438,6 +461,107 @@ class MapCameraDriver {
     return (pairs: pairs, bounds: bounds);
   }
 
+  /// Builds the pose record the settle and live publishes share, so the
+  /// two can never describe the same camera differently.
+  SettledCameraPose _poseInputs(MapPose pose, Size viewportSize) {
+    final insets = appliedContentInsets;
+    return (
+      targetLat: pose.lat,
+      targetLng: pose.lng,
+      zoom: pose.zoom,
+      bearingDegrees: pose.bearing,
+      tiltDegrees: pose.pitch,
+      viewportWidth: viewportSize.width,
+      viewportHeight: viewportSize.height,
+      insetTop: insets.top,
+      insetBottom: insets.bottom,
+      insetLeft: insets.left,
+      insetRight: insets.right,
+    );
+  }
+
+  /// Converts the engine's live quad into the same ground/screen pairs a
+  /// settle capture produces.
+  List<CornerPair> _cornerPairsFromViewQuad(
+    MapViewQuad quad,
+    Size viewportSize,
+  ) {
+    final w = viewportSize.width;
+    final h = viewportSize.height;
+    final corners = [
+      (quad.topLeftLng, quad.topLeftLat, 0.0, 0.0),
+      (quad.topRightLng, quad.topRightLat, w, 0.0),
+      (quad.bottomLeftLng, quad.bottomLeftLat, 0.0, h),
+      (quad.bottomRightLng, quad.bottomRightLat, w, h),
+    ];
+    return [
+      for (final (lng, lat, sx, sy) in corners)
+        (
+          ground: (mx: mercatorXFraction(lng), my: mercatorYFraction(lat)),
+          screen: (sx: sx, sy: sy),
+        ),
+    ];
+  }
+
+  /// Lat/lng box around [quad]'s corners — what the pan-distance gate
+  /// measures against.
+  ViewportBounds _viewQuadBounds(MapViewQuad quad) {
+    final lats = [
+      quad.topLeftLat,
+      quad.topRightLat,
+      quad.bottomLeftLat,
+      quad.bottomRightLat,
+    ];
+    final lngs = [
+      quad.topLeftLng,
+      quad.topRightLng,
+      quad.bottomLeftLng,
+      quad.bottomRightLng,
+    ];
+    return (
+      minLat: lats.reduce(min),
+      maxLat: lats.reduce(max),
+      minLng: lngs.reduce(min),
+      maxLng: lngs.reduce(max),
+    );
+  }
+
+  /// Publishes one camera to [cameraLiveProvider] and restarts the pan gate
+  /// from it. [quadBounds] is null only when the corner capture failed; the
+  /// gate then keeps measuring from the last quad it had.
+  void _publishLiveCamera(
+    SettledCameraPose pose,
+    List<CornerPair>? quad,
+    ViewportBounds? quadBounds,
+  ) {
+    _ref.read(cameraLiveProvider.notifier).update(pose, quad: quad);
+    if (quadBounds != null) _lastLiveQuadBounds = quadBounds;
+    _sinceLivePublish
+      ..reset()
+      ..start();
+  }
+
+  /// Loads markers mid-movement: publishes once the camera has panned past
+  /// [liveCameraMarginFraction], at most once per
+  /// [liveCameraMinPublishInterval].
+  void _maybePublishLiveCamera(MapView view, Size viewportSize) {
+    final bounds = _viewQuadBounds(view.quad);
+    final last = _lastLiveQuadBounds;
+    if (last != null &&
+        boundsContains(padBounds(last, liveCameraMarginFraction), bounds)) {
+      return;
+    }
+    if (_sinceLivePublish.isRunning &&
+        _sinceLivePublish.elapsed < liveCameraMinPublishInterval) {
+      return;
+    }
+    _publishLiveCamera(
+      _poseInputs(view.pose, viewportSize),
+      _cornerPairsFromViewQuad(view.quad, viewportSize),
+      bounds,
+    );
+  }
+
   /// Recomputes the exact viewport cull bounds via [_captureViewportCorners]
   /// and writes both cull providers. Called mid-gesture only once
   /// [_onPoseChanged]'s cheap [approximateLiveBounds] estimate says the
@@ -452,9 +576,10 @@ class MapCameraDriver {
     _ref.read(cameraViewportProvider.notifier).update(padded);
   }
 
-  /// Camera-settle chain: publishes [cameraSettledProvider] (pose and quad
-  /// together, one notification), recomputes the viewport cull bounds, and
-  /// confirms the cluster bin/ladder settle.
+  /// Camera-settle chain: publishes [cameraSettledProvider] and
+  /// [cameraLiveProvider] from one capture (pose and quad together, one
+  /// notification each), recomputes the viewport cull bounds, and confirms
+  /// the cluster bin/ladder settle.
   void _onSettledPoseChanged() {
     final pose = _engine.settledPoseListenable?.value;
     if (pose == null) return;
@@ -494,20 +619,7 @@ class MapCameraDriver {
     }
 
     final viewportSize = MediaQuery.of(_context).size;
-    final insets = appliedContentInsets;
-    final settledPose = (
-      targetLat: pose.lat,
-      targetLng: pose.lng,
-      zoom: pose.zoom,
-      bearingDegrees: pose.bearing,
-      tiltDegrees: pose.pitch,
-      viewportWidth: viewportSize.width,
-      viewportHeight: viewportSize.height,
-      insetTop: insets.top,
-      insetBottom: insets.bottom,
-      insetLeft: insets.left,
-      insetRight: insets.right,
-    );
+    final settledPose = _poseInputs(pose, viewportSize);
 
     _bearingNotifier.value = pose.bearing;
     _pitchNotifier.value = pose.pitch;
@@ -526,6 +638,10 @@ class MapCameraDriver {
     // (no live engine) omits quad, which leaves it at its previous value —
     // see CameraSettledNotifier.update.
     final capture = _captureViewportCorners(viewportSize);
+    // Unconditional, unlike the move-time gate: a settle is the camera's
+    // final word, so selection ends every move against exact corners rather
+    // than whichever mid-move quad last cleared the margin.
+    _publishLiveCamera(settledPose, capture?.pairs, capture?.bounds);
     _ref
         .read(cameraSettledProvider.notifier)
         .update(settledPose, quad: capture?.pairs);
@@ -589,6 +705,16 @@ class MapCameraDriver {
     // bin crossing swaps the display even before the next settle.
     _ref.read(clustersProvider.notifier).markCameraBusy();
     _evaluateClusterBin(zoom: pose.zoom, latDeg: pose.lat);
+
+    // Which markers exist, re-decided during the move — above the cull's
+    // early returns, which sit out every tick before the first settle. The
+    // engine publishes view ahead of pose, so this is this tick's own quad;
+    // an unmoved camera answers with the same instance and stops here.
+    final view = _engine.view;
+    if (view != null && !identical(view, _lastObservedView)) {
+      _lastObservedView = view;
+      _maybePublishLiveCamera(view, viewportSize);
+    }
 
     final lastRegion = _lastRealRegion;
     if (lastRegion == null) return; // nothing to approximate from yet

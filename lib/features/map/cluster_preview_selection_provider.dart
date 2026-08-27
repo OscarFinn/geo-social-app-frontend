@@ -11,6 +11,8 @@ import 'package:geo_social/core/engines/map_render/priority_window.dart';
 import 'package:geo_social/core/engines/map_render/view_quad.dart';
 import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
 import 'package:geo_social/core/models/post_type.dart';
+import 'package:geo_social/core/observability/reload_probe.dart';
+import './camera_live_provider.dart';
 import './camera_settled_provider.dart';
 import './camera_viewport_provider.dart';
 import './clusters_provider.dart';
@@ -18,13 +20,14 @@ import './ui/camera_control_glyphs.dart' show kPitchGlyphMaxTiltDegrees;
 import './ui/marker/marker_style.dart';
 
 /// The current preview selection (see [selectPreviewSeeds]), re-derived from
-/// [clustersProvider], [CameraSettled.quad] (candidacy — [cameraViewportProvider]
-/// only until the first settle publishes a quad) and [CameraSettled.pose]
-/// on every camera settle or recluster. Owns the stickiness memory
-/// [selectPreviewSeeds] needs across reselections — each call's selection
-/// feeds the next one as its incumbents — so this is the one place both the
-/// marker overlay and the thumbnail fetch provider read, rather than each
-/// keeping its own copy that could drift out of sync.
+/// [clustersProvider] and [cameraLiveProvider] (candidacy quad and pose —
+/// [cameraViewportProvider] only until the first camera write publishes a
+/// quad). The camera source publishes during a move as well as on settle, so
+/// which markers exist tracks a camera still in flight. Owns the stickiness
+/// memory [selectPreviewSeeds] needs across reselections — each call's
+/// selection feeds the next one as its incumbents — so this is the one place
+/// both the marker overlay and the thumbnail fetch provider read, rather than
+/// each keeping its own copy that could drift out of sync.
 class ClusterPreviewSelectionNotifier extends Notifier<List<MarkerCluster>> {
   ClusterPreviewSelectionNotifier({
     this.budget = kDefaultPreviewBudget,
@@ -62,13 +65,17 @@ class ClusterPreviewSelectionNotifier extends Notifier<List<MarkerCluster>> {
 
   @override
   List<MarkerCluster> build() {
+    // The solve's own cost, for the per-tick-vs-threshold decision. Extra
+    // work done purely to measure, so it is guarded here rather than inside
+    // the probe.
+    final solveStopwatch = reloadProbe.enabled ? (Stopwatch()..start()) : null;
     final clusters = ref.watch(clustersProvider);
-    final settledCamera = ref.watch(cameraSettledProvider);
-    final cornerPairs = settledCamera.quad;
+    final liveCamera = ref.watch(cameraLiveProvider);
+    final cornerPairs = liveCamera.quad;
     final viewport = ref.watch(cameraViewportProvider);
-    final pose = settledCamera.pose;
-    // No settle has published a view quad yet (startup, before the first
-    // camera idle) — fall back to the padded lat/lng box so startup
+    final pose = liveCamera.pose;
+    // No camera write has published a view quad yet (startup, before the
+    // first pose tick) — fall back to the padded lat/lng box so startup
     // candidacy is unchanged.
     final visible = cornerPairs != null
         ? partitionClustersByQuad(
@@ -76,9 +83,9 @@ class ClusterPreviewSelectionNotifier extends Notifier<List<MarkerCluster>> {
             paddedCandidacyQuad(
               quadFromCornerPairs(cornerPairs),
               factor: candidacyQuadPaddingFactor,
-              // No settle has published a pose yet: no tilt reading exists,
-              // so the far edge pads at the same full factor as the near
-              // edge rather than guessing a ramp with no camera behind it.
+              // No camera write has published a pose yet: no tilt reading
+              // exists, so the far edge pads at the same full factor as the
+              // near edge rather than guessing a ramp with no camera behind it.
               tiltDegrees: pose?.tiltDegrees ?? 0.0,
               maxTiltDegrees: candidacyQuadMaxTiltDegrees,
             ),
@@ -87,8 +94,8 @@ class ClusterPreviewSelectionNotifier extends Notifier<List<MarkerCluster>> {
         ? clusters
         : cullClustersToBounds(clusters, viewport);
 
-    // No settle has published a pose yet (startup, before the first camera
-    // idle) — every candidate ranks as inside, carries no screen
+    // No camera write has published a pose yet (startup, before the first
+    // pose tick) — every candidate ranks as inside, carries no screen
     // preference, and offers no rect for spacing to test.
     final geometry = pose == null
         ? const <String, _CandidateGeometry>{}
@@ -110,9 +117,13 @@ class ClusterPreviewSelectionNotifier extends Notifier<List<MarkerCluster>> {
     _incumbents = {for (final c in selected) c.seed.id};
     // A cluster is immutable and has no value equality, so two lists holding
     // the same instances in the same order are the same selection.
-    if (listEquals(_published, selected)) return _published;
-    _published = selected;
-    return selected;
+    if (!listEquals(_published, selected)) _published = selected;
+    if (solveStopwatch != null) {
+      reloadProbe.recordSelectionSolve(
+        solveStopwatch.elapsedMicroseconds / 1000,
+      );
+    }
+    return _published;
   }
 }
 

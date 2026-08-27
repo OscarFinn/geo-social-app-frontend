@@ -120,6 +120,12 @@ class MapEngineHandle {
   /// first pose tick after that.
   MapPose? get pose => _key.currentState?.pose.value;
 
+  /// This tick's pose and the ground quad the viewport covers, from one
+  /// engine read. The engine publishes it ahead of the pose, so a pose-tick
+  /// handler sampling this gets that tick's own value; an unmoved camera
+  /// hands back the identical previous instance.
+  MapView? get view => _key.currentState?.view.value;
+
   /// Per-tick and settle pose streams, for a caller that subscribes rather
   /// than samples. Null until the state mounts; both survive engine
   /// recreation once it has.

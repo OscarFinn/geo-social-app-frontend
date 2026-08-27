@@ -101,6 +101,17 @@ typedef EngineEventTrailEntry = ({
   Map<String, Object?> fields,
 });
 
+/// A window's samples of one repeated cost, folded to the four figures a
+/// cadence decision is made on. [count] and [meanMs]/[maxMs] are exact over
+/// every sample; [p95Ms] is read off the retained tail once a window overruns
+/// [ReloadProbe._kMaxSolveSamples].
+typedef SampledCostMs = ({
+  int count,
+  double meanMs,
+  double p95Ms,
+  double maxMs,
+});
+
 /// One window's counters, frozen. [recomposes] carries one entry per
 /// [RecomposeCause] that fired; [imagesForgottenByEqualSwap] is how many
 /// bitmaps a content-identical point-set swap actually dropped, which is what
@@ -126,6 +137,7 @@ typedef ReloadCounts = ({
   int markerRejoins,
   int markerRejoinsWhileFading,
   int markerHoldsInTransition,
+  SampledCostMs selectionSolve,
   Map<ProjectionPairing, int> pairings,
   Map<String, int> publishPaths,
   Map<String, int> unpairedPublishPaths,
@@ -164,6 +176,18 @@ class ReloadProbe {
   int _markerRejoins = 0;
   int _markerRejoinsWhileFading = 0;
   int _markerHoldsInTransition = 0;
+
+  /// Every preview-selection solve this window, as running totals plus a
+  /// bounded tail for the percentile — see [recordSelectionSolve].
+  int _selectionSolveCount = 0;
+  double _selectionSolveSumMs = 0;
+  double _selectionSolveMaxMs = 0;
+  final _selectionSolveSamples = <double>[];
+
+  /// Per-window cap on [_selectionSolveSamples]. A solve can run per pose
+  /// tick, so a long window's raw list would grow without bound; the totals
+  /// above stay exact past it and only the percentile reads the tail.
+  static const _kMaxSolveSamples = 5000;
 
   /// Each scene input as the last scene rebuild saw it, which of them Riverpod
   /// would have called changed, and how often each was the one that changed on
@@ -288,6 +312,10 @@ class ReloadProbe {
     _markerRejoins = 0;
     _markerRejoinsWhileFading = 0;
     _markerHoldsInTransition = 0;
+    _selectionSolveCount = 0;
+    _selectionSolveSumMs = 0;
+    _selectionSolveMaxMs = 0;
+    _selectionSolveSamples.clear();
     _sceneInputChurn.clear();
     _stuckHits.clear();
     _pinnedFrames.clear();
@@ -463,6 +491,37 @@ class ReloadProbe {
     if (!enabled) return;
     _markerHoldsInTransition++;
     _crumbOnce('markerHoldInTransition', 'empty marker list refused mid-drill');
+  }
+
+  /// One full preview-selection solve, [durationMs] on the caller's own
+  /// stopwatch. Selection now re-runs during camera movement, so the shape of
+  /// this distribution — not any single reading — is what says whether the
+  /// solve can afford to run per pose tick.
+  void recordSelectionSolve(double durationMs) {
+    if (!enabled) return;
+    _selectionSolveCount++;
+    _selectionSolveSumMs += durationMs;
+    if (durationMs > _selectionSolveMaxMs) _selectionSolveMaxMs = durationMs;
+    _selectionSolveSamples.add(durationMs);
+    if (_selectionSolveSamples.length > _kMaxSolveSamples) {
+      _selectionSolveSamples.removeAt(0);
+    }
+  }
+
+  /// [_selectionSolveSamples] folded with the exact running totals — see
+  /// [SampledCostMs].
+  SampledCostMs get _selectionSolveCost {
+    if (_selectionSolveCount == 0) {
+      return (count: 0, meanMs: 0, p95Ms: 0, maxMs: 0);
+    }
+    final sorted = [..._selectionSolveSamples]..sort();
+    final index = ((sorted.length - 1) * 0.95).round();
+    return (
+      count: _selectionSolveCount,
+      meanMs: _selectionSolveSumMs / _selectionSolveCount,
+      p95Ms: sorted[index],
+      maxMs: _selectionSolveMaxMs,
+    );
   }
 
   /// Markers that rejoined the painted model while still in the overlay's
@@ -665,6 +724,7 @@ class ReloadProbe {
     markerRejoins: _markerRejoins,
     markerRejoinsWhileFading: _markerRejoinsWhileFading,
     markerHoldsInTransition: _markerHoldsInTransition,
+    selectionSolve: _selectionSolveCost,
     pairings: Map.unmodifiable(_pairings),
     publishPaths: Map.unmodifiable(_publishPaths),
     unpairedPublishPaths: Map.unmodifiable(_unpairedPublishPaths),
@@ -709,6 +769,10 @@ class ReloadProbe {
         'rejoins=${counts.markerRejoins} '
         '(whileFading ${counts.markerRejoinsWhileFading}) '
         'markerHolds=${counts.markerHoldsInTransition} '
+        'selectionSolves=${counts.selectionSolve.count} '
+        '(meanMs ${counts.selectionSolve.meanMs.toStringAsFixed(3)}, '
+        'p95Ms ${counts.selectionSolve.p95Ms.toStringAsFixed(3)}, '
+        'maxMs ${counts.selectionSolve.maxMs.toStringAsFixed(3)}) '
         'pairing[$pairing] '
         'publishes[$publishes] '
         'unpaired[$unpaired] '

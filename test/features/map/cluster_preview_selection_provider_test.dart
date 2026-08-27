@@ -9,6 +9,7 @@ import 'package:geo_social/core/engines/mercator.dart';
 import 'package:geo_social/core/models/near_point.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
+import 'package:geo_social/features/map/camera_live_provider.dart';
 import 'package:geo_social/features/map/camera_settled_provider.dart';
 import 'package:geo_social/features/map/camera_viewport_provider.dart';
 import 'package:geo_social/features/map/clusters_provider.dart';
@@ -31,15 +32,15 @@ class _FixedCameraViewport extends CameraViewportNotifier {
   ViewportBounds? build() => _bounds;
 }
 
-// Pins cameraSettledProvider's pose and/or quad to fixed values, rather than
-// the real notifier's null-until-settle build. Either half left unset stays
+// Pins cameraLiveProvider's pose and/or quad to fixed values, rather than the
+// real notifier's null-until-first-write build. Either half left unset stays
 // null, matching leaving the old separate provider un-overridden.
-class _FixedCameraSettled extends CameraSettledNotifier {
-  _FixedCameraSettled({this.pose, this.quad});
+class _FixedCameraLive extends CameraLiveNotifier {
+  _FixedCameraLive({this.pose, this.quad});
   final SettledCameraPose? pose;
   final List<CornerPair>? quad;
   @override
-  CameraSettled build() => (pose: pose, quad: quad);
+  CameraLive build() => (pose: pose, quad: quad);
 }
 
 MarkerCluster _cluster(
@@ -143,9 +144,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         clustersProvider.overrideWith(() => fakeClusters),
-        cameraSettledProvider.overrideWith(
-          () => _FixedCameraSettled(quad: quad),
-        ),
+        cameraLiveProvider.overrideWith(() => _FixedCameraLive(quad: quad)),
         clusterPreviewSelectionProvider.overrideWith(
           () => ClusterPreviewSelectionNotifier(
             budget: 5,
@@ -174,7 +173,7 @@ void main() {
   });
 
   test(
-    'falls back to the padded lat/lng viewport before the first quad settle',
+    'falls back to the padded lat/lng viewport before the first quad publish',
     () {
       final fakeClusters = _FakeClusters();
       const bounds = (minLat: 0.0, maxLat: 10.0, minLng: 0.0, maxLng: 10.0);
@@ -202,7 +201,7 @@ void main() {
         fireImmediately: true,
       );
 
-      // cameraSettledProvider is left at its real, null-until-settle build —
+      // cameraLiveProvider is left at its real, null-until-write build —
       // no override above — so startup falls back to the viewport cull.
       fakeClusters.set([
         _cluster('in', centroid: const (lat: 5, lng: 5)),
@@ -245,8 +244,8 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         clustersProvider.overrideWith(() => fakeClusters),
-        cameraSettledProvider.overrideWith(
-          () => _FixedCameraSettled(quad: pairs, pose: pose),
+        cameraLiveProvider.overrideWith(
+          () => _FixedCameraLive(quad: pairs, pose: pose),
         ),
         clusterPreviewSelectionProvider.overrideWith(
           () => ClusterPreviewSelectionNotifier(
@@ -303,8 +302,8 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         clustersProvider.overrideWith(() => fakeClusters),
-        cameraSettledProvider.overrideWith(
-          () => _FixedCameraSettled(quad: quad, pose: pose),
+        cameraLiveProvider.overrideWith(
+          () => _FixedCameraLive(quad: quad, pose: pose),
         ),
         clusterPreviewSelectionProvider.overrideWith(
           () => ClusterPreviewSelectionNotifier(
@@ -340,9 +339,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         clustersProvider.overrideWith(() => fakeClusters),
-        cameraSettledProvider.overrideWith(
-          () => _FixedCameraSettled(quad: quad),
-        ),
+        cameraLiveProvider.overrideWith(() => _FixedCameraLive(quad: quad)),
         clusterPreviewSelectionProvider.overrideWith(
           () => ClusterPreviewSelectionNotifier(
             budget: 1,
@@ -361,7 +358,7 @@ void main() {
       fireImmediately: true,
     );
 
-    // cameraSettledProvider's pose is left null (only quad is overridden
+    // cameraLiveProvider's pose is left null (only quad is overridden
     // above) — the real, null-until-settle default for pose.
     fakeClusters.set([
       _cluster('pad', count: 9, centroid: const (lat: 1, lng: 1)),
@@ -410,6 +407,66 @@ void main() {
     expect(second.map((c) => c.seed.id), ['incumbent']);
   });
 
+  test('a mid-move publish re-derives the selection with nothing settled', () {
+    final fakeClusters = _FakeClusters();
+    final container = ProviderContainer(
+      overrides: [
+        clustersProvider.overrideWith(() => fakeClusters),
+        clusterPreviewSelectionProvider.overrideWith(
+          () => ClusterPreviewSelectionNotifier(
+            budget: 5,
+            stickinessMargin: 1,
+            candidacyQuadPaddingFactor: 1.5,
+            candidacyQuadMaxTiltDegrees: 60.0,
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
+    container.listen(
+      clusterPreviewSelectionProvider,
+      (_, _) {},
+      fireImmediately: true,
+    );
+
+    fakeClusters.set([
+      _cluster('near', centroid: const (lat: 5, lng: 5)),
+      _cluster('far', centroid: const (lat: 5, lng: 25)),
+    ]);
+    // No camera has published anything yet, so candidacy admits both.
+    expect(
+      container.read(clusterPreviewSelectionProvider).map((c) => c.seed.id),
+      unorderedEquals(['near', 'far']),
+    );
+
+    // Exactly what map_camera_driver.dart writes when the live quad escapes
+    // the gate's margin mid-gesture — no settle behind it.
+    container.read(cameraLiveProvider.notifier).update(const (
+      targetLat: 5.0,
+      targetLng: 5.0,
+      zoom: 10.0,
+      bearingDegrees: 0.0,
+      tiltDegrees: 0.0,
+      viewportWidth: 400.0,
+      viewportHeight: 800.0,
+      insetTop: 0.0,
+      insetBottom: 0.0,
+      insetLeft: 0.0,
+      insetRight: 0.0,
+    ), quad: _axisAlignedQuad(minLat: 0, maxLat: 10, minLng: 0, maxLng: 10));
+
+    expect(
+      container.read(clusterPreviewSelectionProvider).map((c) => c.seed.id),
+      ['near'],
+    );
+    expect(
+      container.read(cameraSettledProvider).pose,
+      isNull,
+      reason: 'the settle channel must not be what drove this',
+    );
+  });
+
   group('spacing', () {
     // Same pose, only tiltDegrees differs — the high-tilt one drives the
     // far-field pile, the low-tilt one is the flat-camera control.
@@ -452,9 +509,7 @@ void main() {
     ) => ProviderContainer(
       overrides: [
         clustersProvider.overrideWith(() => fakeClusters),
-        cameraSettledProvider.overrideWith(
-          () => _FixedCameraSettled(pose: pose),
-        ),
+        cameraLiveProvider.overrideWith(() => _FixedCameraLive(pose: pose)),
         clusterPreviewSelectionProvider.overrideWith(
           () => ClusterPreviewSelectionNotifier(
             budget: 5,
@@ -477,7 +532,7 @@ void main() {
         fireImmediately: true,
       );
 
-      // cameraSettledProvider's quad is left null (only pose is overridden
+      // cameraLiveProvider's quad is left null (only pose is overridden
       // above) and cameraViewportProvider is left at its real,
       // null-until-settle build, so candidacy passes every cluster through
       // and the pile-up is entirely the spacing filter's doing.

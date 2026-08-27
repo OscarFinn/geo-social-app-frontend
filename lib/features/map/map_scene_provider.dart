@@ -11,7 +11,7 @@ import 'package:geo_social/core/models/far_cell.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/observability/reload_probe.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
-import './camera_settled_provider.dart';
+import './camera_live_provider.dart';
 import './camera_viewport_provider.dart';
 import './cluster_card_bodies_provider.dart';
 import './cluster_media_cache_provider.dart';
@@ -136,13 +136,13 @@ class MapSceneNotifier extends Notifier<MapScene> {
     final viewport = ref.watch(cameraViewportProvider);
     // Watched unconditionally (not gated behind kMapDebug) — the cull below
     // is production machinery, not a debug read; the debug-only offscreen
-    // marking further down reuses this same value. One watch of the merged
-    // provider covers both fields — they publish together, from the one
-    // _onCameraIdle settle.
-    final settledCamera = ref.watch(cameraSettledProvider);
-    final cornerPairs = settledCamera.quad;
+    // marking further down reuses this same value. Live rather than settled,
+    // so a cluster preview selection admits mid-move isn't clipped back out
+    // here until the next settle.
+    final liveCamera = ref.watch(cameraLiveProvider);
+    final cornerPairs = liveCamera.quad;
     final quad = cornerPairs == null ? null : quadFromCornerPairs(cornerPairs);
-    final tiltDegrees = settledCamera.pose?.tiltDegrees ?? 0.0;
+    final tiltDegrees = liveCamera.pose?.tiltDegrees ?? 0.0;
     clusters = cullClustersForScene(
       clusters,
       viewportBounds: viewport,
@@ -184,7 +184,7 @@ class MapSceneNotifier extends Notifier<MapScene> {
         'ghostClusters': ghostSource,
         'selection': selection,
         'viewport': viewport,
-        'settledCamera': settledCamera,
+        'liveCamera': liveCamera,
         'photoImages': photoImages,
         'cardBodies': cardBodies,
         'displayPosts': displayPosts,

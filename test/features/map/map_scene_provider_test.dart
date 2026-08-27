@@ -24,6 +24,7 @@ import 'package:geo_social/features/map/drill_focal_provider.dart';
 import 'package:geo_social/features/map/drill_ghosts_provider.dart';
 import 'package:geo_social/features/map/map_scene_provider.dart';
 import 'package:geo_social/features/map/cluster_preview_selection_provider.dart';
+import 'package:geo_social/features/map/camera_live_provider.dart';
 import 'package:geo_social/features/map/camera_settled_provider.dart';
 import 'package:geo_social/features/posts/create_post_provider.dart';
 import 'package:geo_social/features/posts/paged_posts_provider.dart';
@@ -118,15 +119,25 @@ class _FixedCameraViewport extends CameraViewportNotifier {
   ViewportBounds? build() => _bounds;
 }
 
-// Pins cameraSettledProvider's quad and/or pose to fixed values, rather
-// than the real notifier's null-until-settle build. Either half left unset
-// stays null, matching leaving the old separate provider un-overridden.
-class _FixedCameraSettled extends CameraSettledNotifier {
-  _FixedCameraSettled({this.quad, this.pose});
+// Pins cameraLiveProvider's quad and/or pose to fixed values, rather than
+// the real notifier's null-until-first-publish build. Either half left
+// unset stays null, matching leaving the old separate provider
+// un-overridden.
+class _FixedCameraLive extends CameraLiveNotifier {
+  _FixedCameraLive({this.quad, this.pose});
   final List<CornerPair>? quad;
   final SettledCameraPose? pose;
   @override
-  CameraSettled build() => (pose: pose, quad: quad);
+  CameraLive build() => (pose: pose, quad: quad);
+}
+
+// A stale settle from before a mid-move pan -- pinned so a test can prove
+// the scene cull no longer reads this at all.
+class _FixedCameraSettled extends CameraSettledNotifier {
+  _FixedCameraSettled({this.quad});
+  final List<CornerPair>? quad;
+  @override
+  CameraSettled build() => (pose: null, quad: quad);
 }
 
 // ── Data helpers ──────────────────────────────────────────────────────────────
@@ -488,8 +499,8 @@ void main() {
         overrides: [
           clustersProvider.overrideWith(() => fakeClusters),
           mapDataProvider.overrideWith(() => fakeMap),
-          cameraSettledProvider.overrideWith(
-            () => _FixedCameraSettled(quad: pairs, pose: pose),
+          cameraLiveProvider.overrideWith(
+            () => _FixedCameraLive(quad: pairs, pose: pose),
           ),
         ],
       );
@@ -541,9 +552,7 @@ void main() {
         overrides: [
           clustersProvider.overrideWith(() => fakeClusters),
           mapDataProvider.overrideWith(() => fakeMap),
-          cameraSettledProvider.overrideWith(
-            () => _FixedCameraSettled(quad: quad),
-          ),
+          cameraLiveProvider.overrideWith(() => _FixedCameraLive(quad: quad)),
           // Generous enough that the AABB broad-phase doesn't bite —
           // isolates the padded-quad refine as the thing under test.
           cameraViewportProvider.overrideWith(
@@ -564,6 +573,65 @@ void main() {
 
       final scene = container.read(mapSceneProvider);
       expect(scene.clusters.map((c) => c.seed.id), ['behind']);
+    });
+  });
+
+  group('mapSceneProvider — quad cull tracks the live camera', () {
+    test('a mid-move live quad over a new area admits a cluster there, with '
+        'the last settle still pointing at the old area', () {
+      final fakeClusters = _FakeClusters();
+      final fakeMap = _FakeMapNotifier();
+      final staleQuad = _axisAlignedQuad(
+        minLat: 0,
+        maxLat: 10,
+        minLng: 0,
+        maxLng: 10,
+      );
+      final liveQuad = _axisAlignedQuad(
+        minLat: 50,
+        maxLat: 60,
+        minLng: 50,
+        maxLng: 60,
+      );
+      final container = ProviderContainer(
+        overrides: [
+          clustersProvider.overrideWith(() => fakeClusters),
+          mapDataProvider.overrideWith(() => fakeMap),
+          // The camera's last real settle -- pinned to prove the scene
+          // cull below no longer refines against it.
+          cameraSettledProvider.overrideWith(
+            () => _FixedCameraSettled(quad: staleQuad),
+          ),
+          cameraLiveProvider.overrideWith(
+            () => _FixedCameraLive(quad: liveQuad),
+          ),
+          // Generous enough that the AABB broad-phase doesn't bite --
+          // isolates the padded-quad refine as the thing under test.
+          cameraViewportProvider.overrideWith(
+            () => _FixedCameraViewport((
+              minLat: -50.0,
+              maxLat: 100.0,
+              minLng: -50.0,
+              maxLng: 100.0,
+            )),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(clustersProvider, (_, _) {}, fireImmediately: true);
+      container.listen(mapDataProvider, (_, _) {}, fireImmediately: true);
+
+      fakeClusters.set([
+        // Dead centre of the stale settle's quad -- would pass a
+        // settled-quad refine, but nowhere near the live one.
+        _cluster('staleArea', centroid: const (lat: 5.0, lng: 5.0)),
+        // Dead centre of the live quad -- the area the camera panned to
+        // mid-move, with no settle since.
+        _cluster('liveArea', centroid: const (lat: 55.0, lng: 55.0)),
+      ]);
+
+      final scene = container.read(mapSceneProvider);
+      expect(scene.clusters.map((c) => c.seed.id), ['liveArea']);
     });
   });
 

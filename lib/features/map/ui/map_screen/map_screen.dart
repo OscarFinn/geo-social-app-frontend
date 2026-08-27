@@ -47,7 +47,12 @@ const kCaptureQuadColor = Color(0xFF00E5FF);
 const _kCameraEaseDuration = Duration(milliseconds: 300);
 
 class MapScreen extends ConsumerStatefulWidget {
-  const MapScreen({super.key, this.cacheDirResolver, this.onTestHooksReady});
+  const MapScreen({
+    super.key,
+    this.cacheDirResolver,
+    this.onTestHooksReady,
+    this.liveCameraMinPublishInterval = kLiveCameraMinPublishInterval,
+  });
 
   /// Test seam: overrides how the engine's tile cache directory is
   /// resolved, so a widget test never touches path_provider's platform
@@ -62,6 +67,11 @@ class MapScreen extends ConsumerStatefulWidget {
   /// hit-testing. Null (production default) never fires.
   @visibleForTesting
   final void Function(MapScreenTestHooks hooks)? onTestHooksReady;
+
+  /// Test seam: forwarded to [MapCameraDriver]'s own tunable of the same
+  /// name -- a widget test pumping synchronously needs it at zero.
+  @visibleForTesting
+  final Duration liveCameraMinPublishInterval;
 
   @override
   ConsumerState<MapScreen> createState() => _MapScreenState();
@@ -124,6 +134,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _location,
     _placement,
     _kCameraEaseDuration,
+    liveCameraMinPublishInterval: widget.liveCameraMinPublishInterval,
   );
 
   /// Debug capture freeze — held by the screen because its FAB lives here;
