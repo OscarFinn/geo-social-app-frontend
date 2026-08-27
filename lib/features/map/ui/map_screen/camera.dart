@@ -67,7 +67,7 @@ extension _CameraSection on _MapScreenState {
         () => _mapPatinaKey.currentState,
         _tapDispatcher.pushDrillEntry,
         _tapDispatcher.transferDrillRoot,
-        _settleTopToMedium,
+        _sheetHost.settleTopToMedium,
       ),
     );
   }
@@ -135,10 +135,10 @@ extension _CameraSection on _MapScreenState {
     _cameraSettled = true;
 
     // Un-gates the placement overlays once the camera has actually reached
-    // the framing they are drawn against (see [_placementSettled]). Guarded
-    // so an ordinary browse settle never rebuilds this screen for nothing.
-    if (!_placementSettled && ref.read(composeProvider).active) {
-      _setState(() => _placementSettled = true);
+    // the framing they are drawn against (see
+    // [PinPlacementController.markPlacementSettled]).
+    if (ref.read(composeProvider).active) {
+      _placement.markPlacementSettled();
     }
 
     // Same un-gate for the compose marker preview, keyed on composing rather

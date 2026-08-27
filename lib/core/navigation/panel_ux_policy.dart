@@ -54,7 +54,7 @@ class PanelUxPolicy {
 
   /// Sheet fraction at [PanelDetent.medium] — the "map band stays usable"
   /// contract, ≈ half the screen. Post detail's own medium fraction is
-  /// per-entry (see map_screen.dart `_fractionFor`) rather than this flat
+  /// per-entry (see panel_sheet_host.dart `_fractionFor`) rather than this flat
   /// value, since content mode there is a dynamic window, not a fixed band.
   final double mediumFraction;
 
@@ -92,7 +92,7 @@ class PanelUxPolicy {
   /// Resolves a detent to a sheet fraction — both remaining detents are flat
   /// tunables. Post detail's medium fraction is a per-entry exception (a
   /// dynamic content-mode window or this same flat value in regular mode)
-  /// computed by map_screen.dart's `_fractionFor`, not by this method.
+  /// computed by panel_sheet_host.dart's `_fractionFor`, not by this method.
   double fractionFor(PanelDetent detent) => switch (detent) {
     PanelDetent.medium => mediumFraction,
     PanelDetent.large => largeFraction,

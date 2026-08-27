@@ -1096,6 +1096,7 @@ void main() {
             bindings.calls.where((c) => c.method == 'mapSetCamera'),
             isEmpty,
           );
+          await _drainComposeForm(tester);
         },
       );
 
@@ -1127,6 +1128,7 @@ void main() {
           expect(container.read(composeProvider).active, isTrue);
           expect(container.read(panelStackProvider), isEmpty);
           expect(find.byKey(const Key('pin-overlay')), findsOneWidget);
+          await _drainComposeForm(tester);
         },
       );
     });
@@ -2361,6 +2363,7 @@ void main() {
           );
           expect(lastInsets.args['top'], 0.0);
           expect(lastInsets.args['bottom'], 0.0);
+          await _drainComposeForm(tester);
         });
 
         testWidgets(

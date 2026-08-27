@@ -1,10 +1,9 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data' show Float64List;
 
 import 'package:flutter/foundation.dart' show listEquals;
-import 'package:flutter/material.dart' hide Visibility;
+import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,31 +16,17 @@ import 'package:geo_social/core/engines/map_render/view_quad.dart'
 import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
 import 'package:geo_social/core/engines/mercator.dart'
     show mercatorXFraction, mercatorYFraction;
-import 'package:geo_social/core/models/near_point.dart';
-import 'package:geo_social/core/models/post.dart';
-import 'package:geo_social/core/models/post_type.dart';
-import 'package:geo_social/core/models/visibility.dart';
 import 'package:geo_social/core/location/location_provider.dart';
 import 'package:geo_social/core/observability/camera_log.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
-import 'package:geo_social/core/auth/auth_provider.dart';
-import 'package:geo_social/core/utils/geo_utils.dart';
+import 'package:geo_social/core/auth/guest_gate_helper.dart';
 import 'package:geo_social/core/navigation/panel_detent_provider.dart';
+import 'package:geo_social/core/navigation/panel_geometry_provider.dart';
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/core/navigation/panel_ux_policy.dart';
-import 'package:geo_social/core/navigation/panel_region.dart';
-import 'package:geo_social/core/media/media_paths.dart';
-import 'package:geo_social/core/media/post_image_resolver.dart';
 import 'package:geo_social/core/widgets/hold_adjust_engine.dart'
     show wrapDegrees;
-import '../../../camera/photo_capture.dart';
 import '../../../posts/create_post_provider.dart';
-import '../../../posts/paged_posts_provider.dart';
-import '../../../posts/post_detail_mode_provider.dart';
-import '../../../posts/ui/compose_media_preview.dart';
-import '../../../posts/ui/post_card.dart';
-import '../../../posts/ui/post_compose_form.dart';
-import '../../../posts/ui/post_detail_panel.dart';
 import '../../camera_pitch_stops.dart';
 import '../../camera_viewport_provider.dart';
 import '../../cluster_bin_provider.dart';
@@ -53,36 +38,24 @@ import '../../camera_settled_provider.dart';
 import '../../map_fetch_provider.dart';
 import '../../map_scene_provider.dart';
 import '../../map_director_provider.dart';
-import '../../map_focus_provider.dart';
 import '../../map_location_coordinator.dart';
 import '../../map_tap_dispatcher.dart';
 import '../camera_control_glyphs.dart';
 import '../camera_controls_column.dart';
-import '../cluster_panel.dart';
 import '../filter_sheet.dart';
 import './compose_marker_preview.dart';
+import './compose_panel.dart';
 import './drill_fit.dart';
 import './hulls_binding.dart';
 import './map_engine_handle.dart';
+import './panel_sheet_host.dart';
 import './patina_cells.dart';
+import './pin_placement_surface.dart';
 import './marker_overlay.dart';
 import './marker_overlay_model.dart';
 import './test_hooks.dart';
-import '../../../profile/ui/drafts_screen.dart';
-import '../../../profile/ui/edit_profile_screen.dart';
-import '../../../social/ui/friends_screen.dart';
-import '../../../profile/ui/recently_deleted_screen.dart';
-import '../../../social/ui/user_search_screen.dart';
-import '../../../social/ui/user_profile_screen.dart';
-import 'package:geo_social/core/auth/guest_gate_helper.dart';
-import '../../../auth/ui/guest_gate.dart';
 
 part 'camera.dart';
-part 'pin_capture.dart';
-
-/// Margin between the pin-placement ring and the shorter screen edge, so the
-/// 50 m circle fills most of the view with a little breathing room.
-const _pinRingMarginPx = 24.0;
 
 /// The attribution button's distance from the trailing map edge, logical px.
 /// Bottom uses the FAB row's own margin instead (see its Positioned) so the
@@ -91,32 +64,6 @@ const _kAttributionRightMargin = 16.0;
 
 /// The debug FABs' "on" background colour (capture frozen, markers hidden).
 const kCaptureQuadColor = Color(0xFF00E5FF);
-
-/// How long the invalid-drop "X" lingers on the map after a release outside
-/// the ring.
-const _invalidDropFlash = Duration(milliseconds: 800);
-
-/// Placement pin glyph size, logical px.
-const _kPinGlyphSize = 40.0;
-
-/// How far down its own box the pin glyph's point sits, as a fraction of
-/// [_kPinGlyphSize]. Material's `location_on` leaves clear space below the
-/// point, so anchoring at the box's bottom edge floats the pin above the
-/// spot it marks. Tune on device.
-const _kPinGlyphTipFraction = 0.92;
-
-/// Placement ring stroke, logical px. Heavy enough to cover the seam where
-/// the pin meets the ring at the top of the circle.
-const _kPinRingStrokeWidth = 3.0;
-
-/// Tolerances for "the camera already is the placement framing", the check
-/// that keeps [_PinCaptureSection._flyToPlacementFraming] from waiting on a
-/// settle the engine has no reason to emit. Sized to be tighter than any
-/// difference a user could see and looser than float noise: 1e-7 degrees is
-/// roughly a centimetre of ground.
-const _kPlacementLatLngEpsilon = 1e-7;
-const _kPlacementZoomEpsilon = 1e-3;
-const _kPlacementPitchEpsilonDegrees = 1e-3;
 
 /// Floor under the extent a drill's capture move frames to, so a tiny or
 /// single-post cluster (extentMetres == 0) is framed as though it had this
@@ -261,6 +208,14 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _onMapTap,
   );
 
+  /// The create-post surface's seam: the FAB that opens a placement, the
+  /// live caption the preview draws, and the settle gate the camera un-gates.
+  final _placement = PinPlacementController();
+
+  /// The panel sheet's seam: the two sheet moves driven from outside its
+  /// host (a bare-map yield and the test hook's jump to medium).
+  final _sheetHost = PanelSheetController();
+
   /// The marker overlay's content-cadence model — rebuilt only where the
   /// [mapSceneProvider] listener applies scene changes, never per frame.
   /// Starts empty so the first frame (before any scene has arrived) paints
@@ -331,36 +286,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   // Camera zoom — ZoomGlyph reads this directly.
   final _zoomNotifier = ValueNotifier<double>(kInitialZoom);
 
-  // True while the FAB is awaiting a one-shot location fix.
-  bool _fabLoading = false;
-
-  // ── Pin placement (pixel space) ──────────────────────────────────────────────
-  // The pin, ring and invalid-drop marker are pixel overlays during placement.
-  // lat/lng is derived only at commit/save — never per drag frame.
-  final _pinOffset = ValueNotifier<Offset>(Offset.zero);
-  final _invalidDrop = ValueNotifier<Offset?>(null);
-  Timer? _invalidDropTimer;
-  double _ringRadiusPx = 0;
-  double _placementZoom = kInitialZoom;
-  Offset _lastValidOffset = Offset.zero;
-  bool _dragging = false;
-  bool _placed = false;
-  // Anchor frozen at FAB-tap time; only MapScreen reads it (via _pinLatLng).
-  double _anchorLat = 0;
-  double _anchorLng = 0;
-  // Bearing the placement camera was set to, captured once in _beginPlacement
-  // so the camera call and _pinLatLng() can't diverge on it.
-  double _placementBearing = 0;
-
-  /// Pose the camera held before placement opened, restored when the surface
-  /// closes. Null once consumed, or whenever no engine was live to read one.
-  MapPose? _preCaptureCamera;
-
-  /// Whether the camera has arrived at the placement framing. The pin, ring
-  /// and options bar stay off screen until it has — they are pixel geometry
-  /// read against [_placementZoom]/[_placementBearing], which only describe
-  /// the map once the ease lands.
-  bool _placementSettled = false;
   // Pitch/bearing snapshotted when a cluster panel opens (drill-in is always
   // birdseye), restored on close. Position/zoom are left as the panel leaves
   // them — cluster panels "stay" on close, only the viewing angle reverts.
@@ -382,9 +307,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   /// `cameraLog`. Cleared when the drill closes. Nothing else may read this.
   ({String stage, double lat, double lng, double zoom})? _lastDrillFitRequest;
 
-  // ── Panel sheet ────────────────────────────────────────────────────────────
+  // ── Panel insets ───────────────────────────────────────────────────────────
 
-  final _sheetController = DraggableScrollableController();
   double _lastAppliedInsetBottom = 0;
   double _lastAppliedInsetTop = 0;
 
@@ -394,15 +318,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   EdgeInsets _appliedContentInsets = EdgeInsets.zero;
 
   /// Whether the camera has arrived at the framing the compose marker
-  /// preview is drawn against -- the compose surface's own
-  /// [_placementSettled], armed and un-gated the same way (see
-  /// [_applyPanelInsets] and [_onSettledPoseChanged]).
+  /// preview is drawn against -- the placement surface's own settle gate,
+  /// armed and un-gated the same way (see [_applyPanelInsets] and
+  /// [_onSettledPoseChanged]).
   bool _composeSettled = false;
-
-  /// Live caption text, fed by the compose form's `onBodyChanged` and handed
-  /// to [ComposeMarkerPreview] as a [ValueListenable] -- typing never writes
-  /// to `composeProvider` (see that provider's own doc on `body`).
-  final _composeBody = ValueNotifier<String>('');
 
   // True once the camera has settled from its last move — default true
   // since nothing has moved it yet.
@@ -413,8 +332,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   // recordCameraBusy call there). Null until the first pose tick.
   MapPose? _lastObservedPose;
 
-  /// Forwards to [setState] for the `camera.dart`/`pin_capture.dart`
-  /// extensions: `setState` is `@protected` on [State], so the analyzer
+  /// Forwards to [setState] for the `camera.dart` extension: `setState` is
+  /// `@protected` on [State], so the analyzer
   /// rejects a direct call from an extension method even though the receiver
   /// is this exact state.
   void _setState(VoidCallback fn) => setState(fn);
@@ -425,7 +344,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   void initState() {
     super.initState();
     _cacheDirFuture = (widget.cacheDirResolver ?? _defaultCacheDirResolver)();
-    _sheetController.addListener(_onSheetSizeChanged);
     if (settleProfiler.enabled) {
       SchedulerBinding.instance.addTimingsCallback(_recordFrameTimings);
     }
@@ -477,15 +395,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     if (settleProfiler.enabled) {
       SchedulerBinding.instance.removeTimingsCallback(_recordFrameTimings);
     }
-    _sheetController.dispose();
     _pitchNotifier.dispose();
     _distNotifier.dispose();
     _bearingNotifier.dispose();
     _zoomNotifier.dispose();
-    _pinOffset.dispose();
-    _invalidDrop.dispose();
-    _composeBody.dispose();
-    _invalidDropTimer?.cancel();
+    _placement.dispose();
     _noProjections.dispose();
     super.dispose();
   }
@@ -502,65 +416,44 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     }
   }
 
-  /// Defers [write] to end-of-frame unless the scheduler is already idle. The
-  /// sheet controller notifies during layout whenever a panel push/pop/replace
-  /// gives the sheet a new initial size, and provider writes are illegal
-  /// mid-build.
-  void _writeOutsideBuild(VoidCallback write) {
-    final phase = SchedulerBinding.instance.schedulerPhase;
-    if (phase == SchedulerPhase.idle ||
-        phase == SchedulerPhase.postFrameCallbacks) {
-      write();
+  /// Applies whatever [panelGeometryProvider] just published: the insets
+  /// always, then the reframe a stale framing asks for. Ordering is
+  /// [_reframeToFocal]'s own -- insets first, so the fit and the centre are
+  /// solved against the band the sheet actually leaves.
+  void _onPanelGeometryChanged(PanelGeometry? geometry) {
+    if (geometry == null) {
+      _resetInsetsForNoPanel();
       return;
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) write();
-    });
+    if (geometry.framingStale) {
+      _reframeToFocal(geometry.detent, geometry.fraction);
+    } else {
+      _applyPanelInsets(geometry.fraction);
+    }
   }
 
-  void _onSheetSizeChanged() {
-    if (!_sheetController.isAttached) return;
-    final size = _sheetController.size;
-    const epsilon = 0.003;
+  /// The insets a screen with no panel on it takes. During placement (surface
+  /// active, no panel) the camera centre must equal the geometric screen
+  /// centre, so they stay zero. Browse keeps the top inset to hold map
+  /// attribution below the status bar.
+  void _resetInsetsForNoPanel() {
+    _lastAppliedInsetBottom = 0;
+    _lastAppliedInsetTop = 0;
+    final active = ref.read(composeProvider).active;
+    _appliedContentInsets = active
+        ? EdgeInsets.zero
+        : EdgeInsets.only(top: MediaQuery.of(context).padding.top);
+    _mapPatinaKey.currentState?.setInsets(_appliedContentInsets);
+  }
 
-    if (size < epsilon) {
-      // Dismissing an edit-draft ends the surface outright — it has no
-      // placement to return to, and a bare collapse would leave
-      // composeProvider active with no panel, which the director reads
-      // as a placement return against anchors that were never set.
-      final stack = ref.read(panelStackProvider);
-      final top = stack.isEmpty ? null : stack.last;
-      if (top case CreatePostEntry(:final draft) when draft != null) {
-        _writeOutsideBuild(_cancelCreate);
-      } else {
-        _writeOutsideBuild(
-          () => ref.read(panelStackProvider.notifier).collapse(),
-        );
-      }
-      return;
-    }
-
-    final stack = ref.read(panelStackProvider);
-    if (stack.isEmpty) return;
-    for (final d in stack.last.supportedDetents) {
-      final fraction = _fractionFor(d, stack.last);
-      if ((size - fraction).abs() < epsilon) {
-        // A detent change re-centres and refits the zoom for the new band, as
-        // if the entry had opened at this detent. Settling back onto the
-        // current detent only re-applies insets, so a jiggle never animates
-        // the camera.
-        final detentChanged = ref.read(panelDetentProvider) != d;
-        _writeOutsideBuild(
-          () => ref.read(panelDetentProvider.notifier).settle(d),
-        );
-        if (detentChanged) {
-          _reframeToFocal(d, fraction);
-        } else {
-          _applyPanelInsets(fraction);
-        }
-        break;
-      }
-    }
+  /// Drops the insets to zero for pin placement. Ahead of the panel-empty
+  /// reset rather than waiting for it, so the placement camera write is never
+  /// solved against the insets the panel left behind.
+  void _zeroInsetsForPlacement() {
+    _lastAppliedInsetBottom = 0;
+    _lastAppliedInsetTop = 0;
+    _appliedContentInsets = EdgeInsets.zero;
+    _mapPatinaKey.currentState?.setInsets(EdgeInsets.zero);
   }
 
   /// Reserves extra top headroom, on top of the ordinary bottom/detent
@@ -609,120 +502,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     }
   }
 
-  /// The single source of a detent's sheet fraction, so the sheet's snap sizes
-  /// and the settle-detection loop can't disagree about what a detent means
-  /// for a given entry. Defers to [PanelUxPolicy.fractionFor] except for a
-  /// [PostDetailEntry] at medium, whose fraction is mode-dependent: content
-  /// mode keeps the dynamic window (see [_contentFractionForEntry]), regular
-  /// mode takes the policy's flat one.
-  double _fractionFor(PanelDetent d, PanelEntry? top) {
-    final policy = ref.read(panelUxPolicyProvider);
-    if (d == PanelDetent.medium && top is PostDetailEntry) {
-      final mode = ref.read(postDetailModeProvider(pagingSessionFor(top)));
-      if (mode == PostDetailMode.content) {
-        return _contentFractionForEntry(
-          top,
-          policy: policy,
-          screenWidth: MediaQuery.of(context).size.width,
-          screenHeight: MediaQuery.of(context).size.height,
-        );
-      }
-    }
-    return policy.fractionFor(d);
-  }
-
-  /// The content-mode sheet fraction for [entry]. A photo takes the
-  /// width-derived window; a text post takes its measured body height
-  /// (attribution row and padding included), clamped between the policy's text
-  /// floor and that photo window, so it never opens taller than a photo would.
-  /// Returns the floor while the post body is still unresolved and no height
-  /// can be measured.
-  double _contentFractionForEntry(
-    PostDetailEntry entry, {
-    required PanelUxPolicy policy,
-    required double screenWidth,
-    required double screenHeight,
-  }) {
-    final photoFraction = screenWidth * policy.contentAspect / screenHeight;
-    if (entry.hasPhoto) return photoFraction;
-
-    final loaded = ref.read(postsPagedProvider).value;
-    final post = loaded?.posts.where((p) => p.id == entry.postId).firstOrNull;
-    if (post == null) return policy.contentTextMinFraction;
-
-    final style =
-        Theme.of(context).textTheme.bodyLarge ?? kContentTextFallbackStyle;
-    return contentTextFraction(
-      body: post.body,
-      style: style,
-      screenWidth: screenWidth,
-      screenHeight: screenHeight,
-      policy: policy,
-      photoFraction: photoFraction,
-    );
-  }
-
-  double _fractionForCurrentDetent() {
-    final stack = ref.read(panelStackProvider);
-    return _fractionFor(
-      ref.read(panelDetentProvider),
-      stack.isEmpty ? null : stack.last,
-    );
-  }
-
-  Widget _buildDraggablePanel(PanelEntry top) {
-    final policy = ref.read(panelUxPolicyProvider);
-    // The whole screen, keyboard included: a panel holds its height while
-    // the keyboard is up. Whatever must clear the keyboard pads itself.
-    final screenHeight = MediaQuery.of(context).size.height;
-    double fractionOf(PanelDetent d) => _fractionFor(d, top);
-
-    final remembered = ref.read(panelDetentProvider);
-    final initialDetent = top.honoursRememberedDetent
-        ? policy.clampDetent(remembered, top.supportedDetents)
-        : top.initialDetent;
-
-    final snapSizes = top.supportedDetents
-        .where((d) => d != top.supportedDetents.last)
-        .map(fractionOf)
-        .toList();
-
-    return DraggableScrollableSheet(
-      controller: _sheetController,
-      initialChildSize: fractionOf(initialDetent),
-      minChildSize: 0.0,
-      maxChildSize: fractionOf(top.supportedDetents.last),
-      snap: true,
-      snapSizes: snapSizes,
-      builder: (context, scrollController) => LayoutBuilder(
-        builder: (context, constraints) {
-          // Below its smallest detent the sheet is mid-dismissal: content holds
-          // that detent's layout and clips, so fixed-height rows don't overflow
-          // while collapsing. Per-entry, since post detail's content detent
-          // must not be forced up to medium.
-          final floorPx = fractionOf(top.supportedDetents.first) * screenHeight;
-          final height = max(constraints.maxHeight, floorPx);
-          return ClipRect(
-            child: OverflowBox(
-              alignment: Alignment.topCenter,
-              minHeight: 0,
-              maxHeight: height,
-              child: SizedBox(
-                height: height,
-                child: PanelRegion(
-                  scrollController: scrollController,
-                  builder: _panelEntry,
-                  onGrabberDragUpdate: _onGrabberDragUpdate,
-                  onGrabberDragEnd: _onGrabberDragEnd,
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
   /// [build]'s outer gesture-lock GestureDetector's tap entry, mounted only
   /// while the map is locked (see [build]) — so it owns the whole gesture or
   /// none of it, and cannot double-dispatch one alongside [MapPatina]'s own
@@ -739,112 +518,14 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   void _onMapTap() {
     switch (ref.read(mapDirectorProvider).tapPolicy.onEmptyMap) {
       case EmptyMapTap.adjustPin:
-        _onAdjustPin();
+        _placement.adjustPin();
       case EmptyMapTap.yieldDetent:
-        _onMapTapYield();
+        _sheetHost.mapTapYield();
       case EmptyMapTap.drillOut:
         ref.read(panelStackProvider.notifier).pop();
       case EmptyMapTap.none:
         break;
     }
-  }
-
-  /// Steps the sheet down to the policy's landing detent and hands the map
-  /// back, rather than ignoring the tap. Re-derives the top entry and detent
-  /// instead of trusting the tap policy snapshot, since the handler can fire
-  /// after a stack or detent change invalidates it.
-  Future<void> _onMapTapYield() async {
-    final stack = ref.read(panelStackProvider);
-    if (stack.isEmpty) return;
-    final top = stack.last;
-    final policy = ref.read(panelUxPolicyProvider);
-    final detent = ref.read(panelDetentProvider);
-    final rawTarget = policy.mapTapYield(top.anchorMode, detent);
-    if (rawTarget == null) return;
-    // The policy's yield target is a cross-surface constant a narrow-detent
-    // entry may not support, so it clamps to the nearest supported detent
-    // below.
-    final target = policy.clampDetent(rawTarget, top.supportedDetents);
-
-    await _animateAndSettle(target, top);
-  }
-
-  /// Moves the sheet to [target] for every programmatic path (yield, push,
-  /// paging-at-content, a detent request), awaiting the sheet's own animation
-  /// before flipping panelDetentProvider.
-  ///
-  /// The order matters: PostCard reads panelDetentProvider to choose between
-  /// two structurally different ListViews, and settling first swaps that
-  /// structure out from under the sheet's controller mid-animation, stalling
-  /// `DraggableScrollableController.animateTo`.
-  Future<void> _animateAndSettle(PanelDetent target, PanelEntry top) async {
-    final fraction = _fractionFor(target, top);
-    if (_sheetController.isAttached) {
-      await _sheetController.animateTo(
-        fraction,
-        duration: const Duration(milliseconds: 250),
-        curve: Curves.easeOut,
-      );
-    }
-    if (!mounted) return;
-    ref.read(panelDetentProvider.notifier).settle(target);
-    _reframeToFocal(target, fraction);
-  }
-
-  /// [MapScreenTestHooks.settleToMedium]'s implementation: jumps the top
-  /// panel entry to its medium detent rather than animating -- callers run
-  /// inside `tester.runAsync`, where frames aren't pumped and an awaited
-  /// `animateTo` would never advance. The camera reframe is native, so it
-  /// runs either way.
-  Future<void> _settleTopToMedium() async {
-    final stack = ref.read(panelStackProvider);
-    if (stack.isEmpty) return;
-    final fraction = _fractionFor(PanelDetent.medium, stack.last);
-    if (_sheetController.isAttached) {
-      _sheetController.jumpTo(fraction);
-    }
-    ref.read(panelDetentProvider.notifier).settle(PanelDetent.medium);
-    _reframeToFocal(PanelDetent.medium, fraction);
-  }
-
-  /// Live-updates the sheet's size as the pull tab is dragged, converting
-  /// the frame's pixel delta with the same [DraggableScrollableController]
-  /// pixel↔size math a direct sheet drag uses internally. Wired straight to
-  /// the controller, so it moves the sheet from any list scroll position —
-  /// unlike the list's own scroll-edge handoff, which only engages once the
-  /// list is scrolled to its top.
-  void _onGrabberDragUpdate(double deltaDy) {
-    if (!_sheetController.isAttached) return;
-    final target =
-        (_sheetController.size - _sheetController.pixelsToSize(deltaDy)).clamp(
-          0.0,
-          1.0,
-        );
-    _sheetController.jumpTo(target);
-  }
-
-  /// Snaps to the nearest supported detent on release: [DraggableScrollableController.jumpTo]
-  /// leaves `hasDragged` false, so the sheet's own built-in snap never fires
-  /// for this gesture. Picks the nearest of the top entry's supported
-  /// detents by fraction distance and lands on it via [_animateAndSettle],
-  /// the same landing path every other programmatic sheet move uses.
-  void _onGrabberDragEnd() {
-    if (!_sheetController.isAttached) return;
-    final stack = ref.read(panelStackProvider);
-    if (stack.isEmpty) return;
-    final top = stack.last;
-    final current = _sheetController.size;
-
-    var nearest = top.supportedDetents.first;
-    var nearestDistance = (_fractionFor(nearest, top) - current).abs();
-    for (final detent in top.supportedDetents.skip(1)) {
-      final distance = (_fractionFor(detent, top) - current).abs();
-      if (distance < nearestDistance) {
-        nearest = detent;
-        nearestDistance = distance;
-      }
-    }
-    _animateAndSettle(nearest, top);
   }
 
   /// Reapplies panel insets for [fraction], then re-frames on the director's
@@ -1061,14 +742,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   @override
   Widget build(BuildContext context) {
     final apiKey = dotenv.env['MAPTILER_API_KEY']!;
-    final panelStack = ref.watch(panelStackProvider);
     // Debug HUD readout — physical dist, cluster bin (the clustering key),
     // pitch, cluster count.
     final clusterBin = ref.watch(clusterBinProvider);
     final clusterCount = ref.watch(clustersProvider).length;
     final quadSplit = ref.watch(cameraQuadSplitProvider);
-    final createPost = ref.watch(composeProvider);
-    final active = createPost.active;
     final director = ref.watch(mapDirectorProvider);
     final debouncedFocalClusterId = ref.watch(focalClusterIdProvider);
 
@@ -1107,54 +785,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     // recreation, so only a genuine change needs pushing here.
     ref.listen(mapDataProvider.select((s) => s.far), (_, far) {
       _mapPatinaKey.currentState?.setPatinaCells(patinaCellsFor(far));
-    });
-
-    ref.listen(mapDirectorProvider, (prev, director) {
-      // Transition: composing → placing (user tapped "Adjust pin"). Restore the
-      // placement framing; the pixel overlay resumes on the preserved _pinOffset.
-      final wasComposing = prev != null && prev.composing;
-      final nowPlacing = director.returnOnClose && !director.composing;
-      if (wasComposing && nowPlacing) {
-        // Zero insets before the isEmpty listener fires to avoid a redundant call.
-        _lastAppliedInsetBottom = 0;
-        _lastAppliedInsetTop = 0;
-        _appliedContentInsets = EdgeInsets.zero;
-        _mapPatinaKey.currentState?.setInsets(EdgeInsets.zero);
-        // Same write, and the same settle gate, as opening placement — the
-        // overlay resumes on the preserved _pinOffset once the camera lands.
-        _flyToPlacementFraming();
-        return;
-      }
-
-      // Transition: active → inactive (cancel/save/publish). The provider cleared
-      // state; the director flips returnOnClose false — animate the camera back.
-      if ((prev?.returnOnClose ?? false) && !director.returnOnClose) {
-        final cam = _preCaptureCamera;
-        _preCaptureCamera = null;
-        if (cam != null) {
-          // Every field: placement flattened the pitch, so restoring
-          // position alone would leave the viewing angle behind.
-          _mapPatinaKey.currentState?.setCamera(
-            lng: cam.lng,
-            lat: cam.lat,
-            zoom: cam.zoom,
-            bearing: cam.bearing,
-            pitch: cam.pitch,
-            ease: _kCameraEaseDuration,
-          );
-        }
-      }
-
-      if (director.focalLat != null &&
-          director.focalLng != null &&
-          (director.focalLat != prev?.focalLat ||
-              director.focalLng != prev?.focalLng ||
-              director.focalExtentMetres != prev?.focalExtentMetres)) {
-        _reframeToFocal(
-          ref.read(panelDetentProvider),
-          _fractionForCurrentDetent(),
-        );
-      }
     });
 
     // A drill opening or closing invalidates whatever clusters are in hand:
@@ -1220,127 +850,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       _panToFocalCluster();
     });
 
-    // Camera choreography: a push applies the new top's focal point; a pop
-    // re-applies the *revealed* entry's focal point (drilling out must land
-    // back where that level was looking) and popping to empty clears focus
-    // entirely. Only push settles the sheet to the entry's own detent — a pop
-    // reveals an entry that's already showing at whatever detent it was left
-    // at.
-    ref.listen(panelStackProvider.select((s) => s.length), (prev, curr) {
-      final prevLength = prev ?? 0;
-      if (curr == prevLength) return;
-      final stack = ref.read(panelStackProvider);
-
-      if (curr < prevLength) {
-        if (stack.isEmpty) {
-          ref.read(mapFocusProvider.notifier).clear();
-        } else {
-          _applyRevealedFocus(stack.last, preservePrimaryId: true);
-        }
-        return;
-      }
-
-      if (stack.isEmpty) return;
-      final top = stack.last;
-      if (top case CreatePostEntry(:final draft) when draft != null) {
-        // Edit-draft: seed provider; director picks up focal from createPost coords.
-        ref.read(composeProvider.notifier).beginEdit(draft);
-      }
-      if (top is CreatePostEntry) {
-        // Seeds the preview's live caption from whatever composeProvider
-        // already holds -- the draft's own body just above, or a fresh
-        // create's carried-over body from an earlier adjust-pin round trip.
-        _composeBody.value = ref.read(composeProvider).body;
-      }
-      _applyRevealedFocus(top);
-
-      final policy = ref.read(panelUxPolicyProvider);
-      final remembered = ref.read(panelDetentProvider);
-      final target = top.honoursRememberedDetent
-          ? policy.clampDetent(remembered, top.supportedDetents)
-          : top.initialDetent;
-      _animateAndSettle(target, top);
+    // The sheet's own settles, and the reframes a moved focal point asks
+    // for, both arrive here (see [PanelSheetHost]) rather than as direct
+    // calls from the panel code.
+    ref.listen(panelGeometryProvider, (_, geometry) {
+      _onPanelGeometryChanged(geometry);
     });
-
-    // Paging within post detail (replaceTop) leaves stack length unchanged, so
-    // the push-settle listener above never fires for it, yet a sibling can
-    // need a different medium fraction. Deferred a frame because CardStack
-    // keys PostCard by post id: paging mounts a fresh card and scrollable on
-    // the next rebuild, and animating before that lands stalls the sheet's
-    // ticker the same way [_animateAndSettle] guards against.
-    ref.listen(panelStackProvider.select((s) => s.isEmpty ? null : s.last), (
-      prev,
-      curr,
-    ) {
-      if (prev is! PostDetailEntry || curr is! PostDetailEntry) return;
-      if (prev.postId == curr.postId) return;
-      if (ref.read(panelDetentProvider) != PanelDetent.medium) return;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_sheetController.isAttached) return;
-        _sheetController.animateTo(
-          _fractionFor(PanelDetent.medium, curr),
-          duration: const Duration(milliseconds: 250),
-          curve: Curves.easeOut,
-        );
-      });
-    });
-
-    // A panel surface's bid to move the sheet to a specific detent, e.g. the
-    // content-detent action bar asking for room to read comments. Uses the
-    // yield path's animate mechanism, clamped to the top entry's supported
-    // detents the same way a yield target is.
-    ref.listen(panelDetentRequestProvider, (_, requested) {
-      if (requested == null) return;
-      final stack = ref.read(panelStackProvider);
-      if (stack.isEmpty) {
-        ref.read(panelDetentRequestProvider.notifier).clear();
-        return;
-      }
-      final top = stack.last;
-      final policy = ref.read(panelUxPolicyProvider);
-      final target = policy.clampDetent(requested, top.supportedDetents);
-      ref.read(panelDetentRequestProvider.notifier).clear();
-      _animateAndSettle(target, top);
-    });
-
-    ref.listen(panelStackProvider.select((s) => s.isEmpty), (_, isEmpty) {
-      if (!isEmpty) return;
-      _lastAppliedInsetBottom = 0;
-      _lastAppliedInsetTop = 0;
-      // During placement (surface active, no panel) the camera centre must equal
-      // the geometric screen centre, so insets stay zero. Browse keeps the top
-      // inset to hold map attribution below the status bar.
-      final active = ref.read(composeProvider).active;
-
-      _appliedContentInsets = active
-          ? EdgeInsets.zero
-          : EdgeInsets.only(top: MediaQuery.of(context).padding.top);
-
-      _mapPatinaKey.currentState?.setInsets(_appliedContentInsets);
-    });
-
-    // The compose marker preview's own inputs -- mirrors _buildComposeForm's
-    // hasPhoto switch exactly, so the panel and the preview never disagree
-    // about which form is showing.
-    final composeEntry = panelStack.isEmpty ? null : panelStack.last;
-    final composing = composeEntry is CreatePostEntry;
-    final composeDraft = composeEntry is CreatePostEntry
-        ? composeEntry.draft
-        : null;
-    final composeExistingImage = composeDraft?.image;
-    final composeHasPhoto =
-        createPost.photo != null ||
-        (!createPost.photoCleared && composeExistingImage != null);
-    final composePhotoFile = createPost.photo;
-    final composePhotoProvider =
-        (createPost.photo == null &&
-            !createPost.photoCleared &&
-            composeExistingImage != null)
-        ? ref.watch(postImageResolverProvider)(
-            composeExistingImage,
-            MediaVariant.postFull,
-          )
-        : null;
 
     return Scaffold(
       key: const Key('map-screen'),
@@ -1421,15 +936,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           // fresh compose and edit-draft alike — a sibling of the overlay
           // above, deliberately outside its content-opacity fade: it isn't
           // faded and isn't a real marker.
-          if (composing)
-            ComposeMarkerPreview(
-              insets: _appliedContentInsets,
-              settled: _composeSettled,
-              body: _composeBody,
-              hasPhoto: composeHasPhoto,
-              photoFile: composePhotoFile,
-              photoProvider: composePhotoProvider,
-            ),
+          ComposeMarkerPreviewHost(
+            insets: _appliedContentInsets,
+            settled: _composeSettled,
+            body: _placement.composeBody,
+          ),
           // The placeholder puck: topmost map content, above the marker
           // overlay and the compose preview alike, and — unlike either —
           // outside the content-opacity fade above: it stays visible across
@@ -1561,17 +1072,20 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                     child: const Icon(Icons.tune),
                   ),
                   const SizedBox(width: 16),
-                  FloatingActionButton(
-                    key: const Key('fab-create'),
-                    heroTag: 'create',
-                    onPressed: _fabLoading ? null : _onPinFabTap,
-                    child: _fabLoading
-                        ? const SizedBox(
-                            width: 24,
-                            height: 24,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.push_pin),
+                  ValueListenableBuilder<bool>(
+                    valueListenable: _placement.fabLoading,
+                    builder: (_, loading, _) => FloatingActionButton(
+                      key: const Key('fab-create'),
+                      heroTag: 'create',
+                      onPressed: loading ? null : _placement.tapCreateFab,
+                      child: loading
+                          ? const SizedBox(
+                              width: 24,
+                              height: 24,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.push_pin),
+                    ),
                   ),
                   const SizedBox(width: 16),
                   FloatingActionButton.small(
@@ -1592,217 +1106,31 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             bottom: 24 + MediaQuery.of(context).padding.bottom,
             child: const AttributionButton(),
           ),
-          // ── Pin placement overlays (pixel space) ──────────────────────────
-          // Gate on active && panel empty so the overlays hide once compose
-          // opens, and on the placement settle so nothing draws against a
-          // camera still flying to the framing (see [_placementSettled]).
-          if (active && panelStack.isEmpty && _placementSettled) ...[
-            IgnorePointer(
-              child: Center(
-                child: Container(
-                  key: const Key('pin-ring'),
-                  width: _ringRadiusPx * 2,
-                  height: _ringRadiusPx * 2,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: const Color.fromARGB(36, 0, 207, 166),
-                    border: Border.all(
-                      color: const Color.fromARGB(239, 0, 196, 157),
-                      width: _kPinRingStrokeWidth,
-                    ),
-                  ),
-                ),
-              ),
+          Positioned.fill(
+            child: PinPlacementSurface(
+              controller: _placement,
+              engine: _engine,
+              location: _location,
+              tapDispatcher: _tapDispatcher,
+              cameraEase: _kCameraEaseDuration,
+              onZeroPanelInsets: _zeroInsetsForPlacement,
             ),
-            Positioned.fill(
-              child: GestureDetector(
-                key: const Key('pin-overlay'),
-                behavior: HitTestBehavior.translucent,
-                onPanStart: _onNudgeStart,
-                onPanUpdate: _onNudgeUpdate,
-                onPanEnd: _onNudgeEnd,
-              ),
+          ),
+          Positioned.fill(
+            child: PanelSheetHost(
+              controller: _sheetHost,
+              placement: _placement,
             ),
-            Positioned.fill(
-              child: IgnorePointer(
-                child: ValueListenableBuilder<Offset>(
-                  valueListenable: _pinOffset,
-                  builder: (_, off, _) => Transform.translate(
-                    offset:
-                        off -
-                        const Offset(
-                          _kPinGlyphSize / 2,
-                          _kPinGlyphSize * _kPinGlyphTipFraction,
-                        ),
-                    child: Align(
-                      alignment: Alignment.topLeft,
-                      // Provisional: white is what the map's own objects
-                      // already use. The glyph itself is undesigned.
-                      child: const Icon(
-                        Icons.location_on,
-                        size: _kPinGlyphSize,
-                        color: Color(0xFFFFFFFF),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            Positioned.fill(
-              child: IgnorePointer(
-                child: ValueListenableBuilder<Offset?>(
-                  valueListenable: _invalidDrop,
-                  builder: (_, at, _) => at == null
-                      ? const SizedBox.shrink()
-                      : Transform.translate(
-                          offset: at - const Offset(16, 16),
-                          child: const Align(
-                            alignment: Alignment.topLeft,
-                            child: Icon(
-                              Icons.close,
-                              size: 32,
-                              color: Color(0xFFC0392B),
-                            ),
-                          ),
-                        ),
-                ),
-              ),
-            ),
-            if (_placed && !_dragging)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 24 + MediaQuery.of(context).padding.bottom,
-                child: Center(child: _buildOptionsBar()),
-              ),
-          ],
-          if (panelStack.isNotEmpty && panelStack.last is AuthGateEntry)
-            Positioned.fill(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => ref.read(panelStackProvider.notifier).pop(),
-                child: const ColoredBox(color: Color(0x80000000)),
-              ),
-            ),
-          if (panelStack.isNotEmpty)
-            Positioned.fill(
-              // Stable key so the sheet stays one element when the gate's scrim
-              // sibling toggles — otherwise the index shift rebuilds the sheet
-              // and double-attaches the shared _sheetController.
-              key: const ValueKey('panel-sheet'),
-              child: _buildDraggablePanel(panelStack.last),
-            ),
+          ),
         ],
       ),
     );
   }
 
-  Widget _panelEntry(
-    BuildContext context,
-    PanelEntry entry,
-    ScrollController? scrollController,
-  ) {
-    final myId = ref.read(authProvider).account?.userId ?? '';
-    return switch (entry) {
-      AuthGateEntry(:final reason, :final isSessionExpired) => GuestGate(
-        reason: reason,
-        isSessionExpired: isSessionExpired,
-        scrollController: scrollController,
-      ),
-      FriendsEntry() => FriendsScreen(scrollController: scrollController),
-      UserSearchEntry() => UserSearchScreen(scrollController: scrollController),
-      DraftsEntry() => DraftsScreen(scrollController: scrollController),
-      RecentlyDeletedEntry() => RecentlyDeletedScreen(
-        scrollController: scrollController,
-      ),
-      EditProfileEntry() => EditProfileScreen(
-        scrollController: scrollController,
-      ),
-      ProfileEntry() => UserProfileScreen(
-        userId: myId,
-        scrollController: scrollController,
-      ),
-      UserProfileEntry(:final userId) => UserProfileScreen(
-        userId: userId,
-        scrollController: scrollController,
-      ),
-      ClusterEntry(:final memberIds, :final lat, :final lng) => ClusterPanel(
-        memberIds: memberIds,
-        lat: lat,
-        lng: lng,
-        scrollController: scrollController,
-      ),
-      PostDetailEntry entry => PostDetailPanel(
-        entry: entry,
-        scrollController: scrollController,
-      ),
-      CreatePostEntry(:final draft) => _buildComposeForm(
-        draft: draft,
-        scrollController: scrollController,
-      ),
-    };
-  }
-
-  Widget _buildComposeForm({
-    required Post? draft,
-    required ScrollController? scrollController,
-  }) {
-    final cp = ref.read(composeProvider);
-    // Capture the notifier at build time so the deactivate callback holds a
-    // direct reference. Calling notifier methods doesn't traverse the Flutter
-    // ancestor chain, which would fail if the callback fires during tree teardown.
-    final notifier = ref.read(composeProvider.notifier);
-
-    // Watch only the photo slice so the form rebuilds when the camera returns
-    // or the user removes a photo, without triggering on unrelated state changes.
-    final (photo: photo, photoCleared: photoCleared) = ref.watch(
-      composeProvider.select(
-        (s) => (photo: s.photo, photoCleared: s.photoCleared),
-      ),
-    );
-    final existingImage = draft?.image;
-    final hasPhoto = photo != null || (!photoCleared && existingImage != null);
-
-    Widget media = const SizedBox.shrink();
-    if (photo != null) {
-      media = ComposeMediaPreview(image: FileImage(File(photo.path)));
-    } else if (!photoCleared && existingImage != null) {
-      media = ComposeMediaPreview(
-        image: ref.watch(postImageResolverProvider)(
-          existingImage,
-          MediaVariant.postFull,
-        ),
-      );
+  Future<void> _openProfile() async {
+    final ok = await requireAuth(ref, reason: 'view your profile');
+    if (ok && mounted) {
+      ref.read(panelStackProvider.notifier).push(const ProfileEntry());
     }
-
-    Future<void> capturePhoto() async {
-      final capture = ref.read(capturePhotoProvider);
-      final file = await capture(context);
-      if (file != null) notifier.setPhoto(file);
-    }
-
-    return PostComposeForm(
-      media: media,
-      initialBody: cp.body,
-      initialVisibility: cp.visibility,
-      // Baseline: had a photo at the moment the surface opened.
-      initialHasPhoto: existingImage != null,
-      onSaveDraft: _onSaveDraftFromCompose,
-      onPublish: _onPublishFromCompose,
-      onDiscard: _cancelCreate,
-      onDeactivate: (body, vis) {
-        notifier.setBody(body);
-        notifier.setVisibility(vis);
-      },
-      onBodyChanged: (body) => _composeBody.value = body,
-      // Adjust-pin only for fresh creates; drafts have a locked location.
-      onAdjustPin: draft == null ? _onAdjustPin : null,
-      isSubmitting: ref.watch(composeProvider.select((s) => s.submitting)),
-      // Camera controls: capture only available on fresh compose, not edit-draft.
-      onCapturePhoto: draft == null ? capturePhoto : null,
-      hasPhoto: hasPhoto,
-      onRemovePhoto: hasPhoto ? notifier.clearPhoto : null,
-      scrollController: scrollController,
-    );
   }
 }

@@ -91,9 +91,9 @@ class MapDirector {
 
   /// Whether the create-post surface is active with its panel open (as
   /// opposed to still placing, panel not yet open) — the two live sites that
-  /// key off this transition (`map_screen.dart`'s director listener,
-  /// `camera.dart`'s compose-settle gate) only need to know which side of it
-  /// they're on.
+  /// key off this transition (`pin_placement_surface.dart`'s director
+  /// listener, `camera.dart`'s compose-settle gate) only need to know which
+  /// side of it they're on.
   final bool composing;
 
   final String? primaryId;
