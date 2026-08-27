@@ -36,8 +36,10 @@ import 'package:geo_social/features/map/ui/map_screen/map_screen.dart';
 import 'package:geo_social/features/map/ui/map_screen/panel_sheet_host.dart';
 import 'package:geo_social/features/map/ui/map_screen/pin_placement_surface.dart';
 import 'package:geo_social/features/map/ui/map_screen/test_hooks.dart';
+import 'package:geo_social/features/posts/focal_post_provider.dart';
 import 'package:geo_social/features/posts/paged_posts_provider.dart';
 
+import '../../../../support/fixtures.dart';
 import '../../../../support/pump_map_patina.dart';
 
 class _NullMapApi implements MapApi {
@@ -99,13 +101,20 @@ class _NullMapApi implements MapApi {
   );
 }
 
-class _EmptyPagedPostsApi implements PostsPagedApi {
+/// Resolves every requested id to a text-only post. The drill has to render a
+/// real list for its focal-post rule to publish anything, and a focal post
+/// that stays null makes the whole focus half of this grammar a no-op — the
+/// gap that let the drill's dispose-time focal clear go untested.
+class _MemberPostsApi implements PostsPagedApi {
   @override
   Future<(List<Post>, Map<String, PostStats>)> getPostsByIds(
     List<String> ids, {
     required double lat,
     required double lng,
-  }) async => (const <Post>[], const <String, PostStats>{});
+  }) async => (
+    [for (final id in ids) buildPost(id: id, body: 'body $id')],
+    const <String, PostStats>{},
+  );
 }
 
 Position _pos(double lat, double lng) => Position(
@@ -172,7 +181,7 @@ void main() {
         locationCurrentFnProvider.overrideWithValue(
           () async => _pos(51.5, -0.15),
         ),
-        postsPagedApiProvider.overrideWithValue(_EmptyPagedPostsApi()),
+        postsPagedApiProvider.overrideWithValue(_MemberPostsApi()),
       ],
     );
     addTearDown(container.dispose);
@@ -238,8 +247,39 @@ void main() {
           .read(mapFocusProvider.notifier)
           .centreOnPosition(51.503, -0.153, extentMetres: 140),
     );
+    // The drill's list has to have made a post focal before the steps that
+    // tear it down mean anything: a focal id that is already null makes the
+    // list's dispose-time clear a no-op that notifies nobody, and the
+    // coordinator's own reactions never run at all.
+    expect(
+      container.read(focalPostProvider).current,
+      isNotNull,
+      reason: 'the drill list never published a focal post',
+    );
+
     await step('push post detail', () async => stack.push(_postDetailEntry));
     await step('pop post detail', () async => stack.pop());
+    // Swapping drill roots in quick succession, the way a run of ghost-cluster
+    // taps does: each swap resets the coordinator while the previous level's
+    // rest timer and focal publish are still in flight.
+    for (final seed in ['c2', 'c3']) {
+      await step(
+        'transfer drill root to $seed',
+        () async => stack.replaceDrillRoot(
+          ClusterEntry(
+            seedId: seed,
+            memberIds: ['$seed-1', '$seed-2'],
+            lat: 51.5,
+            lng: -0.15,
+            seedLat: 51.5,
+            seedLng: -0.15,
+            centroidLat: 51.5,
+            centroidLng: -0.15,
+            extentMetres: 90,
+          ),
+        ),
+      );
+    }
     await step('pop drill', () async => stack.pop());
     await step(
       'open pin placement',
