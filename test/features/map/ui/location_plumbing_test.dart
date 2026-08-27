@@ -1,4 +1,4 @@
-/// Coverage for camera.dart's `_feedLocationFix`: locationProvider fixes
+/// Coverage for `MapLocationCoordinator`'s engine fix feed: locationProvider fixes
 /// reaching `MapPatinaState.setLocation` (accuracy as given, heading only
 /// when valid, never cleared) -- see camera_plumbing_test.dart's doc comment
 /// for why a live StreamController, not the plain empty stream, is needed to

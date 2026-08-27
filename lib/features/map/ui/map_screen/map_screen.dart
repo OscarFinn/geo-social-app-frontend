@@ -8,11 +8,9 @@ import 'package:flutter/material.dart' hide Visibility;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:map_patina/map_patina.dart';
 import 'package:path_provider/path_provider.dart';
 
-import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
 import 'package:geo_social/core/engines/map_render/view_quad.dart'
     show CornerPair;
@@ -34,7 +32,8 @@ import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 import 'package:geo_social/core/navigation/panel_region.dart';
 import 'package:geo_social/core/media/media_paths.dart';
 import 'package:geo_social/core/media/post_image_resolver.dart';
-import 'package:geo_social/core/widgets/hold_adjust_engine.dart';
+import 'package:geo_social/core/widgets/hold_adjust_engine.dart'
+    show wrapDegrees;
 import '../../../camera/photo_capture.dart';
 import '../../../posts/create_post_provider.dart';
 import '../../../posts/paged_posts_provider.dart';
@@ -48,23 +47,23 @@ import '../../camera_viewport_provider.dart';
 import '../../cluster_bin_provider.dart';
 import '../../clusters_provider.dart';
 import '../../drill_focal_provider.dart';
-import '../../location_current_fn_provider.dart';
 import '../../map_debug.dart';
 import '../../map_debug_readout.dart';
 import '../../camera_settled_provider.dart';
-import '../../drill_ghosts_provider.dart';
 import '../../map_fetch_provider.dart';
 import '../../map_scene_provider.dart';
 import '../../map_director_provider.dart';
 import '../../map_focus_provider.dart';
+import '../../map_location_coordinator.dart';
+import '../../map_tap_dispatcher.dart';
 import '../camera_control_glyphs.dart';
+import '../camera_controls_column.dart';
 import '../cluster_panel.dart';
 import '../filter_sheet.dart';
-import '../hold_adjust_control.dart';
 import './compose_marker_preview.dart';
 import './drill_fit.dart';
 import './hulls_binding.dart';
-import './map_hit_test.dart';
+import './map_engine_handle.dart';
 import './patina_cells.dart';
 import './marker_overlay.dart';
 import './marker_overlay_model.dart';
@@ -165,98 +164,16 @@ const bool kDrillFlattensPitch = true;
 /// them.
 typedef _CornerCapture = ({List<CornerPair> pairs, ViewportBounds bounds});
 
-// ── Camera hold-adjust ──────────────────────────────────────────────────────
-// Feel tunables for the pitch, zoom and compass hold-adjust controls (see
-// ui/hold_adjust_control.dart).
-
-/// Shared precision-zone table, keyed on pull distance from the press point.
-/// The 1x zone has to outrun the rail, so a thumb resting just past it is
-/// still at full sensitivity. Tunable.
-const _kHoldAdjustZones = [
-  HoldAdjustZone(thresholdPx: 0, multiplier: 1.0, label: '1x'),
-  HoldAdjustZone(thresholdPx: 90, multiplier: 0.5, label: '0.5x'),
-  HoldAdjustZone(thresholdPx: 180, multiplier: 0.25, label: '0.25x'),
-  HoldAdjustZone(thresholdPx: 270, multiplier: 0.125, label: '0.125x'),
-];
-
-/// Pitch's full range over logical px's of drag. Tunable.
-const _kPitchHoldSensitivity = 60.0 / 120.0;
-
-/// Zoom's full range over logical px's of drag. Tunable.
-const _kZoomHoldSensitivity = (kMaxZoom - kMinZoom) / 360.0;
-
-/// One full turn over logical px's of drag. Tunable.
-const _kBearingHoldSensitivity = 360.0 / 180.0;
-
 /// Number of poses a pitch tap cycles through. Tunable.
 const _kPitchStopCount = 3;
 
 /// Tilt is never shown as a number, so the poses are free to be the
-/// perceptually even ones rather than round degrees.
+/// perceptually even ones rather than round degrees. Deliberately unrelated
+/// to the pitch rail's own even ruler (see `ui/camera_controls_column.dart`).
 final _pitchStops = pitchStopsDegrees(
   count: _kPitchStopCount,
   maxTiltDegrees: kPitchGlyphMaxTiltDegrees,
 );
-
-/// An even ruler, deliberately unrelated to [_pitchStops] — the rail is a
-/// continuous control, where the tap's poses are unevenly spaced. Tunable.
-const _kPitchMinorTickValue = 5.0;
-const _kPitchMajorTickValue = 20.0;
-
-/// Majors on the whole zoom levels, the grain the tile pyramid steps at.
-/// Tunable.
-const _kZoomMinorTickValue = 0.25;
-const _kZoomMajorTickValue = 1.0;
-
-/// Majors on the compass points, matching the cardinal readout. Tunable.
-const _kBearingMinorTickValue = 15.0;
-const _kBearingMajorTickValue = 45.0;
-
-final _pitchHoldConfig = HoldAdjustConfig(
-  baseSensitivity: _kPitchHoldSensitivity,
-  zones: _kHoldAdjustZones,
-  range: const ClampedRange(0, 60),
-  minorTickValue: _kPitchMinorTickValue,
-  majorTickValue: _kPitchMajorTickValue,
-);
-
-final _zoomHoldConfig = HoldAdjustConfig(
-  baseSensitivity: _kZoomHoldSensitivity,
-  zones: _kHoldAdjustZones,
-  range: const ClampedRange(kMinZoom, kMaxZoom),
-  minorTickValue: _kZoomMinorTickValue,
-  majorTickValue: _kZoomMajorTickValue,
-);
-
-final _compassHoldConfig = HoldAdjustConfig(
-  baseSensitivity: _kBearingHoldSensitivity,
-  zones: _kHoldAdjustZones,
-  range: const UnboundedRange(),
-  minorTickValue: _kBearingMinorTickValue,
-  majorTickValue: _kBearingMajorTickValue,
-);
-
-// 8-point compass labels for the bearing readout (e.g. "NW 315°").
-const _kCardinalPoints = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-
-String _cardinalLabel(double bearingDeg) =>
-    _kCardinalPoints[(bearingDeg / 45).round() % 8];
-
-/// Radius in metres from [c]'s centroid to its farthest member, which is what
-/// a drill fits the camera to. [MarkerCluster.hull] is always convexHull's
-/// raw output (never empty — every cell has >= 1 member), and the farthest
-/// member from any point is always a hull vertex, so looping over it against
-/// [MarkerCluster.centroid] is exact whatever the vertex count — true real-
-/// coordinate geometry, never the display-inflated ring `hulls_binding.dart`
-/// draws.
-double cellFitExtentMetres(MarkerCluster c) {
-  var maxMetres = 0.0;
-  for (final v in c.hull) {
-    final d = distanceMetres(c.centroid.lat, c.centroid.lng, v.lat, v.lng);
-    if (d > maxMetres) maxMetres = d;
-  }
-  return maxMetres;
-}
 
 // Injectable seam so tests can supply a fixed cache dir without touching
 // path_provider's platform channel.
@@ -313,7 +230,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   final _hullsBinding = HullsBinding();
 
   /// The marker card rects the overlay last painted — the card half of what
-  /// [_resolveMapTapHit] tests a tap against.
+  /// [MapTapDispatcher] tests a tap against.
   final _markerCards = MarkerCardRegistry();
 
   /// Reaches the mounted [MapPatina]'s state — the camera write path
@@ -321,6 +238,28 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   /// listenables this screen's camera plumbing subscribes to (see
   /// `camera.dart`'s `_ensureMapPatinaListenersAttached`).
   final _mapPatinaKey = GlobalKey<MapPatinaState>();
+
+  /// [_mapPatinaKey] as the collaborators below see it — they get the engine
+  /// through this and never touch the key itself.
+  late final _engine = MapEngineHandle(_mapPatinaKey);
+
+  /// Location writes: the engine fix feed, centre-on-user, recentre, and the
+  /// fresh fix pin placement opens against.
+  late final _location = MapLocationCoordinator(
+    _engine,
+    ref,
+    _kCameraEaseDuration,
+  );
+
+  /// Tap resolution and dispatch for both gesture entries (see
+  /// [_onLockedMapTapUp] and [build]'s `MapPatina.onTap`).
+  late final _tapDispatcher = MapTapDispatcher(
+    _engine,
+    ref,
+    _markerCards,
+    _hullsBinding,
+    _onMapTap,
+  );
 
   /// The marker overlay's content-cadence model — rebuilt only where the
   /// [mapSceneProvider] listener applies scene changes, never per frame.
@@ -391,7 +330,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   final _bearingNotifier = ValueNotifier<double>(0.0);
   // Camera zoom — ZoomGlyph reads this directly.
   final _zoomNotifier = ValueNotifier<double>(kInitialZoom);
-  bool _hasCentredOnUser = false;
 
   // True while the FAB is awaiting a one-shot location fix.
   bool _fabLoading = false;
@@ -791,192 +729,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   /// `onTap`. Deliberately unguarded: whichever path received the pointer
   /// down must finish the tap even if the lock flips mid-gesture.
   void _onLockedMapTapUp(TapUpDetails details) {
-    _onMapPatinaTap(details.localPosition);
-  }
-
-  /// Resolves [localPosition] against the painted card rects and then the
-  /// live/ghost cluster sets, and dispatches on the hit kind — one entry
-  /// point for every tap regardless of source (see [build]'s gesture-lock
-  /// wrapper for why there are two callers). A no-op with no live engine or
-  /// pose yet ([_resolveMapTapHit] returns null) — nothing is on screen to
-  /// have been tapped.
-  void _onMapPatinaTap(Offset localPosition) {
-    final hit = _resolveMapTapHit(localPosition);
-    if (hit == null) return;
-    // Content isn't rendered while the create-post surface is active, so a
-    // stale geometric hit must be swallowed on every content branch. Bare
-    // map is exempt: it has its own placement policy.
-    switch (hit) {
-      case MarkerCardHit(:final cluster, :final postId):
-        if (ref.read(composeProvider).active) return;
-        _dispatchMarkerCardHit(cluster, postId);
-      case LiveClusterHit(:final cluster):
-        if (ref.read(composeProvider).active) return;
-        _dispatchLiveClusterHit(cluster);
-      case GhostClusterHit(:final cluster):
-        if (ref.read(composeProvider).active) return;
-        _dispatchGhostClusterHit(cluster);
-      case NoMapHit():
-        // kFarLayer has no hit-test branch — a tap on a far cell falls
-        // through to bare-map, matching today's behaviour (the layer has
-        // never had a dispatch branch). A future far-cell tap-reveal must
-        // apply the same inside-500m mask the scene already renders under
-        // (map_scene_provider.dart's farBeyondDisc/kNearRadius), or a masked
-        // (unrendered) cell would answer a tap nothing was actually drawn at.
-        _onMapTap();
-    }
-  }
-
-  /// Card frames first, then ground: a card's own rect claims the tap over
-  /// anything beneath it, including the hull it floats above. Cards are
-  /// tested in screen space against [_markerCards], the rects last painted;
-  /// only if none contains the tap is [localPosition] unprojected to ground
-  /// coordinates for [hitTestMapTap] against [_hullsBinding]'s last pushed
-  /// shapes. Drawn geometry is the hit geometry on both paths, so neither
-  /// re-derives a shape.
-  ///
-  /// A card whose cluster is no longer live — a leaving card still fading —
-  /// falls through to the ground test rather than swallowing the tap.
-  MapTapHit? _resolveMapTapHit(Offset localPosition) {
-    final card = hitTestMarkerCards(
-      localPosition: localPosition,
-      painted: _markerCards.painted,
-    );
-    if (card != null) {
-      final cluster = _liveClusterFor(card.clusterId);
-      if (cluster != null) {
-        return MarkerCardHit(cluster: cluster, postId: card.postId);
-      }
-    }
-
-    final state = _mapPatinaKey.currentState;
-    if (state == null) return null;
-    final unprojected = state.unprojectPoints(
-      Float64List.fromList([localPosition.dx, localPosition.dy]),
-    );
-    if (unprojected == null || unprojected.isEmpty) return null;
-
-    return hitTestMapTap(
-      tapLat: unprojected[1],
-      tapLng: unprojected[0],
-      pushed: _hullsBinding.lastPush,
-    );
-  }
-
-  /// The live cluster [seedId] names in the scene the markers were minted
-  /// from, or null when it has since gone.
-  MarkerCluster? _liveClusterFor(String seedId) {
-    for (final cluster in ref.read(mapSceneProvider).clusters) {
-      if (cluster.seed.id == seedId) return cluster;
-    }
-    return null;
-  }
-
-  /// Records the tap in the camera log and builds [cluster]'s drill entry
-  /// against the user's current position — null when no fix has arrived, the
-  /// one condition under which a cluster tap does nothing at all.
-  ClusterEntry? _drillEntryFor(MarkerCluster cluster, {required String kind}) {
-    final pose = _mapPatinaKey.currentState?.pose.value;
-    cameraLog.recordDrillTap(
-      kind: kind,
-      seedId: cluster.seed.id,
-      memberCount: cluster.memberIds.length,
-      poseLat: pose?.lat,
-      poseLng: pose?.lng,
-      poseZoom: pose?.zoom,
-      poseBearing: pose?.bearing,
-      posePitch: pose?.pitch,
-    );
-    final pos = ref.read(locationProvider).value;
-    if (pos == null) return null;
-    return ClusterEntry(
-      seedId: cluster.seed.id,
-      memberIds: cluster.memberIds,
-      lat: pos.latitude,
-      lng: pos.longitude,
-      seedLat: cluster.seed.lat,
-      seedLng: cluster.seed.lng,
-      centroidLat: cluster.centroid.lat,
-      centroidLng: cluster.centroid.lng,
-      extentMetres: cellFitExtentMetres(cluster),
-    );
-  }
-
-  void _dispatchLiveClusterHit(MarkerCluster cluster) {
-    final entry = _drillEntryFor(cluster, kind: 'live');
-    if (entry == null) return;
-    _pushDrillEntry(entry);
-  }
-
-  /// A card tap opens the post that card was previewing, with its cluster's
-  /// list beneath it, so back lands on the list whatever the cluster's size.
-  ///
-  /// [postId] is the id the card painted under. The post's own pin and photo
-  /// flag come from [clusterDisplayPostsProvider] — the state that chose that
-  /// preview in the first place — and fall back to the cluster's seed when it
-  /// has moved on to a different post since the card was drawn.
-  void _dispatchMarkerCardHit(MarkerCluster cluster, String postId) {
-    final entry = _drillEntryFor(cluster, kind: 'card');
-    if (entry == null) return;
-    _pushDrillEntry(entry);
-    final preview = ref.read(clusterDisplayPostsProvider)[cluster.seed.id];
-    final post = preview != null && preview.id == postId ? preview : null;
-    ref
-        .read(panelStackProvider.notifier)
-        .push(
-          PostDetailEntry(
-            postId: postId,
-            siblingIds: cluster.memberIds,
-            lat: post?.lat ?? cluster.seed.lat,
-            lng: post?.lng ?? cluster.seed.lng,
-            hasPhoto: post != null
-                ? post.image != null
-                : cluster.seed.imageKey != null,
-          ),
-        );
-  }
-
-  void _dispatchGhostClusterHit(MarkerCluster ghost) {
-    final entry = _drillEntryFor(ghost, kind: 'ghost');
-    if (entry == null) return;
-    _transferDrillRoot(entry);
-  }
-
-  /// Captures the ghost level and pushes [entry] as one unit, capture first —
-  /// see [DrillGhostsNotifier] for why the capture can't be reactive. Repeats
-  /// [PanelStackNotifier.push]'s re-push guard up front: a subdivision cluster
-  /// often carries the drilled seed's own id, so re-tapping it would no-op the
-  /// push while the capture still landed, leaving a ghost level with no owning
-  /// [ClusterEntry] that the count-based shrink can't reconcile.
-  void _pushDrillEntry(ClusterEntry entry) {
-    final stack = ref.read(panelStackProvider);
-    if (stack.isNotEmpty && stack.last == entry) return;
-    ref
-        .read(drillGhostsProvider.notifier)
-        .pushLevel(ref.read(clustersProvider), excludingSeedId: entry.seedId);
-    ref.read(panelStackProvider.notifier).push(entry);
-  }
-
-  /// Ghost-tap drill-root transfer: retargets the ghost stack, then swaps the
-  /// panel stack's drill root, in [_pushDrillEntry]'s capture-then-mutate
-  /// order. Repeats [PanelStackNotifier.replaceDrillRoot]'s decline guard up
-  /// front, since a replacement declining after the retarget ran would desync
-  /// the exclusion from the actual root. Pans the camera itself:
-  /// replaceDrillRoot leaves stack length unchanged, so [build]'s length-keyed
-  /// focus listener never fires for it.
-  void _transferDrillRoot(ClusterEntry entry) {
-    final stack = ref.read(panelStackProvider);
-    final rootIndex = stack.lastIndexWhere((e) => e is ClusterEntry);
-    if (rootIndex == -1 || stack[rootIndex] == entry) return;
-    ref.read(drillGhostsProvider.notifier).retarget(entry.seedId);
-    ref.read(panelStackProvider.notifier).replaceDrillRoot(entry);
-    ref
-        .read(mapFocusProvider.notifier)
-        .centreOnPosition(
-          entry.centroidLat ?? entry.seedLat,
-          entry.centroidLng ?? entry.seedLng,
-          extentMetres: entry.extentMetres,
-        );
+    _tapDispatcher.onTap(details.localPosition);
   }
 
   /// A tap on bare map, routed through the director's tap policy: compose
@@ -1319,25 +1072,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final director = ref.watch(mapDirectorProvider);
     final debouncedFocalClusterId = ref.watch(focalClusterIdProvider);
 
-    ref.listen(authProvider.select((s) => s.sessionExpired), (_, expired) {
-      if (expired && mounted) {
-        ref
-            .read(panelStackProvider.notifier)
-            .push(
-              const AuthGateEntry(reason: 'continue', isSessionExpired: true),
-            );
-        Future.microtask(
-          () => ref.read(authProvider.notifier).clearSessionExpired(),
-        );
-      }
-    });
-
     ref.listen(locationProvider, (_, next) {
-      next.whenData((_) => _maybeCentreOnUser());
-    });
-
-    ref.listen(locationProvider, (_, next) {
-      next.whenData(_feedLocationFix);
+      next.whenData(_location.onFix);
     });
 
     ref.listen(mapSceneProvider, (prev, scene) {
@@ -1653,7 +1389,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                     apiKey: apiKey,
                     markerPoints: _markerOverlayModel.points,
                     initialPose: _kInitialMapPose,
-                    onTap: _onMapPatinaTap,
+                    onTap: _tapDispatcher.onTap,
                   );
                 },
               ),
@@ -1701,8 +1437,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           // entries — the cone is free to re-slot, even engine-side, without
           // an app-side change). Package-owned and self-updating off
           // MapPatinaState.locationPuckVertices; this screen only feeds
-          // setLocation (see camera.dart's _feedLocationFix) and mounts both
-          // parts.
+          // setLocation (see MapLocationCoordinator) and mounts both parts.
           if (_locationPuckAttached) ...[
             LocationPuckCone(mapState: _mapPatinaKey.currentState!),
             LocationPuckDot(mapState: _mapPatinaKey.currentState!),
@@ -1792,75 +1527,20 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               ),
             ),
           if (!director.locked) ...[
-            // Right-handed production default: the column sits on the left
-            // screen edge so the precision pull (toward centre) falls under
-            // the thumb's natural resting side. Checked against the rest of
-            // this Stack for left-edge collisions: the debug HUD (top,
-            // full-width) and the filter/create/profile row (bottom:24,
-            // centred, ~55px clear of this column's x=16-56 span at its
-            // narrowest) don't overlap it; the pin-placement overlays only
-            // ever show while this whole column is hidden (director.locked
-            // during that surface).
-            Positioned(
-              left: 16,
-              bottom: 100 + MediaQuery.of(context).padding.bottom,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  HoldAdjustControl(
-                    key: const Key('control-compass'),
-                    icon: CompassGlyph(bearingDegrees: _bearingNotifier),
-                    side: HoldAdjustSide.leftEdge,
-                    onTap: _resetCompass,
-                    onValueChanged: _onCompassDrag,
-                    valueFormatter: (v) {
-                      final deg = wrapDegrees(v);
-                      return '${_cardinalLabel(deg)} ${deg.round()}°';
-                    },
-                    // Debug aid while tuning the zone thresholds: shows the
-                    // active zone and the live pull distance it was selected
-                    // from. Turn off before shipping.
-                    showZoneLabel: false,
-                    config: _compassHoldConfig,
-                    getStartValue: _bearingHoldStart,
-                  ),
-                  const SizedBox(height: 12),
-                  HoldAdjustControl(
-                    key: const Key('control-zoom'),
-                    icon: ZoomGlyph(
-                      zoom: _zoomNotifier,
-                      minZoom: kMinZoom,
-                      maxZoom: kMaxZoom,
-                    ),
-                    side: HoldAdjustSide.leftEdge,
-                    onTap: _resetZoom,
-                    onValueChanged: _onZoomDrag,
-                    valueFormatter: (v) => 'z${v.toStringAsFixed(1)}',
-                    showZoneLabel: false,
-                    config: _zoomHoldConfig,
-                    getStartValue: _zoomHoldStart,
-                  ),
-                  const SizedBox(height: 12),
-                  HoldAdjustControl(
-                    key: const Key('control-pitch'),
-                    icon: PitchGlyph(tiltDegrees: _pitchNotifier),
-                    side: HoldAdjustSide.leftEdge,
-                    onTap: _cyclePitch,
-                    onValueChanged: _onPitchDrag,
-                    valueFormatter: (v) => '${v.round()}°',
-                    showZoneLabel: false,
-                    config: _pitchHoldConfig,
-                    getStartValue: _pitchHoldStart,
-                  ),
-                  const SizedBox(height: 12),
-                  FloatingActionButton.small(
-                    key: const Key('fab-recentre'),
-                    heroTag: 'recentre',
-                    onPressed: _recentre,
-                    child: const Icon(Icons.my_location),
-                  ),
-                ],
-              ),
+            CameraControlsColumn(
+              bearingDegrees: _bearingNotifier,
+              zoom: _zoomNotifier,
+              tiltDegrees: _pitchNotifier,
+              onCompassTap: _resetCompass,
+              onCompassDrag: _onCompassDrag,
+              compassHoldStart: _bearingHoldStart,
+              onZoomTap: _resetZoom,
+              onZoomDrag: _onZoomDrag,
+              zoomHoldStart: _zoomHoldStart,
+              onPitchTap: _cyclePitch,
+              onPitchDrag: _onPitchDrag,
+              pitchHoldStart: _pitchHoldStart,
+              onRecentre: _location.recentre,
             ),
             Positioned(
               left: 0,

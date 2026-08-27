@@ -2,7 +2,7 @@
 /// doesn't already pin (that file is scoped to `cameraSettledProvider`
 /// alone): `camera.dart`'s `_onPoseChanged` (pose → HUD glyphs, cluster bin),
 /// `_onSettledPoseChanged`'s viewport-cull/view-quad fan-out, and
-/// `_maybeCentreOnUser`'s one-shot centring. Driven through the same
+/// `MapLocationCoordinator`'s one-shot centre-on-user. Driven through the same
 /// `map_patina` testing seam — see that file's doc comment for why a
 /// scripted binding, not the plain `RecordingMapBindings`, is needed to
 /// produce a real "moving" tick.
@@ -422,7 +422,7 @@ void main() {
   group('centre on user', () {
     // Every engine attach writes MapScreen's own initial pose first (an
     // instant write, durationS 0.0) before any centring can happen — filter
-    // those out so this group only sees _maybeCentreOnUser's own eased
+    // those out so this group only sees maybeCentreOnUser's own eased
     // writes (durationS 0.3, from _kCameraEaseDuration).
     List<RecordedCall> centringCalls(RecordingMapBindings bindings) => bindings
         .calls

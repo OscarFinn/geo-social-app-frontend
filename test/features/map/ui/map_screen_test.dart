@@ -1890,7 +1890,7 @@ void main() {
 
           // A ClusterEntry is AnchorMode.scene, which locks map gestures at
           // every detent — director.locked is true here, so in production
-          // this tap reaches _onMapPatinaTap via build()'s outer
+          // this tap reaches MapTapDispatcher via build()'s outer
           // GestureDetector rather than MapPatina's own onTap (see that
           // wrapper's doc). This seam still fires the callback directly:
           // it exercises the dispatch, not the gesture-delivery path.

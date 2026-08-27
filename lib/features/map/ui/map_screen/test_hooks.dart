@@ -15,8 +15,8 @@ import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import '../../clusters_provider.dart';
 import '../../map_fetch_provider.dart';
 import '../../drill_ghosts_provider.dart';
+import '../../map_tap_dispatcher.dart' show cellFitExtentMetres;
 import '../../top_cluster.dart' show rankSpreadClusters;
-import './map_screen.dart' show cellFitExtentMetres;
 
 class MapScreenTestHooks {
   MapScreenTestHooks(

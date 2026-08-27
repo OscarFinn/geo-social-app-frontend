@@ -6,6 +6,7 @@ import 'package:geo_social/core/auth/auth_provider.dart';
 import 'package:geo_social/features/auth/ui/login_screen.dart';
 import 'package:geo_social/features/auth/ui/register_screen.dart';
 import 'package:geo_social/features/map/ui/map_screen/map_screen.dart';
+import 'session_expired_gate.dart';
 
 class _RouterNotifier extends ChangeNotifier {
   _RouterNotifier(Ref ref) {
@@ -36,7 +37,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/register',
         builder: (context, state) => const RegisterScreen(),
       ),
-      GoRoute(path: '/home', builder: (context, state) => const MapScreen()),
+      GoRoute(
+        path: '/home',
+        builder: (context, state) =>
+            const SessionExpiredGate(child: MapScreen()),
+      ),
     ],
   );
 }, name: 'router');

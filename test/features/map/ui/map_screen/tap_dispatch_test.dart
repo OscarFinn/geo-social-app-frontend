@@ -119,7 +119,7 @@ class _FakePreviewSelectionNotifier extends ClusterPreviewSelectionNotifier {
 /// `setCamera` — the drill's own north-up ease — swaps what later
 /// unprojections answer, exactly as a real easing camera does. Without this
 /// the fake resolves the same ground point twice, the second dispatch is
-/// absorbed by `_pushDrillEntry`'s already-on-top guard, and the bug leaves
+/// absorbed by `pushDrillEntry`'s already-on-top guard, and the bug leaves
 /// no trace to assert on.
 class _MovingCameraBindings extends RecordingMapBindings {
   _MovingCameraBindings({
@@ -242,7 +242,7 @@ Future<(ProviderContainer, _FakeClustersNotifier)> _pumpMapScreen(
       networkHealthProbeProvider.overrideWithValue(
         () async => (statusCode: 200, rttMs: 1.0, dbKind: null),
       ),
-      // A real fix: _dispatchLiveClusterHit needs one to build a ClusterEntry.
+      // A real fix: a live-cluster hit needs one to build a ClusterEntry.
       locationProvider.overrideWith(
         (ref) => Stream.value(_pos(_kCentroid.lat, _kCentroid.lng)),
       ),

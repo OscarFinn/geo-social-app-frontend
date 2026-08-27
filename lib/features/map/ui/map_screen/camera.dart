@@ -65,8 +65,8 @@ extension _CameraSection on _MapScreenState {
       MapScreenTestHooks(
         ref,
         () => _mapPatinaKey.currentState,
-        _pushDrillEntry,
-        _transferDrillRoot,
+        _tapDispatcher.pushDrillEntry,
+        _tapDispatcher.transferDrillRoot,
         _settleTopToMedium,
       ),
     );
@@ -204,25 +204,6 @@ extension _CameraSection on _MapScreenState {
     ref.read(cameraViewportProvider.notifier).update(padded);
   }
 
-  /// Centres the camera on the user's last known location once a live pose
-  /// and a location fix are both available, whichever lands second.
-  /// [_hasCentredOnUser] is a one-shot latch: once it fires, nothing here
-  /// touches the camera again, so any panning the user does afterwards
-  /// stands.
-  void _maybeCentreOnUser() {
-    if (_hasCentredOnUser) return;
-    if (_mapPatinaKey.currentState?.pose.value == null) return;
-    final pos = ref.read(locationProvider).value;
-    if (pos == null) return;
-    _hasCentredOnUser = true;
-    _mapPatinaKey.currentState?.setCamera(
-      lng: pos.longitude,
-      lat: pos.latitude,
-      zoom: 14,
-      ease: _kCameraEaseDuration,
-    );
-  }
-
   /// Fires on every render tick while the camera is moving. Updates the HUD
   /// notifiers and the cluster ladder's busy latch every tick; the viewport
   /// cull only does real work ([_recomputeViewportBounds]) once the cheap
@@ -233,7 +214,7 @@ extension _CameraSection on _MapScreenState {
   void _onPoseChanged() {
     final pose = _mapPatinaKey.currentState?.pose.value;
     if (pose == null) return;
-    _maybeCentreOnUser();
+    _location.maybeCentreOnUser();
     final previousPose = _lastObservedPose;
     _lastObservedPose = pose;
     // Only the settled->moving flip logs -- previousPose is the pose this
@@ -288,33 +269,6 @@ extension _CameraSection on _MapScreenState {
       if (boundsContains(safeInner, live)) return; // still safely covered
     }
     _recomputeViewportBounds(viewportSize, pose.zoom);
-  }
-
-  /// Feeds one [locationProvider] fix to [MapPatinaState.setLocation] --
-  /// the engine's accuracy circle and the puck's own screen point both
-  /// follow from here. [Position.heading] only means anything in motion and
-  /// reads negative/invalid at rest, so an invalid value crosses as no
-  /// heading rather than a bogus cone direction. Never cleared: the last
-  /// fix stands even if the stream errors or the app loses a fix, same as
-  /// [_recentre]'s own read of [locationProvider].
-  void _feedLocationFix(Position position) {
-    final heading = position.heading;
-    _mapPatinaKey.currentState?.setLocation(
-      lng: position.longitude,
-      lat: position.latitude,
-      accuracyM: position.accuracy,
-      headingDeg: heading.isFinite && heading >= 0 ? heading : null,
-    );
-  }
-
-  void _recentre() {
-    final position = ref.read(locationProvider).value;
-    if (position == null) return;
-    _mapPatinaKey.currentState?.setCamera(
-      lng: position.longitude,
-      lat: position.latitude,
-      ease: _kCameraEaseDuration,
-    );
   }
 
   /// Tap-step for the pitch control — tilt only, bearing untouched. The

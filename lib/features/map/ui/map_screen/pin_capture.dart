@@ -74,19 +74,13 @@ extension _PinCaptureSection on _MapScreenState {
         pose.pitch.abs() < _kPlacementPitchEpsilonDegrees;
   }
 
-  // FAB tap: fetch a fresh one-shot high-accuracy position, fall back to the
-  // last stream value if the plugin call fails or times out.
+  // FAB tap: place against a fresh one-shot high-accuracy position (see
+  // MapLocationCoordinator.currentFixOrLast).
   Future<void> _onPinFabTap() async {
     if (_fabLoading) return;
     _setState(() => _fabLoading = true);
     try {
-      Position? pos;
-      try {
-        final getFn = ref.read(locationCurrentFnProvider);
-        pos = await getFn().timeout(const Duration(seconds: 5));
-      } catch (_) {
-        pos = ref.read(locationProvider).value;
-      }
+      final pos = await _location.currentFixOrLast();
       if (pos == null) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -302,7 +296,7 @@ extension _PinCaptureSection on _MapScreenState {
             );
         final pos = ref.read(locationProvider).value;
         if (pos != null) {
-          _pushDrillEntry(
+          _tapDispatcher.pushDrillEntry(
             ClusterEntry(
               seedId: id,
               memberIds: [id],
