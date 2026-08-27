@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show listEquals, mapEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
@@ -8,6 +9,7 @@ import 'package:geo_social/core/engines/map_render/view_quad.dart';
 import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
 import 'package:geo_social/core/models/far_cell.dart';
 import 'package:geo_social/core/models/post_type.dart';
+import 'package:geo_social/core/observability/reload_probe.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
 import './camera_settled_provider.dart';
 import './camera_viewport_provider.dart';
@@ -52,118 +54,197 @@ const double kSceneCullQuadPaddingFactor = kDefaultCandidacyQuadPaddingFactor;
 
 // ── mapSceneProvider ──────────────────────────────────────────────────────────
 
-final mapSceneProvider = Provider<MapScene>((ref) {
-  final director = ref.watch(mapDirectorProvider);
+/// Wires all map state into a single [MapScene], and publishes one only when
+/// that scene differs from the one consumers already hold. The camera writes
+/// its viewport on most ticks of a move, and every write rebuilds this
+/// provider — but the clusters, markers and content those inputs resolve to
+/// are usually the ones already on screen, and a fresh [MapScene] around them
+/// would rebuild the engine mount and the whole marker overlay for nothing.
+class MapSceneNotifier extends Notifier<MapScene> {
+  /// The scene consumers currently hold, and the director it was built
+  /// against. The director is kept because `MapEngineHost` reads its
+  /// `contentOpacity` off this same publish, so a director change has to go
+  /// out even when nothing inside [MapScene] moved.
+  MapScene? _published;
+  MapDirector? _publishedDirector;
 
-  final origin = ref.watch(locationLastKnownProvider);
-  final far = ref.watch(mapDataProvider.select((s) => s.far));
-  // No origin means no disc on screen yet, hence nothing to mask.
-  final visibleFar = origin == null
-      ? far
-      : farBeyondDisc(
-          far,
-          originLat: origin.lat,
-          originLng: origin.lng,
-          radiusMetres: kNearRadius,
-        );
-  final selection = ref.watch(clusterPreviewSelectionProvider);
-  final sortCullStopwatch = settleProfiler.enabled
-      ? (Stopwatch()..start())
-      : null;
-  // This renderer paints the first feature on top and ignores circleSortKey,
-  // so order nearer clusters first — radius grows with depth, so a smaller
-  // radius means nearer. Nearer, tighter clusters then occlude farther ones.
-  var clusters = ref.watch(clustersProvider).toList()
-    ..sort((a, b) => a.radiusMetres.compareTo(b.radiusMetres));
-  final clustersBeforeCull = clusters.length;
-  // Only while a drill is active — a stale ghost stack left over after the
-  // drill closed must not leak back onto the scene.
-  var ghostClusters = director.drillScope != null
-      ? ref.watch(drillGhostTopLevelProvider)
-      : const <MarkerCluster>[];
-  // Null means pre-first-idle: nothing culled yet, so every cluster passes
-  // through rather than the first frame rendering blank.
-  final viewport = ref.watch(cameraViewportProvider);
-  // Watched unconditionally (not gated behind kMapDebug) — the cull below
-  // is production machinery, not a debug read; the debug-only offscreen
-  // marking further down reuses this same value. One watch of the merged
-  // provider covers both fields — they publish together, from the one
-  // _onCameraIdle settle.
-  final settledCamera = ref.watch(cameraSettledProvider);
-  final cornerPairs = settledCamera.quad;
-  final quad = cornerPairs == null ? null : quadFromCornerPairs(cornerPairs);
-  final tiltDegrees = settledCamera.pose?.tiltDegrees ?? 0.0;
-  clusters = cullClustersForScene(
-    clusters,
-    viewportBounds: viewport,
-    quad: quad,
-    paddingFactor: kSceneCullQuadPaddingFactor,
-    tiltDegrees: tiltDegrees,
-    maxTiltDegrees: kPitchGlyphMaxTiltDegrees,
-  );
-  ghostClusters = cullClustersForScene(
-    ghostClusters,
-    viewportBounds: viewport,
-    quad: quad,
-    paddingFactor: kSceneCullQuadPaddingFactor,
-    tiltDegrees: tiltDegrees,
-    maxTiltDegrees: kPitchGlyphMaxTiltDegrees,
-  );
-  if (sortCullStopwatch != null) {
-    settleProfiler.recordSceneRebuild(
-      sortCullMs: sortCullStopwatch.elapsedMicroseconds / 1000,
-      clustersBeforeCull: clustersBeforeCull,
-      clustersAfterCull: clusters.length,
+  /// The masked far slice and the two inputs it was derived from — masking
+  /// projects every far cell, and the scene rebuilds far more often than
+  /// either input moves.
+  List<FarCell>? _farSource;
+  ({double lat, double lng})? _farOrigin;
+  List<FarCell> _visibleFar = const [];
+
+  /// Whether [scene] describes what [published] already describes, so that
+  /// instance can be handed back instead. Clusters match by instance, which
+  /// is also what keeps `HullsBinding.lastPush` valid across a reuse: the
+  /// scene handed back holds the very clusters a tap resolves against.
+  bool _matchesPublished(
+    MapScene scene,
+    MapDirector director,
+    MapScene published,
+  ) =>
+      director == _publishedDirector &&
+      scene.centerLat == published.centerLat &&
+      identical(scene.far, published.far) &&
+      listEquals(scene.clusters, published.clusters) &&
+      listEquals(scene.ghostClusters, published.ghostClusters) &&
+      listEquals(scene.markers, published.markers) &&
+      mapEquals(scene.photoImages, published.photoImages) &&
+      mapEquals(scene.cardBodies, published.cardBodies);
+
+  @override
+  MapScene build() {
+    final director = ref.watch(mapDirectorProvider);
+
+    final origin = ref.watch(locationLastKnownProvider);
+    final far = ref.watch(mapDataProvider.select((s) => s.far));
+    // No origin means no disc on screen yet, hence nothing to mask.
+    if (!identical(far, _farSource) || origin != _farOrigin) {
+      _farSource = far;
+      _farOrigin = origin;
+      _visibleFar = origin == null
+          ? far
+          : farBeyondDisc(
+              far,
+              originLat: origin.lat,
+              originLng: origin.lng,
+              radiusMetres: kNearRadius,
+            );
+    }
+    final visibleFar = _visibleFar;
+    final selection = ref.watch(clusterPreviewSelectionProvider);
+    final sortCullStopwatch = settleProfiler.enabled
+        ? (Stopwatch()..start())
+        : null;
+    // This renderer paints the first feature on top and ignores
+    // circleSortKey, so order nearer clusters first — radius grows with
+    // depth, so a smaller radius means nearer. Nearer, tighter clusters then
+    // occlude farther ones.
+    final clusterSource = ref.watch(clustersProvider);
+    var clusters = clusterSource.toList()
+      ..sort((a, b) => a.radiusMetres.compareTo(b.radiusMetres));
+    final clustersBeforeCull = clusters.length;
+    // Only while a drill is active — a stale ghost stack left over after the
+    // drill closed must not leak back onto the scene.
+    final ghostSource = director.drillScope != null
+        ? ref.watch(drillGhostTopLevelProvider)
+        : const <MarkerCluster>[];
+    var ghostClusters = ghostSource;
+    // Null means pre-first-idle: nothing culled yet, so every cluster passes
+    // through rather than the first frame rendering blank.
+    final viewport = ref.watch(cameraViewportProvider);
+    // Watched unconditionally (not gated behind kMapDebug) — the cull below
+    // is production machinery, not a debug read; the debug-only offscreen
+    // marking further down reuses this same value. One watch of the merged
+    // provider covers both fields — they publish together, from the one
+    // _onCameraIdle settle.
+    final settledCamera = ref.watch(cameraSettledProvider);
+    final cornerPairs = settledCamera.quad;
+    final quad = cornerPairs == null ? null : quadFromCornerPairs(cornerPairs);
+    final tiltDegrees = settledCamera.pose?.tiltDegrees ?? 0.0;
+    clusters = cullClustersForScene(
+      clusters,
+      viewportBounds: viewport,
+      quad: quad,
+      paddingFactor: kSceneCullQuadPaddingFactor,
+      tiltDegrees: tiltDegrees,
+      maxTiltDegrees: kPitchGlyphMaxTiltDegrees,
     );
+    ghostClusters = cullClustersForScene(
+      ghostClusters,
+      viewportBounds: viewport,
+      quad: quad,
+      paddingFactor: kSceneCullQuadPaddingFactor,
+      tiltDegrees: tiltDegrees,
+      maxTiltDegrees: kPitchGlyphMaxTiltDegrees,
+    );
+    if (sortCullStopwatch != null) {
+      settleProfiler.recordSceneRebuild(
+        sortCullMs: sortCullStopwatch.elapsedMicroseconds / 1000,
+        clustersBeforeCull: clustersBeforeCull,
+        clustersAfterCull: clusters.length,
+      );
+    }
+    final selectedIds = {for (final c in selection) c.seed.id};
+    final photoImages = ref.watch(
+      clusterMediaCacheProvider.select((s) => s.previewImages),
+    );
+    final cardBodies = ref.watch(clusterCardBodiesProvider);
+    final displayPosts = ref.watch(clusterDisplayPostsProvider);
+    // Attribution for a republish that turns out to carry nothing new:
+    // without it the probe can only say a scene rebuilt, never which input
+    // made it.
+    if (reloadProbe.enabled) {
+      reloadProbe.recordSceneInputs({
+        'director': director,
+        'origin': origin,
+        'far': far,
+        'clusters': clusterSource,
+        'ghostClusters': ghostSource,
+        'selection': selection,
+        'viewport': viewport,
+        'settledCamera': settledCamera,
+        'photoImages': photoImages,
+        'cardBodies': cardBodies,
+        'displayPosts': displayPosts,
+      });
+    }
+    // Debug-only marking of which selected markers the camera can't actually
+    // see (the unpadded quad, not the padded cull above) — the debug capture
+    // freeze renders these translucent.
+    final offscreenSeeds = !kMapDebug || quad == null
+        ? const <String>{}
+        : {
+            for (final c in partitionClustersByQuad(selection, quad).outside)
+              c.seed.id,
+          };
+    // A marker exists as soon as its seed is selected, for either form; its
+    // card resolves real content vs. its own loading skeleton independently
+    // (marker_card.dart), so a marker's existence never waits on decoded
+    // bytes. Form and ground-dot position both follow the display post,
+    // falling back to the seed's own until one resolves — a sticky leader's
+    // card, connector and dot all move together, never just the card content.
+    final markers = [
+      for (final c in clusters)
+        if (selectedIds.contains(c.seed.id))
+          SceneMarker(
+            id: c.seed.id,
+            postId: displayPosts[c.seed.id]?.id ?? c.seed.id,
+            centroidLat: c.centroid.lat,
+            centroidLng: c.centroid.lng,
+            seedLat: displayPosts[c.seed.id]?.lat ?? c.seed.lat,
+            seedLng: displayPosts[c.seed.id]?.lng ?? c.seed.lng,
+            form:
+                (displayPosts[c.seed.id]?.postType ?? c.seed.postType) ==
+                    PostType.textOnly
+                ? const TextMarker()
+                : const PhotoMarker(),
+            offscreen: offscreenSeeds.contains(c.seed.id),
+          ),
+    ];
+    final scene = MapScene(
+      clusters: clusters,
+      ghostClusters: ghostClusters,
+      far: visibleFar,
+      centerLat: origin?.lat ?? 0.0,
+      highlightIds: director.highlightIds,
+      primaryId: director.primaryId,
+      markers: markers,
+      photoImages: photoImages,
+      cardBodies: cardBodies,
+    );
+    final published = _published;
+    if (published != null && _matchesPublished(scene, director, published)) {
+      return published;
+    }
+    _published = scene;
+    _publishedDirector = director;
+    return scene;
   }
-  final selectedIds = {for (final c in selection) c.seed.id};
-  final photoImages = ref.watch(
-    clusterMediaCacheProvider.select((s) => s.previewImages),
-  );
-  final cardBodies = ref.watch(clusterCardBodiesProvider);
-  final displayPosts = ref.watch(clusterDisplayPostsProvider);
-  // Debug-only marking of which selected markers the camera can't actually
-  // see (the unpadded quad, not the padded cull above) — the debug capture
-  // freeze renders these translucent.
-  final offscreenSeeds = !kMapDebug || quad == null
-      ? const <String>{}
-      : {
-          for (final c in partitionClustersByQuad(selection, quad).outside)
-            c.seed.id,
-        };
-  // A marker exists as soon as its seed is selected, for either form; its
-  // card resolves real content vs. its own loading skeleton independently
-  // (marker_card.dart), so a marker's existence never waits on decoded bytes.
-  // Form and ground-dot position both follow the display post, falling
-  // back to the seed's own until one resolves — a sticky leader's card,
-  // connector and dot all move together, never just the card content.
-  final markers = [
-    for (final c in clusters)
-      if (selectedIds.contains(c.seed.id))
-        SceneMarker(
-          id: c.seed.id,
-          postId: displayPosts[c.seed.id]?.id ?? c.seed.id,
-          centroidLat: c.centroid.lat,
-          centroidLng: c.centroid.lng,
-          seedLat: displayPosts[c.seed.id]?.lat ?? c.seed.lat,
-          seedLng: displayPosts[c.seed.id]?.lng ?? c.seed.lng,
-          form:
-              (displayPosts[c.seed.id]?.postType ?? c.seed.postType) ==
-                  PostType.textOnly
-              ? const TextMarker()
-              : const PhotoMarker(),
-          offscreen: offscreenSeeds.contains(c.seed.id),
-        ),
-  ];
-  return MapScene(
-    clusters: clusters,
-    ghostClusters: ghostClusters,
-    far: visibleFar,
-    centerLat: origin?.lat ?? 0.0,
-    highlightIds: director.highlightIds,
-    primaryId: director.primaryId,
-    markers: markers,
-    photoImages: photoImages,
-    cardBodies: cardBodies,
-  );
-}, name: 'mapScene');
+}
+
+final mapSceneProvider = NotifierProvider<MapSceneNotifier, MapScene>(
+  MapSceneNotifier.new,
+  name: 'mapScene',
+);

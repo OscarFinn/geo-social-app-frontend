@@ -94,6 +94,9 @@ typedef StuckCardHit = ({
 /// [RecomposeCause] that fired; [imagesForgottenByEqualSwap] is how many
 /// bitmaps a content-identical point-set swap actually dropped, which is what
 /// separates "the churn happened" from "the churn cost something".
+/// [sceneInputChurn] names which scene input handed back a new value on each
+/// republish that produced an identical marker list — the attribution
+/// [markerModelMintsUnchanged] on its own can't give.
 typedef ReloadCounts = ({
   String window,
   int pointSetSwaps,
@@ -105,6 +108,7 @@ typedef ReloadCounts = ({
   int thumbnailRefetches,
   int markerModelMints,
   int markerModelMintsUnchanged,
+  Map<String, int> sceneInputChurn,
   int cardContentRegressions,
   int markersJoined,
   int markersLeft,
@@ -145,6 +149,15 @@ class ReloadProbe {
   int _markerRejoins = 0;
   int _markerRejoinsWhileFading = 0;
   int _markerHoldsInTransition = 0;
+
+  /// Each scene input as the last scene rebuild saw it, which of them Riverpod
+  /// would have called changed, and how often each was the one that changed on
+  /// a republish that produced nothing new. The identities outlive a window —
+  /// the first build after [beginWindow] compares against the build before it,
+  /// not against nothing.
+  final _sceneInputs = <String, Object?>{};
+  final _sceneInputsChanged = <String>{};
+  final _sceneInputChurn = <String, int>{};
 
   /// When each marker id was last seen leaving the scene, for the rejoin
   /// split. Deliberately not cleared by [beginWindow] — a marker that left
@@ -211,6 +224,7 @@ class ReloadProbe {
     _markerRejoins = 0;
     _markerRejoinsWhileFading = 0;
     _markerHoldsInTransition = 0;
+    _sceneInputChurn.clear();
     _stuckHits.clear();
     _pinnedFrames.clear();
     _pairings.clear();
@@ -303,6 +317,21 @@ class ReloadProbe {
     _crumbOnce('thumbnailRefetch', 'key $key');
   }
 
+  /// One scene rebuild's inputs, keyed by the provider each came from.
+  /// Comparison is `==`, the same test Riverpod's own change detection makes,
+  /// so an input reads as changed here exactly when it was capable of
+  /// triggering this rebuild. Nothing is counted yet — whether the rebuild
+  /// was worth anything is [recordMarkerModelMint]'s answer.
+  void recordSceneInputs(Map<String, Object?> inputs) {
+    if (!enabled) return;
+    _sceneInputsChanged.clear();
+    for (final entry in inputs.entries) {
+      final previous = _sceneInputs[entry.key];
+      _sceneInputs[entry.key] = entry.value;
+      if (previous != entry.value) _sceneInputsChanged.add(entry.key);
+    }
+  }
+
   /// One fresh marker overlay model built from a scene — see
   /// [SettleProfiler.recordMarkerModelMint], whose [markersChanged] this
   /// shares. Duplicated here rather than read off the profiler because the
@@ -312,9 +341,13 @@ class ReloadProbe {
     _markerModelMints++;
     if (markersChanged) return;
     _markerModelMintsUnchanged++;
+    for (final name in _sceneInputsChanged) {
+      _sceneInputChurn[name] = (_sceneInputChurn[name] ?? 0) + 1;
+    }
     _crumbOnce(
       'markerModelMintUnchanged',
-      'scene republished, marker list identical',
+      'scene republished, marker list identical '
+          '(inputs ${_sceneInputsChanged.join(",")})',
     );
   }
 
@@ -501,6 +534,7 @@ class ReloadProbe {
     thumbnailRefetches: _thumbnailRefetches,
     markerModelMints: _markerModelMints,
     markerModelMintsUnchanged: _markerModelMintsUnchanged,
+    sceneInputChurn: Map.unmodifiable(_sceneInputChurn),
     cardContentRegressions: _cardContentRegressions,
     markersJoined: _markersJoined,
     markersLeft: _markersLeft,
@@ -540,6 +574,7 @@ class ReloadProbe {
         '(refetch ${counts.thumbnailRefetches}) '
         'markerMints=${counts.markerModelMints} '
         '(unchanged ${counts.markerModelMintsUnchanged}) '
+        'sceneInputChurn[${_describeCounts(counts.sceneInputChurn)}] '
         'cardRegressions=${counts.cardContentRegressions} '
         'markersJoined=${counts.markersJoined} '
         'markersLeft=${counts.markersLeft} '

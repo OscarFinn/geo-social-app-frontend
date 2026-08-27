@@ -59,11 +59,6 @@ const _kQuiesce = Duration(milliseconds: 1500);
 const _kHoldSlices = 6;
 const _kHoldSlice = Duration(seconds: 1);
 
-/// Marker overlay models a hold may mint off an unchanged marker list before
-/// the scene counts as republishing for nothing. A settle landing just inside
-/// the window can honestly account for one or two; a stream of them cannot.
-const _kMaxWastedMints = 2;
-
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   // The engine texture mounts via the app's own setState after the engine
@@ -184,10 +179,18 @@ void main() {
         0,
         reason: 'cards on screen dropped back to their skeletons: $detail',
       );
+      // Zero, not a budget: with the media resolved and the camera untouched,
+      // every input the scene reads is sitting still, so a republish carrying
+      // the marker list already on screen has no honest source left.
       expect(
         counts.markerModelMintsUnchanged,
-        lessThanOrEqualTo(_kMaxWastedMints),
+        0,
         reason: 'the scene republished an identical marker list: $detail',
+      );
+      expect(
+        counts.sceneInputChurn,
+        isEmpty,
+        reason: 'a scene input handed back a fresh value for nothing: $detail',
       );
     }
 

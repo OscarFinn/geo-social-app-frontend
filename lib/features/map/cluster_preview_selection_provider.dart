@@ -1,5 +1,6 @@
 import 'dart:ui' show Rect, Size;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
@@ -52,6 +53,13 @@ class ClusterPreviewSelectionNotifier extends Notifier<List<MarkerCluster>> {
 
   Set<String> _incumbents = const {};
 
+  /// The list currently on offer. A reselection that lands on exactly the
+  /// same clusters hands this same instance back: the camera moves far more
+  /// often than the selection it implies changes, and Riverpod reads a fresh
+  /// list of the same clusters as a change, waking every consumer down to the
+  /// scene for nothing.
+  List<MarkerCluster> _published = const [];
+
   @override
   List<MarkerCluster> build() {
     final clusters = ref.watch(clustersProvider);
@@ -100,6 +108,10 @@ class ClusterPreviewSelectionNotifier extends Notifier<List<MarkerCluster>> {
       stickinessMargin: stickinessMargin,
     );
     _incumbents = {for (final c in selected) c.seed.id};
+    // A cluster is immutable and has no value equality, so two lists holding
+    // the same instances in the same order are the same selection.
+    if (listEquals(_published, selected)) return _published;
+    _published = selected;
     return selected;
   }
 }

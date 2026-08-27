@@ -137,6 +137,12 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
 
   List<MarkerCluster> _lastGood = const [];
 
+  /// The key [_lastGood] was materialized from. A rebuild that lands on the
+  /// same key wants the same clusters, and the memo holds row indices rather
+  /// than the clusters built from them — so without this a memo hit rebuilds
+  /// every [MarkerCluster] and hands back a list Riverpod reads as new.
+  _ClusterKey? _lastGoodKey;
+
   /// The key [build] most recently computed — read back by [_onReply] to
   /// decide whether an in-flight reply still answers what's currently
   /// wanted. `null` while there's nothing to want (empty near / no origin).
@@ -214,6 +220,7 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
 
     if (near.isEmpty || sweepPosition == null) {
       _lastGood = const [];
+      _lastGoodKey = null;
       _desired = null;
       // There is nothing for any scope to answer, so no scope change is
       // outstanding either -- an empty map here is the real result, not a
@@ -259,16 +266,14 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
     final cached = _memo.remove(key);
     if (cached != null) {
       _memo[key] = cached; // reinsert refreshes LRU recency on hit too
-      final list = _materialize(
-        near,
-        cached.rows,
-        cached.radiusMetres,
-        memoHit: true,
-      );
+      final list = key == _lastGoodKey
+          ? _lastGood
+          : _materialize(near, cached.rows, cached.radiusMetres, memoHit: true);
       if (drillScope != null) {
         drillProfiler.completeTrip(clustersOut: list.length, memoHit: true);
       }
       _lastGood = list;
+      _lastGoodKey = key;
       _servedDrillScope = key.drillScope;
       // A memo hit dispatches nothing itself, so it's otherwise invisible
       // to the drain — without this kick, a combination that hits the memo
@@ -510,6 +515,7 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
         memoHit: false,
       );
       _lastGood = list;
+      _lastGoodKey = requestKey;
       _servedDrillScope = requestKey.drillScope;
       state = list;
       if (requestKey.drillScope != null) {
