@@ -333,8 +333,25 @@ class _MapEngineHostState extends ConsumerState<MapEngineHost> {
     if (toCameraLog || toReloadProbe) {
       state.onDiagnostics = (event, fields) {
         if (toCameraLog) cameraLog.recordEngine(event, fields);
-        if (toReloadProbe && event == 'projection_publish') {
-          reloadProbe.recordEnginePublish(fields);
+        if (!toReloadProbe) return;
+        switch (event) {
+          case 'projection_publish':
+            reloadProbe.recordEnginePublish(fields);
+            reloadProbe.recordEngineEvent(event, fields);
+          case 'wake':
+          case 'sleep_veto':
+            reloadProbe.recordEngineEvent(event, fields);
+          case 'sleep':
+            reloadProbe.recordEngineEvent(event, fields);
+            // Sleep-stranding detector: the model MapEngineHost holds right
+            // now is what a suppressed_ticking publish would have been
+            // computed against, so this is the read that says whether it
+            // ever actually reached the overlay before the engine went idle.
+            final model = widget.markerModel.value;
+            reloadProbe.recordSleep(
+              hasMarkers: model.points.isNotEmpty,
+              modelToken: model.points,
+            );
         }
       };
     }
@@ -408,6 +425,10 @@ class _MapEngineHostState extends ConsumerState<MapEngineHost> {
         scene,
         previous: widget.markerModel.value,
       );
+      if (reloadProbe.enabled) {
+        final points = widget.markerModel.value.points;
+        reloadProbe.recordModelMinted(token: points, isEmpty: points.isEmpty);
+      }
     }
     final state = widget.engine._key.currentState;
     if (state != null) {

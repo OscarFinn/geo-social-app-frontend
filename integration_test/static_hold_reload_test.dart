@@ -26,10 +26,13 @@
 ///   `flutter test integration_test/static_hold_reload_test.dart -d <id>`
 library;
 
+import 'dart:io';
+
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/core/observability/fault_log.dart';
@@ -59,6 +62,36 @@ const _kQuiesce = Duration(milliseconds: 1500);
 const _kHoldSlices = 6;
 const _kHoldSlice = Duration(seconds: 1);
 
+/// Name of the on-device trail file this run writes -- fixed rather than
+/// timestamped, so a repeat run and its `adb pull` never have to chase a new
+/// name.
+const _kTrailFileName = 'reload-trail.log';
+
+/// Where [_kTrailFileName] lives: external storage on Android, which `adb
+/// pull` reaches with no `run-as` on a debug build (mirrors `main.dart`'s
+/// `_profileLogDirectory`); the app's own documents dir elsewhere, since
+/// neither iOS nor a desktop target has that concept.
+Future<File> _trailFile() async {
+  Directory? dir;
+  if (Platform.isAndroid) dir = await getExternalStorageDirectory();
+  dir ??= await getApplicationDocumentsDirectory();
+  return File('${dir.path}/$_kTrailFileName');
+}
+
+/// Appends [window]'s trail lines to [file] the instant that window closes,
+/// so a run killed partway through still leaves every earlier window on
+/// disk -- what a debugPrint dump at test end can't promise once the
+/// trail's own volume outruns debugPrint's own throttling. One
+/// open-write-close per call (the same shape `FileFaultSink`/`MapLogFile`
+/// use), so nothing is left buffered in Dart across calls to lose on exit.
+void _appendTrail(File file, String window, List<String> lines) {
+  final buffer = StringBuffer('== window=$window ==\n');
+  for (final line in lines) {
+    buffer.writeln(line);
+  }
+  file.writeAsStringSync(buffer.toString(), mode: FileMode.append);
+}
+
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   // The engine texture mounts via the app's own setState after the engine
@@ -75,6 +108,11 @@ void main() {
     probe.installErrorHook();
 
     final (:container, :hooks) = await bootMapScreen(tester, probe: probe);
+
+    final trailFile = await _trailFile();
+    trailFile.parent.createSync(recursive: true);
+    if (trailFile.existsSync()) trailFile.deleteSync();
+    probe.log('reload trail file=${trailFile.path}');
 
     final readings = <String, ReloadCounts>{};
     ReloadCounts? drillHold;
@@ -119,13 +157,24 @@ void main() {
         await Future<void>.delayed(_kBurstTail);
       });
       await tester.pump();
-      readings[churnKey] = reloadProbe.snapshot();
+      final churnCounts = reloadProbe.snapshot();
+      readings[churnKey] = churnCounts;
+      _appendTrail(
+        trailFile,
+        churnKey,
+        reloadProbe.describeEngineEventTrail(churnCounts),
+      );
 
       // The last round's drill is left open for the first hold: that is the
       // state the symptom was watched in. Every other round unwinds straight
       // away so the next one starts from a bare map.
       if (last) {
         drillHold = await _holdStill(tester, container, 'hold-drill-open');
+        _appendTrail(
+          trailFile,
+          'hold-drill-open',
+          reloadProbe.describeEngineEventTrail(drillHold),
+        );
       }
 
       // Named so the unwind's own crumbs don't land under the window before
@@ -134,12 +183,39 @@ void main() {
       final unwindKey = 'unwind-r$round';
       reloadProbe.beginWindow(unwindKey);
       await _unwind(tester, container);
-      readings[unwindKey] = reloadProbe.snapshot();
+      final unwindCounts = reloadProbe.snapshot();
+      readings[unwindKey] = unwindCounts;
+      _appendTrail(
+        trailFile,
+        unwindKey,
+        reloadProbe.describeEngineEventTrail(unwindCounts),
+      );
 
       if (last) {
         bareHold = await _holdStill(tester, container, 'hold-bare-map');
+        _appendTrail(
+          trailFile,
+          'hold-bare-map',
+          reloadProbe.describeEngineEventTrail(bareHold),
+        );
       }
     }
+
+    // Confirms the file write actually landed, from inside this same
+    // process rather than a host-side read after exit -- an iOS Simulator
+    // run uninstalls this test's ephemeral app (and its sandboxed Documents
+    // dir with it) within about a second of the test finishing, so a host
+    // `cat` run after the fact can lose the race. Printed ahead of the bulk
+    // dumps below, not after: debugPrint throttles under this much volume,
+    // and it drops whatever is still queued when the process exits first.
+    final trailLines = trailFile.readAsLinesSync();
+    final trailWindows = trailLines
+        .where((line) => line.startsWith('== window='))
+        .length;
+    probe.log(
+      'reload trail verified windows=$trailWindows '
+      'expectedWindows=${readings.length + 2} lines=${trailLines.length}',
+    );
 
     for (final entry in readings.entries) {
       probe.log(reloadProbe.describe(entry.value));

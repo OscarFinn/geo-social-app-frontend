@@ -956,6 +956,7 @@ class _MarkerOverlayState extends State<MarkerOverlay>
     if (identical(proj.source, widget.model.points)) {
       settleProfiler.recordProjectionPairing(ProjectionPairing.stepped);
       reloadProbe.recordPairing(ProjectionPairing.stepped);
+      reloadProbe.recordModelPaired(widget.model.points);
       if (identical(_paintedModel, widget.model)) {
         _paintedPositions.value = proj.positions;
         return;

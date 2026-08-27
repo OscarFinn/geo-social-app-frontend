@@ -90,6 +90,17 @@ typedef StuckCardHit = ({
   int peerCount,
 });
 
+/// One `wake`/`sleep`/`sleep_veto`/`projection_publish` diagnostics event as
+/// forwarded from the engine, in the order it arrived. [elapsedMs] is
+/// measured from the window's own [ReloadProbe.beginWindow], not wall-clock.
+/// [fields] is the engine's own map verbatim — route/source and any
+/// generation bookkeeping it carries, printed by [ReloadProbe.describeTrail].
+typedef EngineEventTrailEntry = ({
+  String event,
+  int elapsedMs,
+  Map<String, Object?> fields,
+});
+
 /// One window's counters, frozen. [recomposes] carries one entry per
 /// [RecomposeCause] that fired; [imagesForgottenByEqualSwap] is how many
 /// bitmaps a content-identical point-set swap actually dropped, which is what
@@ -125,6 +136,10 @@ typedef ReloadCounts = ({
   int paintSamples,
   int paintSamplesPoseMoved,
   List<StuckCardHit> stuckCards,
+  List<EngineEventTrailEntry> engineEventTrail,
+  int engineEventTrailDropped,
+  int sleepWithPendingMarkers,
+  int strandedAtWindowEnd,
 });
 
 class ReloadProbe {
@@ -204,11 +219,60 @@ class ReloadProbe {
   int _paintSamples = 0;
   int _paintSamplesPoseMoved = 0;
 
+  // ── Sleep-stranding detector ─────────────────────────────────────────
+
+  /// Identity of the marker model's points list (see [MarkerOverlayModel]
+  /// in `marker_overlay_model.dart`) the overlay last actually painted
+  /// positions for — the "successfully paired" side of [recordSleep]'s
+  /// check. Not cleared by [beginWindow]: a model painted before a window
+  /// opened is still the model on screen when the next one closes.
+  Object? _lastPairedMarkerToken;
+  int _sleepWithPendingMarkers = 0;
+
+  /// Whether the engine's ticker is running, per the last wake/sleep event
+  /// [recordEngineEvent] saw — `sleep_veto` leaves this alone, since the
+  /// ticker never actually stopped for it. Starts false: no wake has fired
+  /// yet in a fresh session, so the engine is unstarted, not ticking. Not
+  /// cleared by [beginWindow] for the same reason [_lastPairedMarkerToken]
+  /// isn't: whether the engine is asleep is real state, not per-window.
+  bool _engineTicking = false;
+
+  /// The marker model `MapEngineHost` holds right now, pushed by
+  /// [recordModelMinted] at every mint. Read alongside [_engineTicking] and
+  /// [_lastPairedMarkerToken] to answer [_strandedNow] -- the probe has no
+  /// way to pull this on demand, since a window can close between mints
+  /// with no fresh sleep event to read it off. Not cleared by [beginWindow].
+  Object? _currentModelToken;
+  bool _currentModelEmpty = true;
+
+  /// Whether, right now, the engine is asleep while the newest non-empty
+  /// marker model has never been paired -- [ReloadCounts.strandedAtWindowEnd]
+  /// samples this the instant a window closes, rather than latching the
+  /// first time it goes true, so a strand rescued mid-window doesn't count.
+  bool get _strandedNow =>
+      !_engineTicking &&
+      !_currentModelEmpty &&
+      !identical(_lastPairedMarkerToken, _currentModelToken);
+
+  /// Every forwarded engine event this window, in arrival order, and how
+  /// many were dropped once [_kMaxTrailEntries] was reached.
+  final _trail = <EngineEventTrailEntry>[];
+  int _trailDropped = 0;
+  DateTime _windowStartedAt = DateTime.now();
+
+  /// Per-window cap on [_trail]'s length, so a pathological run can't grow
+  /// this unboundedly — a hold window is a handful of events, not thousands.
+  static const _kMaxTrailEntries = 5000;
+
   /// Opens a fresh measurement span named [name]: counters back to zero and
   /// the one-crumb-per-counter budget re-armed.
   void beginWindow(String name) {
     if (!enabled) return;
     _window = name;
+    _windowStartedAt = DateTime.now();
+    _trail.clear();
+    _trailDropped = 0;
+    _sleepWithPendingMarkers = 0;
     _recomposes.clear();
     _crumbed.clear();
     _pointSetSwaps = 0;
@@ -411,6 +475,66 @@ class ReloadProbe {
     _crumbOnce('markerRejoinWhileFading', '$count still-fading marker(s) back');
   }
 
+  /// One `wake`/`sleep`/`sleep_veto`/`projection_publish` event forwarded
+  /// from `MapPatinaState.onDiagnostics`, appended to this window's trail
+  /// verbatim. Separate from [recordEnginePublish]: that one only tallies
+  /// `projection_publish`'s own counters, this is every forwarded event in
+  /// the order it fired.
+  void recordEngineEvent(String event, Map<String, Object?> fields) {
+    if (!enabled) return;
+    switch (event) {
+      case 'wake':
+        _engineTicking = true;
+      case 'sleep':
+        _engineTicking = false;
+    }
+    if (_trail.length >= _kMaxTrailEntries) {
+      _trailDropped++;
+      return;
+    }
+    _trail.add((
+      event: event,
+      elapsedMs: DateTime.now().difference(_windowStartedAt).inMilliseconds,
+      fields: Map.unmodifiable(fields),
+    ));
+  }
+
+  /// The marker model whose points [modelPointsToken] identifies just had
+  /// its projections actually delivered and painted — the overlay's
+  /// `stepped` pairing outcome. Read back by [recordSleep] to tell a model
+  /// that has been painted from one still waiting on its first publish.
+  void recordModelPaired(Object modelPointsToken) {
+    if (!enabled) return;
+    _lastPairedMarkerToken = modelPointsToken;
+  }
+
+  /// The marker model `MapEngineHost` just minted -- [token] is its own
+  /// points-list identity, [isEmpty] whether that list carries any markers.
+  /// Feeds [_strandedNow]: the "newest model" side of that check.
+  void recordModelMinted({required Object token, required bool isEmpty}) {
+    if (!enabled) return;
+    _currentModelToken = token;
+    _currentModelEmpty = isEmpty;
+  }
+
+  /// One `sleep` event, read against the marker model `MapEngineHost` holds
+  /// at that instant. [hasMarkers] is that model's own points list being
+  /// non-empty; [modelToken] is its points-list identity, the same token a
+  /// projection publish pairs against. A sleep while [hasMarkers] is true
+  /// but [modelToken] has never reached [recordModelPaired] is the
+  /// suppressed-ticking stall this probe was added to catch: positions were
+  /// computed for that model but never delivered before the engine slept.
+  void recordSleep({required bool hasMarkers, required Object modelToken}) {
+    if (!enabled) return;
+    if (!hasMarkers) return;
+    if (identical(_lastPairedMarkerToken, modelToken)) return;
+    _sleepWithPendingMarkers++;
+    _crumbOnce(
+      'sleepWithPendingMarkers',
+      'engine slept with an unpaired marker model on screen',
+    );
+  }
+
   /// One camera pose reading. Only used to decide whether the frames between
   /// two painted-card samples were frames the map actually moved through.
   void recordPose({
@@ -551,6 +675,10 @@ class ReloadProbe {
     paintSamples: _paintSamples,
     paintSamplesPoseMoved: _paintSamplesPoseMoved,
     stuckCards: List.unmodifiable(_stuckHits.values),
+    engineEventTrail: List.unmodifiable(_trail),
+    engineEventTrailDropped: _trailDropped,
+    sleepWithPendingMarkers: _sleepWithPendingMarkers,
+    strandedAtWindowEnd: _strandedNow ? 1 : 0,
   );
 
   /// [counts] as one log line — the shape a device run's output is read off.
@@ -590,7 +718,9 @@ class ReloadProbe {
         'poseTicks=${counts.poseTicks} '
         'paints=${counts.paintSamples} '
         '(poseMoved ${counts.paintSamplesPoseMoved}) '
-        'stuckCards=${counts.stuckCards.length}';
+        'stuckCards=${counts.stuckCards.length} '
+        'sleepWithPendingMarkers=${counts.sleepWithPendingMarkers} '
+        'strandedAtWindowEnd=${counts.strandedAtWindowEnd}';
   }
 
   /// One line per [ReloadCounts.stuckCards] entry — the detail a summary line
@@ -602,6 +732,33 @@ class ReloadProbe {
           'peersMoved=${hit.peerMedianPx.toStringAsFixed(1)}px '
           'peers=${hit.peerCount}',
   ];
+
+  /// One line per [ReloadCounts.engineEventTrail] entry, in arrival order,
+  /// plus a final line naming how many more were dropped once the trail's
+  /// cap was reached — never a silent truncation.
+  List<String> describeEngineEventTrail(ReloadCounts counts) => [
+    for (final entry in counts.engineEventTrail)
+      '+${entry.elapsedMs}ms ${entry.event}'
+          '${_describeTrailFields(entry.fields)}',
+    if (counts.engineEventTrailDropped > 0)
+      '…${counts.engineEventTrailDropped} more event(s) dropped '
+          '(trail cap reached)',
+  ];
+
+  /// [fields] as trailing ` key=value` text, [path]/[source] first under the
+  /// shared name `route` since they name the same thing for their own
+  /// events — the rest (generation, turnover, ...) follow as the engine
+  /// supplied them.
+  String _describeTrailFields(Map<String, Object?> fields) {
+    if (fields.isEmpty) return '';
+    final route = fields['path'] ?? fields['source'];
+    final parts = [
+      if (route != null) 'route=$route',
+      for (final e in fields.entries)
+        if (e.key != 'path' && e.key != 'source') '${e.key}=${e.value}',
+    ];
+    return parts.isEmpty ? '' : ' ${parts.join(' ')}';
+  }
 
   /// Records what the first occurrence of [counter] in this window was, and
   /// nothing after it — a counter that fires every frame must not put a line
