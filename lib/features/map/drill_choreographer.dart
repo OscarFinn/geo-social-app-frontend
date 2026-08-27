@@ -15,6 +15,7 @@ import 'package:geo_social/core/navigation/panel_detent_provider.dart';
 import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 import 'package:geo_social/core/observability/camera_log.dart';
 import './clusters_provider.dart';
+import './deferred_engine_write.dart';
 import './drill_focal_provider.dart';
 import './map_director_provider.dart';
 import './map_scene_provider.dart';
@@ -88,6 +89,10 @@ class DrillChoreographer {
 
   final _subscriptions = <ProviderSubscription<Object?>>[];
 
+  // Gate on every deferred camera move below: a screen torn down between the
+  // listener firing and the frame ending must not reach the engine or _ref.
+  bool _disposed = false;
+
   /// Diagnostic only — the pose [_applyDrillFit] last solved and wrote, and
   /// which of the drill's two stages produced it. The camera driver reads
   /// this to log a settle's delta from what was asked for. Cleared when the
@@ -131,7 +136,12 @@ class DrillChoreographer {
       );
       if (drillScope == null) return;
       _clustersLanded = true;
-      _frameDrillClusters();
+      // Re-read at the frame's end rather than trusting the check above: the
+      // deferral widens the window this guard already exists for.
+      _deferCameraMove(() {
+        if (_ref.read(mapDirectorProvider).drillScope == null) return;
+        _frameDrillClusters();
+      });
     });
 
     // A drill reframes the camera (position/zoom, via the driver's reframe)
@@ -143,14 +153,21 @@ class DrillChoreographer {
       mapDirectorProvider.select((d) => d.drillScope != null),
       (wasDrilled, isDrilled) {
         if (!kDrillFlattensPitch || wasDrilled == isDrilled) return;
+        // The pitch to restore is read here, not at the frame's end: it is
+        // the tilt the camera was resting at when the drill opened, and the
+        // flatten this schedules is about to delete it.
         if (isDrilled) {
           _preDrillPitch = _engine.pose?.pitch;
-          _engine.setCamera(pitch: 0, ease: _cameraEase);
+          _deferCameraMove(
+            () => _engine.setCamera(pitch: 0, ease: _cameraEase),
+          );
         } else {
           final pitch = _preDrillPitch;
           _preDrillPitch = null;
           if (pitch != null) {
-            _engine.setCamera(pitch: pitch, ease: _cameraEase);
+            _deferCameraMove(
+              () => _engine.setCamera(pitch: pitch, ease: _cameraEase),
+            );
           }
         }
       },
@@ -164,7 +181,7 @@ class DrillChoreographer {
     ) {
       if (next == null || next == prev) return;
       if (_ref.read(panelDetentProvider) != PanelDetent.large) return;
-      _panToFocalCluster();
+      _deferCameraMove(_panToFocalCluster);
     });
 
     _subscriptions.addAll([
@@ -176,10 +193,20 @@ class DrillChoreographer {
   }
 
   void dispose() {
+    _disposed = true;
     for (final subscription in _subscriptions) {
       subscription.close();
     }
   }
+
+  /// Sends one of this object's camera moves out at the end of the frame
+  /// instead of inside the listener that asked for it. Every listener
+  /// registered above runs inside the refresh pass that notified it, and the
+  /// live engine answers a camera write with a pose in the same call — whose
+  /// handlers write providers that pass has already rebuilt (see
+  /// [writeOutsideRefreshPass]).
+  void _deferCameraMove(VoidCallback move) =>
+      writeOutsideRefreshPass(move, alive: () => !_disposed);
 
   /// Frames the drill at ([lat], [lng]) covering [extentMetres] for the
   /// detent the sheet just landed on. A drill never fits at

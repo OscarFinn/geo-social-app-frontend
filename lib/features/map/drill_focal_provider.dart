@@ -60,12 +60,20 @@ class FocalCoordinatorNotifier extends Notifier<FocalCoordinatorState> {
   final Duration restDuration;
   Timer? _timer;
 
+  /// The sticky claims themselves — every [FocalCoordinatorState] is built
+  /// from this, and nothing below reads them back off the `state` getter.
+  /// That getter re-runs [build] and force-flushes this notifier's ancestors,
+  /// which a listener or timer can trigger at any depth of someone else's
+  /// notification cascade; assigning `state` does neither.
+  Map<String, String> _stickyLeaders = const {};
+
   @override
   FocalCoordinatorState build() {
     final drillScope = ref.watch(
       mapDirectorProvider.select((d) => d.drillScope),
     );
     _timer?.cancel();
+    _stickyLeaders = const {};
     if (drillScope == null) {
       return const FocalCoordinatorState(focalPost: null, stickyLeaders: {});
     }
@@ -74,7 +82,7 @@ class FocalCoordinatorNotifier extends Notifier<FocalCoordinatorState> {
       if (next == null) {
         state = FocalCoordinatorState(
           focalPost: null,
-          stickyLeaders: state.stickyLeaders,
+          stickyLeaders: _stickyLeaders,
         );
         return;
       }
@@ -83,7 +91,7 @@ class FocalCoordinatorNotifier extends Notifier<FocalCoordinatorState> {
     ref.onDispose(() => _timer?.cancel());
     return FocalCoordinatorState(
       focalPost: ref.read(focalPostProvider).current,
-      stickyLeaders: const {},
+      stickyLeaders: _stickyLeaders,
     );
   }
 
@@ -95,13 +103,12 @@ class FocalCoordinatorNotifier extends Notifier<FocalCoordinatorState> {
   void _settle(String postId) {
     if (ref.read(mapDirectorProvider).drillScope == null) return;
     final clusterId = postClusterLookup(ref.read(clustersProvider))[postId];
-    var stickyLeaders = state.stickyLeaders;
-    if (clusterId != null && stickyLeaders[clusterId] != postId) {
-      stickyLeaders = {...stickyLeaders, clusterId: postId};
+    if (clusterId != null && _stickyLeaders[clusterId] != postId) {
+      _stickyLeaders = {..._stickyLeaders, clusterId: postId};
     }
     state = FocalCoordinatorState(
       focalPost: postId,
-      stickyLeaders: stickyLeaders,
+      stickyLeaders: _stickyLeaders,
     );
   }
 }

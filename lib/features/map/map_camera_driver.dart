@@ -11,7 +11,7 @@ library;
 import 'dart:math';
 import 'dart:typed_data' show Float64List;
 
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart' show ValueListenable, kDebugMode;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -28,6 +28,7 @@ import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import 'package:geo_social/core/navigation/panel_ux_policy.dart'
     show PanelDetent;
 import 'package:geo_social/core/observability/camera_log.dart';
+import 'package:geo_social/core/observability/fault_log.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
 import 'package:geo_social/core/widgets/hold_adjust_engine.dart'
     show wrapDegrees;
@@ -37,6 +38,7 @@ import './camera_settled_provider.dart';
 import './camera_viewport_provider.dart';
 import './cluster_bin_provider.dart';
 import './clusters_provider.dart';
+import './deferred_engine_write.dart';
 import './drill_choreographer.dart';
 import './map_director_provider.dart';
 import './map_location_coordinator.dart';
@@ -176,6 +178,15 @@ class MapCameraDriver {
 
   final _subscriptions = <ProviderSubscription<Object?>>[];
 
+  // Gate on the deferred panel-geometry write: a screen torn down between the
+  // listener firing and the frame ending must not reach the engine or _ref.
+  bool _disposed = false;
+
+  // Scheduler phases a pose handler has already been seen writing providers
+  // in, so [_notePoseWritePhase] records each one once instead of per tick.
+  final _notedTickPhases = <SchedulerPhase>{};
+  final _notedSettlePhases = <SchedulerPhase>{};
+
   // ── Lifecycle ──────────────────────────────────────────────────────────────
 
   /// Starts the settle profiler's frame-timing feed (see
@@ -195,6 +206,7 @@ class MapCameraDriver {
   }
 
   void dispose() {
+    _disposed = true;
     for (final subscription in _subscriptions) {
       subscription.close();
     }
@@ -221,11 +233,20 @@ class MapCameraDriver {
     // The sheet's own settles, and the reframes a moved focal point asks
     // for, both arrive here (see `panel_sheet_host.dart`) rather than as
     // direct calls from the panel code.
+    //
+    // Deferred to the frame's end because this listener runs inside the
+    // refresh pass that published the geometry, and everything below it
+    // writes the live engine — which answers with a pose in the same call,
+    // whose handlers write providers that pass has already rebuilt (see
+    // [writeOutsideRefreshPass]).
     final geometrySubscription = _ref.listenManual(panelGeometryProvider, (
       _,
       geometry,
     ) {
-      _onPanelGeometryChanged(geometry);
+      writeOutsideRefreshPass(
+        () => _onPanelGeometryChanged(geometry),
+        alive: () => !_disposed,
+      );
     });
     _subscriptions.add(geometrySubscription);
   }
@@ -351,6 +372,20 @@ class MapCameraDriver {
 
   // ── Pose and settle ────────────────────────────────────────────────────────
 
+  /// Leaves a breadcrumb the first time a pose handler writes providers while
+  /// the framework is mid-frame — the shape of a pose that came back inside
+  /// someone else's cascade rather than from the engine at rest. A recurrence
+  /// of the re-entrant-rebuild fault then names the ingress in its own trail,
+  /// which the thrown stack never can: it unwinds through the victim
+  /// provider's flush, not the write that dirtied it. Debug-only, and once
+  /// per phase per handler — never per tick.
+  void _notePoseWritePhase(String source, Set<SchedulerPhase> noted) {
+    if (!kDebugMode) return;
+    final phase = SchedulerBinding.instance.schedulerPhase;
+    if (phase == SchedulerPhase.idle || !noted.add(phase)) return;
+    faultLog.crumb('camera', '$source wrote providers during $phase');
+  }
+
   /// Evaluates a camera pose against [clusterBinProvider]. Called from both
   /// [_onPoseChanged], so a bin crossing swaps the display mid-gesture, and
   /// [_onSettledPoseChanged] to confirm the settle, keeping every parameter
@@ -423,6 +458,7 @@ class MapCameraDriver {
   void _onSettledPoseChanged() {
     final pose = _engine.settledPoseListenable?.value;
     if (pose == null) return;
+    _notePoseWritePhase('settle', _notedSettlePhases);
     settleProfiler.beginSettle(zoom: pose.zoom);
     _cameraSettled = true;
 
@@ -511,6 +547,7 @@ class MapCameraDriver {
   void _onPoseChanged() {
     final pose = _engine.pose;
     if (pose == null) return;
+    _notePoseWritePhase('pose tick', _notedTickPhases);
     _location.maybeCentreOnUser();
     final previousPose = _lastObservedPose;
     _lastObservedPose = pose;
