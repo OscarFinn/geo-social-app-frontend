@@ -30,6 +30,12 @@ const _kZoomHoldSensitivity = (kMaxZoom - kMinZoom) / 360.0;
 /// One full turn over logical px's of drag. Tunable.
 const _kBearingHoldSensitivity = 360.0 / 180.0;
 
+/// Flips per edge so the map's near side follows the finger down.
+double _compassBaseSensitivityFor(HoldAdjustSide side) =>
+    side == HoldAdjustSide.leftEdge
+    ? -_kBearingHoldSensitivity
+    : _kBearingHoldSensitivity;
+
 /// An even ruler, deliberately unrelated to the poses a pitch tap cycles
 /// through — the rail is a continuous control, where the tap's poses are
 /// unevenly spaced. Tunable.
@@ -61,8 +67,8 @@ final _zoomHoldConfig = HoldAdjustConfig(
   majorTickValue: _kZoomMajorTickValue,
 );
 
-final _compassHoldConfig = HoldAdjustConfig(
-  baseSensitivity: _kBearingHoldSensitivity,
+HoldAdjustConfig _compassHoldConfigFor(HoldAdjustSide side) => HoldAdjustConfig(
+  baseSensitivity: _compassBaseSensitivityFor(side),
   zones: _kHoldAdjustZones,
   range: const UnboundedRange(),
   minorTickValue: _kBearingMinorTickValue,
@@ -101,6 +107,7 @@ class CameraControlsColumn extends StatelessWidget {
     required this.onPitchDrag,
     required this.pitchHoldStart,
     required this.onRecentre,
+    this.side = HoldAdjustSide.leftEdge,
   });
 
   /// Live camera values the three glyphs paint from.
@@ -122,6 +129,10 @@ class CameraControlsColumn extends StatelessWidget {
 
   final VoidCallback onRecentre;
 
+  /// Mounting edge — flips the compass drag's direction
+  /// ([_compassBaseSensitivityFor]).
+  final HoldAdjustSide side;
+
   @override
   Widget build(BuildContext context) {
     return Positioned(
@@ -133,7 +144,7 @@ class CameraControlsColumn extends StatelessWidget {
           HoldAdjustControl(
             key: const Key('control-compass'),
             icon: CompassGlyph(bearingDegrees: bearingDegrees),
-            side: HoldAdjustSide.leftEdge,
+            side: side,
             onTap: onCompassTap,
             onValueChanged: onCompassDrag,
             valueFormatter: (v) {
@@ -144,14 +155,14 @@ class CameraControlsColumn extends StatelessWidget {
             // zone and the live pull distance it was selected from. Turn off
             // before shipping.
             showZoneLabel: false,
-            config: _compassHoldConfig,
+            config: _compassHoldConfigFor(side),
             getStartValue: compassHoldStart,
           ),
           const SizedBox(height: 12),
           HoldAdjustControl(
             key: const Key('control-zoom'),
             icon: ZoomGlyph(zoom: zoom, minZoom: kMinZoom, maxZoom: kMaxZoom),
-            side: HoldAdjustSide.leftEdge,
+            side: side,
             onTap: onZoomTap,
             onValueChanged: onZoomDrag,
             valueFormatter: (v) => 'z${v.toStringAsFixed(1)}',
@@ -163,7 +174,7 @@ class CameraControlsColumn extends StatelessWidget {
           HoldAdjustControl(
             key: const Key('control-pitch'),
             icon: PitchGlyph(tiltDegrees: tiltDegrees),
-            side: HoldAdjustSide.leftEdge,
+            side: side,
             onTap: onPitchTap,
             onValueChanged: onPitchDrag,
             valueFormatter: (v) => '${v.round()}°',

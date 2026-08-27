@@ -106,11 +106,7 @@ void main() {
         overrides: [
           locationProvider.overrideWith((ref) => Stream.value(_londonPos)),
         ],
-        child: MaterialApp(
-          home: MapScreen(
-            onTestHooksReady: (h) => hooks = h,
-          ),
-        ),
+        child: MaterialApp(home: MapScreen(onTestHooksReady: (h) => hooks = h)),
       ),
     );
 
@@ -151,8 +147,7 @@ void main() {
           lng: _londonLng,
           zoom: p.zoom,
           pitch: p.tilt,
-          // seam: engine bearing is opposite-signed vs the table's compass values.
-          bearing: -p.bearing,
+          bearing: p.bearing,
           ease: _kPoseEase,
         );
         await hooks!.nextSettle(timeout: _kSettleTimeout);

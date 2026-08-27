@@ -98,11 +98,7 @@ CameraProjection? liveProjectionFor(LiveCameraReader? read, Size size) {
     targetLat: camera.pose.lat,
     targetLng: camera.pose.lng,
     zoom: camera.pose.zoom,
-    // seam: map-patina reports bearing with the opposite sign to the
-    // convention this projection was built and verified against — the same
-    // negation `cluster_preview_selection_provider.dart` applies to a settled
-    // pose. If the convention is ever fixed at the pose boundary, both go.
-    bearingDegrees: -camera.pose.bearing,
+    bearingDegrees: camera.pose.bearing,
     tiltDegrees: camera.pose.pitch,
     viewportWidth: size.width,
     viewportHeight: size.height,
