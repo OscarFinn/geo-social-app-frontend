@@ -17,18 +17,19 @@ import '../../map_fetch_provider.dart';
 import '../../drill_ghosts_provider.dart';
 import '../../map_tap_dispatcher.dart' show cellFitExtentMetres;
 import '../../top_cluster.dart' show rankSpreadClusters;
+import './map_engine_host.dart' show MapEngineHandle;
 
 class MapScreenTestHooks {
   MapScreenTestHooks(
     this._ref,
-    this._mapPatinaState,
+    this._engine,
     this._pushDrillEntry,
     this._transferDrillRoot,
     this._settleToMedium,
   );
 
   final WidgetRef _ref;
-  final MapPatinaState? Function() _mapPatinaState;
+  final MapEngineHandle _engine;
   final void Function(ClusterEntry entry) _pushDrillEntry;
   final void Function(ClusterEntry entry) _transferDrillRoot;
   final Future<void> Function() _settleToMedium;
@@ -42,7 +43,7 @@ class MapScreenTestHooks {
     double? bearing,
     double? pitch,
     required Duration? ease,
-  }) => _mapPatinaState()?.setCamera(
+  }) => _engine.setCamera(
     lat: lat,
     lng: lng,
     zoom: zoom,
@@ -53,30 +54,30 @@ class MapScreenTestHooks {
 
   /// The mounted engine's settle events -- null before [MapPatinaState]
   /// exists. Prefer [nextSettle] to await one event rather than polling this.
-  ValueListenable<MapPose?>? get settledPose => _mapPatinaState()?.settledPose;
+  ValueListenable<MapPose?>? get settledPose => _engine.settledPoseListenable;
 
   /// Awaits the next settle after this call lands, so a pose-driving test
   /// step blocks on the engine actually arriving instead of sleeping a fixed
   /// duration. Throws [StateError] with no engine mounted yet, and
   /// [TimeoutException] if [timeout] elapses first.
   Future<MapPose> nextSettle({Duration timeout = const Duration(seconds: 15)}) {
-    final state = _mapPatinaState();
-    if (state == null) {
+    final settles = _engine.settledPoseListenable;
+    if (settles == null) {
       throw StateError('MapScreenTestHooks.nextSettle: no engine mounted');
     }
     final completer = Completer<MapPose>();
     void onSettle() {
-      final pose = state.settledPose.value;
+      final pose = settles.value;
       if (pose == null || completer.isCompleted) return;
-      state.settledPose.removeListener(onSettle);
+      settles.removeListener(onSettle);
       completer.complete(pose);
     }
 
-    state.settledPose.addListener(onSettle);
+    settles.addListener(onSettle);
     return completer.future.timeout(
       timeout,
       onTimeout: () {
-        state.settledPose.removeListener(onSettle);
+        settles.removeListener(onSettle);
         throw TimeoutException(
           'MapScreenTestHooks.nextSettle: no settle within $timeout',
         );

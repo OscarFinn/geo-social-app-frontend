@@ -20,7 +20,7 @@ import './drill_ghosts_provider.dart';
 import './map_focus_provider.dart';
 import './map_scene_provider.dart';
 import './ui/map_screen/hulls_binding.dart';
-import './ui/map_screen/map_engine_handle.dart';
+import './ui/map_screen/map_engine_host.dart';
 import './ui/map_screen/map_hit_test.dart';
 import './ui/map_screen/marker_overlay.dart' show MarkerCardRegistry;
 

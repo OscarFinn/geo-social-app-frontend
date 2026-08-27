@@ -8,7 +8,7 @@ import 'package:geolocator/geolocator.dart';
 
 import 'package:geo_social/core/location/location_provider.dart';
 import './location_current_fn_provider.dart';
-import './ui/map_screen/map_engine_handle.dart';
+import './ui/map_screen/map_engine_host.dart';
 
 /// How long a one-shot fix request may run before the last streamed fix is
 /// used instead. Tunable.

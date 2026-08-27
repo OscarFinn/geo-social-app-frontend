@@ -23,7 +23,7 @@ import '../../map_director_provider.dart';
 import '../../map_fetch_provider.dart';
 import '../../map_location_coordinator.dart';
 import '../../map_tap_dispatcher.dart';
-import './map_engine_handle.dart';
+import './map_engine_host.dart';
 
 /// Margin between the pin-placement ring and the shorter screen edge, so the
 /// 50 m circle fills most of the view with a little breathing room.
@@ -170,14 +170,24 @@ class _PinPlacementSurfaceState extends ConsumerState<PinPlacementSurface> {
   /// the map once the ease lands.
   bool _placementSettled = false;
 
+  /// Registered here, not from [build], and ahead of the sheet host's own
+  /// director listener — the placement camera has to answer a director
+  /// change before the sheet reframes against it.
+  late final ProviderSubscription<MapDirector> _directorSubscription;
+
   @override
   void initState() {
     super.initState();
     widget.controller._surface = this;
+    _directorSubscription = ref.listenManual(
+      mapDirectorProvider,
+      _onDirectorChanged,
+    );
   }
 
   @override
   void dispose() {
+    _directorSubscription.close();
     if (identical(widget.controller._surface, this)) {
       widget.controller._surface = null;
     }
@@ -574,7 +584,6 @@ class _PinPlacementSurfaceState extends ConsumerState<PinPlacementSurface> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(mapDirectorProvider, _onDirectorChanged);
     // Gate on active && panel empty so the overlays hide once compose opens,
     // and on the placement settle so nothing draws against a camera still
     // flying to the framing.

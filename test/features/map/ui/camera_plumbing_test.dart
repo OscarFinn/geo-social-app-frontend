@@ -32,6 +32,7 @@ import 'package:geo_social/features/map/camera_settled_provider.dart';
 import 'package:geo_social/features/map/camera_viewport_provider.dart';
 import 'package:geo_social/features/map/cluster_bin_provider.dart';
 import 'package:geo_social/features/map/location_current_fn_provider.dart';
+import 'package:geo_social/features/map/map_camera_driver.dart';
 import 'package:geo_social/features/posts/create_post_provider.dart';
 import 'package:geo_social/features/map/map_api.dart';
 import 'package:geo_social/features/map/map_fetch_provider.dart';

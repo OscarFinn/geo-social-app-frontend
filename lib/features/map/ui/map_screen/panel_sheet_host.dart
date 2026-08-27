@@ -77,15 +77,21 @@ class PanelSheetHost extends ConsumerStatefulWidget {
 class _PanelSheetHostState extends ConsumerState<PanelSheetHost> {
   final _sheetController = DraggableScrollableController();
 
+  final _subscriptions = <ProviderSubscription<Object?>>[];
+
   @override
   void initState() {
     super.initState();
     widget.controller._host = this;
     _sheetController.addListener(_onSheetSizeChanged);
+    _registerListeners();
   }
 
   @override
   void dispose() {
+    for (final subscription in _subscriptions) {
+      subscription.close();
+    }
     if (identical(widget.controller._host, this)) {
       widget.controller._host = null;
     }
@@ -372,14 +378,16 @@ class _PanelSheetHostState extends ConsumerState<PanelSheetHost> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final panelStack = ref.watch(panelStackProvider);
-
+  /// The sheet's reactions to the app's state, registered once at mount
+  /// (see `_MapScreenState.initState`) in the order they must run in.
+  void _registerListeners() {
     // The focal point moving re-frames against whatever geometry the sheet
     // is holding — the same geometry a settle publishes, so both reach the
     // camera by one route.
-    ref.listen(mapDirectorProvider, (prev, director) {
+    final focalSubscription = ref.listenManual(mapDirectorProvider, (
+      prev,
+      director,
+    ) {
       if (director.focalLat != null &&
           director.focalLng != null &&
           (director.focalLat != prev?.focalLat ||
@@ -399,41 +407,44 @@ class _PanelSheetHostState extends ConsumerState<PanelSheetHost> {
     // entirely. Only push settles the sheet to the entry's own detent — a pop
     // reveals an entry that's already showing at whatever detent it was left
     // at.
-    ref.listen(panelStackProvider.select((s) => s.length), (prev, curr) {
-      final prevLength = prev ?? 0;
-      if (curr == prevLength) return;
-      final stack = ref.read(panelStackProvider);
+    final pushPopSubscription = ref.listenManual(
+      panelStackProvider.select((s) => s.length),
+      (prev, curr) {
+        final prevLength = prev ?? 0;
+        if (curr == prevLength) return;
+        final stack = ref.read(panelStackProvider);
 
-      if (curr < prevLength) {
-        if (stack.isEmpty) {
-          ref.read(mapFocusProvider.notifier).clear();
-        } else {
-          _applyRevealedFocus(stack.last, preservePrimaryId: true);
+        if (curr < prevLength) {
+          if (stack.isEmpty) {
+            ref.read(mapFocusProvider.notifier).clear();
+          } else {
+            _applyRevealedFocus(stack.last, preservePrimaryId: true);
+          }
+          return;
         }
-        return;
-      }
 
-      if (stack.isEmpty) return;
-      final top = stack.last;
-      if (top case CreatePostEntry(:final draft) when draft != null) {
-        // Edit-draft: seed provider; director picks up focal from createPost coords.
-        ref.read(composeProvider.notifier).beginEdit(draft);
-      }
-      if (top is CreatePostEntry) {
-        // Seeds the preview's live caption from whatever composeProvider
-        // already holds -- the draft's own body just above, or a fresh
-        // create's carried-over body from an earlier adjust-pin round trip.
-        widget.placement.composeBody.value = ref.read(composeProvider).body;
-      }
-      _applyRevealedFocus(top);
+        if (stack.isEmpty) return;
+        final top = stack.last;
+        if (top case CreatePostEntry(:final draft) when draft != null) {
+          // Edit-draft: seed provider; director picks up focal from createPost coords.
+          ref.read(composeProvider.notifier).beginEdit(draft);
+        }
+        if (top is CreatePostEntry) {
+          // Seeds the preview's live caption from whatever composeProvider
+          // already holds -- the draft's own body just above, or a fresh
+          // create's carried-over body from an earlier adjust-pin round trip.
+          widget.placement.composeBody.value = ref.read(composeProvider).body;
+        }
+        _applyRevealedFocus(top);
 
-      final policy = ref.read(panelUxPolicyProvider);
-      final remembered = ref.read(panelDetentProvider);
-      final target = top.honoursRememberedDetent
-          ? policy.clampDetent(remembered, top.supportedDetents)
-          : top.initialDetent;
-      _animateAndSettle(target, top);
-    });
+        final policy = ref.read(panelUxPolicyProvider);
+        final remembered = ref.read(panelDetentProvider);
+        final target = top.honoursRememberedDetent
+            ? policy.clampDetent(remembered, top.supportedDetents)
+            : top.initialDetent;
+        _animateAndSettle(target, top);
+      },
+    );
 
     // Paging within post detail (replaceTop) leaves stack length unchanged, so
     // the push-settle listener above never fires for it, yet a sibling can
@@ -441,45 +452,64 @@ class _PanelSheetHostState extends ConsumerState<PanelSheetHost> {
     // keys PostCard by post id: paging mounts a fresh card and scrollable on
     // the next rebuild, and animating before that lands stalls the sheet's
     // ticker the same way [_animateAndSettle] guards against.
-    ref.listen(panelStackProvider.select((s) => s.isEmpty ? null : s.last), (
-      prev,
-      curr,
-    ) {
-      if (prev is! PostDetailEntry || curr is! PostDetailEntry) return;
-      if (prev.postId == curr.postId) return;
-      if (ref.read(panelDetentProvider) != PanelDetent.medium) return;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_sheetController.isAttached) return;
-        _sheetController.animateTo(
-          _fractionFor(PanelDetent.medium, curr),
-          duration: const Duration(milliseconds: 250),
-          curve: Curves.easeOut,
-        );
-      });
-    });
+    final pagingSubscription = ref.listenManual(
+      panelStackProvider.select((s) => s.isEmpty ? null : s.last),
+      (prev, curr) {
+        if (prev is! PostDetailEntry || curr is! PostDetailEntry) return;
+        if (prev.postId == curr.postId) return;
+        if (ref.read(panelDetentProvider) != PanelDetent.medium) return;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !_sheetController.isAttached) return;
+          _sheetController.animateTo(
+            _fractionFor(PanelDetent.medium, curr),
+            duration: const Duration(milliseconds: 250),
+            curve: Curves.easeOut,
+          );
+        });
+      },
+    );
 
     // A panel surface's bid to move the sheet to a specific detent, e.g. the
     // content-detent action bar asking for room to read comments. Uses the
     // yield path's animate mechanism, clamped to the top entry's supported
     // detents the same way a yield target is.
-    ref.listen(panelDetentRequestProvider, (_, requested) {
-      if (requested == null) return;
-      final stack = ref.read(panelStackProvider);
-      if (stack.isEmpty) {
+    final detentRequestSubscription = ref.listenManual(
+      panelDetentRequestProvider,
+      (_, requested) {
+        if (requested == null) return;
+        final stack = ref.read(panelStackProvider);
+        if (stack.isEmpty) {
+          ref.read(panelDetentRequestProvider.notifier).clear();
+          return;
+        }
+        final top = stack.last;
+        final policy = ref.read(panelUxPolicyProvider);
+        final target = policy.clampDetent(requested, top.supportedDetents);
         ref.read(panelDetentRequestProvider.notifier).clear();
-        return;
-      }
-      final top = stack.last;
-      final policy = ref.read(panelUxPolicyProvider);
-      final target = policy.clampDetent(requested, top.supportedDetents);
-      ref.read(panelDetentRequestProvider.notifier).clear();
-      _animateAndSettle(target, top);
-    });
+        _animateAndSettle(target, top);
+      },
+    );
 
-    ref.listen(panelStackProvider.select((s) => s.isEmpty), (_, isEmpty) {
-      if (!isEmpty) return;
-      ref.read(panelGeometryProvider.notifier).emptied();
-    });
+    final emptiedSubscription = ref.listenManual(
+      panelStackProvider.select((s) => s.isEmpty),
+      (_, isEmpty) {
+        if (!isEmpty) return;
+        ref.read(panelGeometryProvider.notifier).emptied();
+      },
+    );
+
+    _subscriptions.addAll([
+      focalSubscription,
+      pushPopSubscription,
+      pagingSubscription,
+      detentRequestSubscription,
+      emptiedSubscription,
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final panelStack = ref.watch(panelStackProvider);
 
     return Stack(
       children: [
