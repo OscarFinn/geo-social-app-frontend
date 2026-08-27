@@ -59,6 +59,16 @@ class MarkerOverlayModel {
     this.cardBodies = const {},
   });
 
+  /// The model with no markers at all, as one shared instance — what the
+  /// overlay steps its painted model to when the engine publishes "place
+  /// nothing". A marker-less engine republishes that every tick, so minting a
+  /// fresh instance per clear would churn the identity both painters key
+  /// their repaint and relayout decisions off.
+  static final MarkerOverlayModel empty = MarkerOverlayModel(
+    points: Float64List(0),
+    entries: const [],
+  );
+
   /// Never mutated after construction — [markerOverlayModelFor] hands this
   /// same buffer to a later model by reference on its reuse paths, so a
   /// write here would corrupt a model another part of the tree may still be

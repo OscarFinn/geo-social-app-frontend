@@ -24,6 +24,7 @@ import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/signed_media.dart';
 import 'package:geo_social/core/observability/memory_probe_provider.dart';
+import 'package:geo_social/core/observability/reload_probe.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
 // seam: map→posts — paged posts and posts_api are posts vocabulary.
 import '../posts/paged_posts_provider.dart';
@@ -117,6 +118,13 @@ class ClusterMediaCacheNotifier extends Notifier<ClusterMediaCacheState> {
   final Duration thumbnailRetryAfter;
   final DateTime Function() _clock;
   final Set<String> _resolvedThumbnailKeys = {};
+
+  /// Every key a fetch has ever been issued for, [_resolvedThumbnailKeys]'s
+  /// measurement-only counterpart: that set is cleared of nothing, but it is
+  /// only added to on success, so a second fetch of a key that once landed is
+  /// invisible to it. Debug-only, and read only by [reloadProbe].
+  final Set<String> _debugFetchedThumbnailKeys = {};
+
   final Map<String, DateTime> _thumbnailFailedAt = {};
   final Map<String, Future<void>> _pendingThumbnailFetches = {};
   Map<String, Uint8List> _thumbnails = const {};
@@ -139,6 +147,11 @@ class ClusterMediaCacheNotifier extends Notifier<ClusterMediaCacheState> {
   /// The point set [_lastImageInputs]/[_images] were composed against —
   /// compared by identity, exactly as the clustering pass compares its own.
   NearPointColumns? _lastNear;
+
+  /// Why each dropped post's cached input went, held until that post is
+  /// composed again so the recompose can be attributed to the drop that
+  /// caused it. Debug-only, and read only by [reloadProbe].
+  final Map<String, RecomposeCause> _debugDropCauses = {};
 
   @override
   ClusterMediaCacheState build() {
@@ -288,6 +301,12 @@ class ClusterMediaCacheNotifier extends Notifier<ClusterMediaCacheState> {
   Future<void> _fetchThumbnail(SignedMedia media, MediaVariant variant) async {
     if (settleProfiler.enabled) settleProfiler.recordThumbnailFetch();
     final key = media.key;
+    if (reloadProbe.enabled) {
+      reloadProbe.recordThumbnailFetch(
+        key,
+        refetch: !_debugFetchedThumbnailKeys.add(key),
+      );
+    }
     try {
       final bytes = await ref
           .read(clusterThumbnailApiProvider)
@@ -339,11 +358,26 @@ class ClusterMediaCacheNotifier extends Notifier<ClusterMediaCacheState> {
   /// Non-underscore for the same reason as [fetchSnippets].
   void composeImages() {
     if (!identical(_near, _lastNear)) {
+      final previousNear = _lastNear;
       _lastNear = _near;
       final present = _near?.ids.toSet() ?? const {};
-      _forgetImages(
-        _lastImageInputs.keys.where((id) => !present.contains(id)).toSet(),
-      );
+      final stale = _lastImageInputs.keys
+          .where((id) => !present.contains(id))
+          .toSet();
+      if (reloadProbe.enabled) {
+        final contentEqual = _sameIdSequence(previousNear, _near);
+        reloadProbe.recordPointSetSwap(
+          contentEqual: contentEqual,
+          forgotten: stale.length,
+        );
+        final cause = contentEqual
+            ? RecomposeCause.pointSetChurn
+            : RecomposeCause.pointSetChange;
+        for (final id in stale) {
+          _debugDropCauses[id] = cause;
+        }
+      }
+      _forgetImages(stale);
     }
 
     for (final cluster in _lastSelection) {
@@ -360,6 +394,14 @@ class ClusterMediaCacheNotifier extends Notifier<ClusterMediaCacheState> {
       // use that refreshes recency.
       _lastImageInputs[id] = bytes;
       if (identical(previous, bytes)) continue;
+      if (reloadProbe.enabled) {
+        reloadProbe.recordRecompose(
+          previous != null
+              ? RecomposeCause.bytesChanged
+              : _debugDropCauses.remove(id) ?? RecomposeCause.first,
+          id,
+        );
+      }
       _pendingImageComposes[id] = _compose(id, bytes);
     }
 
@@ -413,7 +455,11 @@ class ClusterMediaCacheNotifier extends Notifier<ClusterMediaCacheState> {
 
   void _evictImageOverflow() {
     while (_lastImageInputs.length > previewImageCacheCap) {
-      _forgetImages({_lastImageInputs.keys.first});
+      final oldest = _lastImageInputs.keys.first;
+      if (reloadProbe.enabled) {
+        _debugDropCauses[oldest] = RecomposeCause.lruEvict;
+      }
+      _forgetImages({oldest});
     }
   }
 
@@ -451,6 +497,24 @@ final clusterMediaCacheProvider =
       ClusterMediaCacheNotifier.new,
       name: 'clusterMediaCache',
     );
+
+/// Whether two point sets carry the same ids in the same order. Ids are the
+/// only thing [ClusterMediaCacheNotifier.composeImages] reads a point set
+/// for, so two sets agreeing here cannot differ in anything the preview-image
+/// cache depends on — a swap between them is pure instance churn. Deliberately
+/// cheaper than a full column comparison: a score-only patch hands back the
+/// very same id list, and otherwise this is one string-list walk rather than a
+/// scan of every typed-data column. Measurement only.
+bool _sameIdSequence(NearPointColumns? a, NearPointColumns? b) {
+  if (identical(a, b)) return true;
+  if (a == null || b == null) return false;
+  if (identical(a.ids, b.ids)) return true;
+  if (a.ids.length != b.ids.length) return false;
+  for (var i = 0; i < a.ids.length; i++) {
+    if (a.ids[i] != b.ids[i]) return false;
+  }
+  return true;
+}
 
 Iterable<List<T>> _chunks<T>(List<T> list, int size) sync* {
   for (var i = 0; i < list.length; i += size) {

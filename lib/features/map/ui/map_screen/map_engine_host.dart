@@ -14,12 +14,16 @@ import 'package:path_provider/path_provider.dart';
 
 import 'package:geo_social/core/engines/clustering/zoom_radius.dart'
     show kInitialZoom;
+import 'package:geo_social/core/engines/map_render/scene_marker.dart';
 import 'package:geo_social/core/observability/camera_log.dart';
+import 'package:geo_social/core/observability/reload_probe.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
+import '../../clusters_provider.dart';
 import '../../map_director_provider.dart';
 import '../../map_fetch_provider.dart';
 import '../../map_scene_provider.dart';
 import './hulls_binding.dart';
+import './marker_overlay.dart' show kMarkerAppearanceFadeDuration;
 import './marker_overlay_model.dart';
 import './patina_cells.dart';
 
@@ -50,6 +54,47 @@ const _kInitialMapPose = MapPose(
   bearing: 0.0,
   pitch: 0.0,
 );
+
+/// Marker appearance fades a return may land within and still count as the
+/// same marker flapping rather than genuine turnover. Five, so a marker that
+/// comes back well after its own leave animation finished is still caught —
+/// the tighter "came back mid-fade" reading is
+/// [ReloadProbe.recordRejoinsWhileFading]'s. Measurement only. Tunable.
+const int _kRejoinWindowFades = 5;
+
+/// Whether [scene] resolves card content for [marker] — the same lookup
+/// `marker_card.dart` makes, so what this calls "has content" is exactly what
+/// the card calls "not a skeleton". Measurement only.
+bool _hasCardContent(MapScene scene, SceneMarker marker) =>
+    switch (marker.form) {
+      PhotoMarker() => scene.photoImages.containsKey(marker.id),
+      TextMarker() => scene.cardBodies.containsKey(marker.id),
+    };
+
+/// Feeds [reloadProbe] what one scene republish did to the cards on screen: a
+/// marker that survived the republish but lost its content is a card dropping
+/// back to its loading state in place, and a marker that joined or left is one
+/// fading in or out. Debug-only, and it walks both marker lists, so it is
+/// called behind [ReloadProbe.enabled] rather than checking inside.
+void _recordMarkerChurn(MapScene previous, MapScene scene) {
+  final before = {for (final m in previous.markers) m.id: m};
+  final after = {for (final m in scene.markers) m.id: m};
+  var regressed = 0;
+  for (final entry in after.entries) {
+    final was = before[entry.key];
+    if (was == null) continue;
+    if (_hasCardContent(previous, was) &&
+        !_hasCardContent(scene, entry.value)) {
+      regressed++;
+    }
+  }
+  reloadProbe.recordSceneMarkerChurn(
+    regressed: regressed,
+    joined: after.keys.where((id) => !before.containsKey(id)).toSet(),
+    left: before.keys.where((id) => !after.containsKey(id)).toSet(),
+    rejoinWindow: kMarkerAppearanceFadeDuration * _kRejoinWindowFades,
+  );
+}
 
 /// Reads and writes the mounted [MapPatinaState] through the key
 /// [MapEngineHost] mounts it under, so nothing outside this library holds
@@ -276,27 +321,94 @@ class _MapEngineHostState extends ConsumerState<MapEngineHost> {
     // Far cells change only on a fetch, so a list that landed before this
     // state existed would never reach the engine on the watch alone.
     state.setPatinaCells(patinaCellsFor(ref.read(mapDataProvider).far));
-    // The package hook stays unwired (and free) when logging is off --
-    // cameraLog.enabled is the same on/off switch main.dart's sink wiring
-    // uses.
-    if (cameraLog.enabled) state.onDiagnostics = cameraLog.recordEngine;
+    // The package hook stays unwired (and free) when neither consumer wants
+    // it -- cameraLog.enabled is the same on/off switch main.dart's sink
+    // wiring uses. The engine offers one hook, so when both want it they are
+    // chained here rather than either taking it off the other.
+    final toCameraLog = cameraLog.enabled;
+    final toReloadProbe = reloadProbe.enabled;
+    // Opt-in on the engine side too: the publish events are off unless a host
+    // asks for them.
+    if (toReloadProbe) MapPatinaState.debugEmitProjectionPublishes = true;
+    if (toCameraLog || toReloadProbe) {
+      state.onDiagnostics = (event, fields) {
+        if (toCameraLog) cameraLog.recordEngine(event, fields);
+        if (toReloadProbe && event == 'projection_publish') {
+          reloadProbe.recordEnginePublish(fields);
+        }
+      };
+    }
+    // Feeds the stuck-card detector the only thing it can't see from the
+    // paint pass: whether the camera actually moved between two frames.
+    // Never removed -- the notifier belongs to the engine state, which is
+    // torn down with this widget, and this runs once per widget lifetime.
+    if (reloadProbe.enabled) {
+      final poses = state.pose;
+      poses.addListener(() {
+        final pose = poses.value;
+        if (pose == null) return;
+        reloadProbe.recordPose(
+          lng: pose.lng,
+          lat: pose.lat,
+          zoom: pose.zoom,
+          bearing: pose.bearing,
+          pitch: pose.pitch,
+        );
+      });
+    }
+  }
+
+  /// Whether [scene]'s marker list is a transient empty rather than a real
+  /// one, and so must not replace the set already on screen.
+  ///
+  /// A drill retarget changes the director's scope, flies the camera, and
+  /// only later gets its own clusters back from the worker. In between,
+  /// `clustersProvider` is still serving the level being left, so the scene's
+  /// viewport cull and the preview selection both re-derive against a camera
+  /// that has moved away from those clusters — and the marker list collapses
+  /// to nothing for the whole window. Handing that empty on empties the
+  /// engine's marker points, which makes it publish "place nothing" every
+  /// tick until the new level lands.
+  ///
+  /// The rule is deliberately narrow: only an empty is held, only while the
+  /// scope the clusters answer for is not the scope the director is on, and
+  /// only over a set that is actually on screen. A non-empty list is real
+  /// information whenever it arrives, and outside a transition an empty is
+  /// the map genuinely having nothing on it and passes straight through.
+  bool _holdsOutgoingMarkers(MapScene scene) {
+    if (scene.markers.isNotEmpty) return false;
+    if (widget.markerModel.value.entries.isEmpty) return false;
+    return ref.read(mapDirectorProvider).drillScope !=
+        ref.read(clustersProvider.notifier).servedDrillScope;
   }
 
   /// Mints the scene's overlay model and pushes its hulls — the two
   /// content updates that run on scene cadence rather than per frame.
   void _onSceneChanged(MapScene? previous, MapScene scene) {
     if (widget.captureFrozen) return;
-    // Guarded rather than folded into the recorder: the comparison walks
-    // every marker, and it is measurement alone.
-    if (settleProfiler.enabled) {
-      settleProfiler.recordMarkerModelMint(
-        markersChanged: !listEquals(previous?.markers, scene.markers),
+    // The hulls below still go out while the markers hold: the map underneath
+    // has to keep up with the camera even where the cards are covering a
+    // transition.
+    final held = _holdsOutgoingMarkers(scene);
+    if (held) reloadProbe.recordMarkerHoldInTransition();
+    if (!held) {
+      // Guarded rather than folded into the recorders: the comparison walks
+      // every marker, and it is measurement alone. Both take it — the profiler
+      // is off unless MAP_LOG was defined at launch, and the reload probe has
+      // to read this in a plain debug run.
+      if (settleProfiler.enabled || reloadProbe.enabled) {
+        final markersChanged = !listEquals(previous?.markers, scene.markers);
+        settleProfiler.recordMarkerModelMint(markersChanged: markersChanged);
+        reloadProbe.recordMarkerModelMint(markersChanged: markersChanged);
+        if (reloadProbe.enabled && previous != null) {
+          _recordMarkerChurn(previous, scene);
+        }
+      }
+      widget.markerModel.value = markerOverlayModelFor(
+        scene,
+        previous: widget.markerModel.value,
       );
     }
-    widget.markerModel.value = markerOverlayModelFor(
-      scene,
-      previous: widget.markerModel.value,
-    );
     final state = widget.engine._key.currentState;
     if (state != null) {
       widget.hulls.apply(

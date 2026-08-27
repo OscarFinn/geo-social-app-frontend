@@ -1,0 +1,233 @@
+/// Device-only reload probe. Two questions on one drive, both answered by
+/// [reloadProbe]'s counters:
+///
+/// During churn — does a card stay glued to a screen position while the
+/// camera moves under it? A live card is placed by the engine's own
+/// projections and a fading one by the overlay's Dart reprojection of the
+/// ground it left from, so either can only pin if something upstream stopped
+/// feeding it. The stuck-card detector counts cards holding one rect across
+/// frames the pose moved through, and the rejoin split says how much of the
+/// leave/join traffic is one set of markers flapping rather than real level
+/// changes.
+///
+/// After churn — does a map nobody is touching stop rebuilding its marker
+/// content at all? That is the hold, and it is the only part asserted on.
+///
+/// The churn recipe is `drill_swap_scheduling_test.dart`'s, round for round,
+/// because that is the drive the symptom was watched in. Its own drive rather
+/// than a second case there: two [MapPatina] mounts in one file overlap, and
+/// the second boot's engine attach lands after the first case has completed,
+/// which fails that case on a `MissingPluginException` whatever it measured.
+///
+/// Read-only by construction: nothing here publishes, saves or deletes, so a
+/// run leaves no post and no draft behind.
+///
+/// Drive with:
+///   `flutter test integration_test/static_hold_reload_test.dart -d <id>`
+library;
+
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+
+import 'package:geo_social/core/navigation/panel_stack_provider.dart';
+import 'package:geo_social/core/observability/fault_log.dart';
+import 'package:geo_social/core/observability/reload_probe.dart';
+import 'package:geo_social/features/map/clusters_provider.dart';
+
+import './scheduling_probe.dart';
+
+/// The browse zoom each round starts from — the drill probe's own, so the
+/// churn works the same cluster spread it does.
+const _kBrowseZoom = 17.0;
+
+/// Times the whole swap set is repeated within one round — the drill probe's
+/// own count.
+const _kBurstPasses = 3;
+
+/// Quiet time after a burst, so an in-flight cascade has frames to land in
+/// before the round is unwound.
+const _kBurstTail = Duration(milliseconds: 900);
+
+/// Time given to in-flight fetches, decodes and settles before a hold's
+/// window opens, so a decode the churn started can't be charged to the hold.
+const _kQuiesce = Duration(milliseconds: 1500);
+
+/// One hold: [_kHoldSlices] slices of [_kHoldSlice] real time, pumped between
+/// slices and driven by nothing at all in between.
+const _kHoldSlices = 6;
+const _kHoldSlice = Duration(seconds: 1);
+
+/// Marker overlay models a hold may mint off an unchanged marker list before
+/// the scene counts as republishing for nothing. A settle landing just inside
+/// the window can honestly account for one or two; a stream of them cannot.
+const _kMaxWastedMints = 2;
+
+void main() {
+  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  // The engine texture mounts via the app's own setState after the engine
+  // handshake; the default frame policy renders only pumped frames, so
+  // app-scheduled ones must be honoured or the map never appears.
+  binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
+
+  testWidgets('markers track the ground through churn and settle after it', (
+    tester,
+  ) async {
+    await dotenv.load(fileName: '.env');
+
+    final probe = FaultProbe('HOLD');
+    probe.installErrorHook();
+
+    final (:container, :hooks) = await bootMapScreen(tester, probe: probe);
+
+    final readings = <String, ReloadCounts>{};
+    ReloadCounts? drillHold;
+    ReloadCounts? bareHold;
+
+    for (var round = 0; round < kProbeCadences.length; round++) {
+      final last = round == kProbeCadences.length - 1;
+      await settleToBrowsePose(tester, hooks, container, zoom: _kBrowseZoom);
+
+      final cadence = kProbeCadences[round];
+      final spread = hooks.rankSpreadSeedIds();
+      expect(
+        spread.length,
+        greaterThanOrEqualTo(2),
+        reason:
+            'the dataset served fewer than two drillable clusters at '
+            'z$_kBrowseZoom, so the churn recipe cannot be driven',
+      );
+
+      final churnKey = 'churn-r$round-${cadence.inMilliseconds}ms';
+      reloadProbe.beginWindow(churnKey);
+      await tester.runAsync(() async {
+        await hooks.drillIntoCluster(spread.first);
+        await hooks.settleToMedium();
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+
+        for (var pass = 0; pass < _kBurstPasses; pass++) {
+          for (final seed in spread.skip(1)) {
+            probe.fire(() => hooks.transferToGhost(seed));
+            await Future<void>.delayed(cadence);
+          }
+          final subSeeds = [
+            for (final c in container.read(clustersProvider).take(2)) c.seed.id,
+          ];
+          for (final seed in subSeeds) {
+            probe.fire(() => hooks.drillIntoCluster(seed));
+            await Future<void>.delayed(cadence);
+          }
+          probe.fire(() => hooks.settleToMedium());
+          await Future<void>.delayed(cadence);
+        }
+        await Future<void>.delayed(_kBurstTail);
+      });
+      await tester.pump();
+      readings[churnKey] = reloadProbe.snapshot();
+
+      // The last round's drill is left open for the first hold: that is the
+      // state the symptom was watched in. Every other round unwinds straight
+      // away so the next one starts from a bare map.
+      if (last) {
+        drillHold = await _holdStill(tester, container, 'hold-drill-open');
+      }
+
+      // Named so the unwind's own crumbs don't land under the window before
+      // it — a window stays open until the next one opens, and the unwind is
+      // deliberately part of neither the churn nor the hold.
+      final unwindKey = 'unwind-r$round';
+      reloadProbe.beginWindow(unwindKey);
+      await _unwind(tester, container);
+      readings[unwindKey] = reloadProbe.snapshot();
+
+      if (last) {
+        bareHold = await _holdStill(tester, container, 'hold-bare-map');
+      }
+    }
+
+    for (final entry in readings.entries) {
+      probe.log(reloadProbe.describe(entry.value));
+      for (final line in reloadProbe.describeStuckCards(entry.value)) {
+        probe.log('  ${entry.key} $line');
+      }
+    }
+    for (final counts in [drillHold!, bareHold!]) {
+      probe.log(reloadProbe.describe(counts));
+      for (final line in reloadProbe.describeStuckCards(counts)) {
+        probe.log('  $line');
+      }
+    }
+    for (final crumb in faultLog.trail) {
+      if (crumb.category == 'reload') probe.log('crumb ${crumb.message}');
+    }
+
+    for (final counts in [drillHold, bareHold]) {
+      final detail = reloadProbe.describe(counts);
+      expect(
+        counts.recomposesTotal,
+        0,
+        reason: 'preview bitmaps were recomposed with no input: $detail',
+      );
+      expect(
+        counts.recomposes[RecomposeCause.pointSetChurn] ?? 0,
+        0,
+        reason: 'point-set instance churn dropped live bitmaps: $detail',
+      );
+      expect(
+        counts.thumbnailRefetches,
+        0,
+        reason: 'thumbnails already fetched were fetched again: $detail',
+      );
+      expect(
+        counts.cardContentRegressions,
+        0,
+        reason: 'cards on screen dropped back to their skeletons: $detail',
+      );
+      expect(
+        counts.markerModelMintsUnchanged,
+        lessThanOrEqualTo(_kMaxWastedMints),
+        reason: 'the scene republished an identical marker list: $detail',
+      );
+    }
+
+    probe.failIfFaulted('the reload probe');
+  });
+}
+
+/// Pops the panel stack back to a bare map. Bounded rather than "while not
+/// empty": a declined pop would otherwise spin here forever.
+Future<void> _unwind(WidgetTester tester, ProviderContainer container) async {
+  await tester.runAsync(() async {
+    for (var i = 0; i < 12; i++) {
+      if (container.read(panelStackProvider).isEmpty) break;
+      container.read(panelStackProvider.notifier).pop();
+      await Future<void>.delayed(const Duration(milliseconds: 90));
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+  });
+  await tester.pump();
+}
+
+/// Lets everything the churn started finish, then measures a window of pure
+/// waiting under [name]: no camera write, no drill action, no gesture — just
+/// frames. Anything the counters catch inside it is work the pipeline did
+/// with no input to react to.
+Future<ReloadCounts> _holdStill(
+  WidgetTester tester,
+  ProviderContainer container,
+  String name,
+) async {
+  await tester.runAsync(() async {
+    await container.read(clustersProvider.notifier).whenSettled();
+    await Future<void>.delayed(_kQuiesce);
+  });
+  await tester.pump();
+
+  reloadProbe.beginWindow(name);
+  for (var i = 0; i < _kHoldSlices; i++) {
+    await tester.runAsync(() => Future<void>.delayed(_kHoldSlice));
+    await tester.pump();
+  }
+  return reloadProbe.snapshot();
+}

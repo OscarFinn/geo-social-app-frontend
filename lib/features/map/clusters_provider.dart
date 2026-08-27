@@ -148,6 +148,17 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
   /// rebuild that changes nothing about the drill doesn't restart its clock.
   ClusterDrillScope? _profiledDrillScope;
 
+  ClusterDrillScope? _servedDrillScope;
+
+  /// The drill scope the list currently on offer actually answers for — null
+  /// at browse level. It trails [MapDirector.drillScope] for exactly as long
+  /// as a scope change is in flight: [build] returns its last-good list on a
+  /// memo miss, so from the director switching scope until the worker's reply
+  /// lands, what everything downstream is deriving from belongs to the level
+  /// being left. `MapEngineHost` reads the gap to hold the outgoing marker
+  /// set across that window.
+  ClusterDrillScope? get servedDrillScope => _servedDrillScope;
+
   /// The single coalescing slot: at most one worker call is ever in flight,
   /// so a desired key that arrives while busy overwrites whatever was
   /// waiting here rather than queuing — a burst of rapid input changes
@@ -204,6 +215,10 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
     if (near.isEmpty || sweepPosition == null) {
       _lastGood = const [];
       _desired = null;
+      // There is nothing for any scope to answer, so no scope change is
+      // outstanding either -- an empty map here is the real result, not a
+      // level in transit.
+      _servedDrillScope = drillScope;
       return const [];
     }
 
@@ -254,6 +269,7 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
         drillProfiler.completeTrip(clustersOut: list.length, memoHit: true);
       }
       _lastGood = list;
+      _servedDrillScope = key.drillScope;
       // A memo hit dispatches nothing itself, so it's otherwise invisible
       // to the drain — without this kick, a combination that hits the memo
       // the moment it becomes desired (e.g. a filter toggled back to one
@@ -494,6 +510,7 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
         memoHit: false,
       );
       _lastGood = list;
+      _servedDrillScope = requestKey.drillScope;
       state = list;
       if (requestKey.drillScope != null) {
         drillProfiler.completeTrip(clustersOut: list.length, memoHit: false);

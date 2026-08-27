@@ -14,12 +14,15 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/widgets.dart';
-import 'package:map_patina/map_patina.dart' show MarkerProjection;
+import 'package:map_patina/map_patina.dart' show MapPose, MarkerProjection;
 
+import 'package:geo_social/core/engines/map_render/camera_projection.dart'
+    show CameraProjection;
 import 'package:geo_social/core/engines/map_render/priority_window.dart'
     show PriorityWindow;
 import 'package:geo_social/core/engines/map_render/scene_marker.dart'
-    show MarkerForm;
+    show MarkerForm, TextMarker;
+import 'package:geo_social/core/observability/reload_probe.dart';
 import 'package:geo_social/core/observability/settle_profile.dart'
     show ProjectionPairing, settleProfiler;
 
@@ -70,6 +73,60 @@ const _priorityWindow = PriorityWindow();
 /// Default for [MarkerGroundPainter.now]/[MarkerFlowDelegate.now] — a
 /// top-level tear-off so it stays a valid constant default-parameter value.
 Duration _zeroNow() => Duration.zero;
+
+/// The engine's camera as this overlay's own pure-Dart projection needs it:
+/// the pose the map holds this instant, plus the content insets it centres
+/// against. Only [LeavingMarker]s are positioned from it — see
+/// [LeavingMarker.cardAnchorAt].
+typedef LiveCamera = ({MapPose pose, EdgeInsets insets});
+
+/// Reads the current [LiveCamera] — null before the engine mounts, or before
+/// its first pose tick. A closure rather than a listenable: the fade ticker
+/// already repaints every frame a leaver animates through, so this only ever
+/// has to be readable at paint time, never to trigger a paint of its own.
+typedef LiveCameraReader = LiveCamera? Function();
+
+/// [read]'s current camera as a [CameraProjection] over a [size] viewport, or
+/// null when there is no live camera (or no laid-out viewport) to build one
+/// from. Shared by [MarkerGroundPainter] and [MarkerFlowDelegate] so a fading
+/// card and its own connector and dot can never be projected differently.
+CameraProjection? liveProjectionFor(LiveCameraReader? read, Size size) {
+  if (read == null || size.isEmpty) return null;
+  final camera = read();
+  if (camera == null) return null;
+  return CameraProjection(
+    targetLat: camera.pose.lat,
+    targetLng: camera.pose.lng,
+    zoom: camera.pose.zoom,
+    // seam: map-patina reports bearing with the opposite sign to the
+    // convention this projection was built and verified against — the same
+    // negation `cluster_preview_selection_provider.dart` applies to a settled
+    // pose. If the convention is ever fixed at the pose boundary, both go.
+    bearingDegrees: -camera.pose.bearing,
+    tiltDegrees: camera.pose.pitch,
+    viewportWidth: size.width,
+    viewportHeight: size.height,
+    insetTop: camera.insets.top,
+    insetBottom: camera.insets.bottom,
+    insetLeft: camera.insets.left,
+    insetRight: camera.insets.right,
+  );
+}
+
+/// Stand-in for a tick that published no positions at all, so a painter can
+/// still walk its [LeavingMarker]s — which never read this buffer — instead
+/// of abandoning the whole pass. Every index lookup against it culls.
+final Float64List _noProjections = Float64List(0);
+
+/// The ground pair [points] holds at point index [pointIdx] — the (lng, lat)
+/// a projections buffer's own pair at that index was computed from, kept when
+/// a marker leaves so it can still be projected afterwards.
+({double lat, double lng})? _groundAt(Float64List points, int pointIdx) {
+  final lngIdx = pointIdx * 2;
+  final latIdx = lngIdx + 1;
+  if (latIdx >= points.length) return null;
+  return (lat: points[latIdx], lng: points[lngIdx]);
+}
 
 /// [entry]'s centroid pair from [projections], raw and unculled — null when
 /// it's behind the camera (a NaN pair) or not yet covered by [projections]
@@ -264,9 +321,9 @@ double leaveAppearanceOpacity(Duration start, Duration now) {
 }
 
 /// One marker no longer present in the live model but still fading out —
-/// retained with the screen position and content it held the instant it
-/// left, since its old point indices no longer address anything in a
-/// projections buffer now sized for the current model, and its content can
+/// retained with the ground position, screen position and content it held the
+/// instant it left, since its old point indices no longer address anything in
+/// a projections buffer now sized for the current model, and its content can
 /// already have been dropped from the live map by the time this one finishes
 /// fading. Exactly one of [image]/[body] is ever non-null, matching [entry]'s
 /// own [MarkerForm].
@@ -275,6 +332,8 @@ class LeavingMarker {
     required this.entry,
     required this.cardAnchor,
     required this.seedAnchor,
+    this.cardGround,
+    this.seedGround,
     required this.image,
     required this.body,
     required this.start,
@@ -283,9 +342,41 @@ class LeavingMarker {
   final MarkerEntry entry;
   final Offset? cardAnchor;
   final Offset? seedAnchor;
+
+  /// The ground positions [cardAnchor] and [seedAnchor] were the projection
+  /// of, retained so a fading marker can be reprojected rather than pinned —
+  /// see [cardAnchorAt]. Null when the leave happened with no coherent buffer
+  /// to read them out of.
+  final ({double lat, double lng})? cardGround;
+  final ({double lat, double lng})? seedGround;
+
   final ui.Image? image;
   final String? body;
   final Duration start;
+
+  /// This marker's card anchor under [projection] — a sanctioned exception to
+  /// the engine-projected pixel lock: a leaver has no indices left in the
+  /// current positions buffer, so the only way it can track the ground is a
+  /// Dart-side projection, and a sub-frame mispair on a card that is already
+  /// fading out is imperceptible. Falls back to the frozen offset with no
+  /// live camera (or no ground kept), and answers null when the live camera
+  /// puts the anchor behind itself.
+  Offset? cardAnchorAt(CameraProjection? projection) =>
+      _anchorAt(cardGround, cardAnchor, projection);
+
+  /// [cardAnchorAt]'s ground-dot counterpart.
+  Offset? seedAnchorAt(CameraProjection? projection) =>
+      _anchorAt(seedGround, seedAnchor, projection);
+
+  static Offset? _anchorAt(
+    ({double lat, double lng})? ground,
+    Offset? frozen,
+    CameraProjection? projection,
+  ) {
+    if (ground == null || projection == null) return frozen;
+    final point = projection.project(ground.lat, ground.lng);
+    return point == null ? null : Offset(point.sx, point.sy);
+  }
 }
 
 /// One marker's resolved paint inputs for this tick — position, form and
@@ -337,6 +428,10 @@ class MarkerPaintEntry {
 /// instant a different id (or null) is passed. The one ordering
 /// [MarkerFlowDelegate] and [MarkerGroundPainter] both walk, so a card and
 /// its own connector/dot can never fall out of depth agreement.
+///
+/// Live entries read [projections] and nothing else; [liveProjection] only
+/// ever reaches [leaving], whose entries no longer have indices in it (see
+/// [LeavingMarker.cardAnchorAt]).
 List<MarkerPaintEntry> orderedPaintEntries(
   MarkerOverlayModel model,
   List<LeavingMarker> leaving,
@@ -344,6 +439,7 @@ List<MarkerPaintEntry> orderedPaintEntries(
   Map<String, Duration> joinStarts,
   Duration now, {
   String? focalId,
+  CameraProjection? liveProjection,
 }) {
   final items = <MarkerPaintEntry>[
     for (var i = 0; i < model.entries.length; i++)
@@ -364,8 +460,8 @@ List<MarkerPaintEntry> orderedPaintEntries(
         id: leaving[j].entry.id,
         postId: leaving[j].entry.postId,
         form: leaving[j].entry.form,
-        cardAnchor: leaving[j].cardAnchor,
-        seedAnchor: leaving[j].seedAnchor,
+        cardAnchor: leaving[j].cardAnchorAt(liveProjection),
+        seedAnchor: leaving[j].seedAnchorAt(liveProjection),
         appearanceOpacity: leaveAppearanceOpacity(leaving[j].start, now),
         childIndex: model.entries.length + j,
       ),
@@ -447,6 +543,7 @@ class MarkerGroundPainter extends CustomPainter {
     this.now = _zeroNow,
     this.focalId,
     this.fadeBypass = false,
+    this.liveCamera,
     Listenable? repaint,
   }) : super(repaint: repaint ?? projections);
 
@@ -454,6 +551,10 @@ class MarkerGroundPainter extends CustomPainter {
   final ValueListenable<Float64List?> projections;
   final List<LeavingMarker> leaving;
   final Map<String, Duration> joinStarts;
+
+  /// See [MarkerOverlay.liveCamera] — the camera [leaving]'s markers are
+  /// reprojected through while they fade.
+  final LiveCameraReader? liveCamera;
 
   /// See [orderedPaintEntries]'s `focalId` — the marker (if any) forced to
   /// paint last, on top of every other marker, this tick.
@@ -474,7 +575,9 @@ class MarkerGroundPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final points = projections.value;
-    if (points == null) return;
+    // A cleared buffer still leaves the fading markers to draw: they paint
+    // from their own retained anchors, never from this one.
+    if (points == null && leaving.isEmpty) return;
     final cardBounds = Rect.fromLTWH(
       -kMarkerCardCullMarginPx,
       -kMarkerCardCullMarginPx,
@@ -495,10 +598,11 @@ class MarkerGroundPainter extends CustomPainter {
     final order = orderedPaintEntries(
       model,
       leaving,
-      points,
+      points ?? _noProjections,
       joinStarts,
       now(),
       focalId: focalId,
+      liveProjection: liveProjectionFor(liveCamera, size),
     );
     for (final item in order) {
       final opacity =
@@ -569,6 +673,7 @@ class MarkerFlowDelegate extends FlowDelegate {
     this.now = _zeroNow,
     this.focalId,
     this.fadeBypass = false,
+    this.liveCamera,
     this.cardRegistry,
     Listenable? repaint,
   }) : super(repaint: repaint ?? projections);
@@ -577,6 +682,10 @@ class MarkerFlowDelegate extends FlowDelegate {
   final ValueListenable<Float64List?> projections;
   final List<LeavingMarker> leaving;
   final Map<String, Duration> joinStarts;
+
+  /// See [MarkerGroundPainter.liveCamera] — the same reader, shared so a
+  /// fading card and its own connector/dot are projected identically.
+  final LiveCameraReader? liveCamera;
 
   /// Where each tick's painted card rects are published for tap resolution.
   /// Optional: a delegate with no registry paints but is not a tap authority.
@@ -599,9 +708,15 @@ class MarkerFlowDelegate extends FlowDelegate {
   @override
   void paintChildren(FlowPaintingContext context) {
     final cards = <PaintedMarkerCard>[];
+    // Measurement only: the same rects, plus the form and leaving flag the
+    // published list has no reason to carry. Null (and every `?.add` below a
+    // no-op) outside a debug build.
+    final probed = reloadProbe.enabled ? <PaintedCardSample>[] : null;
     var painted = 0;
     final points = projections.value;
-    if (points == null) {
+    // See [MarkerGroundPainter.paint] — a cleared buffer still leaves the
+    // fading cards to draw, and only a pass with neither is nothing to do.
+    if (points == null && leaving.isEmpty) {
       cardRegistry?._publish(cards);
       return;
     }
@@ -614,10 +729,11 @@ class MarkerFlowDelegate extends FlowDelegate {
     final order = orderedPaintEntries(
       model,
       leaving,
-      points,
+      points ?? _noProjections,
       joinStarts,
       now(),
       focalId: focalId,
+      liveProjection: liveProjectionFor(liveCamera, context.size),
     );
     for (final item in order) {
       final anchor = item.cardAnchor;
@@ -654,12 +770,23 @@ class MarkerFlowDelegate extends FlowDelegate {
         rect: rect,
         paintOrder: cards.length,
       ));
+      probed?.add((
+        clusterId: item.id,
+        postId: item.postId,
+        isText: item.form is TextMarker,
+        rect: rect,
+        // Everything past the live model's own entries is a LeavingMarker,
+        // positioned by this overlay's own projection rather than by the
+        // engine's.
+        leaving: item.childIndex >= model.entries.length,
+      ));
     }
     // Every painted child is published and nothing else is — the invariant a
     // tap target depends on, since anything published without a matching
     // paintChild would answer for pixels that never landed.
     assert(cards.length == painted);
     cardRegistry?._publish(cards);
+    if (probed != null) reloadProbe.recordPaintedCards(probed);
   }
 
   @override
@@ -700,11 +827,17 @@ class MarkerOverlay extends StatefulWidget {
     required this.projections,
     this.focalMarkerId,
     this.bypassPriorityFade = false,
+    this.liveCamera,
     this.cardRegistry,
   });
 
   final MarkerOverlayModel model;
   final ValueListenable<MarkerProjection?> projections;
+
+  /// Where a marker that is fading out reads the camera from, since it no
+  /// longer has indices in [projections] — see [LeavingMarker.cardAnchorAt].
+  /// Null (the default) leaves every leaver at the offsets it froze.
+  final LiveCameraReader? liveCamera;
 
   /// Where this overlay publishes the card rects it paints, for the map's
   /// single tap resolver to test against — see [MarkerCardRegistry]. Cleared
@@ -801,12 +934,28 @@ class _MarkerOverlayState extends State<MarkerOverlay>
   /// match just refreshes the position buffer (no rebuild — the painters
   /// read it live); a model catch-up additionally runs [_reconcile] and
   /// rebuilds, since the Flow's own child list depends on [_paintedModel].
+  ///
+  /// A null publish is read against the marker list in hand rather than taken
+  /// at face value: with an empty list it is the engine saying "place
+  /// nothing", which is content and takes [_clearPainted]; with a non-empty
+  /// one it is a publish the engine could not pair (an empty delay slot, a
+  /// just-recreated engine), and holds like any other unpairable one.
   void _onProjectionsChanged() {
     final proj = widget.projections.value;
-    if (proj == null) return;
+    if (proj == null) {
+      reloadProbe.recordNullPublish();
+      // "Place nothing" only when there is nothing to place. With a marker
+      // list still in hand, a null is the delay buffer having nothing from
+      // last tick to pair with (frame-sync-research.md's parity route) or an
+      // engine that has just been recreated -- an unusable publish, not a
+      // content message, and held exactly as an unpairable one is.
+      if (widget.model.points.isEmpty) _clearPainted();
+      return;
+    }
 
     if (identical(proj.source, widget.model.points)) {
       settleProfiler.recordProjectionPairing(ProjectionPairing.stepped);
+      reloadProbe.recordPairing(ProjectionPairing.stepped);
       if (identical(_paintedModel, widget.model)) {
         _paintedPositions.value = proj.positions;
         return;
@@ -826,10 +975,29 @@ class _MarkerOverlayState extends State<MarkerOverlay>
     // since a publish there carries the previous tick's slot.
     if (identical(proj.source, _paintedModel.points)) {
       settleProfiler.recordProjectionPairing(ProjectionPairing.tracked);
+      reloadProbe.recordPairing(ProjectionPairing.tracked);
       _paintedPositions.value = proj.positions;
     } else {
       settleProfiler.recordProjectionPairing(ProjectionPairing.dropped);
+      reloadProbe.recordPairing(ProjectionPairing.dropped);
     }
+  }
+
+  /// Steps the painted model to empty for a null publish — the engine saying
+  /// it placed nothing this tick. Every live entry moves into [_leaving] and
+  /// runs the ordinary leave fade, tracking the ground as it goes, instead of
+  /// staying pinned to the pixels it last had while the camera moves under
+  /// it. Idempotent, because a marker-less engine republishes null every
+  /// tick: the guard is [_paintedPositions] rather than the model, since
+  /// nothing is on screen until a publish has paired at least once — which is
+  /// also what keeps the [initState] call out of `setState`.
+  void _clearPainted() {
+    if (_paintedPositions.value == null) return;
+    final oldModel = _paintedModel;
+    final oldPositions = _paintedPositions.value;
+    setState(() => _paintedModel = MarkerOverlayModel.empty);
+    _paintedPositions.value = null;
+    _reconcile(oldModel, oldPositions);
   }
 
   /// Diffs [oldModel] against the just-caught-up [_paintedModel] by id: a
@@ -849,6 +1017,11 @@ class _MarkerOverlayState extends State<MarkerOverlay>
     for (final entry in _paintedModel.entries) {
       if (!oldIds.contains(entry.id)) _joinStarts[entry.id] = now;
     }
+    if (reloadProbe.enabled) {
+      reloadProbe.recordRejoinsWhileFading(
+        _leaving.where((l) => newIds.contains(l.entry.id)).length,
+      );
+    }
     _leaving.removeWhere((l) => newIds.contains(l.entry.id));
     for (final entry in oldModel.entries) {
       if (newIds.contains(entry.id)) continue;
@@ -861,6 +1034,11 @@ class _MarkerOverlayState extends State<MarkerOverlay>
           seedAnchor: oldPositions == null
               ? null
               : _rawSeedOffset(entry, oldPositions),
+          // Taken from the model's own lng/lat list, not the projections
+          // buffer: this is what the frozen offsets above were computed from,
+          // and the only thing left that a live camera can reproject.
+          cardGround: _groundAt(oldModel.points, entry.centroidIdx),
+          seedGround: _groundAt(oldModel.points, entry.seedIdx),
           image: oldModel.photoImages[entry.id],
           body: oldModel.cardBodies[entry.id],
           start: now,
@@ -935,6 +1113,7 @@ class _MarkerOverlayState extends State<MarkerOverlay>
             now: now,
             focalId: widget.focalMarkerId,
             fadeBypass: widget.bypassPriorityFade,
+            liveCamera: widget.liveCamera,
             repaint: repaint,
           ),
         ),
@@ -954,6 +1133,7 @@ class _MarkerOverlayState extends State<MarkerOverlay>
             now: now,
             focalId: widget.focalMarkerId,
             fadeBypass: widget.bypassPriorityFade,
+            liveCamera: widget.liveCamera,
             cardRegistry: widget.cardRegistry,
             repaint: repaint,
           ),

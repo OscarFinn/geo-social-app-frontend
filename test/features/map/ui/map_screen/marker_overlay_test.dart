@@ -4,7 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:map_patina/map_patina.dart' show MarkerProjection;
+import 'package:map_patina/map_patina.dart' show MapPose, MarkerProjection;
 
 import 'package:geo_social/core/engines/map_render/scene_marker.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
@@ -39,6 +39,7 @@ Widget _harness(
   MarkerOverlayModel model,
   ValueListenable<MarkerProjection?> proj, {
   MarkerCardRegistry? cardRegistry,
+  LiveCameraReader? liveCamera,
 }) => MaterialApp(
   home: Center(
     child: SizedBox(
@@ -47,11 +48,44 @@ Widget _harness(
       child: MarkerOverlay(
         model: model,
         projections: proj,
+        liveCamera: liveCamera,
         cardRegistry: cardRegistry,
       ),
     ),
   ),
 );
+
+/// A model whose points carry real ground coordinates — every marker's seed
+/// and centroid alike at [lat]/[lng] — so a [LeavingMarker] taken off it has
+/// something a live camera can reproject. [_modelOf]'s all-zero buffer cannot
+/// stand in: (0, 0) is a real position off the coast of Africa, and its
+/// centroid indices deliberately address past the buffer's end.
+MarkerOverlayModel _groundModel(
+  List<String> ids, {
+  double lat = 51.5,
+  double lng = -0.1,
+}) {
+  final points = Float64List(ids.length * 4);
+  final entries = <MarkerEntry>[];
+  for (var i = 0; i < ids.length; i++) {
+    final seedIdx = i * 2;
+    final centroidIdx = seedIdx + 1;
+    points[seedIdx * 2] = lng;
+    points[seedIdx * 2 + 1] = lat;
+    points[centroidIdx * 2] = lng;
+    points[centroidIdx * 2 + 1] = lat;
+    entries.add(
+      MarkerEntry(
+        id: ids[i],
+        postId: ids[i],
+        seedIdx: seedIdx,
+        centroidIdx: centroidIdx,
+        form: const PhotoMarker(),
+      ),
+    );
+  }
+  return MarkerOverlayModel(points: points, entries: entries);
+}
 
 /// A coherent publish for [model]: [positions] paired with [model]'s own
 /// points list as the identity token, exactly as `MapPatinaState` pairs a
@@ -790,6 +824,223 @@ void main() {
       expect(record.pairingDropped, 1);
       expect(record.pairingStepped, 0);
       expect(record.pairingTracked, 0);
+    });
+  });
+
+  group('MarkerOverlay null publish (place nothing)', () {
+    /// A model with no markers at all — what the app hands down once its
+    /// scene has emptied, and what makes the engine's null mean "place
+    /// nothing" rather than "nothing to pair with".
+    MarkerOverlayModel emptyModel() =>
+        MarkerOverlayModel(points: Float64List(0), entries: const []);
+
+    testWidgets('a null publish for an emptied marker list steps the painted '
+        'model to empty and fades its markers out', (tester) async {
+      final model = _modelOf(['a']);
+      final projections = ValueNotifier<MarkerProjection?>(
+        _coherent(model, [50, 60]),
+      );
+      addTearDown(projections.dispose);
+
+      await tester.pumpWidget(_harness(model, projections));
+      expect(
+        find.byType(MarkerOverlay),
+        paints..circle(
+          x: 50,
+          y: 60,
+          radius: kMapLayerStyle.groundDotRadiusPx,
+          color: kMapLayerStyle.groundDotColor,
+        ),
+      );
+
+      projections.value = null;
+      await tester.pumpWidget(_harness(emptyModel(), projections));
+
+      // The marker has left the painted model but its fade has only just
+      // begun, so it is still drawn -- at full opacity, from the offsets it
+      // froze (this fixture has no live camera to reproject it through).
+      expect(find.byKey(const ValueKey(('leaving', 'a'))), findsOneWidget);
+      expect(
+        find.byType(MarkerOverlay),
+        paints..circle(
+          x: 50,
+          y: 60,
+          radius: kMapLayerStyle.groundDotRadiusPx,
+          color: kMapLayerStyle.groundDotColor,
+        ),
+      );
+
+      await tester.pump(kMarkerAppearanceFadeDuration);
+      await tester.pump();
+
+      expect(find.byKey(const ValueKey(('leaving', 'a'))), findsNothing);
+      expect(
+        find.byType(MarkerOverlay),
+        paintsExactlyCountTimes(#drawCircle, 0),
+      );
+    });
+
+    testWidgets('a null publish while the marker list still stands is held, '
+        'not read as a clear', (tester) async {
+      final model = _modelOf(['a']);
+      final projections = ValueNotifier<MarkerProjection?>(
+        _coherent(model, [50, 60]),
+      );
+      addTearDown(projections.dispose);
+
+      await tester.pumpWidget(_harness(model, projections));
+
+      // The engine's delay slot had nothing from last tick to pair with (or
+      // it has just been recreated): the markers are still there, so this
+      // says nothing about content.
+      projections.value = null;
+      await tester.pump();
+
+      expect(find.byKey(const ValueKey('a')), findsOneWidget);
+      expect(find.byKey(const ValueKey(('leaving', 'a'))), findsNothing);
+      expect(
+        find.byType(MarkerOverlay),
+        paints..circle(
+          x: 50,
+          y: 60,
+          radius: kMapLayerStyle.groundDotRadiusPx,
+          color: kMapLayerStyle.groundDotColor,
+        ),
+      );
+    });
+
+    testWidgets('an unpairable publish holds the marker live where an emptied '
+        'list plus a null moves it into the leave fade', (tester) async {
+      final model = _modelOf(['a']);
+      final projections = ValueNotifier<MarkerProjection?>(
+        _coherent(model, [50, 60]),
+      );
+      addTearDown(projections.dispose);
+
+      await tester.pumpWidget(_harness(model, projections));
+
+      // Positions for a points list this overlay never adopted -- the
+      // structural one-tick staleness the frame-sync lock holds through.
+      projections.value = MarkerProjection(
+        Float64List.fromList([999, 999]),
+        Float64List(2),
+      );
+      await tester.pump();
+
+      expect(find.byKey(const ValueKey('a')), findsOneWidget);
+      expect(find.byKey(const ValueKey(('leaving', 'a'))), findsNothing);
+
+      projections.value = null;
+      await tester.pumpWidget(_harness(emptyModel(), projections));
+
+      expect(find.byKey(const ValueKey('a')), findsNothing);
+      expect(find.byKey(const ValueKey(('leaving', 'a'))), findsOneWidget);
+    });
+
+    testWidgets('a null publish before anything has ever paired is a no-op', (
+      tester,
+    ) async {
+      final projections = ValueNotifier<MarkerProjection?>(null);
+      addTearDown(projections.dispose);
+
+      // Mounting with a model but no coherent publish yet: nothing is on
+      // screen, so nothing may be stamped as leaving either.
+      await tester.pumpWidget(_harness(_modelOf(['a']), projections));
+
+      expect(find.byKey(const ValueKey('a')), findsOneWidget);
+      expect(find.byKey(const ValueKey(('leaving', 'a'))), findsNothing);
+    });
+  });
+
+  group('MarkerOverlay leaving-marker ground tracking', () {
+    const lat = 51.5;
+    const lng = -0.1;
+    const restPose = MapPose(
+      lng: lng,
+      lat: lat,
+      zoom: 16,
+      bearing: 0,
+      pitch: 0,
+    );
+
+    /// Mounts [before], then replaces it with an empty model so its single
+    /// marker moves into the leave fade, and answers the rect that marker's
+    /// card painted at. [camera] is re-read every paint, so a test can move it
+    /// between pumps.
+    Future<Rect> leavingCardRect(
+      WidgetTester tester,
+      MarkerCardRegistry registry,
+      ValueNotifier<MarkerProjection?> projections,
+      LiveCameraReader? camera,
+    ) async {
+      final before = _groundModel(['a'], lat: lat, lng: lng);
+      projections.value = _coherent(before, [200, 200, 200, 200]);
+      await tester.pumpWidget(
+        _harness(
+          before,
+          projections,
+          cardRegistry: registry,
+          liveCamera: camera,
+        ),
+      );
+
+      final after = MarkerOverlayModel(
+        points: Float64List(0),
+        entries: const [],
+      );
+      projections.value = _coherent(after, const []);
+      await tester.pumpWidget(
+        _harness(
+          after,
+          projections,
+          cardRegistry: registry,
+          liveCamera: camera,
+        ),
+      );
+      return registry.painted.single.rect;
+    }
+
+    testWidgets('a fading card tracks a camera move instead of holding the '
+        'offsets it froze', (tester) async {
+      var pose = restPose;
+      final registry = MarkerCardRegistry();
+      final projections = ValueNotifier<MarkerProjection?>(null);
+      addTearDown(projections.dispose);
+
+      final atRest = await leavingCardRect(
+        tester,
+        registry,
+        projections,
+        () => (pose: pose, insets: EdgeInsets.zero),
+      );
+
+      // The camera pans east; the marker's own ground position has not moved,
+      // so its card must travel west across the screen with the ground.
+      pose = const MapPose(
+        lng: lng + 0.002,
+        lat: lat,
+        zoom: 16,
+        bearing: 0,
+        pitch: 0,
+      );
+      await tester.pump(kMarkerAppearanceFadeDuration ~/ 4);
+
+      final moved = registry.painted.single.rect;
+      expect(moved.left, lessThan(atRest.left));
+      expect(moved.top, closeTo(atRest.top, 0.01));
+    });
+
+    testWidgets('a fading card with no live camera stays at the offsets it '
+        'froze', (tester) async {
+      final registry = MarkerCardRegistry();
+      final projections = ValueNotifier<MarkerProjection?>(null);
+      addTearDown(projections.dispose);
+
+      final atRest = await leavingCardRect(tester, registry, projections, null);
+
+      await tester.pump(kMarkerAppearanceFadeDuration ~/ 4);
+
+      expect(registry.painted.single.rect, atRest);
     });
   });
 
