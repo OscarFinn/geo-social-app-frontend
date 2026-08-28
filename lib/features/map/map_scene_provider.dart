@@ -9,6 +9,7 @@ import 'package:geo_social/core/engines/map_render/view_quad.dart';
 import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
 import 'package:geo_social/core/models/far_cell.dart';
 import 'package:geo_social/core/models/post_type.dart';
+import 'package:geo_social/core/observability/marker_profile.dart';
 import 'package:geo_social/core/observability/reload_probe.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
 import './camera_live_provider.dart';
@@ -95,6 +96,12 @@ class MapSceneNotifier extends Notifier<MapScene> {
 
   @override
   MapScene build() {
+    // Times the scene's own construction, not the dedup check right after it
+    // -- a republish that turns out identical is cheap; building the
+    // candidate scene to compare against isn't.
+    final buildStopwatch = markerProfiler.running
+        ? (Stopwatch()..start())
+        : null;
     final director = ref.watch(mapDirectorProvider);
 
     final origin = ref.watch(locationLastKnownProvider);
@@ -234,10 +241,18 @@ class MapSceneNotifier extends Notifier<MapScene> {
       photoImages: photoImages,
       cardBodies: cardBodies,
     );
+    if (buildStopwatch != null) {
+      markerProfiler.recordSpan(
+        SpanName.sceneBuild,
+        buildStopwatch.elapsedMicroseconds / 1000,
+      );
+    }
     final published = _published;
     if (published != null && _matchesPublished(scene, director, published)) {
+      markerProfiler.recordPublish(fired: false);
       return published;
     }
+    markerProfiler.recordPublish(fired: true);
     _published = scene;
     _publishedDirector = director;
     return scene;

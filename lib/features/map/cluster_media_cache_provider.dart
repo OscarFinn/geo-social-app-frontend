@@ -23,6 +23,7 @@ import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/models/post.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/signed_media.dart';
+import 'package:geo_social/core/observability/marker_profile.dart';
 import 'package:geo_social/core/observability/memory_probe_provider.dart';
 import 'package:geo_social/core/observability/reload_probe.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
@@ -143,6 +144,13 @@ class ClusterMediaCacheNotifier extends Notifier<ClusterMediaCacheState> {
   final Map<String, Future<void>> _pendingImageComposes = {};
   Map<String, ui.Image> _images = const {};
   bool _flushScheduled = false;
+
+  /// Running resident-pixel-byte estimate for [_images] (width*height*4 per
+  /// entry), maintained incrementally on every insert/forget so
+  /// [markerProfiler]'s `media_cache_size` event never has to walk the
+  /// cache to report it. A [ui.Image] already carries its own width/height,
+  /// so this needs no side map of per-key sizes -- just the running sum.
+  int _imageBytesTotal = 0;
 
   /// The point set [_lastImageInputs]/[_images] were composed against —
   /// compared by identity, exactly as the clustering pass compares its own.
@@ -286,15 +294,17 @@ class ClusterMediaCacheNotifier extends Notifier<ClusterMediaCacheState> {
 
   void _maybeFetchThumbnail(SignedMedia media, MediaVariant variant) {
     final key = media.key;
-    if (_resolvedThumbnailKeys.contains(key) ||
-        _pendingThumbnailFetches.containsKey(key)) {
+    if (_resolvedThumbnailKeys.contains(key)) {
+      markerProfiler.recordMediaCache(hit: true);
       return;
     }
+    if (_pendingThumbnailFetches.containsKey(key)) return;
     final failedAt = _thumbnailFailedAt[key];
     if (failedAt != null &&
         _clock().difference(failedAt) < thumbnailRetryAfter) {
       return;
     }
+    markerProfiler.recordMediaCache(hit: false);
     _pendingThumbnailFetches[key] = _fetchThumbnail(media, variant);
   }
 
@@ -307,11 +317,20 @@ class ClusterMediaCacheNotifier extends Notifier<ClusterMediaCacheState> {
         refetch: !_debugFetchedThumbnailKeys.add(key),
       );
     }
+    // A key with a failure behind it is a second attempt at the same bytes,
+    // which reads differently from a first request in a run's request rate.
+    markerProfiler.recordMediaRequest(
+      _thumbnailFailedAt.containsKey(key) ? MediaPhase.retry : MediaPhase.start,
+    );
     try {
       final bytes = await ref
           .read(clusterThumbnailApiProvider)
           .fetchBytes(media, variant);
       if (!ref.mounted) return;
+      markerProfiler.recordMediaRequest(
+        MediaPhase.done,
+        bytes: bytes.lengthInBytes,
+      );
       _resolvedThumbnailKeys.add(key);
       _thumbnailFailedAt.remove(key);
       _thumbnails = {..._thumbnails, key: bytes};
@@ -377,7 +396,7 @@ class ClusterMediaCacheNotifier extends Notifier<ClusterMediaCacheState> {
           _debugDropCauses[id] = cause;
         }
       }
-      _forgetImages(stale);
+      _forgetImages(stale, MediaCacheSizeCause.clear);
     }
 
     for (final cluster in _lastSelection) {
@@ -410,18 +429,32 @@ class ClusterMediaCacheNotifier extends Notifier<ClusterMediaCacheState> {
 
   Future<void> _compose(String id, Uint8List bytes) async {
     if (settleProfiler.enabled) settleProfiler.recordCompositionStarted();
-    final stopwatch = settleProfiler.enabled ? (Stopwatch()..start()) : null;
+    final stopwatch = settleProfiler.enabled || markerProfiler.running
+        ? (Stopwatch()..start())
+        : null;
     try {
       final image = await decodeMarkerPhoto(bytes);
       if (stopwatch != null) {
-        settleProfiler.recordComposition(stopwatch.elapsedMicroseconds / 1000);
+        final decodeMs = stopwatch.elapsedMicroseconds / 1000;
+        settleProfiler.recordComposition(decodeMs);
+        markerProfiler.recordDecode(decodeMs);
       }
       if (!ref.mounted) return;
       // The post's bytes may have changed (or the post left the point set
       // entirely) while this decoded; a superseded result must never land,
       // whichever future finishes first.
       if (!identical(_lastImageInputs[id], bytes)) return;
+      final previous = _images[id];
+      if (previous != null) {
+        _imageBytesTotal -= previous.width * previous.height * 4;
+      }
+      _imageBytesTotal += image.width * image.height * 4;
       _images = {..._images, id: image};
+      markerProfiler.recordMediaCacheSize(
+        entries: _images.length,
+        bytes: _imageBytesTotal,
+        cause: MediaCacheSizeCause.insert,
+      );
       _scheduleFlush();
     } catch (_) {
       // Leaves the post's prior bitmap (or none) in place rather than
@@ -444,22 +477,39 @@ class ClusterMediaCacheNotifier extends Notifier<ClusterMediaCacheState> {
     SchedulerBinding.instance.scheduleFrame();
   }
 
-  void _forgetImages(Set<String> ids) {
+  /// Drops [ids] from the cache; [cause] is which `media_cache_size` bucket
+  /// this call reports as -- [MediaCacheSizeCause.evict] from the overflow
+  /// backstop below, [MediaCacheSizeCause.clear] from [composeImages]'s
+  /// point-set-driven forget (a bulk drop reads the same whether it takes
+  /// the whole retained set or only part of it).
+  void _forgetImages(Set<String> ids, MediaCacheSizeCause cause) {
     if (ids.isEmpty) return;
     _lastImageInputs.removeWhere((id, _) => ids.contains(id));
+    for (final id in ids) {
+      final image = _images[id];
+      if (image != null) _imageBytesTotal -= image.width * image.height * 4;
+    }
     _images = {
       for (final entry in _images.entries)
         if (!ids.contains(entry.key)) entry.key: entry.value,
     };
+    markerProfiler.recordMediaCacheSize(
+      entries: _images.length,
+      bytes: _imageBytesTotal,
+      cause: cause,
+    );
   }
 
+  /// One event per evicted image (this loop's own [_forgetImages] call is
+  /// one entry at a time), so a run's `media_cache_size`/evict count is a
+  /// direct read of how many images the cap forced out.
   void _evictImageOverflow() {
     while (_lastImageInputs.length > previewImageCacheCap) {
       final oldest = _lastImageInputs.keys.first;
       if (reloadProbe.enabled) {
         _debugDropCauses[oldest] = RecomposeCause.lruEvict;
       }
-      _forgetImages({oldest});
+      _forgetImages({oldest}, MediaCacheSizeCause.evict);
     }
   }
 
@@ -468,6 +518,16 @@ class ClusterMediaCacheNotifier extends Notifier<ClusterMediaCacheState> {
   /// that some bitmap reached the cache, not how it got there.
   @visibleForTesting
   void debugSeedPreviewImages(Map<String, ui.Image> images) {
+    // Keeps _imageBytesTotal accurate even for this bypass, so a later real
+    // eviction/forget touching a debug-seeded entry still reports a correct
+    // running total rather than drifting from it.
+    for (final entry in images.entries) {
+      final previous = _images[entry.key];
+      if (previous != null) {
+        _imageBytesTotal -= previous.width * previous.height * 4;
+      }
+      _imageBytesTotal += entry.value.width * entry.value.height * 4;
+    }
     _images = {..._images, ...images};
     state = _state();
   }

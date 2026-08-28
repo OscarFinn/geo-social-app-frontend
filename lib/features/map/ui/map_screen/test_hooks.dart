@@ -52,6 +52,24 @@ class MapScreenTestHooks {
     ease: ease,
   );
 
+  /// Forwards to [MapPatinaState.fling] on the mounted engine, so a driven
+  /// run can reproduce a fling's decay curve without synthesizing touches.
+  /// Pan is screen px/s, bearing/pitch deg/s, zoom levels/s; every axis
+  /// pivots at the viewport centre.
+  int? fling({
+    double panX = 0.0,
+    double panY = 0.0,
+    double bearing = 0.0,
+    double zoom = 0.0,
+    double pitch = 0.0,
+  }) => _engine.fling(
+    panX: panX,
+    panY: panY,
+    bearing: bearing,
+    zoom: zoom,
+    pitch: pitch,
+  );
+
   /// The mounted engine's settle events -- null before [MapPatinaState]
   /// exists. Prefer [nextSettle] to await one event rather than polling this.
   ValueListenable<MapPose?>? get settledPose => _engine.settledPoseListenable;

@@ -29,6 +29,7 @@ import 'package:geo_social/core/navigation/panel_ux_policy.dart'
     show PanelDetent;
 import 'package:geo_social/core/observability/camera_log.dart';
 import 'package:geo_social/core/observability/fault_log.dart';
+import 'package:geo_social/core/observability/marker_profile.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
 import 'package:geo_social/core/widgets/hold_adjust_engine.dart'
     show wrapDegrees;
@@ -437,7 +438,17 @@ class MapCameraDriver {
     final w = viewportSize.width;
     final h = viewportSize.height;
     final screen = Float64List.fromList([0, 0, w, 0, 0, h, w, h]);
+    // The one native call this method makes -- see the doc above on why it's
+    // kept off the per-tick path; a settle (e.g. a drill landing) still pays
+    // it once, synchronously, so it gets its own span.
+    final stopwatch = markerProfiler.running ? (Stopwatch()..start()) : null;
     final lngLat = _engine.unprojectPoints(screen);
+    if (stopwatch != null) {
+      markerProfiler.recordSpan(
+        SpanName.viewportUnproject,
+        stopwatch.elapsedMicroseconds / 1000,
+      );
+    }
     if (lngLat == null) return null;
 
     final pairs = [
@@ -555,11 +566,30 @@ class MapCameraDriver {
         _sinceLivePublish.elapsed < liveCameraMinPublishInterval) {
       return;
     }
+    if (markerProfiler.running && last != null) {
+      markerProfiler.recordGate(_escapeFraction(last, bounds));
+    }
     _publishLiveCamera(
       _poseInputs(view.pose, viewportSize),
       _cornerPairsFromViewQuad(view.quad, viewportSize),
       bounds,
     );
+  }
+
+  /// How far [now] reaches past [last], as a fraction of [last]'s own span —
+  /// the same quantity [liveCameraMarginFraction] is expressed in, so a
+  /// logged escape reads directly against the tunable that gated it.
+  /// Measurement only.
+  double _escapeFraction(ViewportBounds last, ViewportBounds now) {
+    final latSpan = last.maxLat - last.minLat;
+    final lngSpan = last.maxLng - last.minLng;
+    if (latSpan <= 0 || lngSpan <= 0) return 0;
+    return [
+      (last.minLat - now.minLat) / latSpan,
+      (now.maxLat - last.maxLat) / latSpan,
+      (last.minLng - now.minLng) / lngSpan,
+      (now.maxLng - last.maxLng) / lngSpan,
+    ].reduce(max);
   }
 
   /// Recomputes the exact viewport cull bounds via [_captureViewportCorners]

@@ -19,6 +19,7 @@ import 'package:geo_social/core/engines/clustering/projection.dart'
 import 'package:geo_social/core/engines/map_render/hull_rings.dart'
     show hullRingBandCount;
 import 'package:geo_social/core/engines/map_render/map_scene.dart';
+import 'package:geo_social/core/observability/marker_profile.dart';
 import '../map_layer_style.dart';
 
 /// Last-resort radius/half-width floor (metres) guarding a near-zero
@@ -371,10 +372,18 @@ class HullsBinding {
       );
       _pushedOpacity = opacity;
     }
+    final stopwatch = markerProfiler.running ? (Stopwatch()..start()) : null;
     final pushes = hullPushesFor(scene);
     _lastPush = pushes;
     final hulls = [for (final p in pushes) p.hull];
-    if (_hullsEqual(hulls, _lastHulls)) return;
+    final changed = !_hullsEqual(hulls, _lastHulls);
+    if (stopwatch != null) {
+      markerProfiler.recordSpan(
+        SpanName.hullsBuild,
+        stopwatch.elapsedMicroseconds / 1000,
+      );
+    }
+    if (!changed) return;
     setHulls(hulls);
     _lastHulls = hulls;
   }

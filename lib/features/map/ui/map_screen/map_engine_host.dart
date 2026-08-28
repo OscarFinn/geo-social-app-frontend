@@ -16,6 +16,7 @@ import 'package:geo_social/core/engines/clustering/zoom_radius.dart'
     show kInitialZoom;
 import 'package:geo_social/core/engines/map_render/scene_marker.dart';
 import 'package:geo_social/core/observability/camera_log.dart';
+import 'package:geo_social/core/observability/marker_profile.dart';
 import 'package:geo_social/core/observability/reload_probe.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
 import '../../clusters_provider.dart';
@@ -76,6 +77,19 @@ bool _hasCardContent(MapScene scene, SceneMarker marker) =>
 /// back to its loading state in place, and a marker that joined or left is one
 /// fading in or out. Debug-only, and it walks both marker lists, so it is
 /// called behind [ReloadProbe.enabled] rather than checking inside.
+/// Feeds [markerProfiler] the id turnover behind one engine marker-list
+/// change. Walks both lists, so callers check `running` first.
+void _recordEngineListChange(MapScene? previous, MapScene scene) {
+  final before = {
+    for (final m in previous?.markers ?? const <SceneMarker>[]) m.id,
+  };
+  final after = {for (final m in scene.markers) m.id};
+  markerProfiler.recordEngineList(
+    added: after.difference(before).length,
+    removed: before.difference(after).length,
+  );
+}
+
 void _recordMarkerChurn(MapScene previous, MapScene scene) {
   final before = {for (final m in previous.markers) m.id: m};
   final after = {for (final m in scene.markers) m.id: m};
@@ -155,6 +169,23 @@ class MapEngineHandle {
     bearing: bearing,
     pitch: pitch,
     ease: ease,
+  );
+
+  /// Starts a decaying camera fling from explicit per-axis velocities, via
+  /// [MapPatinaState.fling] — pan in screen px/s, bearing/pitch in deg/s,
+  /// zoom in levels/s.
+  int? fling({
+    double panX = 0.0,
+    double panY = 0.0,
+    double bearing = 0.0,
+    double zoom = 0.0,
+    double pitch = 0.0,
+  }) => _key.currentState?.fling(
+    panX: panX,
+    panY: panY,
+    bearing: bearing,
+    zoom: zoom,
+    pitch: pitch,
   );
 
   /// Forwards one location fix to [MapPatinaState.setLocation].
@@ -427,23 +458,49 @@ class _MapEngineHostState extends ConsumerState<MapEngineHost> {
           _recordMarkerChurn(previous, scene);
         }
       }
+      final previousModel = widget.markerModel.value;
+      final mintStopwatch = markerProfiler.running
+          ? (Stopwatch()..start())
+          : null;
       widget.markerModel.value = markerOverlayModelFor(
         scene,
-        previous: widget.markerModel.value,
+        previous: previousModel,
       );
+      if (mintStopwatch != null) {
+        markerProfiler.recordSpan(
+          SpanName.enginePublishMint,
+          mintStopwatch.elapsedMicroseconds / 1000,
+        );
+      }
       if (reloadProbe.enabled) {
         final points = widget.markerModel.value.points;
         reloadProbe.recordModelMinted(token: points, isEmpty: points.isEmpty);
       }
+      // The mint hands back the previous points buffer whenever the geometry
+      // is unchanged, so a fresh instance is exactly the case where what the
+      // engine projects each tick actually changed.
+      if (markerProfiler.running &&
+          !identical(previousModel.points, widget.markerModel.value.points)) {
+        _recordEngineListChange(previous, scene);
+      }
     }
     final state = widget.engine._key.currentState;
     if (state != null) {
+      final hullsStopwatch = markerProfiler.running
+          ? (Stopwatch()..start())
+          : null;
       widget.hulls.apply(
         scene,
         setHulls: state.setHulls,
         setHullStyles: state.setHullStyles,
         opacity: ref.read(mapDirectorProvider).contentOpacity,
       );
+      if (hullsStopwatch != null) {
+        markerProfiler.recordSpan(
+          SpanName.enginePublishHulls,
+          hullsStopwatch.elapsedMicroseconds / 1000,
+        );
+      }
     }
   }
 

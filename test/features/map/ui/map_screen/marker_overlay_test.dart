@@ -9,6 +9,8 @@ import 'package:map_patina/map_patina.dart'
     show MapPose, MapView, MapViewQuad, MarkerProjection;
 
 import 'package:geo_social/core/engines/map_render/scene_marker.dart';
+import 'package:geo_social/core/engines/map_render/view_quad.dart'
+    show GroundToScreen;
 import 'package:geo_social/core/engines/mercator.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
 import 'package:geo_social/features/map/ui/map_layer_style.dart';
@@ -2401,5 +2403,95 @@ void main() {
         semantics.dispose();
       },
     );
+  });
+
+  group('worstParityPx', () {
+    const lat = 51.5;
+    const lng = -0.1;
+
+    /// A flat camera's own ground quad over [_kSize], and the solver fitted
+    /// to it — the same pair the overlay builds each paint.
+    GroundToScreen solverAt(double zoom) {
+      final worldSize = 512.0 * math.pow(2.0, zoom);
+      final halfW = (_kSize.width / 2) / worldSize;
+      final halfH = (_kSize.height / 2) / worldSize;
+      final mx = mercatorXFraction(lng);
+      final my = mercatorYFraction(lat);
+      return GroundToScreen.fromViewQuad(
+        [
+          (mx: mx - halfW, my: my - halfH),
+          (mx: mx + halfW, my: my - halfH),
+          (mx: mx - halfW, my: my + halfH),
+          (mx: mx + halfW, my: my + halfH),
+        ],
+        width: _kSize.width,
+        height: _kSize.height,
+      )!;
+    }
+
+    /// [model]'s own ground points projected through [solver], laid out as
+    /// the engine's positions buffer — one (x, y) pair per point index.
+    Float64List engineBufferFor(
+      MarkerOverlayModel model,
+      GroundToScreen solver, {
+      double offsetPx = 0,
+    }) {
+      final out = Float64List(model.points.length);
+      for (var i = 0; i * 2 + 1 < model.points.length; i++) {
+        final point = solver.project(
+          mercatorXFraction(model.points[i * 2]),
+          mercatorYFraction(model.points[i * 2 + 1]),
+        )!;
+        out[i * 2] = point.sx + offsetPx;
+        out[i * 2 + 1] = point.sy;
+      }
+      return out;
+    }
+
+    test('is zero when the engine and the solver agree', () {
+      final model = _groundModel(['a', 'b'], lat: lat, lng: lng);
+      final solver = solverAt(16);
+
+      expect(
+        worstParityPx(model, engineBufferFor(model, solver), solver),
+        lessThan(0.001),
+      );
+    });
+
+    test('reports the gap when the engine positions are displaced', () {
+      const displacementPx = 3.5;
+      final model = _groundModel(['a', 'b'], lat: lat, lng: lng);
+      final solver = solverAt(16);
+
+      expect(
+        worstParityPx(
+          model,
+          engineBufferFor(model, solver, offsetPx: displacementPx),
+          solver,
+        ),
+        closeTo(displacementPx, 0.001),
+      );
+    });
+
+    test('samples at most kParitySampleMarkers entries', () {
+      final ids = [
+        for (var i = 0; i < kParitySampleMarkers * 4; i++) 'seed-$i',
+      ];
+      final model = _groundModel(ids, lat: lat, lng: lng);
+      final solver = solverAt(16);
+      final engine = engineBufferFor(model, solver);
+      // Displace an entry the stride steps straight over: a sampler that
+      // walked every entry would find it, and one that samples cannot.
+      engine[model.entries[1].centroidIdx * 2] += 50;
+
+      expect(worstParityPx(model, engine, solver), lessThan(0.001));
+    });
+
+    test('answers zero for a model with no markers', () {
+      expect(
+        worstParityPx(MarkerOverlayModel.empty, Float64List(0), solverAt(16)),
+        0,
+      );
+    });
   });
 }

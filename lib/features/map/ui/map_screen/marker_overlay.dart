@@ -24,6 +24,7 @@ import 'package:geo_social/core/engines/mercator.dart'
     show mercatorXFraction, mercatorYFraction;
 import 'package:geo_social/core/engines/map_render/scene_marker.dart'
     show MarkerForm, TextMarker;
+import 'package:geo_social/core/observability/marker_profile.dart';
 import 'package:geo_social/core/observability/reload_probe.dart';
 import 'package:geo_social/core/observability/settle_profile.dart'
     show ProjectionPairing, settleProfiler;
@@ -175,6 +176,43 @@ Offset? _centroidOffset(MarkerEntry entry, Float64List projections) {
   final y = projections[latIdx];
   if (x.isNaN || y.isNaN) return null;
   return Offset(x, y);
+}
+
+/// Markers one parity sample compares. A divergence is a property of the
+/// camera fit, not of any one marker, so a handful spread across the model
+/// catches it as surely as walking every entry would. Tunable.
+const int kParitySampleMarkers = 8;
+
+/// Worst screen-pixel gap between the engine's own published position for a
+/// marker and [solver]'s projection of the same ground point, over up to
+/// [kParitySampleMarkers] entries spread across [model]. Zero when nothing
+/// comparable is on screen. Measurement only — callers gate on
+/// [MarkerProfiler.parityDue] so this never runs at frame cadence.
+double worstParityPx(
+  MarkerOverlayModel model,
+  Float64List projections,
+  GroundToScreen solver,
+) {
+  final entries = model.entries;
+  if (entries.isEmpty) return 0;
+  final step = (entries.length / kParitySampleMarkers).ceil();
+  var worst = 0.0;
+  for (var i = 0; i < entries.length; i += step) {
+    final entry = entries[i];
+    final engine = _centroidOffset(entry, projections);
+    final ground = _groundAt(model.points, entry.centroidIdx);
+    if (engine == null || ground == null) continue;
+    final fitted = solver.project(
+      mercatorXFraction(ground.lng),
+      mercatorYFraction(ground.lat),
+    );
+    if (fitted == null) continue;
+    final dx = fitted.sx - engine.dx;
+    final dy = fitted.sy - engine.dy;
+    final gap = ui.Offset(dx, dy).distance;
+    if (gap > worst) worst = gap;
+  }
+  return worst;
 }
 
 /// [entry]'s seed pair from [projections], raw and unculled — the seed-side
@@ -771,6 +809,16 @@ class MarkerFlowDelegate extends FlowDelegate {
       context.size.width + 2 * kMarkerCardCullMarginPx,
       context.size.height + 2 * kMarkerCardCullMarginPx,
     );
+    final liveProjection = liveProjectionFor(
+      liveCamera,
+      context.size,
+      liveSolverCache,
+    );
+    if (points != null &&
+        liveProjection != null &&
+        markerProfiler.parityDue()) {
+      markerProfiler.recordParity(worstParityPx(model, points, liveProjection));
+    }
     final order = orderedPaintEntries(
       model,
       leaving,
@@ -778,11 +826,7 @@ class MarkerFlowDelegate extends FlowDelegate {
       joinStarts,
       now(),
       focalId: focalId,
-      liveProjection: liveProjectionFor(
-        liveCamera,
-        context.size,
-        liveSolverCache,
-      ),
+      liveProjection: liveProjection,
     );
     for (final item in order) {
       final anchor = item.cardAnchor;
@@ -1010,6 +1054,7 @@ class _MarkerOverlayState extends State<MarkerOverlay>
     if (identical(proj.source, widget.model.points)) {
       settleProfiler.recordProjectionPairing(ProjectionPairing.stepped);
       reloadProbe.recordPairing(ProjectionPairing.stepped);
+      markerProfiler.recordPairing(tracked: true, dropped: false);
       reloadProbe.recordModelPaired(widget.model.points);
       if (identical(_paintedModel, widget.model)) {
         _paintedPositions.value = proj.positions;
@@ -1031,10 +1076,12 @@ class _MarkerOverlayState extends State<MarkerOverlay>
     if (identical(proj.source, _paintedModel.points)) {
       settleProfiler.recordProjectionPairing(ProjectionPairing.tracked);
       reloadProbe.recordPairing(ProjectionPairing.tracked);
+      markerProfiler.recordPairing(tracked: true, dropped: false);
       _paintedPositions.value = proj.positions;
     } else {
       settleProfiler.recordProjectionPairing(ProjectionPairing.dropped);
       reloadProbe.recordPairing(ProjectionPairing.dropped);
+      markerProfiler.recordPairing(tracked: false, dropped: true);
     }
   }
 
@@ -1065,6 +1112,10 @@ class _MarkerOverlayState extends State<MarkerOverlay>
   /// prior paint to diff against) never reaches here, so nothing fades in on
   /// initial load.
   void _reconcile(MarkerOverlayModel oldModel, Float64List? oldPositions) {
+    // Timed as one block: a drill landing retires its whole outgoing marker
+    // set here in one call, and this is the one site that builds a
+    // LeavingMarker (and so retains its bitmap) per departing entry.
+    final stopwatch = markerProfiler.running ? (Stopwatch()..start()) : null;
     final now = _clock.value;
     final oldIds = {for (final e in oldModel.entries) e.id};
     final newIds = {for (final e in _paintedModel.entries) e.id};
@@ -1080,6 +1131,11 @@ class _MarkerOverlayState extends State<MarkerOverlay>
     _leaving.removeWhere((l) => newIds.contains(l.entry.id));
     for (final entry in oldModel.entries) {
       if (newIds.contains(entry.id)) continue;
+      // Taken from the model's own lng/lat list, not the projections buffer:
+      // this is what the frozen offsets below were computed from, and the
+      // only thing left that a live camera can reproject.
+      final cardGround = _groundAt(oldModel.points, entry.centroidIdx);
+      if (cardGround == null) markerProfiler.recordNullGroundLeaver(entry.id);
       _leaving.add(
         LeavingMarker(
           entry: entry,
@@ -1089,10 +1145,7 @@ class _MarkerOverlayState extends State<MarkerOverlay>
           seedAnchor: oldPositions == null
               ? null
               : _rawSeedOffset(entry, oldPositions),
-          // Taken from the model's own lng/lat list, not the projections
-          // buffer: this is what the frozen offsets above were computed from,
-          // and the only thing left that a live camera can reproject.
-          cardGround: _groundAt(oldModel.points, entry.centroidIdx),
+          cardGround: cardGround,
           seedGround: _groundAt(oldModel.points, entry.seedIdx),
           image: oldModel.photoImages[entry.id],
           body: oldModel.cardBodies[entry.id],
@@ -1100,7 +1153,14 @@ class _MarkerOverlayState extends State<MarkerOverlay>
         ),
       );
     }
+    markerProfiler.recordLeavers(_leaving.length);
     _ensureFadeTicker();
+    if (stopwatch != null) {
+      markerProfiler.recordSpan(
+        SpanName.overlayReconcile,
+        stopwatch.elapsedMicroseconds / 1000,
+      );
+    }
   }
 
   /// Starts [_fadeTicker] (idempotent -- a no-op while it's already
@@ -1132,6 +1192,7 @@ class _MarkerOverlayState extends State<MarkerOverlay>
     _clock.value = now;
     if (settled.isNotEmpty) {
       setState(() => _leaving.removeWhere(settled.contains));
+      markerProfiler.recordLeavers(_leaving.length);
     }
     if (_joinStarts.isEmpty && _leaving.isEmpty) {
       _fadeTicker.stop();

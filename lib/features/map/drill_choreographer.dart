@@ -14,6 +14,7 @@ import 'package:map_patina/map_patina.dart' show FitBounds, FitCardBox;
 import 'package:geo_social/core/navigation/panel_detent_provider.dart';
 import 'package:geo_social/core/navigation/panel_ux_policy.dart';
 import 'package:geo_social/core/observability/camera_log.dart';
+import 'package:geo_social/core/observability/marker_profile.dart';
 import './clusters_provider.dart';
 import './deferred_engine_write.dart';
 import './drill_focal_provider.dart';
@@ -275,6 +276,7 @@ class DrillChoreographer {
     required double extentMetres,
   }) {
     if (!_engine.isLive) return;
+    final stopwatch = markerProfiler.running ? (Stopwatch()..start()) : null;
     final bounds = _boundsAround(
       lat: lat,
       lng: lng,
@@ -286,6 +288,12 @@ class DrillChoreographer {
       cards: drillCaptureCards(bounds),
       ease: _cameraEase,
     );
+    if (stopwatch != null) {
+      markerProfiler.recordSpan(
+        SpanName.drillChoreo,
+        stopwatch.elapsedMicroseconds / 1000,
+      );
+    }
   }
 
   /// The drill's second move: frames its sub-clusters exactly, marker cards
@@ -297,6 +305,7 @@ class DrillChoreographer {
 
     final clusters = _ref.read(clustersProvider);
     if (clusters.isEmpty) return;
+    final stopwatch = markerProfiler.running ? (Stopwatch()..start()) : null;
     // Live hulls only. `hullsFor` also returns the ghost stack — the level
     // being drilled out of — which would put the whole parent level in the
     // box and frame every drill identically.
@@ -319,6 +328,12 @@ class DrillChoreographer {
         ghost: pushes.where((p) => p.isGhost).length,
       ),
     );
+    if (stopwatch != null) {
+      markerProfiler.recordSpan(
+        SpanName.drillChoreo,
+        stopwatch.elapsedMicroseconds / 1000,
+      );
+    }
   }
 
   /// Solves and applies one of the drill's two moves, recording what it

@@ -10,6 +10,7 @@ import 'package:geo_social/core/engines/map_render/priority_window.dart';
 import 'package:geo_social/core/engines/map_render/view_quad.dart';
 import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
 import 'package:geo_social/core/models/post_type.dart';
+import 'package:geo_social/core/observability/marker_profile.dart';
 import 'package:geo_social/core/observability/reload_probe.dart';
 import './camera_live_provider.dart';
 import './camera_settled_provider.dart';
@@ -67,7 +68,11 @@ class ClusterPreviewSelectionNotifier extends Notifier<List<MarkerCluster>> {
     // The solve's own cost, for the per-tick-vs-threshold decision. Extra
     // work done purely to measure, so it is guarded here rather than inside
     // the probe.
-    final solveStopwatch = reloadProbe.enabled ? (Stopwatch()..start()) : null;
+    final measuring = reloadProbe.enabled || markerProfiler.running;
+    final solveStopwatch = measuring ? (Stopwatch()..start()) : null;
+    final previousIncumbents = markerProfiler.running
+        ? _incumbents
+        : const <String>{};
     final clusters = ref.watch(clustersProvider);
     final liveCamera = ref.watch(cameraLiveProvider);
     final cornerPairs = liveCamera.quad;
@@ -118,9 +123,16 @@ class ClusterPreviewSelectionNotifier extends Notifier<List<MarkerCluster>> {
     // the same instances in the same order are the same selection.
     if (!listEquals(_published, selected)) _published = selected;
     if (solveStopwatch != null) {
-      reloadProbe.recordSelectionSolve(
-        solveStopwatch.elapsedMicroseconds / 1000,
-      );
+      final solveMs = solveStopwatch.elapsedMicroseconds / 1000;
+      reloadProbe.recordSelectionSolve(solveMs);
+      if (markerProfiler.running) {
+        markerProfiler.recordReselect(
+          solveMs: solveMs,
+          added: _incumbents.difference(previousIncumbents).length,
+          removed: previousIncumbents.difference(_incumbents).length,
+        );
+        markerProfiler.recordOccupancy(used: selected.length, cap: budget);
+      }
     }
     return _published;
   }

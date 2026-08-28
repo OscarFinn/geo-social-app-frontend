@@ -19,6 +19,7 @@ import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/observability/drill_profile.dart';
 import 'package:geo_social/core/observability/fault_log.dart';
 import 'package:geo_social/core/observability/instrumentation.dart';
+import 'package:geo_social/core/observability/marker_profile.dart';
 import 'package:geo_social/core/observability/memory_probe_provider.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
 import './cluster_bin_provider.dart';
@@ -264,11 +265,33 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
     }
 
     final cached = _memo.remove(key);
+    markerProfiler.recordBinCache(warm: cached != null);
     if (cached != null) {
       _memo[key] = cached; // reinsert refreshes LRU recency on hit too
-      final list = key == _lastGoodKey
-          ? _lastGood
-          : _materialize(near, cached.rows, cached.radiusMetres, memoHit: true);
+      List<MarkerCluster> list;
+      if (key == _lastGoodKey) {
+        list = _lastGood;
+      } else {
+        // A memo hit still pays _materialize's full O(N) cost (see its own
+        // doc) -- and unlike a worker reply landing, this one runs
+        // synchronously inside build(), so it needs its own span rather than
+        // folding into SpanName.clusterApply.
+        final stopwatch = markerProfiler.running
+            ? (Stopwatch()..start())
+            : null;
+        list = _materialize(
+          near,
+          cached.rows,
+          cached.radiusMetres,
+          memoHit: true,
+        );
+        if (stopwatch != null) {
+          markerProfiler.recordSpan(
+            SpanName.clusterMemoMaterialize,
+            stopwatch.elapsedMicroseconds / 1000,
+          );
+        }
+      }
       if (drillScope != null) {
         drillProfiler.completeTrip(clustersOut: list.length, memoHit: true);
       }
@@ -481,6 +504,11 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
     // write state or reach for a Ref whose provider is gone.
     if (_disposed) return;
 
+    // Times the reply's own landing -- memoize, materialize, state write --
+    // not the dispatch this same call tail may kick off next.
+    final applyStopwatch = markerProfiler.running
+        ? (Stopwatch()..start())
+        : null;
     final matchesIntent = _matchesDesired(requestKey);
     final isCurrentGeneration = requestKey.generation == _generation;
 
@@ -521,6 +549,13 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
       if (requestKey.drillScope != null) {
         drillProfiler.completeTrip(clustersOut: list.length, memoHit: false);
       }
+    }
+
+    if (applyStopwatch != null) {
+      markerProfiler.recordSpan(
+        SpanName.clusterApply,
+        applyStopwatch.elapsedMicroseconds / 1000,
+      );
     }
 
     if (kProfiling) {
