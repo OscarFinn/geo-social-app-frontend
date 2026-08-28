@@ -7,8 +7,7 @@ import 'package:geo_social/core/engines/mercator.dart';
 
 import '../../../support/synthetic_camera.dart';
 
-/// A fitted solver whose camera target is [targetLat]/[targetLng] -- the
-/// card-scale curve's own depth reference -- over a plain 400x800 viewport.
+/// A fitted solver over a plain 400x800 viewport, tilted by [tilt].
 GroundToScreen _solverAt({
   double targetLat = 51.5,
   double targetLng = -0.12,
@@ -31,62 +30,64 @@ GroundToScreen _solverAt({
 
 void main() {
   group('solveFrameGeometry', () {
-    test('the rect is anchored at the ground-translated card foot, sized by '
-        'the frame scaled by its own depth', () {
-      final solver = _solverAt();
+    test('the rect is anchored at the plain projected point, lifted flat by '
+        'cardFloatPx -- not foreshortened by depth', () {
+      final solver = _solverAt(tilt: 40);
+      const centroidLat = 51.505;
+      const centroidLng = -0.10;
+      const frameSize = ui.Size(80, 60);
+      const cardFloatPx = 32.0;
+
       final geometry = solveFrameGeometry(
         solver: solver,
-        targetLat: 51.5,
-        targetLng: -0.12,
-        centroidLat: 51.5,
-        centroidLng: -0.12,
-        frameSize: const ui.Size(80, 60),
-        cardFloatPx: 32,
+        centroidLat: centroidLat,
+        centroidLng: centroidLng,
+        frameSize: frameSize,
+        cardFloatPx: cardFloatPx,
       )!;
 
-      // Directly reproduces what `groundTranslatedProject` + `depthRatio`
-      // compute for the same inputs — the frame solver must not diverge
-      // from the solver it is built on.
-      final targetMx = mercatorXFraction(-0.12);
-      final targetMy = mercatorYFraction(51.5);
-      final expectedCardScreen = solver.groundTranslatedProject(
-        targetMx,
-        targetMy,
-        dxPx: 0,
-        dyPx: -32,
+      // The solver's own plain projection is the one ground truth every
+      // expectation below is derived from -- never a hardcoded screen point.
+      final anchor = solver.project(
+        mercatorXFraction(centroidLng),
+        mercatorYFraction(centroidLat),
       )!;
-      final expectedRatio = solver.depthRatio(
-        targetMx: targetMx,
-        targetMy: targetMy,
-        mx: expectedCardScreen.ground.mx,
-        my: expectedCardScreen.ground.my,
-      );
-      final expectedScale =
-          (kMarkerDepthScaleFloor + kMarkerDepthScaleFloor * expectedRatio)
-              .clamp(kMarkerDepthScaleFloor, kMarkerDepthScaleCeiling);
 
-      expect(
-        geometry.cardScreen.sx,
-        closeTo(expectedCardScreen.screen.sx, 1e-9),
-      );
-      expect(
-        geometry.cardScreen.sy,
-        closeTo(expectedCardScreen.screen.sy, 1e-9),
-      );
-      expect(geometry.depthScale, closeTo(expectedScale, 1e-9));
-      expect(geometry.rect.width, closeTo(80 * expectedScale, 1e-9));
-      expect(geometry.rect.height, closeTo(60 * expectedScale, 1e-9));
-      // Bottom-anchored: the foot stays at the card's screen position and
-      // the frame grows upward and outward from it.
-      expect(geometry.rect.bottom, closeTo(expectedCardScreen.screen.sy, 1e-9));
-      expect(
-        geometry.rect.center.dx,
-        closeTo(expectedCardScreen.screen.sx, 1e-9),
-      );
+      expect(geometry.cardScreen.sx, closeTo(anchor.sx, 1e-9));
+      expect(geometry.cardScreen.sy, closeTo(anchor.sy - cardFloatPx, 1e-9));
+
+      // Sized exactly at frameSize -- no depth scaling.
+      expect(geometry.rect.width, frameSize.width);
+      expect(geometry.rect.height, frameSize.height);
+
+      // Bottom-anchored and horizontally centred on the card foot.
+      expect(geometry.rect.bottom, closeTo(geometry.cardScreen.sy, 1e-9));
+      expect(geometry.rect.center.dx, closeTo(geometry.cardScreen.sx, 1e-9));
     });
 
-    test('a marker whose ground-translated position falls behind the '
-        'camera solves to null rather than a meaningless rect', () {
+    test('the same centroid solves to the same rect regardless of tilt, since '
+        'nothing scales with depth any more', () {
+      const centroidLat = 51.505;
+      const centroidLng = -0.10;
+      const frameSize = ui.Size(80, 60);
+      const cardFloatPx = 32.0;
+
+      for (final tilt in [0.0, 25.0, 55.0]) {
+        final solver = _solverAt(tilt: tilt);
+        final geometry = solveFrameGeometry(
+          solver: solver,
+          centroidLat: centroidLat,
+          centroidLng: centroidLng,
+          frameSize: frameSize,
+          cardFloatPx: cardFloatPx,
+        )!;
+        expect(geometry.rect.width, frameSize.width, reason: 'tilt $tilt');
+        expect(geometry.rect.height, frameSize.height, reason: 'tilt $tilt');
+      }
+    });
+
+    test('a marker past the horizon solves to null rather than a '
+        'meaningless rect', () {
       // The synthetic camera pivots straight above its own target (see
       // SyntheticCamera's doc), so "behind the camera" is the far side of
       // the tilt-tipped horizon line through that target -- well north of
@@ -96,8 +97,6 @@ void main() {
       final solver = _solverAt(tilt: 60);
       final geometry = solveFrameGeometry(
         solver: solver,
-        targetLat: 51.5,
-        targetLng: -0.12,
         centroidLat: 51.6,
         centroidLng: -0.12,
         frameSize: const ui.Size(80, 60),

@@ -152,7 +152,7 @@ Map<String, _CandidateGeometry> _tiers(
   final screenSize = Size(pose.viewportWidth, pose.viewportHeight);
   return {
     for (final cluster in clusters)
-      cluster.seed.id: _tierFor(cluster, solver, pose, window, screenSize),
+      cluster.seed.id: _tierFor(cluster, solver, window, screenSize),
   };
 }
 
@@ -163,7 +163,6 @@ Map<String, _CandidateGeometry> _tiers(
 _CandidateGeometry _tierFor(
   MarkerCluster cluster,
   GroundToScreen solver,
-  SettledCameraPose pose,
   PriorityWindow window,
   Size screenSize,
 ) {
@@ -172,8 +171,6 @@ _CandidateGeometry _tierFor(
       : kMarkerStyle.textSize;
   final frame = solveFrameGeometry(
     solver: solver,
-    targetLat: pose.targetLat,
-    targetLng: pose.targetLng,
     centroidLat: cluster.centroid.lat,
     centroidLng: cluster.centroid.lng,
     frameSize: frameSize,

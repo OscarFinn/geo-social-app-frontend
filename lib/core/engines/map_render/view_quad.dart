@@ -33,9 +33,9 @@ class GroundToScreen {
   final _AxisNorm _screen;
 
   /// The exact 4 pairs this was fitted from -- kept (rather than discarded
-  /// once solved) because [unproject] and [groundTranslatedProject] both
-  /// derive further quantities straight from these same corners, with no
-  /// separate camera figure needed.
+  /// once solved) because [unproject] and [depthRatio] both derive further
+  /// quantities straight from these same corners, with no separate camera
+  /// figure needed.
   final List<CornerPair> _pairs;
 
   /// Fits the mapping to exactly 4 pairs. Null when the pairs are
@@ -188,79 +188,13 @@ class GroundToScreen {
     return (mx: point.sx, my: point.sy);
   }
 
-  /// Ground displacement equal to one screen pixel moved horizontally,
-  /// respectively vertically -- the average rate carried by the fitted
-  /// quad's own opposite edges (left/right for a horizontal step, top/
-  /// bottom for a vertical one), divided by the screen span between them.
-  /// No separate camera figure (bearing, zoom, mercator scale) is needed to
-  /// know either: the quad's own 4 corners already are that figure.
-  late final GroundPoint _groundPerScreenX = _groundPerScreenAxis(
-    horizontal: true,
-  );
-  late final GroundPoint _groundPerScreenY = _groundPerScreenAxis(
-    horizontal: false,
-  );
-
-  GroundPoint _groundPerScreenAxis({required bool horizontal}) {
-    final topLeft = _pairs[0].ground;
-    final topRight = _pairs[1].ground;
-    final bottomLeft = _pairs[2].ground;
-    final bottomRight = _pairs[3].ground;
-    final width = _pairs[1].screen.sx - _pairs[0].screen.sx;
-    final height = _pairs[2].screen.sy - _pairs[0].screen.sy;
-    if (horizontal) {
-      return (
-        mx:
-            ((topRight.mx - topLeft.mx) + (bottomRight.mx - bottomLeft.mx)) /
-            (2 * width),
-        my:
-            ((topRight.my - topLeft.my) + (bottomRight.my - bottomLeft.my)) /
-            (2 * width),
-      );
-    }
-    return (
-      mx:
-          ((bottomLeft.mx - topLeft.mx) + (bottomRight.mx - topRight.mx)) /
-          (2 * height),
-      my:
-          ((bottomLeft.my - topLeft.my) + (bottomRight.my - topRight.my)) /
-          (2 * height),
-    );
-  }
-
-  /// [mx]/[my] once a [dxPx]/[dyPx] viewport pixel offset (y down) has been
-  /// folded in as a ground displacement -- not a screen-space shift, which
-  /// would read at a constant pixel count regardless of depth instead of
-  /// foreshortening under tilt like a real ground-plane offset does. The
-  /// displacement is [_groundPerScreenX]/[_groundPerScreenY] scaled by
-  /// [dxPx]/[dyPx]; the actual foreshortening still comes from [project]'s
-  /// own perspective divide at the shifted point, exactly as for any other
-  /// ground coordinate. Returns the shifted ground point alongside its
-  /// screen position, since a caller (the card depth-scale curve) needs to
-  /// query that exact point's own depth afterwards.
-  ({ScreenPoint screen, GroundPoint ground})? groundTranslatedProject(
-    double mx,
-    double my, {
-    required double dxPx,
-    required double dyPx,
-  }) {
-    final gx = _groundPerScreenX;
-    final gy = _groundPerScreenY;
-    final ground = (
-      mx: mx + gx.mx * dxPx + gy.mx * dyPx,
-      my: my + gx.my * dxPx + gy.my * dyPx,
-    );
-    final screen = project(ground.mx, ground.my);
-    if (screen == null) return null;
-    return (screen: screen, ground: ground);
-  }
-
   /// Depth at the camera's ground target ([targetMx]/[targetMy]) over depth
-  /// at [mx]/[my] -- the perspective factor the marker depth-scale curve
-  /// feeds on. Usable despite the fit's arbitrary scale, which cancels out
-  /// of a ratio between two of its own denominators. Answers 1.0 (neutral)
-  /// once the query's depth goes non-positive -- the same floor [project]
-  /// guards with, so a caller past the horizon reads no wild scale.
+  /// at [mx]/[my] -- the perspective factor for anything drawn smaller with
+  /// distance. Usable despite the fit's arbitrary scale, which cancels out
+  /// of a ratio between two of its own denominators.
+  /// Answers 1.0 (neutral) once the query's depth goes non-positive -- the
+  /// same floor [project] guards with, so a caller past the horizon reads no
+  /// wild scale.
   double depthRatio({
     required double targetMx,
     required double targetMy,
