@@ -1,7 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
-import 'package:geo_social/core/engines/map_render/camera_projection.dart';
 import 'package:geo_social/core/engines/map_render/view_quad.dart';
 import 'package:geo_social/core/engines/map_render/viewport_cull.dart';
 import 'package:geo_social/core/engines/map_render/preview_budget.dart';
@@ -14,6 +15,8 @@ import 'package:geo_social/features/map/camera_settled_provider.dart';
 import 'package:geo_social/features/map/camera_viewport_provider.dart';
 import 'package:geo_social/features/map/clusters_provider.dart';
 import 'package:geo_social/features/map/cluster_preview_selection_provider.dart';
+
+import '../../support/synthetic_camera.dart';
 
 // Extends the real notifier type so overrideWith type-checks, but skips its
 // worker/memo machinery — tests drive clustersProvider's fake value directly.
@@ -67,23 +70,29 @@ MarkerCluster _cluster(
   centroid: centroid,
 );
 
-CornerPair _cornerFromLatLng(double lat, double lng) => (
+CornerPair _cornerFromLatLng(double lat, double lng, double sx, double sy) => (
   ground: (mx: mercatorXFraction(lng), my: mercatorYFraction(lat)),
-  screen: (sx: 0.0, sy: 0.0),
+  screen: (sx: sx, sy: sy),
 );
 
 // A plain overhead (no bearing, no pitch) view quad over the given lat/lng
-// box, in the Z order a settle capture produces (TL, TR, BL, BR).
+// box, in the Z order a settle capture produces (TL, TR, BL, BR), paired
+// against the real screen rectangle every pose fixture below uses (400x800)
+// -- distinct screen corners are what a `GroundToScreen` fit needs; every
+// caller here either only culls by the ground half (screen unread) or
+// shares that same viewport, so one fixed pair works for all of them.
 List<CornerPair> _axisAlignedQuad({
   required double minLat,
   required double maxLat,
   required double minLng,
   required double maxLng,
+  double width = 400,
+  double height = 800,
 }) => [
-  _cornerFromLatLng(maxLat, minLng),
-  _cornerFromLatLng(maxLat, maxLng),
-  _cornerFromLatLng(minLat, minLng),
-  _cornerFromLatLng(minLat, maxLng),
+  _cornerFromLatLng(maxLat, minLng, 0, 0),
+  _cornerFromLatLng(maxLat, maxLng, width, 0),
+  _cornerFromLatLng(minLat, minLng, 0, height),
+  _cornerFromLatLng(minLat, maxLng, width, height),
 ];
 
 CornerPair _groundCorner(double mx, double my) =>
@@ -94,19 +103,31 @@ CornerPair _groundCorner(double mx, double my) =>
   lng: lngDegFromMercatorXFraction(mx),
 );
 
-CameraProjection _projectionFor(SettledCameraPose pose) => CameraProjection(
-  targetLat: pose.targetLat,
-  targetLng: pose.targetLng,
-  zoom: pose.zoom,
-  bearingDegrees: pose.bearingDegrees,
-  tiltDegrees: pose.tiltDegrees,
-  viewportWidth: pose.viewportWidth,
-  viewportHeight: pose.viewportHeight,
-  insetTop: pose.insetTop,
-  insetBottom: pose.insetBottom,
-  insetLeft: pose.insetLeft,
-  insetRight: pose.insetRight,
-);
+/// A stand-in field of view for [_quadForPose]'s synthetic camera -- fed in
+/// once and never read back, so which arbitrary value it carries is exactly
+/// the point (the fit holds no camera constant to recover it from).
+const _kQuadFovDeg = 50.0;
+
+/// The view quad a real settle would have captured for [pose] -- a
+/// synthetic pinhole camera at its target/bearing/tilt over its own
+/// viewport, scaled by [pose.zoom] the same way the renderer's own world
+/// pixels are (`512 * 2^zoom`) so a fixture's zoom carries the ground
+/// footprint its own numbers were chosen against, same as production.
+List<CornerPair> _quadForPose(SettledCameraPose pose) {
+  final worldSize = 512.0 * math.pow(2.0, pose.zoom);
+  final halfFovRad = _kQuadFovDeg * math.pi / 360.0;
+  final height = pose.viewportHeight / (2 * math.tan(halfFovRad)) / worldSize;
+  return SyntheticCamera(
+    groundX: mercatorXFraction(pose.targetLng),
+    groundY: mercatorYFraction(pose.targetLat),
+    height: height,
+    pitchDeg: pose.tiltDegrees,
+    bearingDeg: pose.bearingDegrees,
+    fovDeg: _kQuadFovDeg,
+    screenW: pose.viewportWidth,
+    screenH: pose.viewportHeight,
+  ).cornerPairs();
+}
 
 void main() {
   test('reflects clustersProvider when under budget and no viewport yet', () {
@@ -281,11 +302,11 @@ void main() {
     final fakeClusters = _FakeClusters();
     final quad = _axisAlignedQuad(minLat: 0, maxLat: 10, minLng: 0, maxLng: 10);
     // Camera target sits exactly on 'vis', so its frame projects to screen
-    // centre — squarely inside the default priority window. 'pad' sits 4
-    // degrees south, which at zoom 10 alone projects thousands of pixels
-    // past the window's bottom edge of a 400x800 viewport — the vertical
-    // excursion classification now reads exclusively, regardless of the
-    // matching longitude offset's horizontal push.
+    // centre — squarely inside the default priority window. 'pad' sits near
+    // the quad's own near edge, comfortably past the window's bottom edge
+    // of a 400x800 viewport — the vertical excursion classification now
+    // reads exclusively, regardless of the matching longitude offset's
+    // horizontal push.
     const pose = (
       targetLat: 5.0,
       targetLng: 5.0,
@@ -324,7 +345,7 @@ void main() {
     );
 
     fakeClusters.set([
-      _cluster('pad', count: 9, centroid: const (lat: 1, lng: 1)),
+      _cluster('pad', count: 9, centroid: const (lat: 0.2, lng: 1)),
       _cluster('vis', count: 2, centroid: const (lat: 5, lng: 5)),
     ]);
 
@@ -501,7 +522,13 @@ void main() {
     // of an 800px viewport is y <= 360); its ground coordinate, shared by
     // both candidates below, is what makes their drawn frames land on
     // exactly the same rect.
-    final farPoint = _projectionFor(highTilt).unproject(200, 100)!;
+    final farPointGround = GroundToScreen.fromPairs(
+      _quadForPose(highTilt),
+    )!.unproject(200, 100)!;
+    final farPoint = (
+      lat: latDegFromMercatorYFraction(farPointGround.my),
+      lng: lngDegFromMercatorXFraction(farPointGround.mx),
+    );
 
     ProviderContainer buildContainer(
       _FakeClusters fakeClusters,
@@ -509,7 +536,9 @@ void main() {
     ) => ProviderContainer(
       overrides: [
         clustersProvider.overrideWith(() => fakeClusters),
-        cameraLiveProvider.overrideWith(() => _FixedCameraLive(pose: pose)),
+        cameraLiveProvider.overrideWith(
+          () => _FixedCameraLive(pose: pose, quad: _quadForPose(pose)),
+        ),
         clusterPreviewSelectionProvider.overrideWith(
           () => ClusterPreviewSelectionNotifier(
             budget: 5,
@@ -532,10 +561,9 @@ void main() {
         fireImmediately: true,
       );
 
-      // cameraLiveProvider's quad is left null (only pose is overridden
-      // above) and cameraViewportProvider is left at its real,
-      // null-until-settle build, so candidacy passes every cluster through
-      // and the pile-up is entirely the spacing filter's doing.
+      // Both candidates share one ground point already comfortably inside
+      // the (padded) candidacy quad, so neither is culled there -- the
+      // pile-up below is entirely the spacing filter's doing.
       fakeClusters.set([
         _cluster('p1', centroid: (lat: farPoint.lat, lng: farPoint.lng)),
         _cluster('p2', centroid: (lat: farPoint.lat, lng: farPoint.lng)),
@@ -556,9 +584,15 @@ void main() {
         fireImmediately: true,
       );
 
+      // A flat camera's own visible ground is much smaller than a tilted
+      // one's far field reaches (that compression is exactly what pitch
+      // buys) -- so unlike the high-tilt case above, this pile shares the
+      // pose's own target instead of reusing [farPoint]. Below the spacing
+      // tilt floor, position is beside the point anyway: nothing should be
+      // rejected regardless of where the pile sits.
       fakeClusters.set([
-        _cluster('p1', centroid: (lat: farPoint.lat, lng: farPoint.lng)),
-        _cluster('p2', centroid: (lat: farPoint.lat, lng: farPoint.lng)),
+        _cluster('p1', centroid: const (lat: 0, lng: 0)),
+        _cluster('p2', centroid: const (lat: 0, lng: 0)),
       ]);
 
       final selection = container.read(clusterPreviewSelectionProvider);

@@ -56,6 +56,11 @@ class MapScreenTestHooks {
   /// exists. Prefer [nextSettle] to await one event rather than polling this.
   ValueListenable<MapPose?>? get settledPose => _engine.settledPoseListenable;
 
+  /// The mounted engine's current pose+ground-quad -- exactly what
+  /// `marker_overlay.dart`'s live reprojection reads (see
+  /// [MapEngineHandle.view]). Null before the engine's first tick.
+  MapView? get view => _engine.view;
+
   /// Awaits the next settle after this call lands, so a pose-driving test
   /// step blocks on the engine actually arriving instead of sleeping a fixed
   /// duration. Throws [StateError] with no engine mounted yet, and

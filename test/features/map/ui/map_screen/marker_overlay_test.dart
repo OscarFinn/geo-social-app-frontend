@@ -1,12 +1,15 @@
+import 'dart:math' as math;
 import 'dart:typed_data' show Float64List;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:map_patina/map_patina.dart' show MapPose, MarkerProjection;
+import 'package:map_patina/map_patina.dart'
+    show MapPose, MapView, MapViewQuad, MarkerProjection;
 
 import 'package:geo_social/core/engines/map_render/scene_marker.dart';
+import 'package:geo_social/core/engines/mercator.dart';
 import 'package:geo_social/core/observability/settle_profile.dart';
 import 'package:geo_social/features/map/ui/map_layer_style.dart';
 import 'package:geo_social/features/map/ui/map_screen/marker_card.dart';
@@ -963,6 +966,37 @@ void main() {
       pitch: 0,
     );
 
+    /// The full-viewport ground quad a flat (pitch 0, bearing 0) camera at
+    /// [pose]'s own target/zoom would publish -- a plain axis-aligned
+    /// mercator box, scaled the same way the renderer's own world pixels are
+    /// (`512 * 2^zoom`). Every pose this group drives stays flat, so this is
+    /// exact rather than an approximation.
+    MapViewQuad flatQuadFor(MapPose pose, Size size) {
+      final worldSize = 512.0 * math.pow(2.0, pose.zoom);
+      final halfWidthFraction = (size.width / 2) / worldSize;
+      final halfHeightFraction = (size.height / 2) / worldSize;
+      final mx = mercatorXFraction(pose.lng);
+      final my = mercatorYFraction(pose.lat);
+      ({double lat, double lng}) at(double dmx, double dmy) => (
+        lat: latDegFromMercatorYFraction(my + dmy),
+        lng: lngDegFromMercatorXFraction(mx + dmx),
+      );
+      final topLeft = at(-halfWidthFraction, -halfHeightFraction);
+      final topRight = at(halfWidthFraction, -halfHeightFraction);
+      final bottomLeft = at(-halfWidthFraction, halfHeightFraction);
+      final bottomRight = at(halfWidthFraction, halfHeightFraction);
+      return MapViewQuad(
+        topLeftLng: topLeft.lng,
+        topLeftLat: topLeft.lat,
+        topRightLng: topRight.lng,
+        topRightLat: topRight.lat,
+        bottomLeftLng: bottomLeft.lng,
+        bottomLeftLat: bottomLeft.lat,
+        bottomRightLng: bottomRight.lng,
+        bottomRightLat: bottomRight.lat,
+      );
+    }
+
     /// Mounts [before], then replaces it with an empty model so its single
     /// marker moves into the leave fade, and answers the rect that marker's
     /// card painted at. [camera] is re-read every paint, so a test can move it
@@ -1011,7 +1045,7 @@ void main() {
         tester,
         registry,
         projections,
-        () => (pose: pose, insets: EdgeInsets.zero),
+        () => MapView(pose, flatQuadFor(pose, _kSize)),
       );
 
       // The camera pans east; the marker's own ground position has not moved,

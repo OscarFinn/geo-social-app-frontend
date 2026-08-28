@@ -2,8 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:geo_social/core/engines/map_render/view_quad.dart';
 
-/// The camera pose inputs `CameraProjection`
-/// (`core/engines/map_render/camera_projection.dart`) needs.
+/// The camera pose fields callers pass to `solveFrameGeometry`
+/// (`core/engines/map_render/frame_solver.dart`) alongside the fitted
+/// `GroundToScreen` solver built from [CameraSettled.quad].
 typedef SettledCameraPose = ({
   double targetLat,
   double targetLng,

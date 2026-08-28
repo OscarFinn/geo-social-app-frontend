@@ -228,14 +228,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   }
 
   /// What the marker overlay reprojects its fading markers through (see
-  /// [MarkerOverlay.liveCamera]): the pose the engine holds right now, paired
-  /// with the insets last written to it, so the overlay's own projection is
-  /// solved against the same framing the engine is rendering.
-  LiveCamera? _liveCamera() {
-    final pose = _engine.pose;
-    if (pose == null) return null;
-    return (pose: pose, insets: _driver.appliedContentInsets);
-  }
+  /// [MarkerOverlay.liveCamera]): the engine's own pose+ground-quad this
+  /// instant, so the overlay's own projection is fitted from exactly the
+  /// same corners the engine is rendering against -- the full-viewport quad
+  /// already reflects whatever insets are currently applied.
+  LiveCamera? _liveCamera() => _engine.view;
 
   /// Freezes or releases the debug capture (see [_captureFrozen]).
   void _toggleCapture() => setState(() => _captureFrozen = !_captureFrozen);

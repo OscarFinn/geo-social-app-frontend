@@ -1,7 +1,8 @@
-/// Engine-side owner of a marker's frame geometry: camera pose + marker →
-/// the drawn frame's screen rect and depth scale. The screen-priority-window
-/// classification (`features/map/cluster_preview_selection_provider.dart`) calls
-/// through here rather than solving the maths itself.
+/// Engine-side owner of a marker's frame geometry: the fitted quad solver +
+/// marker → the drawn frame's screen rect and depth scale. The
+/// screen-priority-window classification
+/// (`features/map/cluster_preview_selection_provider.dart`) calls through
+/// here rather than solving the maths itself.
 ///
 /// Nothing here reads a controller or a Riverpod provider: every input is a
 /// plain value.
@@ -9,39 +10,63 @@ library;
 
 import 'dart:ui' as ui;
 
-import 'camera_projection.dart';
-import 'view_quad.dart' show ScreenPoint;
+import 'package:geo_social/core/engines/mercator.dart'
+    show mercatorXFraction, mercatorYFraction;
 
-/// The screen rect a marker's card draws at, and the depth scale the
-/// renderer applies to it — both anchored on [cardScreen], the ground-
-/// translated foot every other card-relative computation is measured from.
+import 'view_quad.dart' show GroundToScreen, ScreenPoint;
+
+/// The screen rect a marker's card draws at, and the depth scale applied
+/// to it — both anchored on [cardScreen], the ground-translated foot every
+/// other card-relative computation is measured from.
 typedef FrameGeometry = ({
   ScreenPoint cardScreen,
   ui.Rect rect,
   double depthScale,
 });
 
-/// The frame drawn at [centroidLat]/[centroidLng]: [projection]'s
+/// [solveFrameGeometry]'s card-scale curve: a marker exactly at the
+/// camera's own ground target draws at its natural size (depth ratio 1),
+/// shrinking toward this floor as its ratio falls (never quite reaching it,
+/// since a ratio only approaches zero at infinite distance) — an app-owned
+/// design choice, not something the renderer dictates.
+const double kMarkerDepthScaleFloor = 0.5;
+
+/// Hard ceiling on how large the curve may grow a marker sitting far nearer
+/// the camera than its own ground target.
+const double kMarkerDepthScaleCeiling = 4.0;
+
+/// The frame drawn at [centroidLat]/[centroidLng]: [solver]'s
 /// ground-translated project of the card's floating foot ([cardFloatPx]
-/// above the ground point, foreshortened under tilt exactly as the
-/// renderer's own translate is), scaled by its own depth. Null past the
-/// horizon, where the foot has no meaningful screen position.
+/// above the ground point, foreshortening under tilt like any ground
+/// offset), scaled by its own depth relative to the camera's ground
+/// target ([targetLat]/[targetLng]). Null past the horizon, where the
+/// foot has no meaningful screen position.
 FrameGeometry? solveFrameGeometry({
-  required CameraProjection projection,
+  required GroundToScreen solver,
+  required double targetLat,
+  required double targetLng,
   required double centroidLat,
   required double centroidLng,
   required ui.Size frameSize,
   required double cardFloatPx,
 }) {
-  final cardScreen = projection.groundTranslatedProject(
-    centroidLat,
-    centroidLng,
-    dxViewportPx: 0,
-    dyViewportPx: -cardFloatPx,
+  final translated = solver.groundTranslatedProject(
+    mercatorXFraction(centroidLng),
+    mercatorYFraction(centroidLat),
+    dxPx: 0,
+    dyPx: -cardFloatPx,
   );
-  if (cardScreen == null) return null;
+  if (translated == null) return null;
 
-  final depthScale = projection.symbolPerspectiveScale(cardScreen.sy);
+  final ratio = solver.depthRatio(
+    targetMx: mercatorXFraction(targetLng),
+    targetMy: mercatorYFraction(targetLat),
+    mx: translated.ground.mx,
+    my: translated.ground.my,
+  );
+  final depthScale = (kMarkerDepthScaleFloor + kMarkerDepthScaleFloor * ratio)
+      .clamp(kMarkerDepthScaleFloor, kMarkerDepthScaleCeiling);
+  final cardScreen = translated.screen;
   final drawnWidth = frameSize.width * depthScale;
   final drawnHeight = frameSize.height * depthScale;
   final rect = ui.Rect.fromLTWH(

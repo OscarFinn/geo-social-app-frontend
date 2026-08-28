@@ -22,7 +22,7 @@ typedef CornerPair = ({GroundPoint ground, ScreenPoint screen});
 /// the camera cross the depth-zero line and project to garbage. Callers
 /// clip queries to the visible quad, where depth always is.
 class GroundToScreen {
-  GroundToScreen._(this._h, this._ground, this._screen);
+  GroundToScreen._(this._h, this._ground, this._screen, this._pairs);
 
   /// The nine fitted coefficients, three formula rows of three: numerator
   /// x, numerator y, denominator (depth). Expressed in the normalised
@@ -31,6 +31,12 @@ class GroundToScreen {
 
   final _AxisNorm _ground;
   final _AxisNorm _screen;
+
+  /// The exact 4 pairs this was fitted from -- kept (rather than discarded
+  /// once solved) because [unproject] and [groundTranslatedProject] both
+  /// derive further quantities straight from these same corners, with no
+  /// separate camera figure needed.
+  final List<CornerPair> _pairs;
 
   /// Fits the mapping to exactly 4 pairs. Null when the pairs are
   /// degenerate (e.g. duplicated corners): the system goes singular and no
@@ -104,18 +110,168 @@ class GroundToScreen {
       hVals[row] = acc / rowMatrix[row][row];
     }
 
-    return GroundToScreen._(hVals, ground, screen);
+    return GroundToScreen._(hVals, ground, screen, pairs);
   }
 
-  /// Screen position of one arbitrary ground point: normalise, run the
-  /// three formulas, divide by depth, denormalise.
-  ScreenPoint project(double mx, double my) {
+  /// Fits the mapping from the engine's own ground [quad] -- topLeft,
+  /// topRight, bottomLeft, bottomRight, the Z order `MapPatinaState.view`
+  /// publishes and [quadFromCornerPairs] expects -- against the known
+  /// screen rectangle `(0, 0)`-`([width], [height])`. Null under the same
+  /// degeneracy [fromPairs] guards against.
+  static GroundToScreen? fromViewQuad(
+    List<GroundPoint> quad, {
+    required double width,
+    required double height,
+  }) {
+    if (quad.length != 4) {
+      throw ArgumentError.value(
+        quad.length,
+        'quad',
+        'a view quad is exactly four corners',
+      );
+    }
+    return fromPairs([
+      (ground: quad[0], screen: (sx: 0, sy: 0)),
+      (ground: quad[1], screen: (sx: width, sy: 0)),
+      (ground: quad[2], screen: (sx: 0, sy: height)),
+      (ground: quad[3], screen: (sx: width, sy: height)),
+    ]);
+  }
+
+  /// The fitted denominator (depth, up to the fit's own arbitrary scale) at
+  /// normalised ground coordinates [u]/[v].
+  double _denominatorAt(double u, double v) => _h[6] * u + _h[7] * v + _h[8];
+
+  /// The smallest denominator across the 4 fitted corners -- every one of
+  /// them is on-screen by definition, so this is a known-positive depth
+  /// reference for [project]'s behind-camera guard.
+  late final double _minCornerDenominator = _pairs
+      .map((p) {
+        final (u, v) = _ground.apply(p.ground.mx, p.ground.my);
+        return _denominatorAt(u, v);
+      })
+      .reduce(min);
+
+  /// Screen position of one arbitrary ground point, or null once its own
+  /// depth has crossed zero relative to [_minCornerDenominator] -- behind
+  /// the camera or past the horizon, where the perspective divide answers
+  /// garbage rather than merely a distant point.
+  ScreenPoint? project(double mx, double my) {
     final (u, v) = _ground.apply(mx, my);
-    final w = _h[6] * u + _h[7] * v + _h[8];
+    final w = _denominatorAt(u, v);
+    if (w <= _minCornerDenominator * 0.01) return null;
     final nx = (_h[0] * u + _h[1] * v + _h[2]) / w;
     final ny = (_h[3] * u + _h[4] * v + _h[5]) / w;
     final (sx, sy) = _screen.unapply(nx, ny);
     return (sx: sx, sy: sy);
+  }
+
+  /// The exact inverse fit -- built once, lazily, by re-solving the same 4
+  /// corners with ground and screen swapped: a projective transform pinned
+  /// by 4 correspondences is exactly as well pinned read backwards, so this
+  /// needs no separate matrix inversion.
+  late final GroundToScreen? _inverse = fromPairs([
+    for (final pair in _pairs)
+      (
+        ground: (mx: pair.screen.sx, my: pair.screen.sy),
+        screen: (sx: pair.ground.mx, sy: pair.ground.my),
+      ),
+  ]);
+
+  /// The ground point under screen position [sx]/[sy] -- the exact inverse
+  /// of [project], via [_inverse]. Null past that fit's own horizon, or if
+  /// the 4 corners were too degenerate to invert (the same case [fromPairs]
+  /// itself answers null for).
+  GroundPoint? unproject(double sx, double sy) {
+    final point = _inverse?.project(sx, sy);
+    if (point == null) return null;
+    return (mx: point.sx, my: point.sy);
+  }
+
+  /// Ground displacement equal to one screen pixel moved horizontally,
+  /// respectively vertically -- the average rate carried by the fitted
+  /// quad's own opposite edges (left/right for a horizontal step, top/
+  /// bottom for a vertical one), divided by the screen span between them.
+  /// No separate camera figure (bearing, zoom, mercator scale) is needed to
+  /// know either: the quad's own 4 corners already are that figure.
+  late final GroundPoint _groundPerScreenX = _groundPerScreenAxis(
+    horizontal: true,
+  );
+  late final GroundPoint _groundPerScreenY = _groundPerScreenAxis(
+    horizontal: false,
+  );
+
+  GroundPoint _groundPerScreenAxis({required bool horizontal}) {
+    final topLeft = _pairs[0].ground;
+    final topRight = _pairs[1].ground;
+    final bottomLeft = _pairs[2].ground;
+    final bottomRight = _pairs[3].ground;
+    final width = _pairs[1].screen.sx - _pairs[0].screen.sx;
+    final height = _pairs[2].screen.sy - _pairs[0].screen.sy;
+    if (horizontal) {
+      return (
+        mx:
+            ((topRight.mx - topLeft.mx) + (bottomRight.mx - bottomLeft.mx)) /
+            (2 * width),
+        my:
+            ((topRight.my - topLeft.my) + (bottomRight.my - bottomLeft.my)) /
+            (2 * width),
+      );
+    }
+    return (
+      mx:
+          ((bottomLeft.mx - topLeft.mx) + (bottomRight.mx - topRight.mx)) /
+          (2 * height),
+      my:
+          ((bottomLeft.my - topLeft.my) + (bottomRight.my - topRight.my)) /
+          (2 * height),
+    );
+  }
+
+  /// [mx]/[my] once a [dxPx]/[dyPx] viewport pixel offset (y down) has been
+  /// folded in as a ground displacement -- not a screen-space shift, which
+  /// would read at a constant pixel count regardless of depth instead of
+  /// foreshortening under tilt like a real ground-plane offset does. The
+  /// displacement is [_groundPerScreenX]/[_groundPerScreenY] scaled by
+  /// [dxPx]/[dyPx]; the actual foreshortening still comes from [project]'s
+  /// own perspective divide at the shifted point, exactly as for any other
+  /// ground coordinate. Returns the shifted ground point alongside its
+  /// screen position, since a caller (the card depth-scale curve) needs to
+  /// query that exact point's own depth afterwards.
+  ({ScreenPoint screen, GroundPoint ground})? groundTranslatedProject(
+    double mx,
+    double my, {
+    required double dxPx,
+    required double dyPx,
+  }) {
+    final gx = _groundPerScreenX;
+    final gy = _groundPerScreenY;
+    final ground = (
+      mx: mx + gx.mx * dxPx + gy.mx * dyPx,
+      my: my + gx.my * dxPx + gy.my * dyPx,
+    );
+    final screen = project(ground.mx, ground.my);
+    if (screen == null) return null;
+    return (screen: screen, ground: ground);
+  }
+
+  /// Depth at the camera's ground target ([targetMx]/[targetMy]) over depth
+  /// at [mx]/[my] -- the perspective factor the marker depth-scale curve
+  /// feeds on. Usable despite the fit's arbitrary scale, which cancels out
+  /// of a ratio between two of its own denominators. Answers 1.0 (neutral)
+  /// once the query's depth goes non-positive -- the same floor [project]
+  /// guards with, so a caller past the horizon reads no wild scale.
+  double depthRatio({
+    required double targetMx,
+    required double targetMy,
+    required double mx,
+    required double my,
+  }) {
+    final (tu, tv) = _ground.apply(targetMx, targetMy);
+    final (qu, qv) = _ground.apply(mx, my);
+    final queryDenominator = _denominatorAt(qu, qv);
+    if (queryDenominator <= _minCornerDenominator * 0.01) return 1.0;
+    return _denominatorAt(tu, tv) / queryDenominator;
   }
 }
 

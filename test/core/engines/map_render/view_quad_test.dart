@@ -4,107 +4,17 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:geo_social/core/engines/map_render/view_quad.dart';
 
-/// A real pinhole camera over a flat ground plane, built from plain trig —
-/// the independent ground truth the fitted mapping must agree with. World
-/// axes: x east, y north, z up. Bearing is clockwise from north (map
-/// convention); pitch 0 looks straight down. `unprojectScreen` is the
-/// test-side stand-in for `controller.toLatLng`: it casts the ray through a
-/// screen point onto the ground plane, which is how the production corner
-/// pairs come to exist.
-class _SyntheticCamera {
-  _SyntheticCamera({
-    required this.groundX,
-    required this.groundY,
-    required this.height,
-    required double pitchDeg,
-    required double bearingDeg,
-    required double fovDeg,
-    required this.screenW,
-    required this.screenH,
-  }) {
-    final p = pitchDeg * pi / 180;
-    final b = bearingDeg * pi / 180;
-    _view = (x: sin(b) * sin(p), y: cos(b) * sin(p), z: -cos(p));
-    _right = (x: cos(b), y: -sin(b), z: 0);
-    _imageDown = _cross(_view, _right);
-    _focal = (screenH / 2) / tan(fovDeg * pi / 180 / 2);
-  }
-
-  final double groundX;
-  final double groundY;
-  final double height;
-  final double screenW;
-  final double screenH;
-
-  late final ({double x, double y, double z}) _view;
-  late final ({double x, double y, double z}) _right;
-  late final ({double x, double y, double z}) _imageDown;
-  late final double _focal;
-
-  ({double sx, double sy}) project(double u, double v) {
-    final rel = (x: u - groundX, y: v - groundY, z: -height);
-    final xCam = _dot(rel, _right);
-    final yCam = _dot(rel, _imageDown);
-    final zCam = _dot(rel, _view);
-    return (
-      sx: screenW / 2 + _focal * xCam / zCam,
-      sy: screenH / 2 + _focal * yCam / zCam,
-    );
-  }
-
-  ({double mx, double my}) unprojectScreen(double sx, double sy) {
-    final a = (sx - screenW / 2) / _focal;
-    final c = (sy - screenH / 2) / _focal;
-    final dir = (
-      x: _right.x * a + _imageDown.x * c + _view.x,
-      y: _right.y * a + _imageDown.y * c + _view.y,
-      z: _right.z * a + _imageDown.z * c + _view.z,
-    );
-    assert(dir.z < 0, 'screen point looks above the horizon');
-    final t = height / -dir.z;
-    return (mx: groundX + dir.x * t, my: groundY + dir.y * t);
-  }
-
-  /// The four screen corners unprojected to ground — the exact shape of the
-  /// production input (toLatLng on each corner at settle).
-  List<CornerPair> cornerPairs() => [
-    for (final s in [
-      (sx: 0.0, sy: 0.0),
-      (sx: screenW, sy: 0.0),
-      (sx: 0.0, sy: screenH),
-      (sx: screenW, sy: screenH),
-    ])
-      (ground: unprojectScreen(s.sx, s.sy), screen: s),
-  ];
-}
-
-double _dot(
-  ({double x, double y, double z}) a,
-  ({double x, double y, double z}) b,
-) => a.x * b.x + a.y * b.y + a.z * b.z;
-
-({double x, double y, double z}) _cross(
-  ({double x, double y, double z}) a,
-  ({double x, double y, double z}) b,
-) => (
-  x: a.y * b.z - a.z * b.y,
-  y: a.z * b.x - a.x * b.z,
-  z: a.x * b.y - a.y * b.x,
-);
+import '../../../support/synthetic_camera.dart';
 
 /// Fits the mapping from [cam]'s corner pairs and checks it reproduces the
 /// camera's own projection on a 3x3 grid of interior screen points, each
 /// unprojected to ground first so the comparison runs ground -> screen.
-void _expectGridMatches(
-  _SyntheticCamera cam,
-  GroundToScreen fit,
-  double tolPx,
-) {
+void _expectGridMatches(SyntheticCamera cam, GroundToScreen fit, double tolPx) {
   for (var i = 1; i <= 3; i++) {
     for (var j = 1; j <= 3; j++) {
       final s = (sx: cam.screenW * i / 4, sy: cam.screenH * j / 4);
       final g = cam.unprojectScreen(s.sx, s.sy);
-      final projected = fit.project(g.mx, g.my);
+      final projected = fit.project(g.mx, g.my)!;
       expect(projected.sx, closeTo(s.sx, tolPx), reason: 'sx at grid ($i,$j)');
       expect(projected.sy, closeTo(s.sy, tolPx), reason: 'sy at grid ($i,$j)');
     }
@@ -115,7 +25,7 @@ void main() {
   group('GroundToScreen.fromPairs', () {
     test('pitch 0: reproduces the camera everywhere, including beyond the '
         'corner rectangle (the affine degenerate case)', () {
-      final cam = _SyntheticCamera(
+      final cam = SyntheticCamera(
         groundX: 10,
         groundY: 20,
         height: 5,
@@ -136,14 +46,14 @@ void main() {
         (mx: 10 - 33.0, my: 20 - 18.0),
       ]) {
         final truth = cam.project(g.mx, g.my);
-        final projected = fit.project(g.mx, g.my);
+        final projected = fit.project(g.mx, g.my)!;
         expect(projected.sx, closeTo(truth.sx, 1e-6));
         expect(projected.sy, closeTo(truth.sy, 1e-6));
       }
     });
 
     test('pitched and rotated: reproduces the camera across the view', () {
-      final cam = _SyntheticCamera(
+      final cam = SyntheticCamera(
         groundX: -3,
         groundY: 7,
         height: 4,
@@ -159,7 +69,7 @@ void main() {
     });
 
     test('returns the given pairs back exactly', () {
-      final cam = _SyntheticCamera(
+      final cam = SyntheticCamera(
         groundX: 2,
         groundY: -1,
         height: 3,
@@ -172,7 +82,7 @@ void main() {
       final pairs = cam.cornerPairs();
       final fit = GroundToScreen.fromPairs(pairs)!;
       for (final pair in pairs) {
-        final projected = fit.project(pair.ground.mx, pair.ground.my);
+        final projected = fit.project(pair.ground.mx, pair.ground.my)!;
         expect(projected.sx, closeTo(pair.screen.sx, 1e-6));
         expect(projected.sy, closeTo(pair.screen.sy, 1e-6));
       }
@@ -184,7 +94,7 @@ void main() {
       // (0.4996, 0.3333) differing only in the 4th-5th decimal. Fitting on
       // the raw values loses most of the double-precision budget; the pass
       // criterion here is deliberately far tighter than that failure mode.
-      final cam = _SyntheticCamera(
+      final cam = SyntheticCamera(
         groundX: 0.499644,
         groundY: 0.333320,
         height: 4e-5,
@@ -200,7 +110,7 @@ void main() {
     });
 
     test('duplicate corner pair is degenerate: returns null', () {
-      final cam = _SyntheticCamera(
+      final cam = SyntheticCamera(
         groundX: 0,
         groundY: 0,
         height: 5,
@@ -216,7 +126,7 @@ void main() {
     });
 
     test('a pair count other than 4 is a caller bug: throws', () {
-      final cam = _SyntheticCamera(
+      final cam = SyntheticCamera(
         groundX: 0,
         groundY: 0,
         height: 5,
@@ -234,9 +144,242 @@ void main() {
     });
   });
 
+  group('GroundToScreen.fromViewQuad', () {
+    test('matches fromPairs over the same corners', () {
+      final cam = SyntheticCamera(
+        groundX: 0.5,
+        groundY: 0.33,
+        height: 4e-5,
+        pitchDeg: 50,
+        bearingDeg: 210,
+        fovDeg: 50,
+        screenW: 400,
+        screenH: 800,
+      );
+      final pairs = cam.cornerPairs();
+      final fromPairs = GroundToScreen.fromPairs(pairs)!;
+      final fromQuad = GroundToScreen.fromViewQuad(
+        [for (final p in pairs) p.ground],
+        width: cam.screenW,
+        height: cam.screenH,
+      )!;
+      _expectGridMatches(cam, fromQuad, 1e-6);
+      // Both constructors fit the identical 4 correspondences, so they must
+      // agree on every query, not just the camera's own grid.
+      for (final s in [(sx: 120.0, sy: 300.0), (sx: 280.0, sy: 600.0)]) {
+        final g = cam.unprojectScreen(s.sx, s.sy);
+        final a = fromPairs.project(g.mx, g.my);
+        final b = fromQuad.project(g.mx, g.my);
+        expect(b!.sx, closeTo(a!.sx, 1e-9));
+        expect(b.sy, closeTo(a.sy, 1e-9));
+      }
+    });
+  });
+
+  group('GroundToScreen holds no camera constant', () {
+    // The bug this whole solver replaces a formula for: an app-side FOV
+    // figure that quietly diverged from the renderer's own. A fit that
+    // recovers the camera exactly at every one of these -- deliberately
+    // spanning a wide, arbitrary range, none of them the renderer's actual
+    // 30 degrees -- proves the maths carries no such figure to go stale.
+    for (final fovDeg in [18.0, 32.0, 50.0, 65.0, 80.0]) {
+      test('exact recovery at fov $fovDeg° (pitched, rotated)', () {
+        final cam = SyntheticCamera(
+          groundX: 0.499644,
+          groundY: 0.333320,
+          height: 4e-5,
+          pitchDeg: 35,
+          bearingDeg: 205,
+          fovDeg: fovDeg,
+          screenW: 393,
+          screenH: 852,
+        );
+        final fit = GroundToScreen.fromPairs(cam.cornerPairs());
+        expect(fit, isNotNull, reason: 'fov $fovDeg');
+        _expectGridMatches(cam, fit!, 1e-4);
+      });
+    }
+  });
+
+  group('GroundToScreen.unproject', () {
+    for (final fovDeg in [24.0, 50.0, 70.0]) {
+      for (final pitchDeg in [0.0, 25.0, 50.0]) {
+        test(
+          'is the exact inverse of project at fov $fovDeg pitch $pitchDeg',
+          () {
+            final cam = SyntheticCamera(
+              groundX: 0.499644,
+              groundY: 0.333320,
+              height: 4e-5,
+              pitchDeg: pitchDeg,
+              bearingDeg: 40,
+              fovDeg: fovDeg,
+              screenW: 393,
+              screenH: 852,
+            );
+            final fit = GroundToScreen.fromPairs(cam.cornerPairs())!;
+            for (final s in [
+              (sx: 196.5, sy: 426.0),
+              (sx: 20.0, sy: 60.0),
+              (sx: 370.0, sy: 800.0),
+              (sx: 40.0, sy: 780.0),
+              (sx: 350.0, sy: 90.0),
+            ]) {
+              final ground = fit.unproject(s.sx, s.sy);
+              expect(ground, isNotNull, reason: 'no ground under $s');
+              final back = fit.project(ground!.mx, ground.my);
+              expect(back, isNotNull);
+              expect(back!.sx, closeTo(s.sx, 1e-6), reason: 'x for $s');
+              expect(back.sy, closeTo(s.sy, 1e-6), reason: 'y for $s');
+            }
+          },
+        );
+      }
+    }
+  });
+
+  group('GroundToScreen.depthRatio', () {
+    test('matches the synthetic camera\'s own true depth ratio', () {
+      final cam = SyntheticCamera(
+        groundX: 0.499644,
+        groundY: 0.333320,
+        height: 4e-5,
+        pitchDeg: 58,
+        bearingDeg: 12,
+        fovDeg: 50,
+        screenW: 393,
+        screenH: 852,
+      );
+      final fit = GroundToScreen.fromPairs(cam.cornerPairs())!;
+      final target = cam.unprojectScreen(cam.screenW / 2, cam.screenH / 2);
+
+      for (final s in [
+        (sx: 196.5, sy: 700.0), // near field
+        (sx: 100.0, sy: 200.0), // far field
+        (sx: 300.0, sy: 500.0),
+      ]) {
+        final query = cam.unprojectScreen(s.sx, s.sy);
+        final trueRatio =
+            cam.depthAt(target.mx, target.my) / cam.depthAt(query.mx, query.my);
+        final fittedRatio = fit.depthRatio(
+          targetMx: target.mx,
+          targetMy: target.my,
+          mx: query.mx,
+          my: query.my,
+        );
+        expect(fittedRatio, closeTo(trueRatio, 1e-6), reason: '$s');
+      }
+    });
+  });
+
+  group('GroundToScreen.groundTranslatedProject', () {
+    test('zero offset is a no-op', () {
+      final cam = SyntheticCamera(
+        groundX: 0.499644,
+        groundY: 0.333320,
+        height: 4e-5,
+        pitchDeg: 55,
+        bearingDeg: 30,
+        fovDeg: 50,
+        screenW: 393,
+        screenH: 852,
+      );
+      final fit = GroundToScreen.fromPairs(cam.cornerPairs())!;
+      final g = cam.unprojectScreen(150, 700);
+      final plain = fit.project(g.mx, g.my)!;
+      final translated = fit.groundTranslatedProject(
+        g.mx,
+        g.my,
+        dxPx: 0,
+        dyPx: 0,
+      )!;
+      expect(translated.ground.mx, closeTo(g.mx, 1e-12));
+      expect(translated.ground.my, closeTo(g.my, 1e-12));
+      expect(translated.screen.sx, closeTo(plain.sx, 1e-9));
+      expect(translated.screen.sy, closeTo(plain.sy, 1e-9));
+    });
+
+    test('at pitch 0 the offset reads at exactly the commanded pixel count '
+        '(no foreshortening to apply)', () {
+      final cam = SyntheticCamera(
+        groundX: 0.499644,
+        groundY: 0.333320,
+        height: 4e-5,
+        pitchDeg: 0,
+        bearingDeg: 0,
+        fovDeg: 50,
+        screenW: 393,
+        screenH: 852,
+      );
+      final fit = GroundToScreen.fromPairs(cam.cornerPairs())!;
+      final g = cam.unprojectScreen(196.5, 426);
+      final plain = fit.project(g.mx, g.my)!;
+      final translated = fit.groundTranslatedProject(
+        g.mx,
+        g.my,
+        dxPx: 12,
+        dyPx: -32,
+      )!;
+      expect(translated.screen.sx, closeTo(plain.sx + 12, 1e-6));
+      expect(translated.screen.sy, closeTo(plain.sy - 32, 1e-6));
+    });
+
+    test('the same upward offset foreshortens less in the far field than '
+        'the near field under tilt', () {
+      final cam = SyntheticCamera(
+        groundX: 0.499644,
+        groundY: 0.333320,
+        height: 4e-5,
+        pitchDeg: 58,
+        bearingDeg: 0,
+        fovDeg: 50,
+        screenW: 393,
+        screenH: 852,
+      );
+      final fit = GroundToScreen.fromPairs(cam.cornerPairs())!;
+      final near = cam.unprojectScreen(196.5, 750);
+      final far = cam.unprojectScreen(196.5, 150);
+
+      double liftPx(({double mx, double my}) g) {
+        final plain = fit.project(g.mx, g.my)!;
+        final lifted = fit.groundTranslatedProject(
+          g.mx,
+          g.my,
+          dxPx: 0,
+          dyPx: -32,
+        )!;
+        return plain.sy - lifted.screen.sy;
+      }
+
+      expect(liftPx(near), greaterThan(liftPx(far)));
+    });
+
+    test('past the horizon once translated: null rather than a wild point', () {
+      // Steep tilt, anchor already close to the camera -- a big downward
+      // (toward-camera) shift pushes the translated ground point behind the
+      // camera even though the anchor itself is still in front of it.
+      final cam = SyntheticCamera(
+        groundX: 0.499644,
+        groundY: 0.333320,
+        height: 4e-5,
+        pitchDeg: 60,
+        bearingDeg: 0,
+        fovDeg: 50,
+        screenW: 393,
+        screenH: 852,
+      );
+      final fit = GroundToScreen.fromPairs(cam.cornerPairs())!;
+      final g = cam.unprojectScreen(196.5, 845);
+      expect(
+        fit.groundTranslatedProject(g.mx, g.my, dxPx: 0, dyPx: 2000),
+        isNull,
+      );
+    });
+  });
+
   group('tileCoverForQuad', () {
     test('pitch 0: exactly the full-zoom bbox tiles under the view', () {
-      final cam = _SyntheticCamera(
+      final cam = SyntheticCamera(
         groundX: 0.499644,
         groundY: 0.333320,
         height: 4e-5,
@@ -258,7 +401,7 @@ void main() {
     });
 
     test('bearing 45: exact cover, strictly cheaper than the bbox', () {
-      final cam = _SyntheticCamera(
+      final cam = SyntheticCamera(
         groundX: 0.499644,
         groundY: 0.333320,
         height: 4e-5,
@@ -765,8 +908,8 @@ void main() {
 
 /// A camera over central London at phone-portrait proportions — the pose
 /// every quad test varies from, so a case names only what it changes.
-_SyntheticCamera _camera({double pitchDeg = 0, double bearingDeg = 0}) =>
-    _SyntheticCamera(
+SyntheticCamera _camera({double pitchDeg = 0, double bearingDeg = 0}) =>
+    SyntheticCamera(
       groundX: 0.499644,
       groundY: 0.333320,
       height: 4e-5,
@@ -788,7 +931,7 @@ GroundPoint _farOutside(List<GroundPoint> quad) {
 
 /// The view quad as [lodTileCover] receives it: the four screen corners
 /// unprojected to ground, in perimeter order.
-List<GroundPoint> _viewQuadOf(_SyntheticCamera cam) => [
+List<GroundPoint> _viewQuadOf(SyntheticCamera cam) => [
   cam.unprojectScreen(0, 0),
   cam.unprojectScreen(cam.screenW, 0),
   cam.unprojectScreen(cam.screenW, cam.screenH),
@@ -797,7 +940,7 @@ List<GroundPoint> _viewQuadOf(_SyntheticCamera cam) => [
 
 /// A dense screen grid unprojected to ground: guaranteed-visible sample
 /// points for the exactly-one-tile cover property.
-List<GroundPoint> _groundSamples(_SyntheticCamera cam) => [
+List<GroundPoint> _groundSamples(SyntheticCamera cam) => [
   for (var i = 1; i < 10; i++)
     for (var j = 1; j < 20; j++)
       cam.unprojectScreen(cam.screenW * i / 10, cam.screenH * j / 20),

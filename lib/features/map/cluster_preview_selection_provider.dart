@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
-import 'package:geo_social/core/engines/map_render/camera_projection.dart';
 import 'package:geo_social/core/engines/map_render/frame_solver.dart';
 import 'package:geo_social/core/engines/map_render/preview_budget.dart';
 import 'package:geo_social/core/engines/map_render/priority_window.dart';
@@ -97,9 +96,9 @@ class ClusterPreviewSelectionNotifier extends Notifier<List<MarkerCluster>> {
     // No camera write has published a pose yet (startup, before the first
     // pose tick) — every candidate ranks as inside, carries no screen
     // preference, and offers no rect for spacing to test.
-    final geometry = pose == null
+    final geometry = pose == null || cornerPairs == null
         ? const <String, _CandidateGeometry>{}
-        : _tiers(visible, pose, priorityWindow);
+        : _tiers(visible, pose, cornerPairs, priorityWindow);
 
     final selected = selectPreviewSeeds(
       clusters: visible,
@@ -137,25 +136,23 @@ typedef _CandidateGeometry = ({WindowTier tier, Rect? rect});
 Map<String, _CandidateGeometry> _tiers(
   List<MarkerCluster> clusters,
   SettledCameraPose pose,
+  List<CornerPair> cornerPairs,
   PriorityWindow window,
 ) {
-  final projection = CameraProjection(
-    targetLat: pose.targetLat,
-    targetLng: pose.targetLng,
-    zoom: pose.zoom,
-    bearingDegrees: pose.bearingDegrees,
-    tiltDegrees: pose.tiltDegrees,
-    viewportWidth: pose.viewportWidth,
-    viewportHeight: pose.viewportHeight,
-    insetTop: pose.insetTop,
-    insetBottom: pose.insetBottom,
-    insetLeft: pose.insetLeft,
-    insetRight: pose.insetRight,
-  );
+  final solver = GroundToScreen.fromPairs(cornerPairs);
+  // A degenerate quad (e.g. a corner-capture race at a mid-resize tick)
+  // fits nothing -- every candidate falls back to the outside tier rather
+  // than the selection solve crashing over it.
+  if (solver == null) {
+    return {
+      for (final cluster in clusters)
+        cluster.seed.id: (tier: WindowTier.outside, rect: null),
+    };
+  }
   final screenSize = Size(pose.viewportWidth, pose.viewportHeight);
   return {
     for (final cluster in clusters)
-      cluster.seed.id: _tierFor(cluster, projection, window, screenSize),
+      cluster.seed.id: _tierFor(cluster, solver, pose, window, screenSize),
   };
 }
 
@@ -165,7 +162,8 @@ Map<String, _CandidateGeometry> _tiers(
 /// thumbnail or composed bitmap resolves.
 _CandidateGeometry _tierFor(
   MarkerCluster cluster,
-  CameraProjection projection,
+  GroundToScreen solver,
+  SettledCameraPose pose,
   PriorityWindow window,
   Size screenSize,
 ) {
@@ -173,7 +171,9 @@ _CandidateGeometry _tierFor(
       ? kMarkerStyle.photoSize
       : kMarkerStyle.textSize;
   final frame = solveFrameGeometry(
-    projection: projection,
+    solver: solver,
+    targetLat: pose.targetLat,
+    targetLng: pose.targetLng,
     centroidLat: cluster.centroid.lat,
     centroidLng: cluster.centroid.lng,
     frameSize: frameSize,

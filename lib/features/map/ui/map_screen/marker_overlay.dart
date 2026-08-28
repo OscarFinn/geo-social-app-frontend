@@ -14,12 +14,14 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/widgets.dart';
-import 'package:map_patina/map_patina.dart' show MapPose, MarkerProjection;
+import 'package:map_patina/map_patina.dart' show MapView, MarkerProjection;
 
-import 'package:geo_social/core/engines/map_render/camera_projection.dart'
-    show CameraProjection;
 import 'package:geo_social/core/engines/map_render/priority_window.dart'
     show PriorityWindow;
+import 'package:geo_social/core/engines/map_render/view_quad.dart'
+    show GroundToScreen;
+import 'package:geo_social/core/engines/mercator.dart'
+    show mercatorXFraction, mercatorYFraction;
 import 'package:geo_social/core/engines/map_render/scene_marker.dart'
     show MarkerForm, TextMarker;
 import 'package:geo_social/core/observability/reload_probe.dart';
@@ -74,11 +76,11 @@ const _priorityWindow = PriorityWindow();
 /// top-level tear-off so it stays a valid constant default-parameter value.
 Duration _zeroNow() => Duration.zero;
 
-/// The engine's camera as this overlay's own pure-Dart projection needs it:
-/// the pose the map holds this instant, plus the content insets it centres
-/// against. Only [LeavingMarker]s are positioned from it — see
-/// [LeavingMarker.cardAnchorAt].
-typedef LiveCamera = ({MapPose pose, EdgeInsets insets});
+/// The engine's own pose+ground-quad, exactly as `MapPatinaState.view`
+/// publishes it — no separate inset input, since the full-viewport quad
+/// already reflects whatever insets are applied. Only [LeavingMarker]s are
+/// positioned from it — see [LeavingMarker.cardAnchorAt].
+typedef LiveCamera = MapView;
 
 /// Reads the current [LiveCamera] — null before the engine mounts, or before
 /// its first pose tick. A closure rather than a listenable: the fade ticker
@@ -86,27 +88,62 @@ typedef LiveCamera = ({MapPose pose, EdgeInsets insets});
 /// has to be readable at paint time, never to trigger a paint of its own.
 typedef LiveCameraReader = LiveCamera? Function();
 
-/// [read]'s current camera as a [CameraProjection] over a [size] viewport, or
-/// null when there is no live camera (or no laid-out viewport) to build one
-/// from. Shared by [MarkerGroundPainter] and [MarkerFlowDelegate] so a fading
-/// card and its own connector and dot can never be projected differently.
-CameraProjection? liveProjectionFor(LiveCameraReader? read, Size size) {
+/// [liveProjectionFor]'s memo: the engine hands back the same [MapView]
+/// instance for an unmoved camera (see `MapPatinaState.view`'s own doc), so
+/// keying on that identity turns a refit into a no-op on every repaint a
+/// still-fading leaver drives while the camera itself sits still.
+class LiveSolverCache {
+  MapView? _view;
+  Size? _size;
+  GroundToScreen? _solver;
+}
+
+/// [read]'s current camera as a [GroundToScreen] fitted over a [size]
+/// viewport, or null when there is no live camera (or no laid-out viewport)
+/// to build one from. Shared by [MarkerGroundPainter] and [MarkerFlowDelegate]
+/// so a fading card and its own connector and dot can never be projected
+/// differently. [cache], when supplied, skips the fit entirely once neither
+/// the engine's view nor the viewport size has changed since the last call.
+GroundToScreen? liveProjectionFor(
+  LiveCameraReader? read,
+  Size size, [
+  LiveSolverCache? cache,
+]) {
   if (read == null || size.isEmpty) return null;
-  final camera = read();
-  if (camera == null) return null;
-  return CameraProjection(
-    targetLat: camera.pose.lat,
-    targetLng: camera.pose.lng,
-    zoom: camera.pose.zoom,
-    bearingDegrees: camera.pose.bearing,
-    tiltDegrees: camera.pose.pitch,
-    viewportWidth: size.width,
-    viewportHeight: size.height,
-    insetTop: camera.insets.top,
-    insetBottom: camera.insets.bottom,
-    insetLeft: camera.insets.left,
-    insetRight: camera.insets.right,
+  final view = read();
+  if (view == null) return null;
+  if (cache != null && identical(view, cache._view) && size == cache._size) {
+    return cache._solver;
+  }
+  final quad = view.quad;
+  final solver = GroundToScreen.fromViewQuad(
+    [
+      (
+        mx: mercatorXFraction(quad.topLeftLng),
+        my: mercatorYFraction(quad.topLeftLat),
+      ),
+      (
+        mx: mercatorXFraction(quad.topRightLng),
+        my: mercatorYFraction(quad.topRightLat),
+      ),
+      (
+        mx: mercatorXFraction(quad.bottomLeftLng),
+        my: mercatorYFraction(quad.bottomLeftLat),
+      ),
+      (
+        mx: mercatorXFraction(quad.bottomRightLng),
+        my: mercatorYFraction(quad.bottomRightLat),
+      ),
+    ],
+    width: size.width,
+    height: size.height,
   );
+  if (cache != null) {
+    cache._view = view;
+    cache._size = size;
+    cache._solver = solver;
+  }
+  return solver;
 }
 
 /// Stand-in for a tick that published no positions at all, so a painter can
@@ -350,27 +387,30 @@ class LeavingMarker {
   final String? body;
   final Duration start;
 
-  /// This marker's card anchor under [projection] — a sanctioned exception to
+  /// This marker's card anchor under [solver] — a sanctioned exception to
   /// the engine-projected pixel lock: a leaver has no indices left in the
   /// current positions buffer, so the only way it can track the ground is a
   /// Dart-side projection, and a sub-frame mispair on a card that is already
   /// fading out is imperceptible. Falls back to the frozen offset with no
   /// live camera (or no ground kept), and answers null when the live camera
   /// puts the anchor behind itself.
-  Offset? cardAnchorAt(CameraProjection? projection) =>
-      _anchorAt(cardGround, cardAnchor, projection);
+  Offset? cardAnchorAt(GroundToScreen? solver) =>
+      _anchorAt(cardGround, cardAnchor, solver);
 
   /// [cardAnchorAt]'s ground-dot counterpart.
-  Offset? seedAnchorAt(CameraProjection? projection) =>
-      _anchorAt(seedGround, seedAnchor, projection);
+  Offset? seedAnchorAt(GroundToScreen? solver) =>
+      _anchorAt(seedGround, seedAnchor, solver);
 
   static Offset? _anchorAt(
     ({double lat, double lng})? ground,
     Offset? frozen,
-    CameraProjection? projection,
+    GroundToScreen? solver,
   ) {
-    if (ground == null || projection == null) return frozen;
-    final point = projection.project(ground.lat, ground.lng);
+    if (ground == null || solver == null) return frozen;
+    final point = solver.project(
+      mercatorXFraction(ground.lng),
+      mercatorYFraction(ground.lat),
+    );
     return point == null ? null : Offset(point.sx, point.sy);
   }
 }
@@ -435,7 +475,7 @@ List<MarkerPaintEntry> orderedPaintEntries(
   Map<String, Duration> joinStarts,
   Duration now, {
   String? focalId,
-  CameraProjection? liveProjection,
+  GroundToScreen? liveProjection,
 }) {
   final items = <MarkerPaintEntry>[
     for (var i = 0; i < model.entries.length; i++)
@@ -540,6 +580,7 @@ class MarkerGroundPainter extends CustomPainter {
     this.focalId,
     this.fadeBypass = false,
     this.liveCamera,
+    this.liveSolverCache,
     Listenable? repaint,
   }) : super(repaint: repaint ?? projections);
 
@@ -551,6 +592,10 @@ class MarkerGroundPainter extends CustomPainter {
   /// See [MarkerOverlay.liveCamera] — the camera [leaving]'s markers are
   /// reprojected through while they fade.
   final LiveCameraReader? liveCamera;
+
+  /// See [liveProjectionFor]'s `cache` — shared with [MarkerFlowDelegate] so
+  /// the camera-move tick that changes it only refits once, not twice.
+  final LiveSolverCache? liveSolverCache;
 
   /// See [orderedPaintEntries]'s `focalId` — the marker (if any) forced to
   /// paint last, on top of every other marker, this tick.
@@ -598,7 +643,7 @@ class MarkerGroundPainter extends CustomPainter {
       joinStarts,
       now(),
       focalId: focalId,
-      liveProjection: liveProjectionFor(liveCamera, size),
+      liveProjection: liveProjectionFor(liveCamera, size, liveSolverCache),
     );
     for (final item in order) {
       final opacity =
@@ -670,6 +715,7 @@ class MarkerFlowDelegate extends FlowDelegate {
     this.focalId,
     this.fadeBypass = false,
     this.liveCamera,
+    this.liveSolverCache,
     this.cardRegistry,
     Listenable? repaint,
   }) : super(repaint: repaint ?? projections);
@@ -682,6 +728,9 @@ class MarkerFlowDelegate extends FlowDelegate {
   /// See [MarkerGroundPainter.liveCamera] — the same reader, shared so a
   /// fading card and its own connector/dot are projected identically.
   final LiveCameraReader? liveCamera;
+
+  /// See [MarkerGroundPainter.liveSolverCache].
+  final LiveSolverCache? liveSolverCache;
 
   /// Where each tick's painted card rects are published for tap resolution.
   /// Optional: a delegate with no registry paints but is not a tap authority.
@@ -729,7 +778,11 @@ class MarkerFlowDelegate extends FlowDelegate {
       joinStarts,
       now(),
       focalId: focalId,
-      liveProjection: liveProjectionFor(liveCamera, context.size),
+      liveProjection: liveProjectionFor(
+        liveCamera,
+        context.size,
+        liveSolverCache,
+      ),
     );
     for (final item in order) {
       final anchor = item.cardAnchor;
@@ -857,6 +910,11 @@ class _MarkerOverlayState extends State<MarkerOverlay>
     with SingleTickerProviderStateMixin {
   final Map<String, Duration> _joinStarts = {};
   final List<LeavingMarker> _leaving = [];
+
+  /// One cache for both painters this state builds -- see
+  /// [MarkerGroundPainter.liveSolverCache]'s doc on why sharing it means a
+  /// camera-move tick refits the live solver once, not twice.
+  final _liveSolverCache = LiveSolverCache();
 
   /// The fade clock: [_MarkerOverlayState]'s own notion of "now", advanced
   /// only by [_fadeTicker]'s callback -- never [DateTime.now()] (real time
@@ -1111,6 +1169,7 @@ class _MarkerOverlayState extends State<MarkerOverlay>
             focalId: widget.focalMarkerId,
             fadeBypass: widget.bypassPriorityFade,
             liveCamera: widget.liveCamera,
+            liveSolverCache: _liveSolverCache,
             repaint: repaint,
           ),
         ),
@@ -1131,6 +1190,7 @@ class _MarkerOverlayState extends State<MarkerOverlay>
             focalId: widget.focalMarkerId,
             fadeBypass: widget.bypassPriorityFade,
             liveCamera: widget.liveCamera,
+            liveSolverCache: _liveSolverCache,
             cardRegistry: widget.cardRegistry,
             repaint: repaint,
           ),
