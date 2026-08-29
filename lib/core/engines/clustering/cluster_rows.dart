@@ -64,37 +64,38 @@ class ClusterRows {
   final Float64List centroidLngs;
 }
 
-/// Rebuilds the [MarkerCluster] list [rows] describes over [points] — O(C)
-/// in cluster count plus one O(N) pass over member ids, reading seed and
-/// member fields straight off [points]' columns by row index rather than
-/// re-clustering. Reproduces exactly what the flat `greedyCluster` builds
-/// for the same rows.
+/// Rebuilds the finished cluster list a worker reply describes — reads
+/// fields off [points] by row index, no re-clustering. The memberIds build
+/// is the only expensive part; [memberIdsStopwatch] times it when passed.
 List<MarkerCluster> materializeClusters(
   NearPointColumns points,
   ClusterRows rows,
-  double radiusMetres,
-) {
+  double radiusMetres, {
+  Stopwatch? memberIdsStopwatch,
+}) {
   final c = rows.seedRows.length;
-  return [
-    for (var i = 0; i < c; i++)
+  final clusters = <MarkerCluster>[];
+  for (var i = 0; i < c; i++) {
+    memberIdsStopwatch?.start();
+    final memberIds = [
+      for (var j = rows.memberOffsets[i]; j < rows.memberOffsets[i + 1]; j++)
+        points.ids[rows.memberRows[j]],
+    ];
+    memberIdsStopwatch?.stop();
+    clusters.add(
       MarkerCluster(
         seed: NearPoint.fromColumns(points, rows.seedRows[i]),
         count: rows.memberOffsets[i + 1] - rows.memberOffsets[i],
         radiusMetres: radiusMetres,
         spread: rows.spreads[i],
-        memberIds: [
-          for (
-            var j = rows.memberOffsets[i];
-            j < rows.memberOffsets[i + 1];
-            j++
-          )
-            points.ids[rows.memberRows[j]],
-        ],
+        memberIds: memberIds,
         hull: [
           for (var j = rows.hullOffsets[i]; j < rows.hullOffsets[i + 1]; j++)
             (lat: rows.hullLats[j], lng: rows.hullLngs[j]),
         ],
         centroid: (lat: rows.centroidLats[i], lng: rows.centroidLngs[i]),
       ),
-  ];
+    );
+  }
+  return clusters;
 }

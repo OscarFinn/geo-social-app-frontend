@@ -142,6 +142,72 @@ void main() {
         greaterThanOrEqualTo(reply.timings.assignMs),
       );
     });
+
+    test('siteSelectMs is recorded explicitly, so it plus assignMs equals '
+        'greedyMs exactly — not a value derived by subtracting one from '
+        'the other', () {
+      final points = generateSyntheticNearPoints(n: 3000, seed: 17);
+      final session = ClusterWorkerSession();
+      session.handle(_setPointsFrom(points, 1));
+
+      final reply =
+          session.handle(
+                _clusterRequest(requestId: 1, generation: 1, radius: 40),
+              )
+              as ClusterReply;
+      final t = reply.timings;
+
+      expect(t.siteSelectMs, greaterThanOrEqualTo(0));
+      expect(t.siteSelectMs + t.assignMs, closeTo(t.greedyMs, 1e-9));
+    });
+
+    test('the assignment breakdown reports sane counts, matching the rows '
+        'the same reply carries', () {
+      final points = generateSyntheticNearPoints(n: 3000, seed: 17);
+      final session = ClusterWorkerSession();
+      session.handle(_setPointsFrom(points, 1));
+
+      const radius = 40.0;
+      final reply =
+          session.handle(
+                _clusterRequest(requestId: 1, generation: 1, radius: radius),
+              )
+              as ClusterReply;
+      final t = reply.timings;
+
+      expect(t.pointsInScope, points.ids.length);
+      expect(t.sitesOut, reply.rows.seedRows.length);
+      expect(t.radiusMetres, radius);
+      expect(t.siteTreeBuildMs, greaterThanOrEqualTo(0));
+      expect(t.nearestQueriesMs, greaterThanOrEqualTo(0));
+      expect(t.bucketRankSortMs, greaterThanOrEqualTo(0));
+      expect(t.spreadCentroidMs, greaterThanOrEqualTo(0));
+      expect(t.hullBuildMs, greaterThanOrEqualTo(0));
+      expect(t.outputPackMs, greaterThanOrEqualTo(0));
+    });
+
+    test('a scoped request reports pointsInScope as the scope length', () {
+      final points = generateSyntheticNearPoints(n: 200, seed: 5);
+      final session = ClusterWorkerSession();
+      session.handle(_setPointsFrom(points, 1));
+      final scope = Int32List.fromList([0, 1, 2, 3, 4]);
+
+      final reply =
+          session.handle(
+                ClusterRequest(
+                  requestId: 1,
+                  generation: 1,
+                  originLat: _baseLat,
+                  originLng: _baseLng,
+                  sort: ClusterSort.score,
+                  radiusMetres: 40,
+                  scopeRows: scope,
+                ),
+              )
+              as ClusterReply;
+
+      expect(reply.timings.pointsInScope, scope.length);
+    });
   });
 
   group('ClusterWorkerSession — index cache', () {

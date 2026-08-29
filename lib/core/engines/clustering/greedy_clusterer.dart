@@ -39,6 +39,19 @@ typedef RankOrder = ({
   List<int> rank, // point index → rank position
 });
 
+/// Where one [assignToNearestSite] call's time went, section by section,
+/// plus how many points it walked and cells it emitted.
+typedef AssignBreakdown = ({
+  double siteTreeBuildMs,
+  double nearestQueriesMs,
+  double bucketRankSortMs,
+  double spreadCentroidMs,
+  double hullBuildMs,
+  double outputPackMs,
+  int pointsInScope,
+  int sitesOut,
+});
+
 // ── Split functions ───────────────────────────────────────────────────────────
 
 /// Builds a [ClusterIndex] from [points] projected about ([centerLat],
@@ -204,7 +217,10 @@ Int32List selectSites({
 /// (too few members, or fully collinear, to bound an area).
 ///
 /// [scope] must be the same scope [siteRows] was selected under.
-ClusterRows assignToNearestSite({
+///
+/// Also returns an [AssignBreakdown] of where the call's time went — cheap
+/// enough to always compute.
+({ClusterRows rows, AssignBreakdown timings}) assignToNearestSite({
   required ClusterIndex index,
   required RankOrder rankOrder,
   required Int32List siteRows,
@@ -212,6 +228,7 @@ ClusterRows assignToNearestSite({
   List<int>? scope,
 }) {
   return span('cluster.assign', () {
+    final siteTreeBuildWatch = Stopwatch()..start();
     final s = siteRows.length;
     final siteCoords = Float64List(s * 2);
     for (var i = 0; i < s; i++) {
@@ -225,7 +242,9 @@ ClusterRows assignToNearestSite({
     for (var i = 0; i < s; i++) {
       siteRank[i] = rankOrder.rank[siteRows[i]];
     }
+    siteTreeBuildWatch.stop();
 
+    final nearestQueriesWatch = Stopwatch()..start();
     final buckets = List.generate(s, (_) => <int>[]);
     final n = index.coords.length ~/ 2;
     final points = scope ?? List<int>.generate(n, (i) => i);
@@ -240,6 +259,14 @@ ClusterRows assignToNearestSite({
       );
       buckets[slot].add(p);
     }
+    nearestQueriesWatch.stop();
+
+    // Each cell interleaves all four sections, so per-section stopwatches
+    // accumulate across the loop.
+    final bucketRankSortWatch = Stopwatch();
+    final spreadCentroidWatch = Stopwatch();
+    final hullBuildWatch = Stopwatch();
+    final outputPackWatch = Stopwatch();
 
     final seedRows = <int>[];
     final memberRows = <int>[];
@@ -252,12 +279,15 @@ ClusterRows assignToNearestSite({
     final centroidLngs = <double>[];
 
     for (var slot = 0; slot < s; slot++) {
+      bucketRankSortWatch.start();
       final members = buckets[slot]
         ..sort((a, b) => rankOrder.rank[a].compareTo(rankOrder.rank[b]));
       final leader = members.first;
       final lx = index.coords[2 * leader];
       final ly = index.coords[2 * leader + 1];
+      bucketRankSortWatch.stop();
 
+      spreadCentroidWatch.start();
       var maxSq = 0.0;
       final memberPts = <Point<double>>[];
       for (final idx in members) {
@@ -269,8 +299,13 @@ ClusterRows assignToNearestSite({
         final dSq = dx * dx + dy * dy;
         if (dSq > maxSq) maxSq = dSq;
       }
+      spreadCentroidWatch.stop();
 
+      hullBuildWatch.start();
       final hull = convexHull(memberPts);
+      hullBuildWatch.stop();
+
+      spreadCentroidWatch.start();
       Point<double> centroidProj;
       if (hull.length >= 3) {
         centroidProj = polygonCentroid(hull);
@@ -288,6 +323,9 @@ ClusterRows assignToNearestSite({
           sumY / memberPts.length,
         );
       }
+      spreadCentroidWatch.stop();
+
+      outputPackWatch.start();
       // Emitted exactly as convexHull returns it — 1/2/≥3 vertices — with no
       // shape decision here; the render end classifies what a hull draws as.
       for (final v in hull) {
@@ -307,9 +345,11 @@ ClusterRows assignToNearestSite({
       memberRows.addAll(members);
       memberOffsets.add(memberRows.length);
       spreads.add(maxSq == 0 ? 0 : sqrt(maxSq));
+      outputPackWatch.stop();
     }
 
-    return ClusterRows(
+    outputPackWatch.start();
+    final rows = ClusterRows(
       seedRows: Int32List.fromList(seedRows),
       memberRows: Int32List.fromList(memberRows),
       memberOffsets: Int32List.fromList(memberOffsets),
@@ -319,6 +359,21 @@ ClusterRows assignToNearestSite({
       hullOffsets: Int32List.fromList(hullOffsets),
       centroidLats: Float64List.fromList(centroidLats),
       centroidLngs: Float64List.fromList(centroidLngs),
+    );
+    outputPackWatch.stop();
+
+    return (
+      rows: rows,
+      timings: (
+        siteTreeBuildMs: siteTreeBuildWatch.elapsedMicroseconds / 1000,
+        nearestQueriesMs: nearestQueriesWatch.elapsedMicroseconds / 1000,
+        bucketRankSortMs: bucketRankSortWatch.elapsedMicroseconds / 1000,
+        spreadCentroidMs: spreadCentroidWatch.elapsedMicroseconds / 1000,
+        hullBuildMs: hullBuildWatch.elapsedMicroseconds / 1000,
+        outputPackMs: outputPackWatch.elapsedMicroseconds / 1000,
+        pointsInScope: points.length,
+        sitesOut: s,
+      ),
     );
   });
 }
@@ -356,7 +411,7 @@ ClusterRows greedyClusterRows({
       siteRows: siteRows,
       radiusMetres: radiusMetres,
       scope: scope,
-    );
+    ).rows;
   });
 }
 

@@ -32,7 +32,9 @@ class DrillTripSample {
     required this.idMapMs,
     required this.idMapEntries,
     required this.resolveRowsMs,
+    required this.resolveLoopMs,
     required this.radiusMs,
+    required this.radiusWalkMs,
     required this.dispatchMs,
     required this.workerMs,
     required this.workerComputeMs,
@@ -71,11 +73,19 @@ class DrillTripSample {
   final int? idMapEntries;
 
   /// Looking the scope's member ids up in the index, intersecting the active
-  /// filter, and sorting — [idMapMs] excluded.
+  /// filter, and sorting — [idMapMs] excluded. Derived from stamps taken
+  /// either side of the resolve call.
   final double? resolveRowsMs;
 
-  /// The subdivision-radius pass over the resolved rows.
+  /// [resolveRowsMs] again, but timed at the call site.
+  final double? resolveLoopMs;
+
+  /// The subdivision-radius pass over the resolved rows. Derived from stamps
+  /// taken either side of the call.
   final double? radiusMs;
+
+  /// [radiusMs] again, but timed at the call site.
+  final double? radiusWalkMs;
 
   /// Open to request sent, the four phases above plus request construction.
   /// Null on a memo hit.
@@ -120,7 +130,9 @@ class DrillTripSample {
     'idMapMs': idMapMs,
     'idMapEntries': idMapEntries,
     'resolveRowsMs': resolveRowsMs,
+    'resolveLoopMs': resolveLoopMs,
     'radiusMs': radiusMs,
+    'radiusWalkMs': radiusWalkMs,
     'dispatchMs': dispatchMs,
     'workerMs': workerMs,
     'workerComputeMs': workerComputeMs,
@@ -165,6 +177,10 @@ class _TripAccumulator {
   double idMapMs = 0.0;
   int? idMapEntries;
 
+  /// Call-site timings for the resolve loop and the radius walk.
+  double? resolveLoopMs;
+  double? radiusWalkMs;
+
   DrillTripSample toSample({required int clustersOut, required bool memoHit}) {
     final queueWait = queueWaitMs;
     final rowsResolvedAt = rowsResolvedAtMs;
@@ -180,9 +196,11 @@ class _TripAccumulator {
       resolveRowsMs: queueWait == null || rowsResolvedAt == null
           ? null
           : rowsResolvedAt - queueWait - idMapMs,
+      resolveLoopMs: resolveLoopMs,
       radiusMs: rowsResolvedAt == null || dispatch == null
           ? null
           : dispatch - rowsResolvedAt,
+      radiusWalkMs: radiusWalkMs,
       dispatchMs: dispatch,
       workerMs: workerMs,
       workerComputeMs: greedyMs == null
@@ -258,6 +276,20 @@ class DrillProfiler {
     final current = _dispatchable();
     if (current == null) return;
     current.rowsResolvedAtMs = current.elapsedMs;
+  }
+
+  /// Records the resolve loop's wall time, measured at its call site.
+  void recordRowsResolveLoop({required double durationMs}) {
+    final current = _dispatchable();
+    if (current == null) return;
+    current.resolveLoopMs = durationMs;
+  }
+
+  /// Records the radius walk's wall time, measured at its call site.
+  void recordRadiusWalk({required double durationMs}) {
+    final current = _dispatchable();
+    if (current == null) return;
+    current.radiusWalkMs = durationMs;
   }
 
   /// Stamps the request leaving for the worker, closing the dispatch path.

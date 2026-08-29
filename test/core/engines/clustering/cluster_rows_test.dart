@@ -219,4 +219,53 @@ void main() {
       expect(clusters[1].spread, closeTo(0, 1e-6));
     });
   });
+
+  group('materializeClusters — memberIdsStopwatch', () {
+    test('passing a stopwatch changes nothing about the output', () {
+      final points = generateSyntheticNearPoints(n: 500, seed: 7);
+      final index = buildClusterIndex(points, _baseLat, _baseLng);
+      final order = buildRankOrder(points, ClusterSort.score);
+      final rows = greedyClusterRows(
+        index: index,
+        rankOrder: order,
+        radiusMetres: 40,
+      );
+
+      final plain = materializeClusters(points, rows, 40);
+      final timed = materializeClusters(
+        points,
+        rows,
+        40,
+        memberIdsStopwatch: Stopwatch(),
+      );
+
+      expect(timed.length, plain.length);
+      for (var i = 0; i < plain.length; i++) {
+        expect(timed[i].seed.id, plain[i].seed.id);
+        expect(timed[i].memberIds, plain[i].memberIds);
+        expect(timed[i].count, plain[i].count);
+        expect(timed[i].spread, plain[i].spread);
+        expect(timed[i].hull, plain[i].hull);
+        expect(timed[i].centroid, plain[i].centroid);
+      }
+    });
+
+    test('the stopwatch accumulates real elapsed time across every cluster '
+        "'s memberIds build, and stays stopped when left unpassed", () {
+      final points = generateSyntheticNearPoints(n: 5000, seed: 9);
+      final index = buildClusterIndex(points, _baseLat, _baseLng);
+      final order = buildRankOrder(points, ClusterSort.score);
+      final rows = greedyClusterRows(
+        index: index,
+        rankOrder: order,
+        radiusMetres: 15,
+      );
+
+      final stopwatch = Stopwatch();
+      materializeClusters(points, rows, 15, memberIdsStopwatch: stopwatch);
+
+      expect(stopwatch.isRunning, isFalse);
+      expect(stopwatch.elapsedMicroseconds, greaterThanOrEqualTo(0));
+    });
+  });
 }

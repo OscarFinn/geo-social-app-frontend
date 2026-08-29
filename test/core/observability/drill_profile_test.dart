@@ -10,6 +10,8 @@ void main() {
       profiler.beginDispatch();
       profiler.recordIdMapBuild(durationMs: 5.0, entries: 100);
       profiler.recordRowsResolved();
+      profiler.recordRowsResolveLoop(durationMs: 1.2);
+      profiler.recordRadiusWalk(durationMs: 0.4);
       profiler.recordDispatch(scopeRows: 12);
       profiler.recordReply(projectTreeMs: 1.0, sortMs: 1.0, greedyMs: 1.0);
       profiler.completeTrip(clustersOut: 4, memoHit: false);
@@ -26,6 +28,8 @@ void main() {
       profiler.beginDispatch();
       profiler.recordIdMapBuild(durationMs: 5.0, entries: 100);
       profiler.recordRowsResolved();
+      profiler.recordRowsResolveLoop(durationMs: 1.2);
+      profiler.recordRadiusWalk(durationMs: 0.4);
       profiler.recordDispatch(scopeRows: 9);
       profiler.recordReply(projectTreeMs: 1.0, sortMs: 0.5, greedyMs: 2.0);
       profiler.completeTrip(clustersOut: 4, memoHit: false);
@@ -42,9 +46,23 @@ void main() {
       expect(sample.memoHit, isFalse);
       expect(sample.queueWaitMs, isNotNull);
       expect(sample.resolveRowsMs, isNotNull);
+      expect(sample.resolveLoopMs, 1.2);
       expect(sample.radiusMs, isNotNull);
+      expect(sample.radiusWalkMs, 0.4);
       expect(sample.dispatchMs, isNotNull);
       expect(sample.workerMs, isNotNull);
+    });
+
+    test('resolveLoopMs/radiusWalkMs stay null on a memo hit — the trip '
+        'never reaches either call site', () {
+      final profiler = DrillProfiler(enabled: true);
+
+      profiler.beginTrip(memberCount: 12);
+      profiler.completeTrip(clustersOut: 4, memoHit: true);
+
+      final sample = profiler.records.single;
+      expect(sample.resolveLoopMs, isNull);
+      expect(sample.radiusWalkMs, isNull);
     });
 
     test('the dispatch phases sum to dispatchMs', () {
@@ -295,7 +313,9 @@ void main() {
         'idMapMs',
         'idMapEntries',
         'resolveRowsMs',
+        'resolveLoopMs',
         'radiusMs',
+        'radiusWalkMs',
         'dispatchMs',
         'workerMs',
         'workerComputeMs',

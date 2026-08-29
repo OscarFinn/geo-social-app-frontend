@@ -14,6 +14,7 @@ void main() {
         pointsIn: 100,
         clustersOut: 5,
         durationMs: 1.0,
+        memberIdsMs: 0.5,
         memoHit: false,
       );
       profiler.recordSceneRebuild(
@@ -86,12 +87,14 @@ void main() {
         pointsIn: 250000,
         clustersOut: 40,
         durationMs: 12.5,
+        memberIdsMs: 0.5,
         memoHit: false,
       );
       profiler.recordMaterialize(
         pointsIn: 250000,
         clustersOut: 40,
         durationMs: 11.9,
+        memberIdsMs: 0.5,
         memoHit: true,
       );
 
@@ -111,18 +114,21 @@ void main() {
         pointsIn: 1,
         clustersOut: 1,
         durationMs: 1,
+        memberIdsMs: 0.5,
         memoHit: false,
       );
       profiler.recordMaterialize(
         pointsIn: 1,
         clustersOut: 1,
         durationMs: 1,
+        memberIdsMs: 0.5,
         memoHit: true,
       );
       profiler.recordMaterialize(
         pointsIn: 1,
         clustersOut: 1,
         durationMs: 1,
+        memberIdsMs: 0.5,
         memoHit: true,
       );
 
@@ -464,6 +470,7 @@ void main() {
         pointsIn: 10,
         clustersOut: 2,
         durationMs: 1.5,
+        memberIdsMs: 0.5,
         memoHit: false,
       );
       profiler.recordSceneRebuild(
@@ -495,6 +502,7 @@ void main() {
         'pointsIn': 10,
         'clustersOut': 2,
         'durationMs': 1.5,
+        'memberIdsMs': 0.5,
         'memoHit': false,
       });
       final frame = (json['frames'] as List).single as Map<String, Object?>;
@@ -611,6 +619,7 @@ void main() {
         pointsIn: 10,
         clustersOut: 2,
         durationMs: 1.5,
+        memberIdsMs: 0.5,
         memoHit: false,
       );
       profiler.recordFrame(buildMs: 3.0, rasterMs: 6.0);
@@ -726,12 +735,14 @@ void main() {
         pointsIn: 200000,
         clustersOut: 300,
         durationMs: 40,
+        memberIdsMs: 0.5,
         memoHit: false,
       );
       profiler.recordMaterialize(
         pointsIn: 250000,
         clustersOut: 280,
         durationMs: 35,
+        memberIdsMs: 0.5,
         memoHit: true,
       );
       profiler.recordSceneRebuild(
@@ -858,6 +869,7 @@ void main() {
         pointsIn: 10,
         clustersOut: 2,
         durationMs: 1.5,
+        memberIdsMs: 0.5,
         memoHit: true,
       );
       profiler.recordSceneRebuild(

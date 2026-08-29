@@ -161,6 +161,16 @@ class ClusterTimings {
     required this.sortMs,
     required this.greedyMs,
     required this.assignMs,
+    required this.siteSelectMs,
+    required this.siteTreeBuildMs,
+    required this.nearestQueriesMs,
+    required this.bucketRankSortMs,
+    required this.spreadCentroidMs,
+    required this.hullBuildMs,
+    required this.outputPackMs,
+    required this.pointsInScope,
+    required this.sitesOut,
+    required this.radiusMetres,
     required this.indexCacheHit,
     required this.rankCacheHit,
   });
@@ -169,6 +179,37 @@ class ClusterTimings {
   final double sortMs;
   final double greedyMs;
   final double assignMs;
+
+  /// Site selection on its own; `siteSelectMs + assignMs == greedyMs`.
+  final double siteSelectMs;
+
+  /// One-off prep: building the site kd-tree and rank array.
+  final double siteTreeBuildMs;
+
+  /// The nearest-site query, one per point.
+  final double nearestQueriesMs;
+
+  /// Sorting each cell's bucket into rank order.
+  final double bucketRankSortMs;
+
+  /// Each cell's spread walk and centroid.
+  final double spreadCentroidMs;
+
+  /// Each cell's convex-hull build.
+  final double hullBuildMs;
+
+  /// Unprojecting and packing the output arrays.
+  final double outputPackMs;
+
+  /// Points the sweep walked.
+  final int pointsInScope;
+
+  /// Sites [selectSites] produced — cells [assignToNearestSite] emitted.
+  final int sitesOut;
+
+  /// The radius this request clustered at.
+  final double radiusMetres;
+
   final bool indexCacheHit;
   final bool rankCacheHit;
 }
@@ -325,7 +366,7 @@ class ClusterWorkerSession {
     selectStopwatch.stop();
 
     final assignStopwatch = Stopwatch()..start();
-    final rows = assignToNearestSite(
+    final assignResult = assignToNearestSite(
       index: index,
       rankOrder: rankOrder,
       siteRows: siteRows,
@@ -333,11 +374,12 @@ class ClusterWorkerSession {
       scope: request.scopeRows,
     );
     assignStopwatch.stop();
+    final assignBreakdown = assignResult.timings;
 
     return ClusterReply(
       requestId: request.requestId,
       generation: request.generation,
-      rows: rows,
+      rows: assignResult.rows,
       timings: ClusterTimings(
         projectTreeMs: indexStopwatch.elapsedMicroseconds / 1000,
         sortMs: sortStopwatch.elapsedMicroseconds / 1000,
@@ -346,6 +388,16 @@ class ClusterWorkerSession {
                 assignStopwatch.elapsedMicroseconds) /
             1000,
         assignMs: assignStopwatch.elapsedMicroseconds / 1000,
+        siteSelectMs: selectStopwatch.elapsedMicroseconds / 1000,
+        siteTreeBuildMs: assignBreakdown.siteTreeBuildMs,
+        nearestQueriesMs: assignBreakdown.nearestQueriesMs,
+        bucketRankSortMs: assignBreakdown.bucketRankSortMs,
+        spreadCentroidMs: assignBreakdown.spreadCentroidMs,
+        hullBuildMs: assignBreakdown.hullBuildMs,
+        outputPackMs: assignBreakdown.outputPackMs,
+        pointsInScope: assignBreakdown.pointsInScope,
+        sitesOut: assignBreakdown.sitesOut,
+        radiusMetres: request.radiusMetres,
         indexCacheHit: indexCacheHit,
         rankCacheHit: rankCacheHit,
       ),

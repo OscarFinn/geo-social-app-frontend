@@ -135,6 +135,48 @@ void main() {
       expect(section, isNot(move));
     });
 
+    test('recordClusterPass lands attributed to the frame it precedes, '
+        'carrying its params through verbatim', () {
+      final profiler = _started();
+      profiler.debugRecordTimings([
+        _timing(startUs: 0, buildUs: 1000, rasterUs: 1000),
+      ]);
+      profiler.recordClusterPass(const {
+        'bin': 5,
+        'drill': false,
+        'generation': 3,
+        'purpose': 'displayed',
+        'site_select_ms': 1.5,
+        'round_trip_ms': 4.0,
+      });
+      profiler.debugRecordTimings([
+        _timing(startUs: 20000, buildUs: 1000, rasterUs: 1000),
+      ]);
+
+      final kinds = [for (final line in _lines(profiler)) line['kind']];
+      // Positioned like a section/move boundary: right before the frame it
+      // landed on, not folded into that frame's own event list.
+      expect(kinds, ['run_header', 'frame', 'cluster_pass', 'frame']);
+
+      final clusterPass = _lines(
+        profiler,
+      ).firstWhere((l) => l['kind'] == 'cluster_pass');
+      expect(clusterPass['params'], {
+        'bin': 5,
+        'drill': false,
+        'generation': 3,
+        'purpose': 'displayed',
+        'site_select_ms': 1.5,
+        'round_trip_ms': 4.0,
+      });
+    });
+
+    test('recordClusterPass is a no-op outside a run', () {
+      final profiler = MarkerProfiler(enabled: true);
+      profiler.recordClusterPass(const {'bin': 1});
+      expect(profiler.toJsonl(), isEmpty);
+    });
+
     test('a frame carries its own phase durations', () {
       final profiler = _started();
       profiler.debugRecordTimings([
@@ -189,7 +231,7 @@ void main() {
         ..recordLeases(0)
         ..recordParity(0.37)
         ..recordMediaCache(hit: true)
-        ..recordBinCache(warm: false)
+        ..recordBinCache(warm: false, bin: 4, drill: false, generation: 2)
         ..recordSpan(SpanName.clusterApply, 12.5)
         ..recordMediaCacheSize(
           entries: kPreviewImageCacheCap,
@@ -217,7 +259,13 @@ void main() {
         {'type': 'leases', 'count': 0},
         {'type': 'parity', 'worst_px': 0.37},
         {'type': 'media_cache', 'result': 'hit'},
-        {'type': 'bin_cache', 'result': 'fresh'},
+        {
+          'type': 'bin_cache',
+          'result': 'fresh',
+          'bin': 4,
+          'drill': false,
+          'generation': 2,
+        },
         {'type': 'span', 'name': 'cluster_apply', 'ms': 12.5},
         {
           'type': 'media_cache_size',
@@ -226,6 +274,25 @@ void main() {
           'cause': 'insert',
         },
         {'type': 'memory', 'rss': 204800000},
+      ]);
+    });
+
+    test('bin_cache carries a warm/drilled result and a negative drill '
+        'sentinel bin the same as any other int', () {
+      final profiler = _started(eventCapacity: 1);
+      profiler.recordBinCache(warm: true, bin: -1, drill: true, generation: 7);
+      profiler.debugRecordTimings([
+        _timing(startUs: 0, buildUs: 1000, rasterUs: 1000),
+      ]);
+
+      expect(_lines(profiler).last['events'], [
+        {
+          'type': 'bin_cache',
+          'result': 'warm',
+          'bin': -1,
+          'drill': true,
+          'generation': 7,
+        },
       ]);
     });
 

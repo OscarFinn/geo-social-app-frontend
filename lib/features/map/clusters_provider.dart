@@ -265,7 +265,12 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
     }
 
     final cached = _memo.remove(key);
-    markerProfiler.recordBinCache(warm: cached != null);
+    markerProfiler.recordBinCache(
+      warm: cached != null,
+      bin: key.bin,
+      drill: key.drillScope != null,
+      generation: key.generation,
+    );
     if (cached != null) {
       _memo[key] = cached; // reinsert refreshes LRU recency on hit too
       List<MarkerCluster> list;
@@ -279,16 +284,22 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
         final stopwatch = markerProfiler.running
             ? (Stopwatch()..start())
             : null;
+        final memberIdsStopwatch = markerProfiler.running ? Stopwatch() : null;
         list = _materialize(
           near,
           cached.rows,
           cached.radiusMetres,
           memoHit: true,
+          memberIdsStopwatch: memberIdsStopwatch,
         );
         if (stopwatch != null) {
           markerProfiler.recordSpan(
             SpanName.clusterMemoMaterialize,
             stopwatch.elapsedMicroseconds / 1000,
+          );
+          markerProfiler.recordSpan(
+            SpanName.materializeMemberIds,
+            memberIdsStopwatch!.elapsedMicroseconds / 1000,
           );
         }
       }
@@ -321,21 +332,36 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
     ClusterRows rows,
     double radiusMetres, {
     required bool memoHit,
+    Stopwatch? memberIdsStopwatch,
   }) {
+    // Reuse the caller's stopwatch so the memberIds loop is timed once.
+    final sink =
+        memberIdsStopwatch ?? (settleProfiler.enabled ? Stopwatch() : null);
     if (!settleProfiler.enabled) {
-      return materializeClusters(near, rows, radiusMetres);
+      return materializeClusters(
+        near,
+        rows,
+        radiusMetres,
+        memberIdsStopwatch: sink,
+      );
     }
     final probe = ref.read(memoryProbeProvider);
     final stopwatch = Stopwatch()..start();
     final list = probe.deltaSync(
       'materializeClusters',
-      () => materializeClusters(near, rows, radiusMetres),
+      () => materializeClusters(
+        near,
+        rows,
+        radiusMetres,
+        memberIdsStopwatch: sink,
+      ),
     );
     stopwatch.stop();
     settleProfiler.recordMaterialize(
       pointsIn: near.lats.length,
       clustersOut: list.length,
       durationMs: stopwatch.elapsedMicroseconds / 1000,
+      memberIdsMs: sink!.elapsedMicroseconds / 1000,
       memoHit: memoHit,
     );
     return list;
@@ -406,11 +432,15 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
       scopeRows: scopeRows,
     );
 
+    final roundTripStopwatch = markerProfiler.running
+        ? (Stopwatch()..start())
+        : null;
     spanAsync(
       'cluster.roundTrip',
       () => client.cluster(pointsRequest, clusterRequest),
     ).then(
-      (reply) => _onReply(key, near, radiusMetres, reply, purpose),
+      (reply) =>
+          _onReply(key, near, radiusMetres, reply, purpose, roundTripStopwatch),
       onError: (Object error, StackTrace stack) =>
           _onError(error, stack, key, purpose),
     );
@@ -436,14 +466,22 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
         entries: near.ids.length,
       );
     }
+    final resolveStopwatch = Stopwatch()..start();
     final rows = <int>[for (final id in scope.memberIds) ?rowForId[id]];
+    final Int32List result;
     if (filterRows == null) {
       rows.sort();
-      return Int32List.fromList(rows);
+      result = Int32List.fromList(rows);
+    } else {
+      final keep = filterRows.toSet();
+      final intersected = rows.where(keep.contains).toList()..sort();
+      result = Int32List.fromList(intersected);
     }
-    final keep = filterRows.toSet();
-    final intersected = rows.where(keep.contains).toList()..sort();
-    return Int32List.fromList(intersected);
+    resolveStopwatch.stop();
+    drillProfiler.recordRowsResolveLoop(
+      durationMs: resolveStopwatch.elapsedMicroseconds / 1000,
+    );
+    return result;
   }
 
   /// The drill's subdivision radius: the farthest [rows] member from
@@ -457,12 +495,17 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
     Int32List rows,
   ) {
     final projection = LocalProjection(scope.seedLat, scope.seedLng);
+    final walkStopwatch = Stopwatch()..start();
     var maxSq = 0.0;
     for (final row in rows) {
       final p = projection.project(near.lats[row], near.lngs[row]);
       final dSq = p.x * p.x + p.y * p.y;
       if (dSq > maxSq) maxSq = dSq;
     }
+    walkStopwatch.stop();
+    drillProfiler.recordRadiusWalk(
+      durationMs: walkStopwatch.elapsedMicroseconds / 1000,
+    );
     final spread = maxSq == 0 ? 0.0 : sqrt(maxSq);
     return max(spread / subdivisionDivisor, subdivisionFloorMetres);
   }
@@ -498,6 +541,7 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
     double radiusMetres,
     ClusterReply reply,
     _Purpose purpose,
+    Stopwatch? roundTripStopwatch,
   ) {
     _inFlightKey = null;
     // Mirrors MapNotifier._set: a reply landing after disposal must not
@@ -533,6 +577,34 @@ class ClustersNotifier extends Notifier<List<MarkerCluster>> {
         sortMs: t.sortMs,
         greedyMs: t.greedyMs,
       );
+    }
+
+    // One record per successful reply; the warming ladder makes these the
+    // selection-vs-radius curve for free.
+    if (roundTripStopwatch != null) {
+      final t = reply.timings;
+      markerProfiler.recordClusterPass({
+        'bin': requestKey.bin,
+        'drill': requestKey.drillScope != null,
+        'generation': requestKey.generation,
+        'purpose': purpose == _Purpose.warm ? 'warming' : 'displayed',
+        'project_tree_ms': t.projectTreeMs,
+        'sort_ms': t.sortMs,
+        'site_select_ms': t.siteSelectMs,
+        'site_tree_build_ms': t.siteTreeBuildMs,
+        'nearest_queries_ms': t.nearestQueriesMs,
+        'bucket_rank_sort_ms': t.bucketRankSortMs,
+        'spread_centroid_ms': t.spreadCentroidMs,
+        'hull_build_ms': t.hullBuildMs,
+        'output_pack_ms': t.outputPackMs,
+        'assign_ms': t.assignMs,
+        'points_in_scope': t.pointsInScope,
+        'sites_out': t.sitesOut,
+        'radius_metres': t.radiusMetres,
+        'index_cache_hit': t.indexCacheHit,
+        'rank_cache_hit': t.rankCacheHit,
+        'round_trip_ms': roundTripStopwatch.elapsedMicroseconds / 1000,
+      });
     }
 
     if (matchesIntent) {

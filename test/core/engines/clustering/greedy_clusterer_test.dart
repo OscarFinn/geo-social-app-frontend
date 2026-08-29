@@ -661,6 +661,84 @@ void main() {
     );
   });
 
+  group('assignToNearestSite — AssignBreakdown', () {
+    test('sitesOut/pointsInScope match the sweep, every accumulator is '
+        'non-negative, and the rows are unchanged from the same sweep run '
+        'through greedyClusterRows', () {
+      final points = List<_Row>.generate(
+        40,
+        (i) =>
+            _pt('p$i', east: (i % 8) * 40.0, north: (i ~/ 8) * 40.0, score: i),
+      );
+      final cols = _columns(points);
+      final index = buildClusterIndex(cols, _baseLat, _baseLng);
+      final order = buildRankOrder(cols, ClusterSort.score);
+      const r = 30.0;
+      final siteRows = selectSites(
+        index: index,
+        rankOrder: order,
+        radiusMetres: r,
+      );
+
+      final result = assignToNearestSite(
+        index: index,
+        rankOrder: order,
+        siteRows: siteRows,
+        radiusMetres: r,
+      );
+
+      expect(result.timings.sitesOut, siteRows.length);
+      expect(result.timings.pointsInScope, points.length);
+      expect(result.timings.siteTreeBuildMs, greaterThanOrEqualTo(0));
+      expect(result.timings.nearestQueriesMs, greaterThanOrEqualTo(0));
+      expect(result.timings.bucketRankSortMs, greaterThanOrEqualTo(0));
+      expect(result.timings.spreadCentroidMs, greaterThanOrEqualTo(0));
+      expect(result.timings.hullBuildMs, greaterThanOrEqualTo(0));
+      expect(result.timings.outputPackMs, greaterThanOrEqualTo(0));
+
+      // The breakdown rides alongside the rows -- it never changes them.
+      final rows = greedyClusterRows(
+        index: index,
+        rankOrder: order,
+        radiusMetres: r,
+      );
+      expect(result.rows.seedRows, rows.seedRows);
+      expect(result.rows.memberRows, rows.memberRows);
+      expect(result.rows.memberOffsets, rows.memberOffsets);
+      expect(result.rows.spreads, rows.spreads);
+      expect(result.rows.hullLats, rows.hullLats);
+      expect(result.rows.centroidLats, rows.centroidLats);
+    });
+
+    test('a scoped sweep reports pointsInScope as the scope length, not the '
+        'full resident count', () {
+      final points = List<_Row>.generate(
+        10,
+        (i) => _pt('p$i', east: i * 10.0, north: 0, score: i),
+      );
+      final cols = _columns(points);
+      final index = buildClusterIndex(cols, _baseLat, _baseLng);
+      final order = buildRankOrder(cols, ClusterSort.score);
+      const scope = [0, 1, 2, 3];
+      final siteRows = selectSites(
+        index: index,
+        rankOrder: order,
+        radiusMetres: 5,
+        scope: scope,
+      );
+
+      final result = assignToNearestSite(
+        index: index,
+        rankOrder: order,
+        siteRows: siteRows,
+        radiusMetres: 5,
+        scope: scope,
+      );
+
+      expect(result.timings.pointsInScope, scope.length);
+    });
+  });
+
   group('greedyCluster — scoped nearest-site + leader', () {
     test('nearest-site reassignment and leader selection apply within scope, '
         'ignoring out-of-scope points', () {

@@ -84,7 +84,8 @@ enum SpanName {
   hullsBuild('hulls_build'),
   clusterMemoMaterialize('cluster_memo_materialize'),
   overlayReconcile('overlay_reconcile'),
-  viewportUnproject('viewport_unproject');
+  viewportUnproject('viewport_unproject'),
+  materializeMemberIds('materialize_member_ids');
 
   const SpanName(this.wireName);
 
@@ -191,6 +192,9 @@ class MarkerProfiler {
   late Float32List _evB;
   late Float32List _evC;
 
+  /// Fourth event channel — only `bin_cache` uses it (generation).
+  late Float32List _evD;
+
   /// Ids for the one event type that carries a string. Sparse by index, so
   /// the common numeric event never touches a map.
   final _evStrings = <int, String>{};
@@ -228,6 +232,7 @@ class MarkerProfiler {
     _evA = Float32List(eventCapacity);
     _evB = Float32List(eventCapacity);
     _evC = Float32List(eventCapacity);
+    _evD = Float32List(eventCapacity);
     _header = {
       'device': device,
       'mode': mode,
@@ -354,7 +359,13 @@ class MarkerProfiler {
 
   // ── Event recorders ────────────────────────────────────────────────────
 
-  void _event(ProfileEvent type, {double a = 0, double b = 0, double c = 0}) {
+  void _event(
+    ProfileEvent type, {
+    double a = 0,
+    double b = 0,
+    double c = 0,
+    double d = 0,
+  }) {
     if (!_running) return;
     if (_evCount >= eventCapacity) {
       _evDropped++;
@@ -364,6 +375,7 @@ class MarkerProfiler {
     _evA[_evCount] = a;
     _evB[_evCount] = b;
     _evC[_evCount] = c;
+    _evD[_evCount] = d;
     _evCount++;
   }
 
@@ -454,9 +466,34 @@ class MarkerProfiler {
     _event(ProfileEvent.span, a: name.index.toDouble(), b: ms);
   }
 
-  /// Whether a cluster/bin computation reused a warm memo or ran fresh.
-  void recordBinCache({required bool warm}) =>
-      _event(ProfileEvent.binCache, a: warm ? 1 : 0);
+  /// A bin lookup's outcome and identity: warm or fresh, which bin, drill
+  /// or not, which point-set generation.
+  void recordBinCache({
+    required bool warm,
+    required int bin,
+    required bool drill,
+    required int generation,
+  }) => _event(
+    ProfileEvent.binCache,
+    a: warm ? 1 : 0,
+    b: bin.toDouble(),
+    c: drill ? 1 : 0,
+    d: generation.toDouble(),
+  );
+
+  /// One worker request landing — the `cluster_pass` record (FORMAT.md).
+  /// Positioned so it attributes to the frame the reply arrived in.
+  void recordClusterPass(Map<String, Object?> fields) {
+    if (!_running) return;
+    _records.add(
+      _Record(
+        kind: 'cluster_pass',
+        tMs: _now,
+        frameCursor: _frameCount,
+        params: fields,
+      ),
+    );
+  }
 
   /// One resident-set-size reading, in bytes. Covers the whole process --
   /// native allocations, graphics-driver mappings and the Dart heap
@@ -568,6 +605,7 @@ class MarkerProfiler {
     final a = _evA[i];
     final b = _evB[i];
     final c = _evC[i];
+    final d = _evD[i];
     return switch (type) {
       ProfileEvent.reselect => {
         'type': type.wireName,
@@ -615,6 +653,9 @@ class MarkerProfiler {
       ProfileEvent.binCache => {
         'type': type.wireName,
         'result': a != 0 ? 'warm' : 'fresh',
+        'bin': b.toInt(),
+        'drill': c != 0,
+        'generation': d.toInt(),
       },
       ProfileEvent.span => {
         'type': type.wireName,

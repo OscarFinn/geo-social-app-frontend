@@ -46,18 +46,24 @@ class MaterializeSample {
     required this.pointsIn,
     required this.clustersOut,
     required this.durationMs,
+    required this.memberIdsMs,
     required this.memoHit,
   });
 
   final int pointsIn;
   final int clustersOut;
   final double durationMs;
+
+  /// Share of [durationMs] spent building memberIds — the expensive part.
+  final double memberIdsMs;
+
   final bool memoHit;
 
   Map<String, Object?> toJson() => {
     'pointsIn': pointsIn,
     'clustersOut': clustersOut,
     'durationMs': durationMs,
+    'memberIdsMs': memberIdsMs,
     'memoHit': memoHit,
   };
 }
@@ -568,6 +574,7 @@ class SettleProfiler {
     required int pointsIn,
     required int clustersOut,
     required double durationMs,
+    required double memberIdsMs,
     required bool memoHit,
   }) {
     if (!enabled) return;
@@ -577,6 +584,7 @@ class SettleProfiler {
         pointsIn: pointsIn,
         clustersOut: clustersOut,
         durationMs: durationMs,
+        memberIdsMs: memberIdsMs,
         memoHit: memoHit,
       ),
     );
