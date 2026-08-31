@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:geo_social/core/engines/clustering/greedy_clusterer.dart'
+import 'package:geo_social/core/engines/clustering/near_point_clusterer.dart'
     show ClusterSort;
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/clustering/projection.dart';
@@ -171,8 +171,17 @@ MapState _state({
   sweepPosition: sweepPosition,
 );
 
-List<String> _memberIds(List<MarkerCluster> clusters) =>
-    clusters.expand((c) => c.memberIds).toList();
+/// Every cluster's member ids, read back the way a tap does. A browse
+/// cluster carries none of its own, so they come from the serve the list was
+/// materialized from — which means this has to be called while [clusters] is
+/// still the list on offer.
+List<String> _memberIds(
+  ProviderContainer container,
+  List<MarkerCluster> clusters,
+) {
+  final notifier = container.read(clustersProvider.notifier);
+  return [for (final c in clusters) ...notifier.memberIdsOf(c) ?? c.memberIds];
+}
 
 // Releases the notifier's gates one at a time until none are outstanding, for
 // tests that want the ladder drain to finish without asserting on each
@@ -258,17 +267,23 @@ _setup({
 // path production does, so mid-test drill changes (push/pop) behave exactly
 // like a user drilling and backing out.
 ClusterEntry _drillEntry(
-  String seedId,
+  String leaderId,
   List<String> memberIds, {
-  double seedLat = 51.5,
-  double seedLng = -0.1,
+  double leaderLat = 51.5,
+  double leaderLng = -0.1,
+  List<String> subSiteIds = const [],
+  List<double> subClaimSpreads = const [],
+  double subRadiusMetres = 0,
 }) => ClusterEntry(
-  seedId: seedId,
+  leaderId: leaderId,
   memberIds: memberIds,
   lat: 51.5,
   lng: -0.1,
-  seedLat: seedLat,
-  seedLng: seedLng,
+  leaderLat: leaderLat,
+  leaderLng: leaderLng,
+  subSiteIds: subSiteIds,
+  subClaimSpreads: subClaimSpreads,
+  subRadiusMetres: subRadiusMetres,
 );
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -306,7 +321,7 @@ void main() {
 
       final clusters = container.read(clustersProvider);
       expect(clusters, hasLength(1));
-      expect(_memberIds(clusters), containsAll(['p1', 'p2']));
+      expect(_memberIds(container, clusters), containsAll(['p1', 'p2']));
     });
 
     test('recomputes when the point set changes', () async {
@@ -324,7 +339,7 @@ void main() {
       container.read(clustersProvider);
       compute.releaseLatest();
       await container.read(clustersProvider.notifier).whenSettled();
-      expect(_memberIds(container.read(clustersProvider)), ['p1']);
+      expect(_memberIds(container, container.read(clustersProvider)), ['p1']);
 
       points.set(
         _state(
@@ -340,7 +355,7 @@ void main() {
       await container.read(clustersProvider.notifier).whenSettled();
 
       expect(
-        _memberIds(container.read(clustersProvider)),
+        _memberIds(container, container.read(clustersProvider)),
         containsAll(['p1', 'p2']),
       );
     });
@@ -395,14 +410,14 @@ void main() {
         container.read(clustersProvider); // score sort (default), dispatch #1
         compute.releaseLatest();
         await container.read(clustersProvider.notifier).whenSettled();
-        expect(container.read(clustersProvider).first.seed.id, 'p1');
+        expect(container.read(clustersProvider).first.leader.id, 'p1');
 
         container.read(mapSortProvider.notifier).setSort(ClusterSort.recency);
         container.read(clustersProvider); // recency sort, dispatch #2
         expect(compute.callCount, 2);
         compute.releaseLatest();
         await container.read(clustersProvider.notifier).whenSettled();
-        expect(container.read(clustersProvider).first.seed.id, 'p2');
+        expect(container.read(clustersProvider).first.leader.id, 'p2');
 
         container.read(mapSortProvider.notifier).setSort(ClusterSort.score);
         final flippedBack = container.read(clustersProvider); // memo hit
@@ -411,7 +426,7 @@ void main() {
           2,
           reason: 'flipping back to score hits the memo',
         );
-        expect(flippedBack.first.seed.id, 'p1');
+        expect(flippedBack.first.leader.id, 'p1');
       },
     );
   });
@@ -437,7 +452,7 @@ void main() {
         await container.read(clustersProvider.notifier).whenSettled();
 
         expect(compute.requests.last.scopeRows, hasLength(2));
-        final members = _memberIds(container.read(clustersProvider));
+        final members = _memberIds(container, container.read(clustersProvider));
         expect(members, containsAll(['p1', 'p2']));
         expect(members, isNot(contains('p3')));
       },
@@ -463,7 +478,7 @@ void main() {
         await container.read(clustersProvider.notifier).whenSettled();
 
         expect(compute.requests.last.scopeRows, hasLength(1));
-        expect(_memberIds(container.read(clustersProvider)), ['p1']);
+        expect(_memberIds(container, container.read(clustersProvider)), ['p1']);
       },
     );
 
@@ -483,65 +498,146 @@ void main() {
       await container.read(clustersProvider.notifier).whenSettled();
 
       expect(compute.requests.last.scopeRows, [0]); // p1's row only
-      expect(_memberIds(container.read(clustersProvider)), ['p1']);
+      expect(_memberIds(container, container.read(clustersProvider)), ['p1']);
+    });
+
+    test('the drill clusters at the radius its scope carries, not one worked '
+        'out at dispatch', () async {
+      final (:container, :points, :compute) = _setup();
+      const carriedRadius = 37.5;
+      container
+          .read(panelStackProvider.notifier)
+          .push(
+            _drillEntry(
+              's1',
+              ['p1', 'p2'],
+              subSiteIds: const ['p1'],
+              subClaimSpreads: const [12.0],
+              subRadiusMetres: carriedRadius,
+            ),
+          );
+
+      points.set(
+        _state(
+          points: [
+            _point(id: 'p1', score: 10),
+            _point(id: 'p2', lat: 51.5009, score: 1),
+          ],
+          sweepPosition: _centre,
+        ),
+      );
+
+      container.read(clustersProvider);
+      compute.releaseLatest();
+      await container.read(clustersProvider.notifier).whenSettled();
+
+      expect(compute.requests.last.radiusMetres, carriedRadius);
+      expect(
+        container.read(clustersProvider).first.radiusMetres,
+        carriedRadius,
+      );
     });
 
     test(
-      'the subdivision radius is the scope spread over the divisor',
+      'a scope carrying no sub-layer falls back to the subdivision floor',
       () async {
+        const floor = 500.0;
         final (:container, :points, :compute) = _setup(
-          subdivisionDivisor: 2.0,
-          subdivisionFloorMetres: 1.0,
+          subdivisionFloorMetres: floor,
         );
         container
             .read(panelStackProvider.notifier)
             .push(_drillEntry('s1', ['p1', 'p2']));
 
-        final p1 = _point(id: 'p1', score: 10); // at the seed — 0 spread
-        final p2 = _point(id: 'p2', lat: 51.5009, score: 1);
-        points.set(_state(points: [p1, p2], sweepPosition: _centre));
-
-        final spread = LocalProjection(
-          51.5,
-          -0.1,
-        ).project(51.5009, -0.1).magnitude;
-        final expectedRadius = max(spread / 2.0, 1.0);
+        points.set(
+          _state(
+            points: [
+              _point(id: 'p1', score: 10),
+              _point(id: 'p2', lat: 51.5001, score: 1),
+            ],
+            sweepPosition: _centre,
+          ),
+        );
 
         container.read(clustersProvider);
         compute.releaseLatest();
         await container.read(clustersProvider.notifier).whenSettled();
 
-        expect(compute.requests.last.radiusMetres, expectedRadius);
-        expect(
-          container.read(clustersProvider).first.radiusMetres,
-          expectedRadius,
-        );
+        expect(compute.requests.last.radiusMetres, floor);
+        expect(compute.requests.last.siteRows, isNull);
+        expect(container.read(clustersProvider).first.radiusMetres, floor);
       },
     );
 
-    test(
-      'the subdivision radius clamps to the floor when spread/divisor undershoots it',
-      () async {
-        final (:container, :points, :compute) = _setup(
-          subdivisionDivisor: 3.0,
-          subdivisionFloorMetres: 500.0,
-        );
-        container
-            .read(panelStackProvider.notifier)
-            .push(_drillEntry('s1', ['p1', 'p2']));
+    test('the drill assigns to the sub-sites its scope carries instead of '
+        'choosing its own', () async {
+      final (:container, :points, :compute) = _setup();
+      container
+          .read(panelStackProvider.notifier)
+          .push(
+            _drillEntry(
+              's1',
+              ['p1', 'p2', 'p3'],
+              subSiteIds: const ['p2'],
+              subClaimSpreads: const [8.0],
+              subRadiusMetres: 20.0,
+            ),
+          );
 
-        final p1 = _point(id: 'p1', score: 10);
-        final p2 = _point(id: 'p2', lat: 51.5001, score: 1); // ~11 m
-        points.set(_state(points: [p1, p2], sweepPosition: _centre));
+      points.set(
+        _state(
+          points: [
+            _point(id: 'p1', score: 10),
+            _point(id: 'p2', lat: 51.5009, score: 5),
+            _point(id: 'p3', lat: 51.5018, score: 1),
+          ],
+          sweepPosition: _centre,
+        ),
+      );
 
-        container.read(clustersProvider);
-        compute.releaseLatest();
-        await container.read(clustersProvider.notifier).whenSettled();
+      container.read(clustersProvider);
+      compute.releaseLatest();
+      await container.read(clustersProvider.notifier).whenSettled();
 
-        expect(compute.requests.last.radiusMetres, 500.0);
-        expect(container.read(clustersProvider).first.radiusMetres, 500.0);
-      },
-    );
+      // p2's row, and nothing else: every drilled member lands in that one
+      // cell however far away it is, because the site set is given.
+      expect(compute.requests.last.siteRows, [1]);
+      expect(compute.requests.last.siteClaimSpreads, [8.0]);
+      expect(container.read(clustersProvider), hasLength(1));
+    });
+
+    test('a carried sub-site whose post has left the band drops out of the '
+        'site set', () async {
+      final (:container, :points, :compute) = _setup();
+      container
+          .read(panelStackProvider.notifier)
+          .push(
+            _drillEntry(
+              's1',
+              ['p1', 'p2'],
+              subSiteIds: const ['p1', 'gone'],
+              subClaimSpreads: const [4.0, 9.0],
+              subRadiusMetres: 15.0,
+            ),
+          );
+
+      points.set(
+        _state(
+          points: [
+            _point(id: 'p1', score: 10),
+            _point(id: 'p2', lat: 51.5009, score: 1),
+          ],
+          sweepPosition: _centre,
+        ),
+      );
+
+      container.read(clustersProvider);
+      compute.releaseLatest();
+      await container.read(clustersProvider.notifier).whenSettled();
+
+      expect(compute.requests.last.siteRows, [0]);
+      expect(compute.requests.last.siteClaimSpreads, [4.0]);
+    });
 
     test('the memo distinguishes a drill from browse, and revisiting the same '
         'drill is a memo hit', () async {
@@ -563,6 +659,9 @@ void main() {
       compute.releaseLatest();
       await container.read(clustersProvider.notifier).whenSettled();
       final drilled = container.read(clustersProvider);
+      // Read now: _memberIds answers against whatever is currently served,
+      // and two more levels are served before the comparison below.
+      final drilledIds = _memberIds(container, drilled);
       expect(compute.callCount, 1);
 
       container.read(panelStackProvider.notifier).pop(); // back to browse
@@ -577,7 +676,7 @@ void main() {
       final revisited = container.read(clustersProvider); // memo hit
 
       expect(compute.callCount, 2, reason: 'no third call — memo hit on s1');
-      expect(_memberIds(revisited), _memberIds(drilled));
+      expect(_memberIds(container, revisited), drilledIds);
     });
 
     test(
@@ -603,7 +702,7 @@ void main() {
         await container.read(clustersProvider.notifier).whenSettled();
         expect(compute.callCount, 1);
 
-        // The centre sub-cluster inherits the parent's seed id (the greedy
+        // The centre sub-cluster inherits the parent's seed id (the clustering
         // pass seeds by rank); drilling into it narrows the member set under
         // the same seed — a new query intent, never the parent's memo entry.
         container
@@ -620,7 +719,7 @@ void main() {
         await container.read(clustersProvider.notifier).whenSettled();
 
         expect(compute.requests.last.scopeRows, hasLength(1));
-        expect(_memberIds(container.read(clustersProvider)), ['p1']);
+        expect(_memberIds(container, container.read(clustersProvider)), ['p1']);
       },
     );
 
@@ -1030,7 +1129,7 @@ void main() {
 
         expect(compute.callCount, 2);
         expect(
-          _memberIds(container.read(clustersProvider)),
+          _memberIds(container, container.read(clustersProvider)),
           containsAll(['p1', 'p2', 'p3', 'p4']),
         );
       },
@@ -1280,6 +1379,239 @@ void main() {
     });
   });
 
+  group('clustersProvider — a drill serves the layer already stored', () {
+    test('the tapped cell\'s sub-layer is on screen before any reply lands, '
+        'and one request goes out behind it for the layer below', () async {
+      final (:container, :points, :compute) = _setup();
+      container
+          .read(clusterBinProvider.notifier)
+          .update(_dEffForBin(kMinZoomBin));
+      points.set(
+        _state(
+          points: [
+            _point(id: 'p1', score: 10),
+            _point(id: 'p2', lat: 51.5009, score: 5),
+            _point(id: 'p3', lat: 51.5018, score: 1),
+          ],
+          sweepPosition: _centre,
+        ),
+      );
+
+      container.read(clustersProvider);
+      compute.releaseLatest();
+      await container.read(clustersProvider.notifier).whenSettled();
+
+      final notifier = container.read(clustersProvider.notifier);
+      final browse = container.read(clustersProvider);
+      expect(browse, hasLength(1));
+      final located = notifier.locate(browse.single)!;
+      final memberIds = notifier.memberIdsIn(located.rows, located.index);
+      final sub = notifier.subLayerIn(located.rows, located.index);
+      expect(
+        sub.siteIds.length,
+        greaterThan(1),
+        reason: 'the fixture has to subdivide for this to be worth asserting',
+      );
+
+      notifier.prepareDrill(
+        located.rows,
+        located.index,
+        browse.single,
+        memberIds,
+      );
+      final callsBefore = compute.callCount;
+      container
+          .read(panelStackProvider.notifier)
+          .push(
+            _drillEntry(
+              browse.single.leader.id,
+              memberIds,
+              subSiteIds: sub.siteIds,
+              subClaimSpreads: sub.claimSpreads,
+              subRadiusMetres: sub.radiusMetres,
+            ),
+          );
+
+      // Read with the new request still gated: whatever is on offer now came
+      // from the stored layer, not from a reply.
+      final drilled = container.read(clustersProvider);
+      expect(drilled, hasLength(sub.siteIds.length));
+      expect(drilled.map((c) => c.radiusMetres).toSet(), {sub.radiusMetres});
+      expect(
+        compute.callCount,
+        callsBefore + 1,
+        reason: 'exactly one request, and it is for the layer below',
+      );
+
+      compute.releaseLatest();
+      await notifier.whenSettled();
+
+      // The pass confirms the same cells it was handed.
+      final settled = container.read(clustersProvider);
+      expect(
+        settled.map((c) => c.leader.id).toList(),
+        drilled.map((c) => c.leader.id).toList(),
+      );
+    });
+
+    test('a prepared drill that never becomes the active one is dropped when '
+        'the point set moves on', () async {
+      final (:container, :points, :compute) = _setup();
+      points.set(
+        _state(
+          points: [
+            _point(id: 'p1', score: 10),
+            _point(id: 'p2', lat: 51.5009, score: 1),
+          ],
+          sweepPosition: _centre,
+        ),
+      );
+      container.read(clustersProvider);
+      compute.releaseLatest();
+      await container.read(clustersProvider.notifier).whenSettled();
+
+      final notifier = container.read(clustersProvider.notifier);
+      final browse = container.read(clustersProvider);
+      final located = notifier.locate(browse.first)!;
+      notifier.prepareDrill(
+        located.rows,
+        located.index,
+        browse.first,
+        notifier.memberIdsIn(located.rows, located.index),
+      );
+
+      points.set(
+        _state(
+          points: [
+            _point(id: 'p1', score: 10),
+            _point(id: 'p2', lat: 51.5009, score: 1),
+          ],
+          sweepPosition: _centre,
+        ),
+      );
+      container.read(clustersProvider); // generation bump clears the memo
+      compute.releaseLatest();
+      await notifier.whenSettled();
+
+      expect(notifier.debugMemoLength, 1, reason: 'only the browse pass');
+    });
+  });
+
+  group('clustersProvider — member ids off the served rows', () {
+    test('a browse cluster carries none of its own; the derived list is its '
+        'full membership, seed first, in sort order', () async {
+      final (:container, :points, :compute) = _setup();
+      final p1 = _point(id: 'p1', score: 1);
+      final p2 = _point(id: 'p2', score: 10);
+      final p3 = _point(id: 'p3', score: 5);
+      points.set(_state(points: [p1, p2, p3], sweepPosition: _centre));
+
+      container.read(clustersProvider);
+      compute.releaseLatest();
+      await container.read(clustersProvider.notifier).whenSettled();
+
+      final clusters = container.read(clustersProvider);
+      expect(clusters, hasLength(1));
+      expect(clusters.single.memberIds, isEmpty);
+      expect(clusters.single.count, 3);
+
+      final notifier = container.read(clustersProvider.notifier);
+      // Score sort, so the highest scorer leads and a paging prefix taken
+      // off the front is the same prefix a materialized list would give.
+      expect(notifier.memberIdsOf(clusters.single), ['p2', 'p3', 'p1']);
+    });
+
+    test('the derived lists partition the point set, one cluster each, and '
+        'each is as long as that cluster says it is', () async {
+      final (:container, :points, :compute) = _setup();
+      container
+          .read(clusterBinProvider.notifier)
+          .update(_dEffForBin(kMaxZoomBin)); // finest bin — several cells
+      final rows = [
+        for (var i = 0; i < 12; i++)
+          _point(id: 'p$i', lat: 51.5 + i * 0.0004, score: i),
+      ];
+      points.set(_state(points: rows, sweepPosition: _centre));
+
+      container.read(clustersProvider);
+      compute.releaseLatest();
+      await container.read(clustersProvider.notifier).whenSettled();
+
+      final clusters = container.read(clustersProvider);
+      final notifier = container.read(clustersProvider.notifier);
+      final derived = <String>[];
+      for (final c in clusters) {
+        final ids = notifier.memberIdsOf(c);
+        expect(ids, isNotNull);
+        expect(ids, hasLength(c.count));
+        expect(ids!.first, c.leader.id);
+        derived.addAll(ids);
+      }
+      expect(derived, hasLength(rows.length));
+      expect(derived.toSet(), {for (final r in rows) r.id});
+    });
+
+    test('a cluster from a list that has since been replaced is not answered '
+        'for', () async {
+      final (:container, :points, :compute) = _setup();
+      points.set(
+        _state(
+          points: [_point(id: 'p1')],
+          sweepPosition: _centre,
+        ),
+      );
+      container.read(clustersProvider);
+      compute.releaseLatest();
+      await container.read(clustersProvider.notifier).whenSettled();
+      final stale = container.read(clustersProvider).single;
+
+      points.set(
+        _state(
+          points: [
+            _point(id: 'p1'),
+            _point(id: 'p2', lat: 51.5009),
+          ],
+          sweepPosition: _centre,
+        ),
+      );
+      container.read(clustersProvider);
+      compute.releaseLatest();
+      await container.read(clustersProvider.notifier).whenSettled();
+
+      expect(
+        container.read(clustersProvider.notifier).memberIdsOf(stale),
+        isNull,
+      );
+    });
+
+    test("a drill's own subdivision keeps its member ids, which the focal "
+        'lookup reads directly', () async {
+      final (:container, :points, :compute) = _setup();
+      container
+          .read(panelStackProvider.notifier)
+          .push(_drillEntry('s1', ['p1', 'p2']));
+      points.set(
+        _state(
+          points: [
+            _point(id: 'p1'),
+            _point(id: 'p2', lat: 51.5009),
+          ],
+          sweepPosition: _centre,
+        ),
+      );
+
+      container.read(clustersProvider);
+      compute.releaseLatest();
+      await container.read(clustersProvider.notifier).whenSettled();
+
+      final clusters = container.read(clustersProvider);
+      expect(clusters, isNotEmpty);
+      for (final c in clusters) {
+        expect(c.memberIds, hasLength(c.count));
+      }
+    });
+  });
+
   group("clustersProvider — owner's stale-reply rule", () {
     test(
       'a generation-stale reply matching sort/bin/origin is served but not memoized',
@@ -1314,7 +1646,7 @@ void main() {
 
         // Served — sort/bin/origin still match, so this is fresher than
         // whatever was showing, even though it's not the full gen-2 answer.
-        expect(_memberIds(container.read(clustersProvider)), ['p1']);
+        expect(_memberIds(container, container.read(clustersProvider)), ['p1']);
         expect(
           notifier.debugMemoLength,
           0,
@@ -1335,7 +1667,7 @@ void main() {
           reason: 'an exact-match reply IS memoized',
         );
         expect(
-          _memberIds(container.read(clustersProvider)),
+          _memberIds(container, container.read(clustersProvider)),
           containsAll(['p1', 'p2']),
         );
       },
@@ -1428,7 +1760,7 @@ void main() {
         compute.releaseLatest(); // gen-1 reply; desired is gen 2, same filter
         await pumpEventQueue();
 
-        expect(_memberIds(container.read(clustersProvider)), ['p1']);
+        expect(_memberIds(container, container.read(clustersProvider)), ['p1']);
         expect(notifier.debugMemoLength, 0);
         expect(
           compute.callCount,
@@ -1836,6 +2168,9 @@ void main() {
       compute.releaseLatest();
       await container.read(clustersProvider.notifier).whenSettled();
       final binA = container.read(clustersProvider);
+      // Read now: _memberIds answers against whatever is currently served,
+      // and another bin is served before the comparison below.
+      final binAIds = _memberIds(container, binA);
 
       container
           .read(clusterBinProvider.notifier)
@@ -1857,7 +2192,7 @@ void main() {
         crossedBack.first.radiusMetres,
         absorptionRadiusForBin(kMinZoomBin),
       );
-      expect(_memberIds(crossedBack), _memberIds(binA));
+      expect(_memberIds(container, crossedBack), binAIds);
     });
 
     test('7. crossing mid-warm: changing the live bin to the in-flight warm\'s '
@@ -1897,7 +2232,7 @@ void main() {
       await pumpEventQueue();
 
       expect(notifier.debugMemoLength, 2);
-      expect(_memberIds(container.read(clustersProvider)), ['p1']);
+      expect(_memberIds(container, container.read(clustersProvider)), ['p1']);
       expect(
         container.read(clustersProvider).first.radiusMetres,
         absorptionRadiusForBin(kMinZoomBin + 1),
@@ -1948,7 +2283,7 @@ void main() {
         await pumpEventQueue();
 
         expect(
-          _memberIds(container.read(clustersProvider)),
+          _memberIds(container, container.read(clustersProvider)),
           containsAll(['p1', 'p2']),
           reason: 'A was served, not dropped',
         );
@@ -2027,7 +2362,7 @@ void main() {
         compute.releaseLatest();
         await pumpEventQueue();
         expect(
-          _memberIds(container.read(clustersProvider)),
+          _memberIds(container, container.read(clustersProvider)),
           containsAll(['p1', 'p2', 'p3']),
         );
         // The near change bumped generation twice, wiping bin 14's earlier
