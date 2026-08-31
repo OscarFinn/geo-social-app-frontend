@@ -91,12 +91,12 @@ void main() {
               .read(panelStackProvider.notifier)
               .push(
                 const ClusterEntry(
-                  seedId: 's1',
+                  leaderId: 's1',
                   memberIds: ['p1'],
                   lat: 51.5,
                   lng: -0.1,
-                  seedLat: 51.5,
-                  seedLng: -0.1,
+                  leaderLat: 51.5,
+                  leaderLng: -0.1,
                 ),
               );
 
@@ -407,13 +407,13 @@ void main() {
     });
 
     group('tapPolicy: cluster drill on top', () {
-      ClusterEntry clusterEntry(String seedId) => ClusterEntry(
-        seedId: seedId,
+      ClusterEntry clusterEntry(String leaderId) => ClusterEntry(
+        leaderId: leaderId,
         memberIds: const ['p1'],
         lat: 51.5,
         lng: -0.1,
-        seedLat: 51.5,
-        seedLng: -0.1,
+        leaderLat: 51.5,
+        leaderLng: -0.1,
       );
 
       test('a ClusterEntry on top → drillOut regardless of detent', () {
@@ -482,13 +482,13 @@ void main() {
     });
 
     group('drillScope', () {
-      ClusterEntry clusterEntry(String seedId) => ClusterEntry(
-        seedId: seedId,
+      ClusterEntry clusterEntry(String leaderId) => ClusterEntry(
+        leaderId: leaderId,
         memberIds: const ['p1'],
         lat: 51.5,
         lng: -0.1,
-        seedLat: 51.5,
-        seedLng: -0.1,
+        leaderLat: 51.5,
+        leaderLng: -0.1,
       );
 
       test('null when no panel is open', () {
@@ -513,7 +513,7 @@ void main() {
 
         container.read(panelStackProvider.notifier).push(clusterEntry('s1'));
 
-        expect(container.read(mapDirectorProvider).drillScope?.seedId, 's1');
+        expect(container.read(mapDirectorProvider).drillScope?.leaderId, 's1');
       });
 
       test(
@@ -534,7 +534,10 @@ void main() {
               ),
             );
 
-          expect(container.read(mapDirectorProvider).drillScope?.seedId, 's1');
+          expect(
+            container.read(mapDirectorProvider).drillScope?.leaderId,
+            's1',
+          );
         },
       );
 
@@ -557,22 +560,28 @@ void main() {
             )
             ..push(clusterEntry('s2'));
 
-          expect(container.read(mapDirectorProvider).drillScope?.seedId, 's2');
+          expect(
+            container.read(mapDirectorProvider).drillScope?.leaderId,
+            's2',
+          );
         },
       );
 
-      test('ClusterDrillScope equality is seedId + element-wise memberIds', () {
-        ClusterDrillScope scope(List<String> members) => ClusterDrillScope(
-          seedId: 's1',
-          memberIds: members,
-          seedLat: 51.5,
-          seedLng: -0.1,
-        );
+      test(
+        'ClusterDrillScope equality is leaderId + element-wise memberIds',
+        () {
+          ClusterDrillScope scope(List<String> members) => ClusterDrillScope(
+            leaderId: 's1',
+            memberIds: members,
+            leaderLat: 51.5,
+            leaderLng: -0.1,
+          );
 
-        expect(scope(['a', 'b']), scope(['a', 'b']));
-        expect(scope(['a', 'b']), isNot(scope(['a'])));
-        expect(scope(['a', 'b']), isNot(scope(['b', 'a'])));
-      });
+          expect(scope(['a', 'b']), scope(['a', 'b']));
+          expect(scope(['a', 'b']), isNot(scope(['a'])));
+          expect(scope(['a', 'b']), isNot(scope(['b', 'a'])));
+        },
+      );
 
       test(
         'a same-seed narrower drill pushed over its parent propagates through '
@@ -582,17 +591,17 @@ void main() {
           addTearDown(container.dispose);
 
           ClusterEntry entryWith(List<String> memberIds) => ClusterEntry(
-            seedId: 's1',
+            leaderId: 's1',
             memberIds: memberIds,
             lat: 51.5,
             lng: -0.1,
-            seedLat: 51.5,
-            seedLng: -0.1,
+            leaderLat: 51.5,
+            leaderLng: -0.1,
           );
 
           // Observed the way clustersProvider consumes it — through a select
           // whose change detection is the scope's own ==. A plain read would
-          // mask a seedId-only equality: any push also changes the director's
+          // mask a leaderId-only equality: any push also changes the director's
           // top-entry watch and rebuilds it regardless.
           final seen = <ClusterDrillScope?>[];
           container.listen(

@@ -64,7 +64,7 @@ class _FakePagedPosts extends PostsPagedNotifier {
 
 MarkerCluster _cluster(String id, {PostType postType = PostType.textOnly}) =>
     MarkerCluster(
-      seed: NearPoint(
+      leader: NearPoint(
         id: id,
         lat: 0,
         lng: 0,

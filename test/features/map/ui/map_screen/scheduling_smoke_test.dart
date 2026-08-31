@@ -131,12 +131,12 @@ Position _pos(double lat, double lng) => Position(
 );
 
 const _clusterEntry = ClusterEntry(
-  seedId: 'c1',
+  leaderId: 'c1',
   memberIds: ['c1-1', 'c1-2'],
   lat: 51.5,
   lng: -0.15,
-  seedLat: 51.5,
-  seedLng: -0.15,
+  leaderLat: 51.5,
+  leaderLng: -0.15,
   centroidLat: 51.5,
   centroidLng: -0.15,
   extentMetres: 90,
@@ -267,12 +267,12 @@ void main() {
         'transfer drill root to $seed',
         () async => stack.replaceDrillRoot(
           ClusterEntry(
-            seedId: seed,
+            leaderId: seed,
             memberIds: ['$seed-1', '$seed-2'],
             lat: 51.5,
             lng: -0.15,
-            seedLat: 51.5,
-            seedLng: -0.15,
+            leaderLat: 51.5,
+            leaderLng: -0.15,
             centroidLat: 51.5,
             centroidLng: -0.15,
             extentMetres: 90,

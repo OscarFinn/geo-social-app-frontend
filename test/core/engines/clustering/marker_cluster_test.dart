@@ -18,7 +18,7 @@ NearPoint _seed(String id) => NearPoint(
 );
 
 MarkerCluster _cluster(({double lat, double lng}) centroid) => MarkerCluster(
-  seed: _seed('a'),
+  leader: _seed('a'),
   count: 1,
   radiusMetres: 100,
   spread: 0,

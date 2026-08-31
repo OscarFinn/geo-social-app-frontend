@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geo_social/core/engines/clustering/greedy_clusterer.dart'
+import 'package:geo_social/core/engines/clustering/near_point_clusterer.dart'
     show ClusterSort;
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/models/near_point.dart';
@@ -21,7 +21,7 @@ NearPoint _point(String id, {int score = 0, DateTime? publishedAt}) =>
     );
 
 MarkerCluster _cluster(NearPoint seed) => MarkerCluster(
-  seed: seed,
+  leader: seed,
   count: 1,
   radiusMetres: 100,
   spread: 0,
@@ -31,7 +31,7 @@ MarkerCluster _cluster(NearPoint seed) => MarkerCluster(
 );
 
 MarkerCluster _clusterN(String id, int count) => MarkerCluster(
-  seed: _point(id),
+  leader: _point(id),
   count: count,
   radiusMetres: 100,
   spread: 0,
@@ -48,8 +48,11 @@ void main() {
 
     test('given a single cluster, then it is returned regardless of sort', () {
       final clusters = [_cluster(_point('solo'))];
-      expect(topRankedCluster(clusters, ClusterSort.score)!.seed.id, 'solo');
-      expect(topRankedCluster(clusters, ClusterSort.recency)!.seed.id, 'solo');
+      expect(topRankedCluster(clusters, ClusterSort.score)!.leader.id, 'solo');
+      expect(
+        topRankedCluster(clusters, ClusterSort.recency)!.leader.id,
+        'solo',
+      );
     });
 
     group('given ClusterSort.score', () {
@@ -59,7 +62,7 @@ void main() {
           _cluster(_point('b', score: 50)),
           _cluster(_point('c', score: 30)),
         ];
-        expect(topRankedCluster(clusters, ClusterSort.score)!.seed.id, 'b');
+        expect(topRankedCluster(clusters, ClusterSort.score)!.leader.id, 'b');
       });
 
       test(
@@ -76,7 +79,7 @@ void main() {
               _point('c', score: 10, publishedAt: DateTime.utc(2026, 1, 2)),
             ),
           ];
-          expect(topRankedCluster(clusters, ClusterSort.score)!.seed.id, 'b');
+          expect(topRankedCluster(clusters, ClusterSort.score)!.leader.id, 'b');
         },
       );
 
@@ -87,7 +90,10 @@ void main() {
           _cluster(_point('alpha', score: 10, publishedAt: ts)),
           _cluster(_point('bravo', score: 10, publishedAt: ts)),
         ];
-        expect(topRankedCluster(clusters, ClusterSort.score)!.seed.id, 'alpha');
+        expect(
+          topRankedCluster(clusters, ClusterSort.score)!.leader.id,
+          'alpha',
+        );
       });
     });
 
@@ -98,7 +104,7 @@ void main() {
           _cluster(_point('b', publishedAt: DateTime.utc(2026, 1, 5))),
           _cluster(_point('c', publishedAt: DateTime.utc(2026, 1, 3))),
         ];
-        expect(topRankedCluster(clusters, ClusterSort.recency)!.seed.id, 'b');
+        expect(topRankedCluster(clusters, ClusterSort.recency)!.leader.id, 'b');
       });
 
       test(
@@ -110,7 +116,7 @@ void main() {
             _cluster(_point('alpha', score: 1, publishedAt: ts)),
           ];
           expect(
-            topRankedCluster(clusters, ClusterSort.recency)!.seed.id,
+            topRankedCluster(clusters, ClusterSort.recency)!.leader.id,
             'alpha',
           );
         },
@@ -128,26 +134,26 @@ void main() {
         _clusterN('e', 12),
       ];
       final picked = rankSpreadClusters(clusters, count: 4, minMembers: 10);
-      expect([for (final c in picked) c.seed.id], ['a', 'c', 'e']);
+      expect([for (final c in picked) c.leader.id], ['a', 'c', 'e']);
     });
 
     test('returns all qualifying when fewer than count qualify', () {
       final clusters = [_clusterN('a', 20), _clusterN('b', 15)];
       final picked = rankSpreadClusters(clusters, count: 4, minMembers: 10);
-      expect([for (final c in picked) c.seed.id], ['a', 'b']);
+      expect([for (final c in picked) c.leader.id], ['a', 'b']);
     });
 
     test('samples evenly-spaced rank positions, both ends included', () {
       final clusters = [for (var i = 0; i < 7; i++) _clusterN('$i', 20)];
       final picked = rankSpreadClusters(clusters, count: 4, minMembers: 10);
-      expect([for (final c in picked) c.seed.id], ['0', '2', '4', '6']);
+      expect([for (final c in picked) c.leader.id], ['0', '2', '4', '6']);
     });
 
     test('preserves rank order — highest-ranked first, lowest last', () {
       final clusters = [for (var i = 0; i < 10; i++) _clusterN('$i', 20)];
       final picked = rankSpreadClusters(clusters, count: 4, minMembers: 10);
-      expect(picked.first.seed.id, '0');
-      expect(picked.last.seed.id, '9');
+      expect(picked.first.leader.id, '0');
+      expect(picked.last.leader.id, '9');
     });
   });
 }

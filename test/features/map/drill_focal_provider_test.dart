@@ -73,27 +73,28 @@ NearPoint _point(String id) => NearPoint(
 );
 
 MarkerCluster _cluster(
-  String seedId, {
+  String leaderId, {
   List<String>? memberIds,
   ({double lat, double lng}) centroid = const (lat: 51.5, lng: -0.1),
 }) => MarkerCluster(
-  seed: _point(seedId),
-  count: (memberIds ?? [seedId]).length,
+  leader: _point(leaderId),
+  count: (memberIds ?? [leaderId]).length,
   radiusMetres: 100,
   spread: 0,
-  memberIds: memberIds ?? [seedId],
+  memberIds: memberIds ?? [leaderId],
   hull: const [],
   centroid: centroid,
 );
 
-ClusterEntry _drillEntry(String seedId, List<String> memberIds) => ClusterEntry(
-  seedId: seedId,
-  memberIds: memberIds,
-  lat: 51.5,
-  lng: -0.1,
-  seedLat: 51.5,
-  seedLng: -0.1,
-);
+ClusterEntry _drillEntry(String leaderId, List<String> memberIds) =>
+    ClusterEntry(
+      leaderId: leaderId,
+      memberIds: memberIds,
+      lat: 51.5,
+      lng: -0.1,
+      leaderLat: 51.5,
+      leaderLng: -0.1,
+    );
 
 const _kPostDetail = PostDetailEntry(
   postId: 'p1',
@@ -269,12 +270,12 @@ void main() {
 
     void openDrill(
       ProviderContainer container,
-      String seedId,
+      String leaderId,
       List<String> members,
     ) {
       container
           .read(panelStackProvider.notifier)
-          .push(_drillEntry(seedId, members));
+          .push(_drillEntry(leaderId, members));
     }
 
     void rest(FakeAsync async, ProviderContainer container, String postId) {

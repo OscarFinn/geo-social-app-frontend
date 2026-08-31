@@ -219,7 +219,7 @@ class ClusterMediaCacheNotifier extends Notifier<ClusterMediaCacheState> {
   void fetchSnippets() {
     final pos = _lastPos;
     if (pos == null || _lastSelection.isEmpty) return;
-    final seedIds = {for (final c in _lastSelection) c.seed.id};
+    final seedIds = {for (final c in _lastSelection) c.leader.id};
     final missing = seedIds
         .difference(_fetchedSnippetIds)
         .difference(_pendingSnippetIds)
@@ -281,7 +281,7 @@ class ClusterMediaCacheNotifier extends Notifier<ClusterMediaCacheState> {
   /// Non-underscore for the same reason as [fetchSnippets].
   void fetchThumbnails() {
     for (final cluster in _lastSelection) {
-      final post = _lastDisplayPosts[cluster.seed.id];
+      final post = _lastDisplayPosts[cluster.leader.id];
       if (post == null) continue;
       final image = post.image;
       if (image != null) _maybeFetchThumbnail(image, MediaVariant.postThumb);
@@ -400,7 +400,7 @@ class ClusterMediaCacheNotifier extends Notifier<ClusterMediaCacheState> {
     }
 
     for (final cluster in _lastSelection) {
-      final id = cluster.seed.id;
+      final id = cluster.leader.id;
       final post = _lastDisplayPosts[id];
       if (post == null || post.postType == PostType.textOnly) continue;
       final bytes = post.image != null ? _thumbnails[post.image!.key] : null;

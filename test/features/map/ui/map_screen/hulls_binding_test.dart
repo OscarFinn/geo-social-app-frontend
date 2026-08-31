@@ -48,7 +48,7 @@ MarkerCluster _cluster(
   ({double lat, double lng}) centroid = _kCentroid,
   double radiusMetres = 100,
 }) => MarkerCluster(
-  seed: _seed(id),
+  leader: _seed(id),
   count: count,
   radiusMetres: radiusMetres,
   spread: spread,
@@ -149,7 +149,7 @@ void main() {
         setHulls: (_) {},
         setHullStyles: (_) {},
       );
-      expect(binding.lastPush.single.cluster.seed.id, 'pair');
+      expect(binding.lastPush.single.cluster.leader.id, 'pair');
     });
   });
 
@@ -557,13 +557,13 @@ void main() {
 
         final a = _cluster('a', count: 3, hull: _kTriangleHull);
         apply(MapScene(clusters: [a]));
-        expect(binding.lastPush.single.cluster.seed.id, 'a');
+        expect(binding.lastPush.single.cluster.leader.id, 'a');
 
         // A byte-identical hull from a differently-identified cluster: the
         // engine push is skipped, but a tap must still resolve against 'b'.
         final b = _cluster('b', count: 3, hull: _kTriangleHull);
         apply(MapScene(clusters: [b]));
-        expect(binding.lastPush.single.cluster.seed.id, 'b');
+        expect(binding.lastPush.single.cluster.leader.id, 'b');
       },
     );
 

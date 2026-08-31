@@ -71,11 +71,7 @@ void main() {
         overrides: [
           locationProvider.overrideWith((ref) => Stream.value(_londonPos)),
         ],
-        child: MaterialApp(
-          home: MapScreen(
-            onTestHooksReady: (h) => hooks = h,
-          ),
-        ),
+        child: MaterialApp(home: MapScreen(onTestHooksReady: (h) => hooks = h)),
       ),
     );
 

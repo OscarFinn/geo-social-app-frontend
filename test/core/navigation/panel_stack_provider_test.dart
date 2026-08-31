@@ -182,32 +182,36 @@ void main() {
     });
   });
 
-  group('ClusterEntry equality (seedId + memberIds)', () {
-    ClusterEntry cluster(String seedId, List<String> memberIds) => ClusterEntry(
-      seedId: seedId,
-      memberIds: memberIds,
-      lat: 0,
-      lng: 0,
-      seedLat: 0,
-      seedLng: 0,
-    );
+  group('ClusterEntry equality (leaderId + memberIds)', () {
+    ClusterEntry cluster(String leaderId, List<String> memberIds) =>
+        ClusterEntry(
+          leaderId: leaderId,
+          memberIds: memberIds,
+          lat: 0,
+          lng: 0,
+          leaderLat: 0,
+          leaderLng: 0,
+        );
 
-    test('same seedId and same memberIds (same order) are equal', () {
+    test('same leaderId and same memberIds (same order) are equal', () {
       expect(cluster('s1', ['a', 'b']), cluster('s1', ['a', 'b']));
     });
 
     test(
-      'same seedId but a narrower member set is not equal — a deeper drill',
+      'same leaderId but a narrower member set is not equal — a deeper drill',
       () {
         expect(cluster('s1', ['a', 'b', 'c']), isNot(cluster('s1', ['a'])));
       },
     );
 
-    test('same seedId and same members in a different order is not equal', () {
-      expect(cluster('s1', ['a', 'b']), isNot(cluster('s1', ['b', 'a'])));
-    });
+    test(
+      'same leaderId and same members in a different order is not equal',
+      () {
+        expect(cluster('s1', ['a', 'b']), isNot(cluster('s1', ['b', 'a'])));
+      },
+    );
 
-    test('different seedId is not equal regardless of memberIds', () {
+    test('different leaderId is not equal regardless of memberIds', () {
       expect(cluster('s1', ['a']), isNot(cluster('s2', ['a'])));
     });
 
@@ -217,21 +221,21 @@ void main() {
 
     test('extentMetres is excluded from equality and hashCode', () {
       const a = ClusterEntry(
-        seedId: 's1',
+        leaderId: 's1',
         memberIds: ['a', 'b'],
         lat: 0,
         lng: 0,
-        seedLat: 0,
-        seedLng: 0,
+        leaderLat: 0,
+        leaderLng: 0,
         extentMetres: 50,
       );
       const b = ClusterEntry(
-        seedId: 's1',
+        leaderId: 's1',
         memberIds: ['a', 'b'],
         lat: 0,
         lng: 0,
-        seedLat: 0,
-        seedLng: 0,
+        leaderLat: 0,
+        leaderLng: 0,
         extentMetres: 500,
       );
       expect(a, b);
@@ -252,7 +256,7 @@ void main() {
     );
 
     test(
-      'the parent-seed sub-cluster bug: same seedId, narrower member set genuinely pushes',
+      'the parent-seed sub-cluster bug: same leaderId, narrower member set genuinely pushes',
       () {
         final c = _setup();
         final n = c.read(panelStackProvider.notifier);
@@ -264,14 +268,15 @@ void main() {
   });
 
   group('replaceDrillRoot', () {
-    ClusterEntry cluster(String seedId, List<String> memberIds) => ClusterEntry(
-      seedId: seedId,
-      memberIds: memberIds,
-      lat: 0,
-      lng: 0,
-      seedLat: 0,
-      seedLng: 0,
-    );
+    ClusterEntry cluster(String leaderId, List<String> memberIds) =>
+        ClusterEntry(
+          leaderId: leaderId,
+          memberIds: memberIds,
+          lat: 0,
+          lng: 0,
+          leaderLat: 0,
+          leaderLng: 0,
+        );
 
     test('replaces the topmost ClusterEntry, depth unchanged', () {
       final c = _setup();
@@ -373,12 +378,12 @@ void main() {
         final n = c.read(panelStackProvider.notifier);
         n.push(
           const ClusterEntry(
-            seedId: 's1',
+            leaderId: 's1',
             memberIds: ['a'],
             lat: 0,
             lng: 0,
-            seedLat: 0,
-            seedLng: 0,
+            leaderLat: 0,
+            leaderLng: 0,
           ),
         );
         n.pop();
@@ -405,12 +410,12 @@ void main() {
     test('flow surfaces that redefine the map as a diagram are scene', () {
       expect(
         const ClusterEntry(
-          seedId: 's',
+          leaderId: 's',
           memberIds: [],
           lat: 0,
           lng: 0,
-          seedLat: 0,
-          seedLng: 0,
+          leaderLat: 0,
+          leaderLng: 0,
         ).anchorMode,
         AnchorMode.scene,
       );
@@ -445,12 +450,12 @@ void main() {
       () {
         expect(
           const ClusterEntry(
-            seedId: 's',
+            leaderId: 's',
             memberIds: [],
             lat: 0,
             lng: 0,
-            seedLat: 0,
-            seedLng: 0,
+            leaderLat: 0,
+            leaderLng: 0,
           ).supportedDetents,
           [PanelDetent.medium, PanelDetent.large],
         );
@@ -504,12 +509,12 @@ void main() {
       () {
         expect(
           const ClusterEntry(
-            seedId: 's',
+            leaderId: 's',
             memberIds: [],
             lat: 0,
             lng: 0,
-            seedLat: 0,
-            seedLng: 0,
+            leaderLat: 0,
+            leaderLng: 0,
           ).initialDetent,
           PanelDetent.medium,
         );
@@ -570,12 +575,12 @@ void main() {
         'entry contract)', () {
       expect(
         const ClusterEntry(
-          seedId: 's',
+          leaderId: 's',
           memberIds: [],
           lat: 0,
           lng: 0,
-          seedLat: 0,
-          seedLng: 0,
+          leaderLat: 0,
+          leaderLng: 0,
         ).honoursRememberedDetent,
         isFalse,
       );

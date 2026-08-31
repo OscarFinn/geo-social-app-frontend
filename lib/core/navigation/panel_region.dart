@@ -75,7 +75,7 @@ class PanelRegion extends ConsumerWidget {
       child: Stack(
         children: [
           // Keyed by the entry's own value: entries compare equal by
-          // identity-carrying fields (ClusterEntry by seedId, UserProfileEntry
+          // identity-carrying fields (ClusterEntry by leaderId, UserProfileEntry
           // by userId), so a *different* entry of the same runtimeType gets a
           // fresh Element/State instead of silently reusing the outgoing one —
           // the mechanism behind the stale-cluster-list bug.

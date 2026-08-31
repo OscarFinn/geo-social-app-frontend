@@ -159,12 +159,12 @@ class _ScriptedSelectionNotifier extends ClusterPreviewSelectionNotifier {
 }
 
 MarkerCluster _cluster(
-  String seedId, {
+  String leaderId, {
   double lat = 51.5,
   double lng = -0.15,
 }) => MarkerCluster(
-  seed: NearPoint(
-    id: seedId,
+  leader: NearPoint(
+    id: leaderId,
     lat: lat,
     lng: lng,
     score: 0,
@@ -177,7 +177,7 @@ MarkerCluster _cluster(
   count: 2,
   radiusMetres: 40,
   spread: 10,
-  memberIds: ['$seedId-1', '$seedId-2'],
+  memberIds: ['$leaderId-1', '$leaderId-2'],
   hull: [
     (lat: lat - 0.0004, lng: lng - 0.0004),
     (lat: lat + 0.0004, lng: lng - 0.0004),
@@ -219,12 +219,12 @@ Future<Uint8List> _solidPng() async {
 }
 
 const _drillEntry = ClusterEntry(
-  seedId: 's1',
+  leaderId: 's1',
   memberIds: ['s1-1', 's1-2'],
   lat: 51.5,
   lng: -0.15,
-  seedLat: 51.5,
-  seedLng: -0.15,
+  leaderLat: 51.5,
+  leaderLng: -0.15,
   centroidLat: 51.5,
   centroidLng: -0.15,
   extentMetres: 90,

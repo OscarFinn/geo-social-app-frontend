@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:geo_social/core/auth/auth_provider.dart';
-import 'package:geo_social/core/engines/clustering/greedy_clusterer.dart'
+import 'package:geo_social/core/engines/clustering/near_point_clusterer.dart'
     show ClusterSort;
 import 'package:geo_social/core/filter/filter_provider.dart';
 import 'package:geo_social/core/filter/filter_state.dart';

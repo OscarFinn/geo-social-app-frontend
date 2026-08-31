@@ -51,7 +51,7 @@ MarkerCluster _cluster(
   int count = 1,
   ({double lat, double lng}) centroid = const (lat: 0, lng: 0),
 }) => MarkerCluster(
-  seed: NearPoint(
+  leader: NearPoint(
     id: id,
     lat: 0,
     lng: 0,
@@ -156,7 +156,7 @@ void main() {
     fakeClusters.set([_cluster('a'), _cluster('b')]);
 
     final selection = container.read(clusterPreviewSelectionProvider);
-    expect(selection.map((c) => c.seed.id), unorderedEquals(['a', 'b']));
+    expect(selection.map((c) => c.leader.id), unorderedEquals(['a', 'b']));
   });
 
   test('culls to the current view quad before selecting', () {
@@ -190,7 +190,7 @@ void main() {
     ]);
 
     final selection = container.read(clusterPreviewSelectionProvider);
-    expect(selection.map((c) => c.seed.id), ['in']);
+    expect(selection.map((c) => c.leader.id), ['in']);
   });
 
   test(
@@ -230,7 +230,7 @@ void main() {
       ]);
 
       final selection = container.read(clusterPreviewSelectionProvider);
-      expect(selection.map((c) => c.seed.id), ['in']);
+      expect(selection.map((c) => c.leader.id), ['in']);
     },
   );
 
@@ -295,7 +295,7 @@ void main() {
     ]);
 
     final selection = container.read(clusterPreviewSelectionProvider);
-    expect(selection.map((c) => c.seed.id), ['centre']);
+    expect(selection.map((c) => c.leader.id), ['centre']);
   });
 
   test('tiers rank an on-screen cluster above a higher-count pad-zone one', () {
@@ -350,7 +350,7 @@ void main() {
     ]);
 
     final selection = container.read(clusterPreviewSelectionProvider);
-    expect(selection.map((c) => c.seed.id), ['vis']);
+    expect(selection.map((c) => c.leader.id), ['vis']);
   });
 
   test('a null pose passes no tiers, so a higher-count candidate wins '
@@ -387,7 +387,7 @@ void main() {
     ]);
 
     final selection = container.read(clusterPreviewSelectionProvider);
-    expect(selection.map((c) => c.seed.id), ['pad']);
+    expect(selection.map((c) => c.leader.id), ['pad']);
   });
 
   test('incumbency stickiness persists across a reactive reselection', () {
@@ -415,7 +415,7 @@ void main() {
 
     fakeClusters.set([_cluster('incumbent', count: 5)]);
     final first = container.read(clusterPreviewSelectionProvider);
-    expect(first.map((c) => c.seed.id), ['incumbent']);
+    expect(first.map((c) => c.leader.id), ['incumbent']);
 
     // A marginal newcomer (deficit 1) shouldn't unseat the incumbent across
     // this reactive rebuild — proves the notifier fed its own prior selection
@@ -425,7 +425,7 @@ void main() {
       _cluster('newcomer', count: 6),
     ]);
     final second = container.read(clusterPreviewSelectionProvider);
-    expect(second.map((c) => c.seed.id), ['incumbent']);
+    expect(second.map((c) => c.leader.id), ['incumbent']);
   });
 
   test('a mid-move publish re-derives the selection with nothing settled', () {
@@ -457,7 +457,7 @@ void main() {
     ]);
     // No camera has published anything yet, so candidacy admits both.
     expect(
-      container.read(clusterPreviewSelectionProvider).map((c) => c.seed.id),
+      container.read(clusterPreviewSelectionProvider).map((c) => c.leader.id),
       unorderedEquals(['near', 'far']),
     );
 
@@ -478,7 +478,7 @@ void main() {
     ), quad: _axisAlignedQuad(minLat: 0, maxLat: 10, minLng: 0, maxLng: 10));
 
     expect(
-      container.read(clusterPreviewSelectionProvider).map((c) => c.seed.id),
+      container.read(clusterPreviewSelectionProvider).map((c) => c.leader.id),
       ['near'],
     );
     expect(
@@ -570,7 +570,7 @@ void main() {
       ]);
 
       final selection = container.read(clusterPreviewSelectionProvider);
-      expect(selection.map((c) => c.seed.id), ['p1']);
+      expect(selection.map((c) => c.leader.id), ['p1']);
     });
 
     test('the same overlapping pile is untouched under a flat camera', () {
@@ -596,7 +596,7 @@ void main() {
       ]);
 
       final selection = container.read(clusterPreviewSelectionProvider);
-      expect(selection.map((c) => c.seed.id), unorderedEquals(['p1', 'p2']));
+      expect(selection.map((c) => c.leader.id), unorderedEquals(['p1', 'p2']));
     });
   });
 }

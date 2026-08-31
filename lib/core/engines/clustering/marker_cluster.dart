@@ -3,18 +3,18 @@ import 'dart:math';
 import 'package:geo_social/core/engines/mercator.dart';
 import 'package:geo_social/core/models/near_point.dart';
 
-/// One rendered cluster marker emitted by the greedy pass.
+/// One rendered cluster marker emitted by the clustering pass.
 ///
-/// A cluster always has a [seed] (the highest-ranked post it was built around,
+/// A cluster always has a [leader] (the highest-ranked post it was built around,
 /// drawn as the marker's thumbnail) and a [count] of members. [radiusMetres] is
-/// the catchment radius the cluster was built with — the disc of ground the seed
+/// the catchment radius the cluster was built with — the disc of ground the leader
 /// represents, used to size the marker so it covers map area. [spread] is the
-/// distance in metres from the seed to its farthest member, retained for future
+/// distance in metres from the leader to its farthest member, retained for future
 /// drill-in / hull work. A standalone marker (a post that absorbed no
 /// neighbours) has `count == 1` and `spread == 0`.
 class MarkerCluster {
   MarkerCluster({
-    required this.seed,
+    required this.leader,
     required this.count,
     required this.radiusMetres,
     required this.spread,
@@ -25,19 +25,22 @@ class MarkerCluster {
 
   /// Highest-ranked member; the drill/thumbnail anchor (the marker itself is
   /// drawn at [centroid]).
-  final NearPoint seed;
+  final NearPoint leader;
 
-  /// Number of members, including the seed.
+  /// Number of members, including the leader.
   final int count;
 
   /// Catchment radius in metres the cluster was built with (bin absorption
   /// radius); the ground footprint the marker is drawn to cover.
   final double radiusMetres;
 
-  /// Metres from the seed to its farthest member; 0 for a standalone marker.
+  /// Metres from the leader to its farthest member; 0 for a standalone marker.
   final double spread;
 
-  /// Member post ids in sort order (seed first); kept for future drill-in.
+  /// Member post ids in sort order, leader first. Empty on a browse cluster —
+  /// taps read the tapped cluster's slice from `ServedClusterRows` instead.
+  /// A drill's own subdivision keeps them (small, and the focal lookup wants
+  /// them all).
   final List<String> memberIds;
 
   /// The cell's convex-hull ring (CCW, not closed), in lat/lng — always ≥ 1

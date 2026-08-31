@@ -41,7 +41,7 @@ const double kSpacingMaxOverlapFraction = 0.20;
 /// live pose reaching the call site) can pass nothing and every candidate
 /// ranks as it would have with no tier distinction at all.
 ///
-/// Within a tier, ranks by member count then [MarkerCluster.seed] score,
+/// Within a tier, ranks by member count then [MarkerCluster.leader] score,
 /// both descending, with seed id ascending as a final deterministic
 /// tiebreak. A seed in [incumbents] — selected by the previous call — gets a
 /// [stickinessMargin]-count boost before ranking, so it keeps its preview
@@ -82,7 +82,7 @@ List<MarkerCluster> selectPreviewSeeds({
   final accepted = <MarkerCluster>[];
   final acceptedRects = <Rect>[];
   for (final candidate in ranked.take(budget)) {
-    final rect = geometry[candidate.seed.id];
+    final rect = geometry[candidate.leader.id];
     final tested =
         spacingActive && rect != null && rect.bottom <= farFieldBottom;
     final blocked =
@@ -115,16 +115,17 @@ int _compare(
   Map<String, WindowTier> tiers,
   int stickinessMargin,
 ) {
-  final aTier = tiers[a.seed.id] ?? WindowTier.inside;
-  final bTier = tiers[b.seed.id] ?? WindowTier.inside;
+  final aTier = tiers[a.leader.id] ?? WindowTier.inside;
+  final bTier = tiers[b.leader.id] ?? WindowTier.inside;
   if (aTier != bTier) return aTier.index.compareTo(bTier.index);
-  final aIncumbent = incumbents.contains(a.seed.id);
-  final bIncumbent = incumbents.contains(b.seed.id);
+  final aIncumbent = incumbents.contains(a.leader.id);
+  final bIncumbent = incumbents.contains(b.leader.id);
   final effectiveA = a.count + (aIncumbent ? stickinessMargin : 0);
   final effectiveB = b.count + (bIncumbent ? stickinessMargin : 0);
   if (effectiveA != effectiveB) return effectiveB.compareTo(effectiveA);
   if (aIncumbent != bIncumbent) return aIncumbent ? -1 : 1;
   if (a.count != b.count) return b.count.compareTo(a.count);
-  if (a.seed.score != b.seed.score) return b.seed.score.compareTo(a.seed.score);
-  return a.seed.id.compareTo(b.seed.id);
+  if (a.leader.score != b.leader.score)
+    return b.leader.score.compareTo(a.leader.score);
+  return a.leader.id.compareTo(b.leader.id);
 }

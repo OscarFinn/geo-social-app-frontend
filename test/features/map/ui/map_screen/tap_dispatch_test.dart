@@ -218,7 +218,7 @@ const _kCornerLngLat = [
 ];
 
 MarkerCluster _cluster(String id, {int count = 5}) => MarkerCluster(
-  seed: _seed(id),
+  leader: _seed(id),
   count: count,
   radiusMetres: 200,
   spread: 120,

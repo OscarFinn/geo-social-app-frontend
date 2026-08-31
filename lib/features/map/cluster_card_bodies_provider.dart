@@ -20,7 +20,7 @@ final clusterCardBodiesProvider = Provider<Map<String, String>>((ref) {
   final displayPosts = ref.watch(clusterDisplayPostsProvider);
   return {
     for (final cluster in selection)
-      if (displayPosts[cluster.seed.id] case final post?)
-        if (post.postType == PostType.textOnly) cluster.seed.id: post.body,
+      if (displayPosts[cluster.leader.id] case final post?)
+        if (post.postType == PostType.textOnly) cluster.leader.id: post.body,
   };
 }, name: 'clusterCardBodies');

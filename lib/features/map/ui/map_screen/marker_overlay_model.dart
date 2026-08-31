@@ -35,7 +35,7 @@ class MarkerEntry {
   /// a card floats apart from its own ground dot.
   final int centroidIdx;
 
-  /// Ground-tie dot's point index — see [SceneMarker.seedLat].
+  /// Ground-tie dot's point index — see [SceneMarker.leaderLat].
   final int seedIdx;
 
   /// Which content the overlay's card renders for this marker — see
@@ -106,8 +106,8 @@ MarkerOverlayModel markerOverlayModelFor(
       // new SceneMarker field that feeds points or entries and is left out
       // here would let reuse serve a stale model.
       if (entry.id != marker.id ||
-          previous.points[base] != marker.seedLng ||
-          previous.points[base + 1] != marker.seedLat ||
+          previous.points[base] != marker.leaderLng ||
+          previous.points[base + 1] != marker.leaderLat ||
           previous.points[base + 2] != marker.centroidLng ||
           previous.points[base + 3] != marker.centroidLat) {
         geometryChanged = true;
@@ -149,8 +149,8 @@ MarkerOverlayModel markerOverlayModelFor(
     final marker = markers[i];
     final seedIdx = i * 2;
     final centroidIdx = seedIdx + 1;
-    points[seedIdx * 2] = marker.seedLng;
-    points[seedIdx * 2 + 1] = marker.seedLat;
+    points[seedIdx * 2] = marker.leaderLng;
+    points[seedIdx * 2 + 1] = marker.leaderLat;
     points[centroidIdx * 2] = marker.centroidLng;
     points[centroidIdx * 2 + 1] = marker.centroidLat;
     return MarkerEntry(

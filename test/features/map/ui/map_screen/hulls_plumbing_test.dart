@@ -99,7 +99,7 @@ class _FakePreviewSelectionNotifier extends ClusterPreviewSelectionNotifier {
 }
 
 /// A directly-settable stand-in for [ClustersNotifier] — skips the real
-/// fetch/greedy-cluster worker pipeline entirely, so a test can hand
+/// fetch/cluster worker pipeline entirely, so a test can hand
 /// `mapSceneProvider` an exact [MarkerCluster] list and observe what
 /// `HullsBinding` does with it.
 class _FakeClustersNotifier extends ClustersNotifier {
@@ -151,7 +151,7 @@ MarkerCluster _cluster(
   int count = 3,
   List<({double lat, double lng})> hull = const [],
 }) => MarkerCluster(
-  seed: _seed(id),
+  leader: _seed(id),
   count: count,
   radiusMetres: 100,
   spread: 0,

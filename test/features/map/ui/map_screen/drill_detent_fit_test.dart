@@ -152,7 +152,7 @@ const _kTriangleHull = [
 const _kFocalCentroid = (lat: 51.501, lng: -0.149);
 
 MarkerCluster _focalCluster() => MarkerCluster(
-  seed: _seed('a'),
+  leader: _seed('a'),
   count: 2,
   radiusMetres: 100,
   spread: 0,
@@ -162,12 +162,12 @@ MarkerCluster _focalCluster() => MarkerCluster(
 );
 
 const _kDrill = ClusterEntry(
-  seedId: 'a',
+  leaderId: 'a',
   memberIds: ['a', 'a2'],
   lat: 51.5,
   lng: -0.15,
-  seedLat: 51.5,
-  seedLng: -0.15,
+  leaderLat: 51.5,
+  leaderLng: -0.15,
   centroidLat: 51.5,
   centroidLng: -0.15,
   extentMetres: 90,

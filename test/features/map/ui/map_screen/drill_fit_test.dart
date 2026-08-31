@@ -37,7 +37,7 @@ MarkerCluster _cluster({
   required ({double lat, double lng}) centroid,
   ({double lat, double lng})? seedAt,
 }) => MarkerCluster(
-  seed: _seed(
+  leader: _seed(
     id,
     postType,
     lat: (seedAt ?? centroid).lat,

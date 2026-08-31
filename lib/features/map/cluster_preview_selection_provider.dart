@@ -118,7 +118,7 @@ class ClusterPreviewSelectionNotifier extends Notifier<List<MarkerCluster>> {
       budget: budget,
       stickinessMargin: stickinessMargin,
     );
-    _incumbents = {for (final c in selected) c.seed.id};
+    _incumbents = {for (final c in selected) c.leader.id};
     // A cluster is immutable and has no value equality, so two lists holding
     // the same instances in the same order are the same selection.
     if (!listEquals(_published, selected)) _published = selected;
@@ -158,13 +158,13 @@ Map<String, _CandidateGeometry> _tiers(
   if (solver == null) {
     return {
       for (final cluster in clusters)
-        cluster.seed.id: (tier: WindowTier.outside, rect: null),
+        cluster.leader.id: (tier: WindowTier.outside, rect: null),
     };
   }
   final screenSize = Size(pose.viewportWidth, pose.viewportHeight);
   return {
     for (final cluster in clusters)
-      cluster.seed.id: _tierFor(cluster, solver, window, screenSize),
+      cluster.leader.id: _tierFor(cluster, solver, window, screenSize),
   };
 }
 
@@ -178,7 +178,7 @@ _CandidateGeometry _tierFor(
   PriorityWindow window,
   Size screenSize,
 ) {
-  final frameSize = cluster.seed.postType != PostType.textOnly
+  final frameSize = cluster.leader.postType != PostType.textOnly
       ? kMarkerStyle.photoSize
       : kMarkerStyle.textSize;
   final frame = solveFrameGeometry(

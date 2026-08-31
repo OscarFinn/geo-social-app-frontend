@@ -26,7 +26,7 @@ MarkerCluster _cluster(
   ({double lat, double lng}) centroid = const (lat: 0.0, lng: 0.0),
   double radiusMetres = 100,
 }) => MarkerCluster(
-  seed: _seed(id),
+  leader: _seed(id),
   count: 1,
   radiusMetres: radiusMetres,
   spread: 0,
@@ -60,14 +60,14 @@ void main() {
       final inside = _cluster('in', centroid: const (lat: 5.0, lng: 5.0));
       final outside = _cluster('out', centroid: const (lat: 50.0, lng: 50.0));
       final result = cullClustersToBounds([inside, outside], b);
-      expect(result.map((c) => c.seed.id), ['in']);
+      expect(result.map((c) => c.leader.id), ['in']);
     });
 
     test('keeps a centroid exactly on the boundary', () {
       final onMin = _cluster('onMin', centroid: const (lat: 0.0, lng: 0.0));
       final onMax = _cluster('onMax', centroid: const (lat: 10.0, lng: 10.0));
       final result = cullClustersToBounds([onMin, onMax], b);
-      expect(result.map((c) => c.seed.id), ['onMin', 'onMax']);
+      expect(result.map((c) => c.leader.id), ['onMin', 'onMax']);
     });
 
     test('preserves input order', () {
@@ -75,7 +75,7 @@ void main() {
       final b2 = _cluster('b', centroid: const (lat: 2.0, lng: 2.0));
       final c = _cluster('c', centroid: const (lat: 3.0, lng: 3.0));
       final result = cullClustersToBounds([c, a, b2], b);
-      expect(result.map((cl) => cl.seed.id), ['c', 'a', 'b']);
+      expect(result.map((cl) => cl.leader.id), ['c', 'a', 'b']);
     });
 
     test('empty cluster list does not throw', () {
@@ -87,7 +87,7 @@ void main() {
       final onPoint = _cluster('on', centroid: const (lat: 5.0, lng: 5.0));
       final off = _cluster('off', centroid: const (lat: 5.0001, lng: 5.0));
       final result = cullClustersToBounds([onPoint, off], degenerate);
-      expect(result.map((c) => c.seed.id), ['on']);
+      expect(result.map((c) => c.leader.id), ['on']);
     });
   });
 
@@ -179,8 +179,8 @@ void main() {
         _cluster('out-2', centroid: (lat: -5.0, lng: 5.0)),
       ], quad);
 
-      expect([for (final c in result.inside) c.seed.id], ['in-1', 'in-2']);
-      expect([for (final c in result.outside) c.seed.id], ['out-1', 'out-2']);
+      expect([for (final c in result.inside) c.leader.id], ['in-1', 'in-2']);
+      expect([for (final c in result.outside) c.leader.id], ['out-1', 'out-2']);
     });
 
     test('an empty input yields two empty sides', () {
@@ -204,7 +204,7 @@ void main() {
       ], rotated);
 
       expect(result.inside, isEmpty);
-      expect([for (final c in result.outside) c.seed.id], ['corner']);
+      expect([for (final c in result.outside) c.leader.id], ['corner']);
     });
   });
 
@@ -238,7 +238,7 @@ void main() {
         maxTiltDegrees: maxTiltDegrees,
       );
 
-      expect(result.map((c) => c.seed.id), ['a', 'b']);
+      expect(result.map((c) => c.leader.id), ['a', 'b']);
     });
 
     test('null quad: behaves exactly like the plain AABB cull — today\'s '
@@ -256,7 +256,7 @@ void main() {
         maxTiltDegrees: maxTiltDegrees,
       );
 
-      expect(result.map((c) => c.seed.id), ['in']);
+      expect(result.map((c) => c.leader.id), ['in']);
     });
 
     test('a rotated quad rejects a centroid the AABB broad-phase alone '
@@ -344,7 +344,7 @@ void main() {
       );
 
       expect(excluded, isEmpty, reason: 'unpadded: behind the near edge');
-      expect(admitted.map((c) => c.seed.id), [
+      expect(admitted.map((c) => c.leader.id), [
         'behind',
       ], reason: 'padded: within the backward pad');
     });
@@ -420,7 +420,7 @@ void main() {
           maxTiltDegrees: maxTiltDegrees,
         );
 
-        expect(result.map((c) => c.seed.id), ['reaching']);
+        expect(result.map((c) => c.leader.id), ['reaching']);
       });
 
       test('a centroid outside the padded quad, whose radius falls short of '
@@ -456,7 +456,7 @@ void main() {
           maxTiltDegrees: maxTiltDegrees,
         );
 
-        expect(result.map((c) => c.seed.id), ['reaching']);
+        expect(result.map((c) => c.leader.id), ['reaching']);
       });
     },
   );

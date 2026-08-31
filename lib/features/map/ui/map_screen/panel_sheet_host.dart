@@ -338,8 +338,8 @@ class _PanelSheetHostState extends ConsumerState<PanelSheetHost> {
   void _applyRevealedFocus(PanelEntry entry, {bool preservePrimaryId = false}) {
     switch (entry) {
       case ClusterEntry(
-        :final seedLat,
-        :final seedLng,
+        :final leaderLat,
+        :final leaderLng,
         :final centroidLat,
         :final centroidLng,
         :final extentMetres,
@@ -350,8 +350,8 @@ class _PanelSheetHostState extends ConsumerState<PanelSheetHost> {
         ref
             .read(mapFocusProvider.notifier)
             .centreOnPosition(
-              centroidLat ?? seedLat,
-              centroidLng ?? seedLng,
+              centroidLat ?? leaderLat,
+              centroidLng ?? leaderLng,
               extentMetres: extentMetres,
               postId: preservedId,
             );

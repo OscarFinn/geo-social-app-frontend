@@ -1281,12 +1281,12 @@ void main() {
               .read(panelStackProvider.notifier)
               .push(
                 const ClusterEntry(
-                  seedId: 'a',
+                  leaderId: 'a',
                   memberIds: ['a'],
                   lat: 51.5,
                   lng: -0.1,
-                  seedLat: 51.6,
-                  seedLng: -0.2,
+                  leaderLat: 51.6,
+                  leaderLng: -0.2,
                 ),
               );
           await tester.pump();
@@ -1325,12 +1325,12 @@ void main() {
               .read(panelStackProvider.notifier)
               .push(
                 const ClusterEntry(
-                  seedId: 'a',
+                  leaderId: 'a',
                   memberIds: ['a', 'b'],
                   lat: 51.5,
                   lng: -0.1,
-                  seedLat: 51.6,
-                  seedLng: -0.2,
+                  leaderLat: 51.6,
+                  leaderLng: -0.2,
                   extentMetres: 120,
                 ),
               );
@@ -1366,12 +1366,12 @@ void main() {
             .read(panelStackProvider.notifier)
             .push(
               const ClusterEntry(
-                seedId: 'a',
+                leaderId: 'a',
                 memberIds: ['a'],
                 lat: 51.5,
                 lng: -0.1,
-                seedLat: 51.6,
-                seedLng: -0.2,
+                leaderLat: 51.6,
+                leaderLng: -0.2,
               ),
             );
         await tester.pump();
@@ -1437,12 +1437,12 @@ void main() {
                 .read(panelStackProvider.notifier)
                 .push(
                   const ClusterEntry(
-                    seedId: 's1',
+                    leaderId: 's1',
                     memberIds: ['a', 'b'],
                     lat: 51.5,
                     lng: -0.1,
-                    seedLat: 51.5,
-                    seedLng: -0.1,
+                    leaderLat: 51.5,
+                    leaderLng: -0.1,
                   ),
                 );
             await tester.pump();
@@ -1485,12 +1485,12 @@ void main() {
                 .read(panelStackProvider.notifier)
                 .push(
                   const ClusterEntry(
-                    seedId: 's1',
+                    leaderId: 's1',
                     memberIds: ['a'],
                     lat: 51.5,
                     lng: -0.1,
-                    seedLat: 51.5,
-                    seedLng: -0.1,
+                    leaderLat: 51.5,
+                    leaderLng: -0.1,
                   ),
                 );
             await tester.pump();
@@ -1513,12 +1513,12 @@ void main() {
                 .read(panelStackProvider.notifier)
                 .push(
                   const ClusterEntry(
-                    seedId: 's2',
+                    leaderId: 's2',
                     memberIds: ['c'],
                     lat: 51.5,
                     lng: -0.1,
-                    seedLat: 51.6,
-                    seedLng: -0.2,
+                    leaderLat: 51.6,
+                    leaderLng: -0.2,
                   ),
                 );
             await tester.pump();
@@ -1880,12 +1880,12 @@ void main() {
               .read(panelStackProvider.notifier)
               .push(
                 const ClusterEntry(
-                  seedId: 's1',
+                  leaderId: 's1',
                   memberIds: ['a'],
                   lat: 51.5,
                   lng: -0.1,
-                  seedLat: 51.5,
-                  seedLng: -0.1,
+                  leaderLat: 51.5,
+                  leaderLng: -0.1,
                 ),
               );
           await tester.pumpAndSettle();
@@ -2063,12 +2063,12 @@ void main() {
             .read(panelStackProvider.notifier)
             .push(
               const ClusterEntry(
-                seedId: 's',
+                leaderId: 's',
                 memberIds: ['p1', 'p2', 'p3'],
                 lat: 51.5,
                 lng: -0.1,
-                seedLat: 51.5,
-                seedLng: -0.1,
+                leaderLat: 51.5,
+                leaderLng: -0.1,
               ),
             );
         await tester.pumpAndSettle();
@@ -2134,12 +2134,12 @@ void main() {
               .read(panelStackProvider.notifier)
               .push(
                 ClusterEntry(
-                  seedId: 's',
+                  leaderId: 's',
                   memberIds: [for (final p in posts) p.id],
                   lat: 51.5,
                   lng: -0.1,
-                  seedLat: 51.5,
-                  seedLng: -0.1,
+                  leaderLat: 51.5,
+                  leaderLng: -0.1,
                 ),
               );
           await tester.pumpAndSettle();

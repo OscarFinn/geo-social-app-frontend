@@ -61,7 +61,7 @@ NearPoint _seed(String id) => NearPoint(
 /// Multi-member, since only such a cluster ever reaches a [HullPush] — the
 /// count itself is inert here, the hit test reads the pushed [Hull] alone.
 MarkerCluster _cluster(String id) => MarkerCluster(
-  seed: _seed(id),
+  leader: _seed(id),
   count: 2,
   radiusMetres: 100,
   spread: 0,
@@ -241,7 +241,7 @@ void main() {
         pushed: [push],
       );
       expect(hit, isA<LiveClusterHit>());
-      expect((hit as LiveClusterHit).cluster.seed.id, 'a');
+      expect((hit as LiveClusterHit).cluster.leader.id, 'a');
     });
 
     test('a tap past the true ring but inside a pushed, already-inflated ring '
@@ -427,7 +427,7 @@ void main() {
         ],
       );
       expect(hit, isA<LiveClusterHit>());
-      expect((hit as LiveClusterHit).cluster.seed.id, 'live');
+      expect((hit as LiveClusterHit).cluster.leader.id, 'live');
     });
 
     test('a bare-map tap with nothing under it misses entirely', () {
@@ -442,7 +442,7 @@ void main() {
         tapLng: _kCentroid.lng,
         pushed: [_push('under', triangle()), _push('over', triangle())],
       );
-      expect((hit as LiveClusterHit).cluster.seed.id, 'over');
+      expect((hit as LiveClusterHit).cluster.leader.id, 'over');
     });
 
     test('ghost priority is independent of push order: a live entry pushed '
@@ -456,7 +456,7 @@ void main() {
         ],
       );
       expect(hit, isA<LiveClusterHit>());
-      expect((hit as LiveClusterHit).cluster.seed.id, 'live');
+      expect((hit as LiveClusterHit).cluster.leader.id, 'live');
     });
   });
 
@@ -474,7 +474,7 @@ void main() {
         tapLng: _kCentroid.lng,
         pushed: [_push('a', triangle)],
       );
-      expect((first as LiveClusterHit).cluster.seed.id, 'a');
+      expect((first as LiveClusterHit).cluster.leader.id, 'a');
 
       // 'a' is gone — as it would be after a recluster race — replaced by
       // 'b' occupying the same ground. The same tap must resolve fresh.
@@ -483,7 +483,7 @@ void main() {
         tapLng: _kCentroid.lng,
         pushed: [_push('b', triangle)],
       );
-      expect((second as LiveClusterHit).cluster.seed.id, 'b');
+      expect((second as LiveClusterHit).cluster.leader.id, 'b');
     });
   });
 }

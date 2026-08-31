@@ -26,7 +26,7 @@ Map<String, String> postClusterLookup(List<MarkerCluster> clusters) {
   final lookup = <String, String>{};
   for (final cluster in clusters) {
     for (final memberId in cluster.memberIds) {
-      lookup[memberId] = cluster.seed.id;
+      lookup[memberId] = cluster.leader.id;
     }
   }
   return lookup;
@@ -148,12 +148,12 @@ Map<String, Post> resolveClusterDisplayPosts({
   final pagedById = {for (final post in pagedPosts) post.id: post};
   final result = <String, Post>{};
   for (final cluster in selection) {
-    final seedId = cluster.seed.id;
-    final stickyPostId = stickyLeaders[seedId];
-    final post = (stickyPostId != null && stickyPostId != seedId)
-        ? (pagedById[stickyPostId] ?? seedPosts[seedId])
-        : seedPosts[seedId];
-    if (post != null) result[seedId] = post;
+    final leaderId = cluster.leader.id;
+    final stickyPostId = stickyLeaders[leaderId];
+    final post = (stickyPostId != null && stickyPostId != leaderId)
+        ? (pagedById[stickyPostId] ?? seedPosts[leaderId])
+        : seedPosts[leaderId];
+    if (post != null) result[leaderId] = post;
   }
   return result;
 }

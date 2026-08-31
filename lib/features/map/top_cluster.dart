@@ -1,14 +1,14 @@
-import 'package:geo_social/core/engines/clustering/greedy_clusterer.dart'
+import 'package:geo_social/core/engines/clustering/near_point_clusterer.dart'
     show ClusterSort;
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/models/near_point.dart';
 
-/// The cluster whose [MarkerCluster.seed] ranks highest under [sort], or
+/// The cluster whose [MarkerCluster.leader] ranks highest under [sort], or
 /// `null` for an empty [clusters]. Mirrors [buildRankOrderTyped]'s comparator
 /// exactly — score desc then `publishedAt` desc then id asc for
 /// [ClusterSort.score]; `publishedAt` desc then id asc for
 /// [ClusterSort.recency] — so "top of the sort" means the same thing whether
-/// the greedy sweep is ranking a seed or a caller is picking a cluster to
+/// site selection is ranking a candidate or a caller is picking a cluster to
 /// act on (e.g. the drill-in test seam).
 MarkerCluster? topRankedCluster(
   List<MarkerCluster> clusters,
@@ -17,7 +17,7 @@ MarkerCluster? topRankedCluster(
   if (clusters.isEmpty) return null;
   var top = clusters.first;
   for (final c in clusters.skip(1)) {
-    if (_ranksHigher(c.seed, top.seed, sort)) top = c;
+    if (_ranksHigher(c.leader, top.leader, sort)) top = c;
   }
   return top;
 }

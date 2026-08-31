@@ -22,7 +22,7 @@ NearPoint _seed(String id, {int score = 0}) => NearPoint(
 
 MarkerCluster _cluster(String id, {required int count, int score = 0}) =>
     MarkerCluster(
-      seed: _seed(id, score: score),
+      leader: _seed(id, score: score),
       count: count,
       radiusMetres: 100,
       spread: 0,
@@ -32,7 +32,7 @@ MarkerCluster _cluster(String id, {required int count, int score = 0}) =>
     );
 
 List<String> _ids(List<MarkerCluster> clusters) => [
-  for (final c in clusters) c.seed.id,
+  for (final c in clusters) c.leader.id,
 ];
 
 void main() {

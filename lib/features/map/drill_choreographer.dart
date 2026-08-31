@@ -113,8 +113,8 @@ class DrillChoreographer {
       mapDirectorProvider.select((d) => d.drillScope),
       (prev, next) {
         cameraLog.recordDrillTrigScope(
-          prevSeedId: prev?.seedId,
-          nextSeedId: next?.seedId,
+          prevSeedId: prev?.leaderId,
+          nextSeedId: next?.leaderId,
           landed: _clustersLanded,
         );
         _clustersLanded = false;
@@ -243,7 +243,7 @@ class DrillChoreographer {
     if (clusterId == null) return;
     final cluster = _ref
         .read(clustersProvider)
-        .where((c) => c.seed.id == clusterId)
+        .where((c) => c.leader.id == clusterId)
         .firstOrNull;
     if (cluster == null) return;
     _engine.setCamera(

@@ -92,7 +92,7 @@ List<FitCardBox> drillCaptureCards(FitBounds bounds) {
 List<FitCardBox> drillFitCards(Iterable<MarkerCluster> clusters) => [
   for (final cluster in clusters)
     () {
-      final box = _cardBoxFor(cluster.seed.postType);
+      final box = _cardBoxFor(cluster.leader.postType);
       return FitCardBox(
         lng: cluster.centroid.lng,
         lat: cluster.centroid.lat,
@@ -120,8 +120,8 @@ FitBounds? drillFitBounds({
   }
   for (final cluster in clusters) {
     points
-      ..add(cluster.seed.lng)
-      ..add(cluster.seed.lat);
+      ..add(cluster.leader.lng)
+      ..add(cluster.leader.lat);
   }
   return FitBounds.around(points);
 }

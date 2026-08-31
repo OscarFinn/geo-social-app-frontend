@@ -42,8 +42,8 @@ class SceneMarker {
     required this.postId,
     required this.centroidLat,
     required this.centroidLng,
-    required this.seedLat,
-    required this.seedLng,
+    required this.leaderLat,
+    required this.leaderLng,
     required this.form,
     this.offscreen = false,
   });
@@ -52,7 +52,7 @@ class SceneMarker {
   final String id;
 
   /// The post this marker's card actually previews — the cluster's sticky
-  /// leader once it has one, its seed otherwise. [seedLat]/[seedLng] and
+  /// leader once it has one, its seed otherwise. [leaderLat]/[leaderLng] and
   /// [form] describe this post, not necessarily the seed's.
   final String postId;
 
@@ -63,8 +63,8 @@ class SceneMarker {
 
   /// Ground-tie dot coordinate — the displayed post's real GPS position
   /// (the cluster's sticky leader once it has one, otherwise its seed).
-  final double seedLat;
-  final double seedLng;
+  final double leaderLat;
+  final double leaderLng;
 
   final MarkerForm form;
 
@@ -79,8 +79,8 @@ class SceneMarker {
       other.postId == postId &&
       other.centroidLat == centroidLat &&
       other.centroidLng == centroidLng &&
-      other.seedLat == seedLat &&
-      other.seedLng == seedLng &&
+      other.leaderLat == leaderLat &&
+      other.leaderLng == leaderLng &&
       other.form == form &&
       other.offscreen == offscreen;
 
@@ -90,8 +90,8 @@ class SceneMarker {
     postId,
     centroidLat,
     centroidLng,
-    seedLat,
-    seedLng,
+    leaderLat,
+    leaderLng,
     form,
     offscreen,
   );

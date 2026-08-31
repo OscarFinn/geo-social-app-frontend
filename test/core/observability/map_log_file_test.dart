@@ -57,14 +57,14 @@ void main() {
       test('writes the event map tagged as type camera', () {
         final sink = MapLogFile(file);
 
-        sink.receiveCamera({'event': 'drill_tap', 'seedId': 'abc'});
+        sink.receiveCamera({'event': 'drill_tap', 'leaderId': 'abc'});
 
         final lines = file.readAsLinesSync();
         expect(lines, hasLength(1));
         expect(jsonDecode(lines[0]), {
           'type': 'camera',
           'event': 'drill_tap',
-          'seedId': 'abc',
+          'leaderId': 'abc',
         });
       });
 

@@ -78,7 +78,7 @@ void main() {
         reason: 'the browse pose served no marker to track',
       );
       final marker = selection.reduce((a, b) => a.count >= b.count ? a : b);
-      final finder = find.byKey(ValueKey(marker.seed.id));
+      final finder = find.byKey(ValueKey(marker.leader.id));
       expect(
         finder,
         findsOneWidget,

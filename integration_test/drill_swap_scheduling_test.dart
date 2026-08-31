@@ -91,7 +91,8 @@ void main() {
           // Sub-cluster drills: stack pushes, which swing the sheet back to
           // its opening detent and so swing the engine's insets with it.
           final subSeeds = [
-            for (final c in container.read(clustersProvider).take(2)) c.seed.id,
+            for (final c in container.read(clustersProvider).take(2))
+              c.leader.id,
           ];
           for (final seed in subSeeds) {
             probe.fire(() => hooks.drillIntoCluster(seed));

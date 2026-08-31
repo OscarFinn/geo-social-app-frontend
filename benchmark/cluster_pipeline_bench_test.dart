@@ -3,7 +3,7 @@
 /// isolate-migration rewrite has a comparable before/after baseline.
 ///
 /// This runs as a `flutter test` file, not a plain `dart run` script:
-/// `greedy_clusterer.dart` imports `core/observability/instrumentation.dart`
+/// `near_point_clusterer.dart` imports `core/observability/instrumentation.dart`
 /// for its `span` markers, and that file pulls in `flutter/foundation.dart`
 /// and `flutter_riverpod` — so the pipeline is not actually Flutter-free once
 /// its real import graph is followed, even though every phase function is
@@ -19,7 +19,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:geo_social/core/engines/clustering/greedy_clusterer.dart';
+import 'package:geo_social/core/engines/clustering/near_point_clusterer.dart';
 import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
 
 import '../test/support/frame_stats.dart';
@@ -43,7 +43,7 @@ const _measuredIterations = int.fromEnvironment('BENCH_ITERS', defaultValue: 5);
 const _benchLat = 51.5;
 const _benchLng = -0.12;
 
-/// Cluster bins timed by the `greedyCluster` phase — a spread of zoom
+/// Cluster bins timed by the `nearPointCluster` phase — a spread of zoom
 /// levels (see `zoom_radius.dart`'s bin model) rather than one radius, so a
 /// regression that only shows up at a particular absorption radius isn't
 /// hidden by averaging.
@@ -82,15 +82,15 @@ void main() {
       for (final bin in _benchBins) {
         final radius = absorptionRadiusForBin(bin);
         final timing = _time(
-          () => greedyCluster(
+          () => nearPointCluster(
             points: points,
             index: index,
             rankOrder: scoreOrder,
             radiusMetres: radius,
           ),
         );
-        phases['greedyCluster.bin$bin'] = timing;
-        clusterCounts['greedyCluster.bin$bin'] = timing.value.length;
+        phases['nearPointCluster.bin$bin'] = timing;
+        clusterCounts['nearPointCluster.bin$bin'] = timing.value.length;
       }
 
       // bin 17 stands in for a settled browsing view — the same zoom the

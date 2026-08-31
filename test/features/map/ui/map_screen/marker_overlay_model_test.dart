@@ -15,8 +15,8 @@ Future<ui.Image> _tinyImage() async {
 
 SceneMarker _marker(
   String id, {
-  double seedLat = 0,
-  double seedLng = 0,
+  double leaderLat = 0,
+  double leaderLng = 0,
   double centroidLat = 0,
   double centroidLng = 0,
   MarkerForm form = const PhotoMarker(),
@@ -26,8 +26,8 @@ SceneMarker _marker(
   postId: id,
   centroidLat: centroidLat,
   centroidLng: centroidLng,
-  seedLat: seedLat,
-  seedLng: seedLng,
+  leaderLat: leaderLat,
+  leaderLng: leaderLng,
   form: form,
   offscreen: offscreen,
 );
@@ -50,8 +50,8 @@ void main() {
         markers: [
           _marker(
             'a',
-            seedLat: 51.5,
-            seedLng: -0.1,
+            leaderLat: 51.5,
+            leaderLng: -0.1,
             centroidLat: 9,
             centroidLng: 8,
           ),
@@ -72,15 +72,15 @@ void main() {
           markers: [
             _marker(
               'a',
-              seedLat: 1,
-              seedLng: 2,
+              leaderLat: 1,
+              leaderLng: 2,
               centroidLat: 3,
               centroidLng: 4,
             ),
             _marker(
               'b',
-              seedLat: 5,
-              seedLng: 6,
+              leaderLat: 5,
+              leaderLng: 6,
               centroidLat: 7,
               centroidLng: 8,
             ),
@@ -109,15 +109,15 @@ void main() {
         markers: [
           _marker(
             'a',
-            seedLat: 10,
-            seedLng: 20,
+            leaderLat: 10,
+            leaderLng: 20,
             centroidLat: 11,
             centroidLng: 21,
           ),
           _marker(
             'b',
-            seedLat: 30,
-            seedLng: 40,
+            leaderLat: 30,
+            leaderLng: 40,
             centroidLat: 31,
             centroidLng: 41,
           ),
@@ -130,8 +130,8 @@ void main() {
         final want = scene.markers.firstWhere((m) => m.id == entry.id);
 
         final seedLngIdx = entry.seedIdx * 2;
-        expect(model.points[seedLngIdx], want.seedLng);
-        expect(model.points[seedLngIdx + 1], want.seedLat);
+        expect(model.points[seedLngIdx], want.leaderLng);
+        expect(model.points[seedLngIdx + 1], want.leaderLat);
 
         final centroidLngIdx = entry.centroidIdx * 2;
         expect(model.points[centroidLngIdx], want.centroidLng);
@@ -257,11 +257,11 @@ void main() {
       "one marker's coordinate changed rebuilds points and entries fully",
       () {
         final scene1 = MapScene(
-          markers: [_marker('a', seedLat: 1, seedLng: 1)],
+          markers: [_marker('a', leaderLat: 1, leaderLng: 1)],
         );
         final model1 = markerOverlayModelFor(scene1);
         final scene2 = MapScene(
-          markers: [_marker('a', seedLat: 2, seedLng: 1)],
+          markers: [_marker('a', leaderLat: 2, leaderLng: 1)],
         );
 
         final model2 = markerOverlayModelFor(scene2, previous: model1);

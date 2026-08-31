@@ -33,8 +33,8 @@ void main() {
       String id = 'a',
       double centroidLat = 51.5,
       double centroidLng = -0.1,
-      double seedLat = 51.5,
-      double seedLng = -0.1,
+      double leaderLat = 51.5,
+      double leaderLng = -0.1,
       MarkerForm form = const PhotoMarker(),
       bool offscreen = false,
     }) => SceneMarker(
@@ -42,8 +42,8 @@ void main() {
       postId: id,
       centroidLat: centroidLat,
       centroidLng: centroidLng,
-      seedLat: seedLat,
-      seedLng: seedLng,
+      leaderLat: leaderLat,
+      leaderLng: leaderLng,
       form: form,
       offscreen: offscreen,
     );
@@ -64,12 +64,12 @@ void main() {
       expect(marker(), isNot(marker(centroidLng: 0.0)));
     });
 
-    test('unequal on a different seedLat', () {
-      expect(marker(), isNot(marker(seedLat: 52.0)));
+    test('unequal on a different leaderLat', () {
+      expect(marker(), isNot(marker(leaderLat: 52.0)));
     });
 
-    test('unequal on a different seedLng', () {
-      expect(marker(), isNot(marker(seedLng: 0.0)));
+    test('unequal on a different leaderLng', () {
+      expect(marker(), isNot(marker(leaderLng: 0.0)));
     });
 
     test('unequal on a different form kind', () {

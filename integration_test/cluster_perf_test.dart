@@ -143,9 +143,7 @@ void main() {
         child: MaterialApp(
           home: Stack(
             children: [
-              MapScreen(
-                onTestHooksReady: (h) => hooks = h,
-              ),
+              MapScreen(onTestHooksReady: (h) => hooks = h),
               const Positioned(left: 0, top: 0, child: _FrameDriver()),
             ],
           ),

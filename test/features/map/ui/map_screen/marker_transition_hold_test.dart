@@ -175,7 +175,7 @@ NearPoint _seed(String id) => NearPoint(
 );
 
 MarkerCluster _cluster(String id, {int count = 5}) => MarkerCluster(
-  seed: _seed(id),
+  leader: _seed(id),
   count: count,
   radiusMetres: 200,
   spread: 120,
@@ -185,12 +185,12 @@ MarkerCluster _cluster(String id, {int count = 5}) => MarkerCluster(
 );
 
 ClusterEntry _drillEntry(MarkerCluster cluster) => ClusterEntry(
-  seedId: cluster.seed.id,
+  leaderId: cluster.leader.id,
   memberIds: cluster.memberIds,
   lat: _kCentroid.lat,
   lng: _kCentroid.lng,
-  seedLat: cluster.seed.lat,
-  seedLng: cluster.seed.lng,
+  leaderLat: cluster.leader.lat,
+  leaderLng: cluster.leader.lng,
   centroidLat: cluster.centroid.lat,
   centroidLng: cluster.centroid.lng,
   extentMetres: 100,

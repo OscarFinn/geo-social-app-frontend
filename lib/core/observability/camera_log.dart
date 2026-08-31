@@ -29,7 +29,7 @@ class CameraLog {
 
   void recordDrillTap({
     required String kind,
-    required String seedId,
+    required String leaderId,
     required int memberCount,
     double? poseLat,
     double? poseLng,
@@ -40,7 +40,7 @@ class CameraLog {
     if (!enabled) return;
     _emit('drill_tap', {
       'kind': kind,
-      'seedId': seedId,
+      'leaderId': leaderId,
       'memberCount': memberCount,
       'poseLat': poseLat,
       'poseLng': poseLng,

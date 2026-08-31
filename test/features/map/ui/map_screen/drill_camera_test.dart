@@ -119,13 +119,13 @@ Position _pos(double lat, double lng) => Position(
   speedAccuracy: 0,
 );
 
-ClusterEntry _drill(String seedId) => ClusterEntry(
-  seedId: seedId,
-  memberIds: ['$seedId-1', '$seedId-2'],
+ClusterEntry _drill(String leaderId) => ClusterEntry(
+  leaderId: leaderId,
+  memberIds: ['$leaderId-1', '$leaderId-2'],
   lat: 51.5,
   lng: -0.15,
-  seedLat: 51.5,
-  seedLng: -0.15,
+  leaderLat: 51.5,
+  leaderLng: -0.15,
   centroidLat: 51.5,
   centroidLng: -0.15,
   extentMetres: 90,

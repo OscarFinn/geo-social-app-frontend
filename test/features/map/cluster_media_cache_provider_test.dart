@@ -27,26 +27,28 @@ import '../../support/fixtures.dart';
 
 // ── Shared fixtures ──────────────────────────────────────────────────────────
 
-MarkerCluster _cluster(String seedId, {PostType postType = PostType.camera}) =>
-    MarkerCluster(
-      seed: NearPoint(
-        id: seedId,
-        lat: 51.5,
-        lng: -0.1,
-        score: 0,
-        publishedAt: DateTime.utc(2026, 1, 1),
-        visibility: Visibility.public,
-        isFriend: false,
-        isOwn: false,
-        postType: postType,
-      ),
-      count: 1,
-      radiusMetres: 100,
-      spread: 0,
-      memberIds: [seedId],
-      hull: const [],
-      centroid: const (lat: 51.5, lng: -0.1),
-    );
+MarkerCluster _cluster(
+  String leaderId, {
+  PostType postType = PostType.camera,
+}) => MarkerCluster(
+  leader: NearPoint(
+    id: leaderId,
+    lat: 51.5,
+    lng: -0.1,
+    score: 0,
+    publishedAt: DateTime.utc(2026, 1, 1),
+    visibility: Visibility.public,
+    isFriend: false,
+    isOwn: false,
+    postType: postType,
+  ),
+  count: 1,
+  radiusMetres: 100,
+  spread: 0,
+  memberIds: [leaderId],
+  hull: const [],
+  centroid: const (lat: 51.5, lng: -0.1),
+);
 
 List<MarkerCluster> _selectionOf(List<String> ids) => [
   for (final id in ids)

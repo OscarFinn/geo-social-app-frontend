@@ -8,7 +8,7 @@ void main() {
       final received = <Map<String, Object?>>[];
       log.onEvent = received.add;
 
-      log.recordDrillTap(kind: 'live', seedId: 'a', memberCount: 1);
+      log.recordDrillTap(kind: 'live', leaderId: 'a', memberCount: 1);
       log.recordDrillTrigScope(
         prevSeedId: null,
         nextSeedId: 'a',
@@ -79,7 +79,7 @@ void main() {
     test('drill_tap carries kind, seed, member count and pose', () {
       log.recordDrillTap(
         kind: 'ghost',
-        seedId: 'seed-1',
+        leaderId: 'seed-1',
         memberCount: 7,
         poseLat: 51.5,
         poseLng: -0.1,
@@ -92,7 +92,7 @@ void main() {
       expect(event['event'], 'drill_tap');
       expect(event['ts'], isA<String>());
       expect(event['kind'], 'ghost');
-      expect(event['seedId'], 'seed-1');
+      expect(event['leaderId'], 'seed-1');
       expect(event['memberCount'], 7);
       expect(event['poseLat'], 51.5);
       expect(event['poseLng'], -0.1);
@@ -102,7 +102,7 @@ void main() {
     });
 
     test('drill_tap carries a null pose when none is available', () {
-      log.recordDrillTap(kind: 'live', seedId: 'seed-2', memberCount: 3);
+      log.recordDrillTap(kind: 'live', leaderId: 'seed-2', memberCount: 3);
 
       final event = received.single;
       expect(event['poseLat'], isNull);

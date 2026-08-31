@@ -160,7 +160,7 @@ MarkerCluster _cluster(
   ({double lat, double lng}) centroid = const (lat: 51.5, lng: -0.1),
   PostType postType = PostType.textOnly,
 }) => MarkerCluster(
-  seed: _point(id, postType: postType),
+  leader: _point(id, postType: postType),
   count: 1,
   radiusMetres: 100,
   spread: 0,
@@ -353,13 +353,13 @@ void main() {
   });
 
   group('mapSceneProvider — ghostClusters', () {
-    ClusterEntry drillEntry(String seedId) => ClusterEntry(
-      seedId: seedId,
+    ClusterEntry drillEntry(String leaderId) => ClusterEntry(
+      leaderId: leaderId,
       memberIds: const ['p1'],
       lat: 51.5,
       lng: -0.1,
-      seedLat: 51.5,
-      seedLng: -0.1,
+      leaderLat: 51.5,
+      leaderLng: -0.1,
     );
 
     test('empty while no drill is active', () {
@@ -382,7 +382,7 @@ void main() {
       final ids = container
           .read(mapSceneProvider)
           .ghostClusters
-          .map((c) => c.seed.id);
+          .map((c) => c.leader.id);
       expect(ids, ['a', 'b']);
     });
 
@@ -436,18 +436,18 @@ void main() {
             .read(panelStackProvider.notifier)
             .push(
               ClusterEntry(
-                seedId: 's1',
+                leaderId: 's1',
                 memberIds: const ['p1'],
                 lat: 51.5,
                 lng: -0.1,
-                seedLat: 51.5,
-                seedLng: -0.1,
+                leaderLat: 51.5,
+                leaderLng: -0.1,
               ),
             );
 
         final scene = container.read(mapSceneProvider);
-        expect(scene.clusters.map((c) => c.seed.id), ['in']);
-        expect(scene.ghostClusters.map((c) => c.seed.id), ['ghostIn']);
+        expect(scene.clusters.map((c) => c.leader.id), ['in']);
+        expect(scene.ghostClusters.map((c) => c.leader.id), ['ghostIn']);
       },
     );
 
@@ -460,7 +460,7 @@ void main() {
       ]);
 
       final scene = container.read(mapSceneProvider);
-      expect(scene.clusters.map((c) => c.seed.id), ['a', 'b']);
+      expect(scene.clusters.map((c) => c.leader.id), ['a', 'b']);
     });
   });
 
@@ -518,7 +518,7 @@ void main() {
       ]);
 
       final scene = container.read(mapSceneProvider);
-      expect(scene.clusters.map((c) => c.seed.id), ['centre']);
+      expect(scene.clusters.map((c) => c.leader.id), ['centre']);
     });
 
     test('a cluster just behind the near edge, within the backward pad, '
@@ -572,7 +572,7 @@ void main() {
       fakeClusters.set([_cluster('behind', centroid: behindNearLatLng)]);
 
       final scene = container.read(mapSceneProvider);
-      expect(scene.clusters.map((c) => c.seed.id), ['behind']);
+      expect(scene.clusters.map((c) => c.leader.id), ['behind']);
     });
   });
 
@@ -631,7 +631,7 @@ void main() {
       ]);
 
       final scene = container.read(mapSceneProvider);
-      expect(scene.clusters.map((c) => c.seed.id), ['liveArea']);
+      expect(scene.clusters.map((c) => c.leader.id), ['liveArea']);
     });
   });
 
@@ -877,14 +877,14 @@ void main() {
       fakeSelection.set([a]);
 
       final beforeSticky = container.read(mapSceneProvider).markers.single;
-      expect(beforeSticky.seedLat, seedPost.lat);
-      expect(beforeSticky.seedLng, seedPost.lng);
+      expect(beforeSticky.leaderLat, seedPost.lat);
+      expect(beforeSticky.leaderLng, seedPost.lng);
 
       fakeSticky.set({'a': 'a2'});
 
       final afterSticky = container.read(mapSceneProvider).markers.single;
-      expect(afterSticky.seedLat, stickyPost.lat);
-      expect(afterSticky.seedLng, stickyPost.lng);
+      expect(afterSticky.leaderLat, stickyPost.lat);
+      expect(afterSticky.leaderLng, stickyPost.lng);
       expect(afterSticky.centroidLat, a.centroid.lat);
       expect(afterSticky.centroidLng, a.centroid.lng);
     });

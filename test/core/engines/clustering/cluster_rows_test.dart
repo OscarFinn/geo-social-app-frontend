@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/clustering/cluster_rows.dart';
 import 'package:geo_social/core/engines/clustering/convex_hull.dart';
-import 'package:geo_social/core/engines/clustering/greedy_clusterer.dart';
+import 'package:geo_social/core/engines/clustering/near_point_clusterer.dart';
 import 'package:geo_social/core/engines/clustering/projection.dart';
 import 'package:geo_social/core/models/near_point_columns.dart';
 
@@ -14,6 +14,17 @@ const _baseLat = 51.5;
 const _baseLng = -0.12;
 final double _mPerDegLat = 6378137.0 * pi / 180;
 final double _mPerDegLng = _mPerDegLat * cos(_baseLat * pi / 180);
+
+/// [points] as the flat interleaved buffer plus row indexes that
+/// `convexHull`/`polygonCentroid` read coordinates through.
+({Float64List coords, List<int> rows}) _flat(List<Point<double>> points) {
+  final coords = Float64List(points.length * 2);
+  for (var i = 0; i < points.length; i++) {
+    coords[2 * i] = points[i].x;
+    coords[2 * i + 1] = points[i].y;
+  }
+  return (coords: coords, rows: [for (var i = 0; i < points.length; i++) i]);
+}
 
 /// Three points at a known offset from [_baseLat]/[_baseLng]: 'a' (score 10)
 /// seeds and absorbs 'b' and 'c' (20m away, score 1 each) at any radius
@@ -45,7 +56,7 @@ NearPointColumns _twoClusterFixture() => NearPointColumns(
 );
 
 void _expectWellFormed(ClusterRows rows) {
-  final c = rows.seedRows.length;
+  final c = rows.leaderRows.length;
   expect(rows.spreads.length, c);
   expect(rows.memberOffsets.length, c + 1);
   expect(rows.memberOffsets.first, 0);
@@ -59,7 +70,7 @@ void _expectWellFormed(ClusterRows rows) {
   }
   for (var i = 0; i < c; i++) {
     expect(
-      rows.seedRows[i],
+      rows.leaderRows[i],
       rows.memberRows[rows.memberOffsets[i]],
       reason: 'cluster $i seed must be the first member in its own slice',
     );
@@ -108,7 +119,7 @@ void main() {
       final points = generateSyntheticNearPoints(n: 200, seed: 11);
       final index = buildClusterIndex(points, _baseLat, _baseLng);
       final order = buildRankOrder(points, ClusterSort.score);
-      final rows = greedyClusterRows(
+      final rows = nearPointClusterRows(
         index: index,
         rankOrder: order,
         radiusMetres: 40,
@@ -121,7 +132,7 @@ void main() {
       final index = buildClusterIndex(points, _baseLat, _baseLng);
       final order = buildRankOrder(points, ClusterSort.score);
       for (final r in [15.0, 40.0, 100.0]) {
-        final rows = greedyClusterRows(
+        final rows = nearPointClusterRows(
           index: index,
           rankOrder: order,
           radiusMetres: r,
@@ -134,13 +145,13 @@ void main() {
       final points = NearPointColumns.empty;
       final index = buildClusterIndex(points, _baseLat, _baseLng);
       final order = buildRankOrder(points, ClusterSort.score);
-      final rows = greedyClusterRows(
+      final rows = nearPointClusterRows(
         index: index,
         rankOrder: order,
         radiusMetres: 40,
       );
       _expectWellFormed(rows);
-      expect(rows.seedRows, isEmpty);
+      expect(rows.leaderRows, isEmpty);
       expect(materializeClusters(points, rows, 40), isEmpty);
     });
   });
@@ -151,20 +162,20 @@ void main() {
       final points = _threePointFixture();
       final index = buildClusterIndex(points, _baseLat, _baseLng);
       final order = buildRankOrder(points, ClusterSort.score);
-      final rows = greedyClusterRows(
+      final rows = nearPointClusterRows(
         index: index,
         rankOrder: order,
         radiusMetres: 50,
       );
 
-      expect(rows.seedRows, [0]);
+      expect(rows.leaderRows, [0]);
       expect(rows.memberRows, [0, 1, 2]);
       expect(rows.memberOffsets, [0, 3]);
       expect(rows.spreads.single, closeTo(20, 1e-6));
 
       final clusters = materializeClusters(points, rows, 50);
       expect(clusters, hasLength(1));
-      expect(clusters.single.seed.id, 'a');
+      expect(clusters.single.leader.id, 'a');
       expect(clusters.single.count, 3);
       expect(clusters.single.radiusMetres, 50);
       expect(clusters.single.memberIds, ['a', 'b', 'c']);
@@ -186,7 +197,11 @@ void main() {
         proj.project(points.lats[1], points.lngs[1]),
         proj.project(points.lats[2], points.lngs[2]),
       ];
-      final expectedCentroid = polygonCentroid(convexHull(triangleMetres));
+      final triangle = _flat(triangleMetres);
+      final expectedCentroid = polygonCentroid(
+        convexHull(triangle.rows, triangle.coords),
+        triangle.coords,
+      );
       final centroidMetres = proj.project(
         clusters.single.centroid.lat,
         clusters.single.centroid.lng,
@@ -199,19 +214,19 @@ void main() {
       final points = _twoClusterFixture();
       final index = buildClusterIndex(points, _baseLat, _baseLng);
       final order = buildRankOrder(points, ClusterSort.score);
-      final rows = greedyClusterRows(
+      final rows = nearPointClusterRows(
         index: index,
         rankOrder: order,
         radiusMetres: 50,
       );
 
-      expect(rows.seedRows, [0, 2]);
+      expect(rows.leaderRows, [0, 2]);
       expect(rows.memberOffsets, [0, 2, 3]);
       expect(rows.memberRows, [0, 1, 2]);
       expect(rows.spreads, [closeTo(20, 1e-6), closeTo(0, 1e-6)]);
 
       final clusters = materializeClusters(points, rows, 50);
-      expect(clusters.map((c) => c.seed.id), ['a', 'far']);
+      expect(clusters.map((c) => c.leader.id), ['a', 'far']);
       expect(clusters[0].memberIds, ['a', 'b']);
       expect(clusters[1].memberIds, ['far']);
       expect(clusters[0].spread, closeTo(20, 1e-6));
@@ -225,7 +240,7 @@ void main() {
       final points = generateSyntheticNearPoints(n: 500, seed: 7);
       final index = buildClusterIndex(points, _baseLat, _baseLng);
       final order = buildRankOrder(points, ClusterSort.score);
-      final rows = greedyClusterRows(
+      final rows = nearPointClusterRows(
         index: index,
         rankOrder: order,
         radiusMetres: 40,
@@ -241,7 +256,7 @@ void main() {
 
       expect(timed.length, plain.length);
       for (var i = 0; i < plain.length; i++) {
-        expect(timed[i].seed.id, plain[i].seed.id);
+        expect(timed[i].leader.id, plain[i].leader.id);
         expect(timed[i].memberIds, plain[i].memberIds);
         expect(timed[i].count, plain[i].count);
         expect(timed[i].spread, plain[i].spread);
@@ -255,7 +270,7 @@ void main() {
       final points = generateSyntheticNearPoints(n: 5000, seed: 9);
       final index = buildClusterIndex(points, _baseLat, _baseLng);
       final order = buildRankOrder(points, ClusterSort.score);
-      final rows = greedyClusterRows(
+      final rows = nearPointClusterRows(
         index: index,
         rankOrder: order,
         radiusMetres: 15,

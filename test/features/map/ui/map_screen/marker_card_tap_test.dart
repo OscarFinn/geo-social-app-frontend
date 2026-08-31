@@ -188,7 +188,7 @@ NearPoint _seed(String id) => NearPoint(
 );
 
 MarkerCluster _cluster(String id, {int count = 5}) => MarkerCluster(
-  seed: _seed(id),
+  leader: _seed(id),
   count: count,
   radiusMetres: 200,
   spread: 120,
@@ -330,7 +330,7 @@ void main() {
       await _tap(tester, _cardRect().center);
 
       final stack = container.read(panelStackProvider);
-      expect(stack.whereType<ClusterEntry>().single.seedId, 'a');
+      expect(stack.whereType<ClusterEntry>().single.leaderId, 'a');
       final detail = stack.whereType<PostDetailEntry>().single;
       expect(detail.postId, leader.id);
       expect(detail.siblingIds, _cluster('a').memberIds);
@@ -386,7 +386,7 @@ void main() {
       await _tap(tester, _cardRect().center);
 
       final stack = container.read(panelStackProvider);
-      expect(stack.whereType<ClusterEntry>().single.seedId, 'a');
+      expect(stack.whereType<ClusterEntry>().single.leaderId, 'a');
       expect(stack.whereType<PostDetailEntry>().single.postId, leader.id);
     },
   );
@@ -409,7 +409,7 @@ void main() {
       await _tap(tester, _cardRect().center);
 
       final stack = container.read(panelStackProvider);
-      expect(stack.whereType<ClusterEntry>().single.seedId, 'a');
+      expect(stack.whereType<ClusterEntry>().single.leaderId, 'a');
       // No display post resolved, so the card previews the cluster's own
       // seed and the detail falls back to the seed's pin.
       final detail = stack.whereType<PostDetailEntry>().single;

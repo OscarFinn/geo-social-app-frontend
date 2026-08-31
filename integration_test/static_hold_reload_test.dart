@@ -145,7 +145,8 @@ void main() {
             await Future<void>.delayed(cadence);
           }
           final subSeeds = [
-            for (final c in container.read(clustersProvider).take(2)) c.seed.id,
+            for (final c in container.read(clustersProvider).take(2))
+              c.leader.id,
           ];
           for (final seed in subSeeds) {
             probe.fire(() => hooks.drillIntoCluster(seed));

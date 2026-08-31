@@ -489,12 +489,12 @@ class _PinPlacementSurfaceState extends ConsumerState<PinPlacementSurface> {
         if (pos != null) {
           widget.tapDispatcher.pushDrillEntry(
             ClusterEntry(
-              seedId: id,
+              leaderId: id,
               memberIds: [id],
               lat: pos.latitude,
               lng: pos.longitude,
-              seedLat: lat,
-              seedLng: lng,
+              leaderLat: lat,
+              leaderLng: lng,
             ),
           );
           // The publish landing is a lone post too — same detail-over-list

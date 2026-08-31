@@ -173,7 +173,7 @@ class MapSceneNotifier extends Notifier<MapScene> {
         clustersAfterCull: clusters.length,
       );
     }
-    final selectedIds = {for (final c in selection) c.seed.id};
+    final selectedIds = {for (final c in selection) c.leader.id};
     final photoImages = ref.watch(
       clusterMediaCacheProvider.select((s) => s.previewImages),
     );
@@ -204,7 +204,7 @@ class MapSceneNotifier extends Notifier<MapScene> {
         ? const <String>{}
         : {
             for (final c in partitionClustersByQuad(selection, quad).outside)
-              c.seed.id,
+              c.leader.id,
           };
     // A marker exists as soon as its seed is selected, for either form; its
     // card resolves real content vs. its own loading skeleton independently
@@ -214,20 +214,20 @@ class MapSceneNotifier extends Notifier<MapScene> {
     // card, connector and dot all move together, never just the card content.
     final markers = [
       for (final c in clusters)
-        if (selectedIds.contains(c.seed.id))
+        if (selectedIds.contains(c.leader.id))
           SceneMarker(
-            id: c.seed.id,
-            postId: displayPosts[c.seed.id]?.id ?? c.seed.id,
+            id: c.leader.id,
+            postId: displayPosts[c.leader.id]?.id ?? c.leader.id,
             centroidLat: c.centroid.lat,
             centroidLng: c.centroid.lng,
-            seedLat: displayPosts[c.seed.id]?.lat ?? c.seed.lat,
-            seedLng: displayPosts[c.seed.id]?.lng ?? c.seed.lng,
+            leaderLat: displayPosts[c.leader.id]?.lat ?? c.leader.lat,
+            leaderLng: displayPosts[c.leader.id]?.lng ?? c.leader.lng,
             form:
-                (displayPosts[c.seed.id]?.postType ?? c.seed.postType) ==
+                (displayPosts[c.leader.id]?.postType ?? c.leader.postType) ==
                     PostType.textOnly
                 ? const TextMarker()
                 : const PhotoMarker(),
-            offscreen: offscreenSeeds.contains(c.seed.id),
+            offscreen: offscreenSeeds.contains(c.leader.id),
           ),
     ];
     final scene = MapScene(

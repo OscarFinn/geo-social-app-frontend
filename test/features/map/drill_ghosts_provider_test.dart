@@ -20,7 +20,7 @@ NearPoint _point(String id) => NearPoint(
 );
 
 MarkerCluster _cluster(String id) => MarkerCluster(
-  seed: _point(id),
+  leader: _point(id),
   count: 1,
   radiusMetres: 100,
   spread: 0,
@@ -29,17 +29,17 @@ MarkerCluster _cluster(String id) => MarkerCluster(
   centroid: const (lat: 51.5, lng: -0.1),
 );
 
-ClusterEntry _entry(String seedId) => ClusterEntry(
-  seedId: seedId,
-  memberIds: [seedId],
+ClusterEntry _entry(String leaderId) => ClusterEntry(
+  leaderId: leaderId,
+  memberIds: [leaderId],
   lat: 51.5,
   lng: -0.1,
-  seedLat: 51.5,
-  seedLng: -0.1,
+  leaderLat: 51.5,
+  leaderLng: -0.1,
 );
 
 List<String> _ids(List<MarkerCluster> clusters) =>
-    clusters.map((c) => c.seed.id).toList();
+    clusters.map((c) => c.leader.id).toList();
 
 void main() {
   group('drillGhostsProvider', () {
