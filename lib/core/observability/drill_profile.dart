@@ -34,13 +34,12 @@ class DrillTripSample {
     required this.resolveRowsMs,
     required this.resolveLoopMs,
     required this.radiusMs,
-    required this.radiusWalkMs,
     required this.dispatchMs,
     required this.workerMs,
     required this.workerComputeMs,
     required this.projectTreeMs,
     required this.sortMs,
-    required this.greedyMs,
+    required this.clusteringMs,
     required this.readyMs,
     required this.clustersOut,
     required this.memoHit,
@@ -80,12 +79,9 @@ class DrillTripSample {
   /// [resolveRowsMs] again, but timed at the call site.
   final double? resolveLoopMs;
 
-  /// The subdivision-radius pass over the resolved rows. Derived from stamps
-  /// taken either side of the call.
+  /// Resolving the cells the drill assigns to, out of the sub-layer its
+  /// parent pass already stored. Derived from stamps taken either side of it.
   final double? radiusMs;
-
-  /// [radiusMs] again, but timed at the call site.
-  final double? radiusWalkMs;
 
   /// Open to request sent, the four phases above plus request construction.
   /// Null on a memo hit.
@@ -103,12 +99,12 @@ class DrillTripSample {
   /// Building the projected kd-tree. Zero on the worker's index cache hit.
   final double? projectTreeMs;
 
-  /// Ranking rows for the greedy sweep. Zero on the worker's rank cache hit.
+  /// Ranking rows for the clustering pass. Zero on the worker's rank cache hit.
   final double? sortMs;
 
-  /// The greedy pass — site selection plus nearest-site assignment. Never
+  /// The clustering pass — site selection plus nearest-site assignment. Never
   /// cached, so it is the one phase every request pays in full.
-  final double? greedyMs;
+  final double? clusteringMs;
 
   /// Open to the new cluster list reaching state — the number the drill
   /// camera's sequencing hangs on. Whatever it exceeds [dispatchMs] plus
@@ -132,13 +128,12 @@ class DrillTripSample {
     'resolveRowsMs': resolveRowsMs,
     'resolveLoopMs': resolveLoopMs,
     'radiusMs': radiusMs,
-    'radiusWalkMs': radiusWalkMs,
     'dispatchMs': dispatchMs,
     'workerMs': workerMs,
     'workerComputeMs': workerComputeMs,
     'projectTreeMs': projectTreeMs,
     'sortMs': sortMs,
-    'greedyMs': greedyMs,
+    'clusteringMs': clusteringMs,
     'readyMs': readyMs,
     'clustersOut': clustersOut,
     'memoHit': memoHit,
@@ -163,7 +158,7 @@ class _TripAccumulator {
   double? workerMs;
   double? projectTreeMs;
   double? sortMs;
-  double? greedyMs;
+  double? clusteringMs;
 
   /// Elapsed at each dispatch-phase boundary, so the phases are differences
   /// on one clock rather than separate stopwatches that could drift apart.
@@ -177,9 +172,8 @@ class _TripAccumulator {
   double idMapMs = 0.0;
   int? idMapEntries;
 
-  /// Call-site timings for the resolve loop and the radius walk.
+  /// Call-site timing for the resolve loop.
   double? resolveLoopMs;
-  double? radiusWalkMs;
 
   DrillTripSample toSample({required int clustersOut, required bool memoHit}) {
     final queueWait = queueWaitMs;
@@ -200,15 +194,14 @@ class _TripAccumulator {
       radiusMs: rowsResolvedAt == null || dispatch == null
           ? null
           : dispatch - rowsResolvedAt,
-      radiusWalkMs: radiusWalkMs,
       dispatchMs: dispatch,
       workerMs: workerMs,
-      workerComputeMs: greedyMs == null
+      workerComputeMs: clusteringMs == null
           ? null
-          : projectTreeMs! + sortMs! + greedyMs!,
+          : projectTreeMs! + sortMs! + clusteringMs!,
       projectTreeMs: projectTreeMs,
       sortMs: sortMs,
-      greedyMs: greedyMs,
+      clusteringMs: clusteringMs,
       readyMs: elapsedMs,
       clustersOut: clustersOut,
       memoHit: memoHit,
@@ -285,13 +278,6 @@ class DrillProfiler {
     current.resolveLoopMs = durationMs;
   }
 
-  /// Records the radius walk's wall time, measured at its call site.
-  void recordRadiusWalk({required double durationMs}) {
-    final current = _dispatchable();
-    if (current == null) return;
-    current.radiusWalkMs = durationMs;
-  }
-
   /// Stamps the request leaving for the worker, closing the dispatch path.
   void recordDispatch({required int scopeRows}) {
     final current = _dispatchable();
@@ -307,7 +293,7 @@ class DrillProfiler {
   void recordReply({
     required double projectTreeMs,
     required double sortMs,
-    required double greedyMs,
+    required double clusteringMs,
   }) {
     if (!enabled) return;
     final current = _current;
@@ -317,7 +303,7 @@ class DrillProfiler {
     current.workerMs = current.elapsedMs - dispatchMs;
     current.projectTreeMs = projectTreeMs;
     current.sortMs = sortMs;
-    current.greedyMs = greedyMs;
+    current.clusteringMs = clusteringMs;
   }
 
   /// The open trip, or null when there is none or it has already dispatched.

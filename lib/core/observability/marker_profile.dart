@@ -10,6 +10,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:developer' show Timeline;
 import 'dart:io' show ProcessInfo;
 import 'dart:typed_data';
 import 'dart:ui' show FramePhase;
@@ -85,7 +86,8 @@ enum SpanName {
   clusterMemoMaterialize('cluster_memo_materialize'),
   overlayReconcile('overlay_reconcile'),
   viewportUnproject('viewport_unproject'),
-  materializeMemberIds('materialize_member_ids');
+  materializeMemberIds('materialize_member_ids'),
+  tapMemberDerive('tap_member_derive');
 
   const SpanName(this.wireName);
 
@@ -169,6 +171,15 @@ class MarkerProfiler {
   final _records = <_Record>[];
   int _nextId = 0;
 
+  /// [Timeline.now] captured the same moment [_clock] was zeroed — the
+  /// shared origin a worker-isolate [Timeline.now] stamp converts against to
+  /// land on this run's own millisecond axis (`(stampUs - originUs) / 1000`).
+  /// `null` outside a run.
+  int? _timelineOriginUs;
+
+  /// See [_timelineOriginUs].
+  int? get timelineOriginUs => _timelineOriginUs;
+
   // ── Frame buffers ──────────────────────────────────────────────────────
 
   late Float64List _frameT;
@@ -248,6 +259,7 @@ class MarkerProfiler {
       'moves': moves,
     };
     _running = true;
+    _timelineOriginUs = Timeline.now;
     _clock
       ..reset()
       ..start();
@@ -491,6 +503,27 @@ class MarkerProfiler {
         tMs: _now,
         frameCursor: _frameCount,
         params: fields,
+      ),
+    );
+  }
+
+  /// One worker request's phase spans, already converted to run-relative ms
+  /// against [timelineOriginUs] — the `worker_spans` record (FORMAT.md).
+  /// [spans] elements are `{phase, t0, t1}` maps. Positioned, like
+  /// [recordClusterPass], at the frame the reply arrived in — its own span
+  /// times precede that position; a reader positions by the times, not by
+  /// where the record sits in the file.
+  void recordWorkerSpans({
+    required List<Map<String, Object?>> spans,
+    required String purpose,
+  }) {
+    if (!_running) return;
+    _records.add(
+      _Record(
+        kind: 'worker_spans',
+        tMs: _now,
+        frameCursor: _frameCount,
+        params: {'purpose': purpose, 'spans': spans},
       ),
     );
   }

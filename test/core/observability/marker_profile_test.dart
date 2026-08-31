@@ -177,6 +177,61 @@ void main() {
       expect(profiler.toJsonl(), isEmpty);
     });
 
+    test('timelineOriginUs is null before a run and set once one starts', () {
+      final fresh = MarkerProfiler(enabled: true);
+      expect(fresh.timelineOriginUs, isNull);
+      expect(_started().timelineOriginUs, isNotNull);
+    });
+
+    test('worker_spans records serialise with times converted against the '
+        "profiler's own captured origin, plus the purpose", () {
+      final profiler = _started();
+      final originUs = profiler.timelineOriginUs!;
+
+      profiler.debugRecordTimings([
+        _timing(startUs: 0, buildUs: 1000, rasterUs: 1000),
+      ]);
+      // Raw Timeline.now stamps expressed relative to the profiler's own
+      // captured origin -- exactly what a caller computes from a real
+      // WorkerSpan before calling recordWorkerSpans.
+      final startUs = originUs + 2000;
+      final endUs = originUs + 7500;
+      profiler.recordWorkerSpans(
+        purpose: 'warming',
+        spans: [
+          {
+            'phase': 'assign',
+            't0': (startUs - originUs) / 1000,
+            't1': (endUs - originUs) / 1000,
+          },
+        ],
+      );
+      profiler.debugRecordTimings([
+        _timing(startUs: 20000, buildUs: 1000, rasterUs: 1000),
+      ]);
+
+      final kinds = [for (final line in _lines(profiler)) line['kind']];
+      // Same positional convention as cluster_pass: right before the frame
+      // it landed on.
+      expect(kinds, ['run_header', 'frame', 'worker_spans', 'frame']);
+
+      final workerSpans = _lines(
+        profiler,
+      ).firstWhere((l) => l['kind'] == 'worker_spans');
+      expect(workerSpans['params'], {
+        'purpose': 'warming',
+        'spans': [
+          {'phase': 'assign', 't0': 2.0, 't1': 7.5},
+        ],
+      });
+    });
+
+    test('recordWorkerSpans is a no-op outside a run', () {
+      final profiler = MarkerProfiler(enabled: true);
+      profiler.recordWorkerSpans(purpose: 'displayed', spans: const []);
+      expect(profiler.toJsonl(), isEmpty);
+    });
+
     test('a frame carries its own phase durations', () {
       final profiler = _started();
       profiler.debugRecordTimings([

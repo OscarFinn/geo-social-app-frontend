@@ -11,9 +11,8 @@ void main() {
       profiler.recordIdMapBuild(durationMs: 5.0, entries: 100);
       profiler.recordRowsResolved();
       profiler.recordRowsResolveLoop(durationMs: 1.2);
-      profiler.recordRadiusWalk(durationMs: 0.4);
       profiler.recordDispatch(scopeRows: 12);
-      profiler.recordReply(projectTreeMs: 1.0, sortMs: 1.0, greedyMs: 1.0);
+      profiler.recordReply(projectTreeMs: 1.0, sortMs: 1.0, clusteringMs: 1.0);
       profiler.completeTrip(clustersOut: 4, memoHit: false);
 
       expect(profiler.records, isEmpty);
@@ -29,9 +28,8 @@ void main() {
       profiler.recordIdMapBuild(durationMs: 5.0, entries: 100);
       profiler.recordRowsResolved();
       profiler.recordRowsResolveLoop(durationMs: 1.2);
-      profiler.recordRadiusWalk(durationMs: 0.4);
       profiler.recordDispatch(scopeRows: 9);
-      profiler.recordReply(projectTreeMs: 1.0, sortMs: 0.5, greedyMs: 2.0);
+      profiler.recordReply(projectTreeMs: 1.0, sortMs: 0.5, clusteringMs: 2.0);
       profiler.completeTrip(clustersOut: 4, memoHit: false);
 
       expect(profiler.records, hasLength(1));
@@ -48,13 +46,12 @@ void main() {
       expect(sample.resolveRowsMs, isNotNull);
       expect(sample.resolveLoopMs, 1.2);
       expect(sample.radiusMs, isNotNull);
-      expect(sample.radiusWalkMs, 0.4);
       expect(sample.dispatchMs, isNotNull);
       expect(sample.workerMs, isNotNull);
     });
 
-    test('resolveLoopMs/radiusWalkMs stay null on a memo hit — the trip '
-        'never reaches either call site', () {
+    test('resolveLoopMs stays null on a memo hit — the trip never reaches '
+        'its call site', () {
       final profiler = DrillProfiler(enabled: true);
 
       profiler.beginTrip(memberCount: 12);
@@ -62,7 +59,6 @@ void main() {
 
       final sample = profiler.records.single;
       expect(sample.resolveLoopMs, isNull);
-      expect(sample.radiusWalkMs, isNull);
     });
 
     test('the dispatch phases sum to dispatchMs', () {
@@ -105,7 +101,11 @@ void main() {
       profiler.beginDispatch();
       profiler.recordRowsResolved();
       profiler.recordDispatch(scopeRows: 3);
-      profiler.recordReply(projectTreeMs: 0.5, sortMs: 0.25, greedyMs: 0.25);
+      profiler.recordReply(
+        projectTreeMs: 0.5,
+        sortMs: 0.25,
+        clusteringMs: 0.25,
+      );
       profiler.completeTrip(clustersOut: 1, memoHit: false);
 
       final sample = profiler.records.single;
@@ -176,7 +176,7 @@ void main() {
       final profiler = DrillProfiler(enabled: true);
 
       profiler.beginTrip(memberCount: 12);
-      profiler.recordReply(projectTreeMs: 1.0, sortMs: 1.0, greedyMs: 1.0);
+      profiler.recordReply(projectTreeMs: 1.0, sortMs: 1.0, clusteringMs: 1.0);
       profiler.completeTrip(clustersOut: 4, memoHit: true);
 
       final sample = profiler.records.single;
@@ -189,7 +189,7 @@ void main() {
 
       profiler.beginDispatch();
       profiler.recordDispatch(scopeRows: 12);
-      profiler.recordReply(projectTreeMs: 1.0, sortMs: 1.0, greedyMs: 1.0);
+      profiler.recordReply(projectTreeMs: 1.0, sortMs: 1.0, clusteringMs: 1.0);
       profiler.completeTrip(clustersOut: 4, memoHit: false);
 
       expect(profiler.records, isEmpty);
@@ -211,7 +211,7 @@ void main() {
       profiler.recordIdMapBuild(durationMs: 99.0, entries: 999);
       profiler.recordRowsResolved();
       profiler.recordDispatch(scopeRows: 999);
-      profiler.recordReply(projectTreeMs: 1.0, sortMs: 0.5, greedyMs: 2.0);
+      profiler.recordReply(projectTreeMs: 1.0, sortMs: 0.5, clusteringMs: 2.0);
       profiler.completeTrip(clustersOut: 4, memoHit: false);
 
       final sample = profiler.records.single;
@@ -229,7 +229,7 @@ void main() {
       profiler.recordDispatch(scopeRows: 9);
       profiler.beginDispatch();
       profiler.recordDispatch(scopeRows: 9);
-      profiler.recordReply(projectTreeMs: 0.0, sortMs: 0.0, greedyMs: 0.0);
+      profiler.recordReply(projectTreeMs: 0.0, sortMs: 0.0, clusteringMs: 0.0);
       profiler.completeTrip(clustersOut: 4, memoHit: false);
 
       final sample = profiler.records.single;
@@ -243,8 +243,12 @@ void main() {
       profiler.beginDispatch();
       profiler.recordRowsResolved();
       profiler.recordDispatch(scopeRows: 9);
-      profiler.recordReply(projectTreeMs: 1.0, sortMs: 0.5, greedyMs: 2.0);
-      profiler.recordReply(projectTreeMs: 33.0, sortMs: 33.0, greedyMs: 33.0);
+      profiler.recordReply(projectTreeMs: 1.0, sortMs: 0.5, clusteringMs: 2.0);
+      profiler.recordReply(
+        projectTreeMs: 33.0,
+        sortMs: 33.0,
+        clusteringMs: 33.0,
+      );
       profiler.completeTrip(clustersOut: 4, memoHit: false);
 
       expect(profiler.records.single.workerComputeMs, 3.5);
@@ -301,7 +305,7 @@ void main() {
       profiler.recordIdMapBuild(durationMs: 5.0, entries: 100);
       profiler.recordRowsResolved();
       profiler.recordDispatch(scopeRows: 9);
-      profiler.recordReply(projectTreeMs: 1.0, sortMs: 0.5, greedyMs: 2.0);
+      profiler.recordReply(projectTreeMs: 1.0, sortMs: 0.5, clusteringMs: 2.0);
       profiler.completeTrip(clustersOut: 4, memoHit: false);
 
       expect(profiler.records.single.toJson().keys, [
@@ -315,13 +319,12 @@ void main() {
         'resolveRowsMs',
         'resolveLoopMs',
         'radiusMs',
-        'radiusWalkMs',
         'dispatchMs',
         'workerMs',
         'workerComputeMs',
         'projectTreeMs',
         'sortMs',
-        'greedyMs',
+        'clusteringMs',
         'readyMs',
         'clustersOut',
         'memoHit',
