@@ -347,4 +347,51 @@ void main() {
       });
     });
   });
+
+  group('subdivisionRadiusMetres', () {
+    // The divisor and floor here are the test's own inputs, not production
+    // tunables read back — the rule is what is under test, not the values.
+    const divisor = 2.0;
+    const floor = 5.0;
+
+    test('divides the spread when that clears the floor', () {
+      expect(
+        subdivisionRadiusMetres(80, divisor: divisor, floorMetres: floor),
+        80 / divisor,
+      );
+    });
+
+    test('clamps to the floor when the divided spread undershoots it', () {
+      final undershooting = floor * divisor / 2;
+      expect(
+        subdivisionRadiusMetres(
+          undershooting,
+          divisor: divisor,
+          floorMetres: floor,
+        ),
+        floor,
+      );
+    });
+
+    test('a zero spread still yields the floor', () {
+      expect(
+        subdivisionRadiusMetres(0, divisor: divisor, floorMetres: floor),
+        floor,
+      );
+    });
+
+    test('is monotonic in the spread above the floor', () {
+      final small = subdivisionRadiusMetres(
+        floor * divisor * 2,
+        divisor: divisor,
+        floorMetres: floor,
+      );
+      final large = subdivisionRadiusMetres(
+        floor * divisor * 4,
+        divisor: divisor,
+        floorMetres: floor,
+      );
+      expect(large, greaterThan(small));
+    });
+  });
 }

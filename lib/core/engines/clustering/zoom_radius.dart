@@ -13,7 +13,7 @@ double metresPerPixel(double zoom, double latDeg) =>
     _earthCircumference * cos(latDeg * pi / 180) / (256 * pow(2, zoom));
 
 /// Converts a pixel absorption radius into metres at [zoom]/[latDeg] — the
-/// radius the kd-tree queries with for the greedy pass.
+/// radius the kd-tree queries with for the clustering pass.
 double absorptionRadiusMetres(double pixels, double zoom, double latDeg) =>
     pixels * metresPerPixel(zoom, latDeg);
 
@@ -196,6 +196,24 @@ double absorptionRadiusForBin(
       repDistance /
       (cameraToCenterFactor * referenceViewportHeightPx);
 }
+
+// ── Subdivision ──────────────────────────────────────────────────────────────
+
+/// How much finer a cell's subdivision is than the cell's own reach — smaller
+/// ⇒ fewer, wider sub-cells. Tunable.
+const double kSubdivisionDivisor = 1.5;
+
+/// Floor under any subdivision radius — the finest browse grain, derived
+/// from the bin table so retuning carries it along.
+final double kSubdivisionFloorMetres = absorptionRadiusForBin(kMaxZoomBin);
+
+/// The radius a cell subdivides at: [spreadMetres] ÷ [divisor], floored at
+/// [floorMetres]. One rule for every layer.
+double subdivisionRadiusMetres(
+  double spreadMetres, {
+  required double divisor,
+  required double floorMetres,
+}) => max(spreadMetres / divisor, floorMetres);
 
 // ── Cluster marker sizing ─────────────────────────────────────────────────────
 
