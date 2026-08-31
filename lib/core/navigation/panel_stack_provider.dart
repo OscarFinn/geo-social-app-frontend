@@ -144,18 +144,21 @@ class UserSearchEntry extends PanelEntry {
 /// are the load arguments, carried so the panel can fetch the posts on mount.
 class ClusterEntry extends PanelEntry {
   const ClusterEntry({
-    required this.seedId,
+    required this.leaderId,
     required this.memberIds,
     required this.lat,
     required this.lng,
-    required this.seedLat,
-    required this.seedLng,
+    required this.leaderLat,
+    required this.leaderLng,
     this.centroidLat,
     this.centroidLng,
     this.extentMetres = 0,
+    this.subSiteIds = const [],
+    this.subClaimSpreads = const [],
+    this.subRadiusMetres = 0,
   });
 
-  final String seedId;
+  final String leaderId;
   final List<String> memberIds;
 
   /// User's position — passed to [postsPagedProvider] for distance ordering.
@@ -164,16 +167,16 @@ class ClusterEntry extends PanelEntry {
 
   /// Leader (seed) pin — the drill-scope projection origin, and the camera
   /// focus fallback when [centroidLat]/[centroidLng] are absent.
-  final double seedLat;
-  final double seedLng;
+  final double leaderLat;
+  final double leaderLng;
 
   /// Hull centroid the camera centres on when this drill opens — the marker
   /// sits here, so the drilled scope frames on it rather than the off-centre
   /// leader pin. Null for a lone post (its seed is its centre) and in tests
-  /// that don't exercise framing, both of which fall back to [seedLat]/
-  /// [seedLng]. A snapshot of the member set at push time, like [extentMetres];
+  /// that don't exercise framing, both of which fall back to [leaderLat]/
+  /// [leaderLng]. A snapshot of the member set at push time, like [extentMetres];
   /// excluded from [==]/[hashCode] for the same reason (identity is
-  /// seedId + members).
+  /// leaderId + members).
   final double? centroidLat;
   final double? centroidLng;
 
@@ -183,6 +186,17 @@ class ClusterEntry extends PanelEntry {
   /// from [==]/[hashCode]: it's a fact of the member set, which identity
   /// already covers, not part of the entry's own identity.
   final double extentMetres;
+
+  /// The sub-cells this cluster carried when tapped — drilling assigns to
+  /// exactly these. Ids, since entries outlive a generation; excluded from
+  /// [==] like [extentMetres].
+  final List<String> subSiteIds;
+
+  /// Parallel to [subSiteIds] — see it.
+  final List<double> subClaimSpreads;
+
+  /// The radius [subSiteIds] were selected at — see [subSiteIds].
+  final double subRadiusMetres;
 
   @override
   AnchorMode get anchorMode => AnchorMode.scene;
@@ -196,24 +210,24 @@ class ClusterEntry extends PanelEntry {
   @override
   bool get honoursRememberedDetent => false;
 
-  // Identity is seedId plus the member set: re-tapping the same subdivision
-  // (same seed, same members) is still a no-op, but the greedy pass seeds by
+  // Identity is leaderId plus the member set: re-tapping the same subdivision
+  // (same seed, same members) is still a no-op, but the clustering pass seeds by
   // rank, so the sub-cluster a drill subdivides into often inherits its own
-  // parent's seed id — seedId alone would make that sub-cluster compare equal
+  // parent's seed id — leaderId alone would make that sub-cluster compare equal
   // to the drill it's nested inside and silently no-op the push. A different
   // member set under the same seed is a genuinely deeper drill. Order-
   // sensitive is fine: member order is deterministic per clustering result.
   @override
   bool operator ==(Object other) =>
       other is ClusterEntry &&
-      other.seedId == seedId &&
+      other.leaderId == leaderId &&
       _listsEqual(other.memberIds, memberIds);
 
   // The hash must not iterate memberIds — it recomputes during widget builds
   // (ValueKey(entry) reconciliation) and the list can be ~100k ids: length
   // discriminates, a same-seed same-length collision falls through to ==.
   @override
-  int get hashCode => Object.hash(runtimeType, seedId, memberIds.length);
+  int get hashCode => Object.hash(runtimeType, leaderId, memberIds.length);
 
   static bool _listsEqual(List<String> a, List<String> b) {
     if (a.length != b.length) return false;
@@ -316,7 +330,7 @@ class PostDetailEntry extends PanelEntry {
   AnchorMode get anchorMode => AnchorMode.anchored;
 
   // Identity is postId-only: paging swaps in a new entry rather than
-  // mutating this one, mirroring ClusterEntry's seedId-only keying.
+  // mutating this one, mirroring ClusterEntry's leaderId-only keying.
   @override
   bool operator ==(Object other) =>
       other is PostDetailEntry && other.postId == postId;

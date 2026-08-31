@@ -40,6 +40,39 @@ double cellFitExtentMetres(MarkerCluster c) {
   return maxMetres;
 }
 
+/// Everything drilling into [cluster] needs — member ids plus its stored
+/// sub-layer — from whichever serve it came from (live list, ghost level,
+/// or the cluster itself). Also pre-stages the drill's first paint.
+({
+  List<String> memberIds,
+  List<String> subSiteIds,
+  List<double> subClaimSpreads,
+  double subRadiusMetres,
+})
+clusterDrillPayload(WidgetRef ref, MarkerCluster cluster) {
+  final clusters = ref.read(clustersProvider.notifier);
+  final located =
+      clusters.locate(cluster) ??
+      ref.read(drillGhostsProvider.notifier).locate(cluster);
+  if (located == null) {
+    return (
+      memberIds: cluster.memberIds,
+      subSiteIds: const [],
+      subClaimSpreads: const [],
+      subRadiusMetres: 0,
+    );
+  }
+  final sub = clusters.subLayerIn(located.rows, located.index);
+  final memberIds = clusters.memberIdsIn(located.rows, located.index);
+  clusters.prepareDrill(located.rows, located.index, cluster, memberIds);
+  return (
+    memberIds: memberIds,
+    subSiteIds: sub.siteIds,
+    subClaimSpreads: sub.claimSpreads,
+    subRadiusMetres: sub.radiusMetres,
+  );
+}
+
 class MapTapDispatcher {
   /// [_onBareMapTap] is the screen's own bare-map policy, the one branch that
   /// isn't this class's to decide (placement return, detent yield, drill out).
@@ -124,11 +157,11 @@ class MapTapDispatcher {
     );
   }
 
-  /// The live cluster [seedId] names in the scene the markers were minted
+  /// The live cluster [leaderId] names in the scene the markers were minted
   /// from, or null when it has since gone.
-  MarkerCluster? _liveClusterFor(String seedId) {
+  MarkerCluster? _liveClusterFor(String leaderId) {
     for (final cluster in _ref.read(mapSceneProvider).clusters) {
-      if (cluster.seed.id == seedId) return cluster;
+      if (cluster.leader.id == leaderId) return cluster;
     }
     return null;
   }
@@ -140,8 +173,8 @@ class MapTapDispatcher {
     final pose = _engine.pose;
     cameraLog.recordDrillTap(
       kind: kind,
-      seedId: cluster.seed.id,
-      memberCount: cluster.memberIds.length,
+      leaderId: cluster.leader.id,
+      memberCount: cluster.count,
       poseLat: pose?.lat,
       poseLng: pose?.lng,
       poseZoom: pose?.zoom,
@@ -150,16 +183,20 @@ class MapTapDispatcher {
     );
     final pos = _ref.read(locationProvider).value;
     if (pos == null) return null;
+    final payload = clusterDrillPayload(_ref, cluster);
     return ClusterEntry(
-      seedId: cluster.seed.id,
-      memberIds: cluster.memberIds,
+      leaderId: cluster.leader.id,
+      memberIds: payload.memberIds,
       lat: pos.latitude,
       lng: pos.longitude,
-      seedLat: cluster.seed.lat,
-      seedLng: cluster.seed.lng,
+      leaderLat: cluster.leader.lat,
+      leaderLng: cluster.leader.lng,
       centroidLat: cluster.centroid.lat,
       centroidLng: cluster.centroid.lng,
       extentMetres: cellFitExtentMetres(cluster),
+      subSiteIds: payload.subSiteIds,
+      subClaimSpreads: payload.subClaimSpreads,
+      subRadiusMetres: payload.subRadiusMetres,
     );
   }
 
@@ -180,19 +217,19 @@ class MapTapDispatcher {
     final entry = _drillEntryFor(cluster, kind: 'card');
     if (entry == null) return;
     pushDrillEntry(entry);
-    final preview = _ref.read(clusterDisplayPostsProvider)[cluster.seed.id];
+    final preview = _ref.read(clusterDisplayPostsProvider)[cluster.leader.id];
     final post = preview != null && preview.id == postId ? preview : null;
     _ref
         .read(panelStackProvider.notifier)
         .push(
           PostDetailEntry(
             postId: postId,
-            siblingIds: cluster.memberIds,
-            lat: post?.lat ?? cluster.seed.lat,
-            lng: post?.lng ?? cluster.seed.lng,
+            siblingIds: entry.memberIds,
+            lat: post?.lat ?? cluster.leader.lat,
+            lng: post?.lng ?? cluster.leader.lng,
             hasPhoto: post != null
                 ? post.image != null
-                : cluster.seed.imageKey != null,
+                : cluster.leader.imageKey != null,
           ),
         );
   }
@@ -212,9 +249,14 @@ class MapTapDispatcher {
   void pushDrillEntry(ClusterEntry entry) {
     final stack = _ref.read(panelStackProvider);
     if (stack.isNotEmpty && stack.last == entry) return;
+    final clusters = _ref.read(clustersProvider.notifier);
     _ref
         .read(drillGhostsProvider.notifier)
-        .pushLevel(_ref.read(clustersProvider), excludingSeedId: entry.seedId);
+        .pushLevel(
+          _ref.read(clustersProvider),
+          excludingSeedId: entry.leaderId,
+          renderedRows: clusters.served,
+        );
     _ref.read(panelStackProvider.notifier).push(entry);
   }
 
@@ -229,13 +271,13 @@ class MapTapDispatcher {
     final stack = _ref.read(panelStackProvider);
     final rootIndex = stack.lastIndexWhere((e) => e is ClusterEntry);
     if (rootIndex == -1 || stack[rootIndex] == entry) return;
-    _ref.read(drillGhostsProvider.notifier).retarget(entry.seedId);
+    _ref.read(drillGhostsProvider.notifier).retarget(entry.leaderId);
     _ref.read(panelStackProvider.notifier).replaceDrillRoot(entry);
     _ref
         .read(mapFocusProvider.notifier)
         .centreOnPosition(
-          entry.centroidLat ?? entry.seedLat,
-          entry.centroidLng ?? entry.seedLng,
+          entry.centroidLat ?? entry.leaderLat,
+          entry.centroidLng ?? entry.leaderLng,
           extentMetres: entry.extentMetres,
         );
   }

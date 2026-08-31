@@ -148,35 +148,43 @@ class MapDirector {
 
 /// The active cluster drill's spatial scope, derived from a [ClusterEntry]
 /// — the seed and members clustering subdivides within instead of the whole
-/// disc. Identity mirrors [ClusterEntry]'s own: seedId plus element-wise
-/// members — a deeper drill often inherits its parent's seed id (the greedy
+/// disc. Identity mirrors [ClusterEntry]'s own: leaderId plus element-wise
+/// members — a deeper drill often inherits its parent's seed id (the clustering
 /// pass seeds by rank), so seed alone cannot tell parent from same-seed
 /// child, and the selects that carry this scope to clustering would swallow
 /// the deeper drill as a no-change.
 class ClusterDrillScope {
   const ClusterDrillScope({
-    required this.seedId,
+    required this.leaderId,
     required this.memberIds,
-    required this.seedLat,
-    required this.seedLng,
+    required this.leaderLat,
+    required this.leaderLng,
+    this.subSiteIds = const [],
+    this.subClaimSpreads = const [],
+    this.subRadiusMetres = 0,
   });
 
-  final String seedId;
+  final String leaderId;
   final List<String> memberIds;
-  final double seedLat;
-  final double seedLng;
+  final double leaderLat;
+  final double leaderLng;
+
+  /// Copied from [ClusterEntry.subSiteIds]; excluded from identity.
+  final List<String> subSiteIds;
+  final List<double> subClaimSpreads;
+  final double subRadiusMetres;
 
   @override
   bool operator ==(Object other) =>
       other is ClusterDrillScope &&
-      other.seedId == seedId &&
+      other.leaderId == leaderId &&
       _listsEqual(other.memberIds, memberIds);
 
   // The hash must not iterate memberIds (~100k ids for a mega cluster, and
   // hashes recompute far more often than == runs): length discriminates, a
   // same-seed same-length collision falls through to ==.
   @override
-  int get hashCode => Object.hash(runtimeType, seedId, memberIds.length);
+  int get hashCode => Object.hash(runtimeType, leaderId, memberIds.length);
 
   static bool _listsEqual(List<String> a, List<String> b) {
     if (a.length != b.length) return false;
@@ -194,10 +202,13 @@ ClusterDrillScope? _drillScopeFor(List<PanelEntry> stack) {
   for (final entry in stack.reversed) {
     if (entry is ClusterEntry) {
       return ClusterDrillScope(
-        seedId: entry.seedId,
+        leaderId: entry.leaderId,
         memberIds: entry.memberIds,
-        seedLat: entry.seedLat,
-        seedLng: entry.seedLng,
+        leaderLat: entry.leaderLat,
+        leaderLng: entry.leaderLng,
+        subSiteIds: entry.subSiteIds,
+        subClaimSpreads: entry.subClaimSpreads,
+        subRadiusMetres: entry.subRadiusMetres,
       );
     }
   }

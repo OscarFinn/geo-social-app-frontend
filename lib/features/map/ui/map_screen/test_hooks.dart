@@ -15,7 +15,8 @@ import 'package:geo_social/core/navigation/panel_stack_provider.dart';
 import '../../clusters_provider.dart';
 import '../../map_fetch_provider.dart';
 import '../../drill_ghosts_provider.dart';
-import '../../map_tap_dispatcher.dart' show cellFitExtentMetres;
+import '../../map_tap_dispatcher.dart'
+    show cellFitExtentMetres, clusterDrillPayload;
 import '../../top_cluster.dart' show rankSpreadClusters;
 import './map_engine_host.dart' show MapEngineHandle;
 
@@ -133,72 +134,82 @@ class MapScreenTestHooks {
   /// [rankSpreadClusters]), highest-ranked first, so one harness run covers
   /// shape quality from clean at top rank to gerrymandered at low rank.
   List<String> rankSpreadSeedIds() => [
-    for (final c in rankSpreadClusters(_ref.read(clustersProvider))) c.seed.id,
+    for (final c in rankSpreadClusters(_ref.read(clustersProvider)))
+      c.leader.id,
   ];
 
-  /// Drills into the cluster seeded by [seedId] exactly as a real tap on it
+  /// Drills into the cluster seeded by [leaderId] exactly as a real tap on it
   /// would (mirrors `map_hit_test.dart`'s `LiveClusterHit` dispatch,
   /// including the single-member lone-post push), then awaits the
-  /// subdivision landing. No-op if no live cluster carries [seedId].
-  Future<void> drillIntoCluster(String seedId) async {
+  /// subdivision landing. No-op if no live cluster carries [leaderId].
+  Future<void> drillIntoCluster(String leaderId) async {
     final target = _ref
         .read(clustersProvider)
-        .where((c) => c.seed.id == seedId)
+        .where((c) => c.leader.id == leaderId)
         .firstOrNull;
     final pos = _ref.read(locationProvider).value;
     if (target == null || pos == null) return;
+    final payload = clusterDrillPayload(_ref, target);
+    final memberIds = payload.memberIds;
     _pushDrillEntry(
       ClusterEntry(
-        seedId: target.seed.id,
-        memberIds: target.memberIds,
+        leaderId: target.leader.id,
+        memberIds: memberIds,
         lat: pos.latitude,
         lng: pos.longitude,
-        seedLat: target.seed.lat,
-        seedLng: target.seed.lng,
+        leaderLat: target.leader.lat,
+        leaderLng: target.leader.lng,
         centroidLat: target.centroid.lat,
         centroidLng: target.centroid.lng,
         extentMetres: cellFitExtentMetres(target),
+        subSiteIds: payload.subSiteIds,
+        subClaimSpreads: payload.subClaimSpreads,
+        subRadiusMetres: payload.subRadiusMetres,
       ),
     );
-    if (target.memberIds.length == 1) {
+    if (memberIds.length == 1) {
       _ref
           .read(panelStackProvider.notifier)
           .push(
             PostDetailEntry(
-              postId: target.memberIds.single,
-              siblingIds: target.memberIds,
-              lat: target.seed.lat,
-              lng: target.seed.lng,
-              hasPhoto: target.seed.imageKey != null,
+              postId: memberIds.single,
+              siblingIds: memberIds,
+              lat: target.leader.lat,
+              lng: target.leader.lng,
+              hasPhoto: target.leader.imageKey != null,
             ),
           );
     }
     await _ref.read(clustersProvider.notifier).whenSettled();
   }
 
-  /// Transfers the drill root to the top-level ghost seeded by [seedId],
+  /// Transfers the drill root to the top-level ghost seeded by [leaderId],
   /// exactly as a real ghost tap would (mirrors `map_hit_test.dart`'s
   /// `GhostClusterHit` dispatch), then awaits the subdivision landing.
-  /// No-op if [seedId] isn't in the current top ghost level.
-  Future<void> transferToGhost(String seedId) async {
+  /// No-op if [leaderId] isn't in the current top ghost level.
+  Future<void> transferToGhost(String leaderId) async {
     final levels = _ref.read(drillGhostsProvider);
     if (levels.isEmpty) return;
     final ghost = levels.last.clusters
-        .where((c) => c.seed.id == seedId)
+        .where((c) => c.leader.id == leaderId)
         .firstOrNull;
     final pos = _ref.read(locationProvider).value;
     if (ghost == null || pos == null) return;
+    final payload = clusterDrillPayload(_ref, ghost);
     _transferDrillRoot(
       ClusterEntry(
-        seedId: ghost.seed.id,
-        memberIds: ghost.memberIds,
+        leaderId: ghost.leader.id,
+        memberIds: payload.memberIds,
         lat: pos.latitude,
         lng: pos.longitude,
-        seedLat: ghost.seed.lat,
-        seedLng: ghost.seed.lng,
+        leaderLat: ghost.leader.lat,
+        leaderLng: ghost.leader.lng,
         centroidLat: ghost.centroid.lat,
         centroidLng: ghost.centroid.lng,
         extentMetres: cellFitExtentMetres(ghost),
+        subSiteIds: payload.subSiteIds,
+        subClaimSpreads: payload.subClaimSpreads,
+        subRadiusMetres: payload.subRadiusMetres,
       ),
     );
     await _ref.read(clustersProvider.notifier).whenSettled();
