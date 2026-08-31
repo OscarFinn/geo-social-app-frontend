@@ -2,7 +2,8 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/clustering/cluster_rows.dart';
-import 'package:geo_social/core/engines/clustering/greedy_clusterer.dart';
+import 'package:geo_social/core/engines/clustering/near_point_clusterer.dart';
+import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/features/map/cluster_worker.dart';
@@ -47,6 +48,8 @@ ClusterRequest _clusterRequest({
     originLng: lng,
     sort: sort,
     radiusMetres: radius,
+    subdivisionDivisor: kSubdivisionDivisor,
+    subdivisionFloorMetres: kSubdivisionFloorMetres,
     scopeRows: scope,
   );
 }
@@ -57,7 +60,11 @@ void _expectSameClusters(
 ) {
   expect(actual.length, expected.length);
   for (var i = 0; i < actual.length; i++) {
-    expect(actual[i].seed.id, expected[i].seed.id, reason: 'cluster $i seed');
+    expect(
+      actual[i].leader.id,
+      expected[i].leader.id,
+      reason: 'cluster $i seed',
+    );
     expect(
       actual[i].memberIds,
       expected[i].memberIds,
@@ -238,7 +245,7 @@ void main() {
             .timeout(_timeout);
         expect(worker.setPointsAckCount, 1);
 
-        // An out-of-range row index makes greedyClusterRows's `claimed[i] =
+        // An out-of-range row index makes nearPointClusterRows's `claimed[i] =
         // false` throw inside the worker — uncaught, by sacred design, so it
         // escapes as an isolate crash rather than an error reply.
         final badRequest = _clusterRequest(

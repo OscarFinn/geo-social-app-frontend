@@ -1,8 +1,10 @@
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/clustering/cluster_rows.dart';
-import 'package:geo_social/core/engines/clustering/greedy_clusterer.dart';
+import 'package:geo_social/core/engines/clustering/near_point_clusterer.dart';
+import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/features/map/cluster_worker_session.dart';
@@ -13,6 +15,38 @@ import '../../support/synthetic_near_points.dart';
 // uses it too, so origin-cache assertions mean what they say.
 const _baseLat = 51.5;
 const _baseLng = -0.12;
+
+// Same conversion generateSyntheticNearPoints and the equivalence suite use,
+// so a point placed [east]/[north] metres from the origin round-trips
+// through buildClusterIndex's projection at the precision hand-placed
+// fixtures below need.
+const _kEarthRadiusMetres = 6378137.0;
+final double _mPerDegLat = _kEarthRadiusMetres * pi / 180;
+final double _mPerDegLng = _mPerDegLat * cos(_baseLat * pi / 180);
+
+/// A single hand-placed row, [east]/[north] metres from ([_baseLat],
+/// [_baseLng]) — the fixture builder the sizing/floor tests below use to
+/// control exact inter-point distances, unlike [generateSyntheticNearPoints]'s
+/// random scatter.
+NearPointColumns _placedColumns(
+  List<({String id, double east, double north, int score})> rows,
+) {
+  final n = rows.length;
+  return NearPointColumns(
+    ids: [for (final r in rows) r.id],
+    lats: Float64List.fromList([
+      for (final r in rows) _baseLat + r.north / _mPerDegLat,
+    ]),
+    lngs: Float64List.fromList([
+      for (final r in rows) _baseLng + r.east / _mPerDegLng,
+    ]),
+    scores: Int32List.fromList([for (final r in rows) r.score]),
+    publishedAtTimestamps: Int64List.fromList([
+      for (final _ in rows) DateTime(2026, 1, 1).millisecondsSinceEpoch ~/ 1000,
+    ]),
+    flags: Uint8List(n),
+  );
+}
 
 SetPointsRequest _setPointsFrom(NearPointColumns points, int generation) {
   return SetPointsRequest(
@@ -55,6 +89,8 @@ ClusterRequest _clusterRequest({
     originLng: lng,
     sort: sort,
     radiusMetres: radius,
+    subdivisionDivisor: kSubdivisionDivisor,
+    subdivisionFloorMetres: kSubdivisionFloorMetres,
     scopeRows: scope,
   );
 }
@@ -68,7 +104,11 @@ void _expectSameClusters(
   final actual = materializeClusters(points, rows, radius);
   expect(actual.length, expected.length);
   for (var i = 0; i < actual.length; i++) {
-    expect(actual[i].seed.id, expected[i].seed.id, reason: 'cluster $i seed');
+    expect(
+      actual[i].leader.id,
+      expected[i].leader.id,
+      reason: 'cluster $i seed',
+    );
     expect(
       actual[i].memberIds,
       expected[i].memberIds,
@@ -122,7 +162,7 @@ void main() {
   });
 
   group('ClusterWorkerSession — assign timing', () {
-    test('assignMs measures a real sub-part of the total greedyMs sweep', () {
+    test('assignMs measures a real sub-part of the total clusteringMs sweep', () {
       final points = generateSyntheticNearPoints(n: 3000, seed: 17);
       final session = ClusterWorkerSession();
       session.handle(_setPointsFrom(points, 1));
@@ -133,19 +173,19 @@ void main() {
               )
               as ClusterReply;
 
-      // greedyMs is the whole two-sweep total (site selection + nearest-site
+      // clusteringMs is the whole two-sweep total (site selection + nearest-site
       // assignment); assignMs isolates just the second sweep, so it can
       // never exceed the total it's part of.
       expect(reply.timings.assignMs, greaterThanOrEqualTo(0));
       expect(
-        reply.timings.greedyMs,
+        reply.timings.clusteringMs,
         greaterThanOrEqualTo(reply.timings.assignMs),
       );
     });
 
-    test('siteSelectMs is recorded explicitly, so it plus assignMs equals '
-        'greedyMs exactly — not a value derived by subtracting one from '
-        'the other', () {
+    test('every sweep is recorded explicitly, so the three of them sum to '
+        'clusteringMs exactly — not a value derived by subtracting one from '
+        'the others', () {
       final points = generateSyntheticNearPoints(n: 3000, seed: 17);
       final session = ClusterWorkerSession();
       session.handle(_setPointsFrom(points, 1));
@@ -158,7 +198,11 @@ void main() {
       final t = reply.timings;
 
       expect(t.siteSelectMs, greaterThanOrEqualTo(0));
-      expect(t.siteSelectMs + t.assignMs, closeTo(t.greedyMs, 1e-9));
+      expect(t.subSelectMs, greaterThanOrEqualTo(0));
+      expect(
+        t.siteSelectMs + t.subSelectMs + t.assignMs,
+        closeTo(t.clusteringMs, 1e-9),
+      );
     });
 
     test('the assignment breakdown reports sane counts, matching the rows '
@@ -176,14 +220,39 @@ void main() {
       final t = reply.timings;
 
       expect(t.pointsInScope, points.ids.length);
-      expect(t.sitesOut, reply.rows.seedRows.length);
+      expect(t.sitesOut, reply.rows.leaderRows.length);
       expect(t.radiusMetres, radius);
       expect(t.siteTreeBuildMs, greaterThanOrEqualTo(0));
       expect(t.nearestQueriesMs, greaterThanOrEqualTo(0));
+      expect(t.cellMeasureMs, greaterThanOrEqualTo(0));
       expect(t.bucketRankSortMs, greaterThanOrEqualTo(0));
       expect(t.spreadCentroidMs, greaterThanOrEqualTo(0));
       expect(t.hullBuildMs, greaterThanOrEqualTo(0));
       expect(t.outputPackMs, greaterThanOrEqualTo(0));
+
+      // The main layer always builds a real hull per cell over every
+      // in-scope point: convexHull's input arrives pre-sorted now, so it
+      // never times a sort, and the call/point counts match the cell count
+      // and the full resident point set.
+      expect(t.hullSortMs, 0);
+      expect(t.hullCalls, t.sitesOut);
+      expect(t.hullPoints, t.pointsInScope);
+
+      // A cell at the subdivision floor gets no sub-sites at all, so unlike
+      // the main layer, sub-hull points can fall short of pointsInScope —
+      // re-derived from the reply's own per-sub-cell counts rather than
+      // assumed equal to it.
+      final subHullPointsFromRows = reply.rows.subCounts.fold<int>(
+        0,
+        (sum, count) => sum + count,
+      );
+      expect(t.subHullBuildMs, greaterThanOrEqualTo(0));
+      expect(t.subHullSortMs, 0);
+      expect(t.subHullCalls, t.subSitesOut);
+      expect(t.subHullPoints, subHullPointsFromRows);
+      expect(t.subHullPoints, lessThanOrEqualTo(t.pointsInScope));
+
+      expect(t.dealOutMs, greaterThanOrEqualTo(0));
     });
 
     test('a scoped request reports pointsInScope as the scope length', () {
@@ -201,12 +270,88 @@ void main() {
                   originLng: _baseLng,
                   sort: ClusterSort.score,
                   radiusMetres: 40,
+                  subdivisionDivisor: kSubdivisionDivisor,
+                  subdivisionFloorMetres: kSubdivisionFloorMetres,
                   scopeRows: scope,
                 ),
               )
               as ClusterReply;
 
       expect(reply.timings.pointsInScope, scope.length);
+    });
+  });
+
+  group('ClusterWorkerSession — sweep order', () {
+    test(
+      'built on the first request after new positions, reused after that',
+      () {
+        final points = generateSyntheticNearPoints(n: 2000, seed: 11);
+        final session = ClusterWorkerSession();
+        session.handle(_setPointsFrom(points, 1));
+
+        final first =
+            session.handle(
+                  _clusterRequest(requestId: 1, generation: 1, radius: 40),
+                )
+                as ClusterReply;
+        expect(first.timings.orderBuildMs, greaterThan(0));
+
+        final second =
+            session.handle(
+                  _clusterRequest(requestId: 2, generation: 1, radius: 90),
+                )
+                as ClusterReply;
+        expect(second.timings.orderBuildMs, 0);
+      },
+    );
+
+    test('positions changing rebuilds it; a score-only refresh does not', () {
+      final points = generateSyntheticNearPoints(n: 500, seed: 19);
+      final session = ClusterWorkerSession();
+      session.handle(_setPointsFrom(points, 1));
+      session.handle(
+        _clusterRequest(requestId: 1, generation: 1, radius: 40),
+      ); // builds the sweep order
+
+      final refreshedScores = Int32List.fromList([
+        for (final s in points.scores) s + 1,
+      ]);
+      session.handle(
+        SetPointsRequest(
+          generation: 2,
+          ids: points.ids,
+          lats: points.lats,
+          lngs: points.lngs,
+          scores: refreshedScores,
+          publishedAtSeconds: points.publishedAtTimestamps,
+        ),
+      );
+      final scoreRefresh =
+          session.handle(
+                _clusterRequest(requestId: 2, generation: 2, radius: 40),
+              )
+              as ClusterReply;
+      expect(scoreRefresh.timings.orderBuildMs, 0);
+
+      final movedLats = Float64List.fromList([
+        for (final lat in points.lats) lat + 0.01,
+      ]);
+      session.handle(
+        SetPointsRequest(
+          generation: 3,
+          ids: points.ids,
+          lats: movedLats,
+          lngs: points.lngs,
+          scores: refreshedScores,
+          publishedAtSeconds: points.publishedAtTimestamps,
+        ),
+      );
+      final afterMove =
+          session.handle(
+                _clusterRequest(requestId: 3, generation: 3, radius: 40),
+              )
+              as ClusterReply;
+      expect(afterMove.timings.orderBuildMs, greaterThan(0));
     });
   });
 
@@ -464,6 +609,58 @@ void main() {
     });
   });
 
+  group('ClusterWorkerSession — worker spans', () {
+    test('spans are ordered, non-overlapping phase-to-phase, each t0 <= t1, '
+        'named from the phase enum, and the whole-request span encloses '
+        'every phase span', () {
+      final points = generateSyntheticNearPoints(n: 2000, seed: 51);
+      final session = ClusterWorkerSession();
+      session.handle(_setPointsFrom(points, 1));
+
+      final reply =
+          session.handle(
+                _clusterRequest(requestId: 1, generation: 1, radius: 40),
+              )
+              as ClusterReply;
+
+      for (final span in reply.spans) {
+        expect(WorkerPhase.values, contains(span.phase));
+        expect(span.startUs, lessThanOrEqualTo(span.endUs));
+      }
+
+      final request = reply.spans.singleWhere(
+        (s) => s.phase == WorkerPhase.request,
+      );
+      final phaseSpans = reply.spans
+          .where((s) => s.phase != WorkerPhase.request)
+          .toList();
+      // One span per non-request phase, no repeats, none dropped.
+      expect(phaseSpans.length, WorkerPhase.values.length - 1);
+      expect(
+        phaseSpans.map((s) => s.phase).toSet(),
+        WorkerPhase.values.toSet()..remove(WorkerPhase.request),
+      );
+
+      for (final span in phaseSpans) {
+        expect(span.startUs, greaterThanOrEqualTo(request.startUs));
+        expect(span.endUs, lessThanOrEqualTo(request.endUs));
+      }
+
+      // The list itself is already in chronological order -- sorting it
+      // by start time must be a no-op.
+      final sortedByStart = [...phaseSpans]
+        ..sort((a, b) => a.startUs.compareTo(b.startUs));
+      expect(phaseSpans.map((s) => s.phase), sortedByStart.map((s) => s.phase));
+      for (var i = 1; i < sortedByStart.length; i++) {
+        expect(
+          sortedByStart[i].startUs,
+          greaterThanOrEqualTo(sortedByStart[i - 1].endUs),
+          reason: 'sequential phases must not overlap',
+        );
+      }
+    });
+  });
+
   group('ClusterWorkerSession — rejected requests', () {
     test('cluster requested before any points were set → error reply', () {
       final session = ClusterWorkerSession();
@@ -486,7 +683,7 @@ void main() {
 
   group('ClusterWorkerSession — scopeRows passthrough', () {
     test(
-      'matches greedyClusterRows(scope:) run directly on the same index/rankOrder',
+      'matches nearPointClusterRows(scope:) run directly on the same index/rankOrder',
       () {
         final points = generateSyntheticNearPoints(n: 500, seed: 23);
         final session = ClusterWorkerSession();
@@ -508,14 +705,14 @@ void main() {
 
         final index = buildClusterIndex(points, _baseLat, _baseLng);
         final order = buildRankOrder(points, ClusterSort.score);
-        final expectedRows = greedyClusterRows(
+        final expectedRows = nearPointClusterRows(
           index: index,
           rankOrder: order,
           radiusMetres: 60,
           scope: scope,
         );
 
-        expect(reply.rows.seedRows, expectedRows.seedRows);
+        expect(reply.rows.leaderRows, expectedRows.leaderRows);
         expect(reply.rows.memberRows, expectedRows.memberRows);
         expect(reply.rows.memberOffsets, expectedRows.memberOffsets);
         expect(reply.rows.spreads, expectedRows.spreads);
@@ -545,10 +742,194 @@ void main() {
                 _clusterRequest(requestId: 1, generation: 1, radius: 40),
               )
               as ClusterReply;
-      expect(reply.rows.seedRows, isEmpty);
+      expect(reply.rows.leaderRows, isEmpty);
       expect(
         materializeClusters(NearPointColumns.empty, reply.rows, 40),
         isEmpty,
+      );
+    });
+  });
+
+  group('ClusterWorkerSession — sub-cluster sizing', () {
+    test(
+      'sub-radii come from a cell\'s real assembled extent, not the '
+      'narrower claim-time width a nearest-centre stray falls outside of',
+      () {
+        // X seeds first and claims Q and P within its wide claim reach, so
+        // neither is left for A when A seeds next -- A's own claim spread is
+        // 0. The final nearest-site pass reassigns both to A anyway, since
+        // both sit closer to A than to X: real cell members the claim walk
+        // never saw.
+        final points = _placedColumns([
+          (id: 'X', east: 0, north: 0, score: 1000),
+          (id: 'A', east: 260, north: 0, score: 500),
+          (id: 'Q', east: 140, north: 0, score: 50),
+          (id: 'P', east: 240, north: 0, score: 10),
+        ]);
+        final session = ClusterWorkerSession();
+        session.handle(_setPointsFrom(points, 1));
+        const radius = 250.0;
+        final reply =
+            session.handle(
+                  _clusterRequest(requestId: 1, generation: 1, radius: radius),
+                )
+                as ClusterReply;
+
+        final rows = reply.rows;
+        final c = rows.leaderRows.indexWhere((row) => points.ids[row] == 'A');
+        expect(c, isNot(-1), reason: 'A must lead its own cell');
+        expect(
+          rows.claimSpreads[c],
+          0,
+          reason: "A's own claim reached nothing",
+        );
+
+        final members = [
+          for (
+            var j = rows.memberOffsets[c];
+            j < rows.memberOffsets[c + 1];
+            j++
+          )
+            rows.memberRows[j],
+        ];
+        expect(
+          members.map((m) => points.ids[m]).toSet(),
+          {'A', 'Q', 'P'},
+          reason: 'the nearest-centre pass must have pulled Q and P into A',
+        );
+
+        // Re-derive the cell's real extent from the reply's own member rows —
+        // the fix's own measure, redone independently here — rather than
+        // trusting a constant-by-value expectation.
+        final index = buildClusterIndex(points, _baseLat, _baseLng);
+        var sumX = 0.0, sumY = 0.0;
+        for (final m in members) {
+          sumX += index.coords[2 * m];
+          sumY += index.coords[2 * m + 1];
+        }
+        final meanX = sumX / members.length;
+        final meanY = sumY / members.length;
+        var maxSq = 0.0;
+        for (final m in members) {
+          final dx = index.coords[2 * m] - meanX;
+          final dy = index.coords[2 * m + 1] - meanY;
+          final dSq = dx * dx + dy * dy;
+          if (dSq > maxSq) maxSq = dSq;
+        }
+        final measuredExtent = sqrt(maxSq);
+        final expectedSubRadius = subdivisionRadiusMetres(
+          measuredExtent,
+          divisor: kSubdivisionDivisor,
+          floorMetres: kSubdivisionFloorMetres,
+        );
+        final claimBasedRadius = subdivisionRadiusMetres(
+          rows.claimSpreads[c],
+          divisor: kSubdivisionDivisor,
+          floorMetres: kSubdivisionFloorMetres,
+        );
+        // The fixture only proves what it claims to if the two formulas
+        // actually disagree.
+        expect(expectedSubRadius, greaterThan(claimBasedRadius));
+
+        // Whichever members the measured (not claim) radius reaches from A get
+        // absorbed into A's own sub-site; the rest seed their own.
+        final aRow = rows.leaderRows[c];
+        final reach = <String, bool>{};
+        for (final m in members) {
+          final id = points.ids[m];
+          if (id == 'A') continue;
+          final dx = index.coords[2 * m] - index.coords[2 * aRow];
+          final dy = index.coords[2 * m + 1] - index.coords[2 * aRow + 1];
+          reach[id] = sqrt(dx * dx + dy * dy) <= expectedSubRadius;
+        }
+        expect(reach['P'], isTrue, reason: 'P sits inside the measured radius');
+        expect(
+          reach['Q'],
+          isFalse,
+          reason: 'Q sits outside the measured radius',
+        );
+
+        final subCellCount = rows.subOffsets[c + 1] - rows.subOffsets[c];
+        expect(
+          subCellCount,
+          2,
+          reason: 'A merges with P under the measured radius; Q stays apart',
+        );
+      },
+    );
+  });
+
+  group('ClusterWorkerSession — sub-cluster floor', () {
+    test('a single-member cell (extent 0) gets no sub-cells', () {
+      final points = _placedColumns([
+        (id: 'solo', east: 0, north: 0, score: 100),
+        (id: 'far', east: 100000, north: 0, score: 90),
+      ]);
+      final session = ClusterWorkerSession();
+      session.handle(_setPointsFrom(points, 1));
+      final reply =
+          session.handle(
+                _clusterRequest(requestId: 1, generation: 1, radius: 50),
+              )
+              as ClusterReply;
+
+      final rows = reply.rows;
+      final c = rows.leaderRows.indexWhere((row) => points.ids[row] == 'solo');
+      expect(c, isNot(-1));
+      expect(rows.memberOffsets[c + 1] - rows.memberOffsets[c], 1);
+      expect(rows.subOffsets[c + 1] - rows.subOffsets[c], 0);
+    });
+
+    test('a cell whose measured radius clears the floor by a safe margin '
+        'gets at least one sub-cell; one that clearly does not gets none — '
+        'both thresholds derived from the live constants', () {
+      // Symmetric two-point cells: mean is the midpoint, so the measured
+      // extent is half the pair's own separation. Picking that separation
+      // as a multiple of floorMetres * divisor keeps each case clear of the
+      // boundary in either direction, whatever the constants are tuned to.
+      final divisor = kSubdivisionDivisor;
+      final floor = kSubdivisionFloorMetres;
+      final belowSeparation = divisor * floor; // extent/divisor = floor/2
+      final aboveSeparation = 4 * divisor * floor; // extent/divisor = 2*floor
+
+      final points = _placedColumns([
+        (id: 'below-a', east: 0, north: 0, score: 100),
+        (id: 'below-b', east: belowSeparation, north: 0, score: 10),
+        (id: 'above-a', east: 0, north: 10000, score: 100),
+        (id: 'above-b', east: aboveSeparation, north: 10000, score: 10),
+      ]);
+      final session = ClusterWorkerSession();
+      session.handle(_setPointsFrom(points, 1));
+      // Wide enough to keep each pair in one cell without merging the two
+      // pairs together (they sit 10 km apart in north).
+      final radius = aboveSeparation * 3;
+      final reply =
+          session.handle(
+                _clusterRequest(requestId: 1, generation: 1, radius: radius),
+              )
+              as ClusterReply;
+
+      final rows = reply.rows;
+      final below = rows.leaderRows.indexWhere(
+        (row) => points.ids[row] == 'below-a',
+      );
+      final above = rows.leaderRows.indexWhere(
+        (row) => points.ids[row] == 'above-a',
+      );
+      expect(below, isNot(-1));
+      expect(above, isNot(-1));
+      expect(rows.memberOffsets[below + 1] - rows.memberOffsets[below], 2);
+      expect(rows.memberOffsets[above + 1] - rows.memberOffsets[above], 2);
+
+      expect(
+        rows.subOffsets[below + 1] - rows.subOffsets[below],
+        0,
+        reason: 'below the floor: no sub-cells',
+      );
+      expect(
+        rows.subOffsets[above + 1] - rows.subOffsets[above],
+        greaterThanOrEqualTo(1),
+        reason: 'above the floor: at least one sub-cell',
       );
     });
   });

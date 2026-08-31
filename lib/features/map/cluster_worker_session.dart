@@ -8,10 +8,11 @@
 /// machinery in the way.
 library;
 
+import 'dart:developer' show Timeline;
 import 'dart:typed_data';
 
 import 'package:geo_social/core/engines/clustering/cluster_rows.dart';
-import 'package:geo_social/core/engines/clustering/greedy_clusterer.dart';
+import 'package:geo_social/core/engines/clustering/near_point_clusterer.dart';
 
 // ── Requests ─────────────────────────────────────────────────────────────────
 
@@ -65,7 +66,7 @@ class SetPointsRequest extends ClusterWorkerRequest {
 /// points the session has since replaced, and is rejected with
 /// [ClusterErrorReply] rather than silently clustering the wrong data.
 /// [scopeRows] narrows the sweep to a subset of resident rows exactly as
-/// `greedyClusterRows`'s own `scope` parameter does (reserved for future
+/// `nearPointClusterRows`'s own `scope` parameter does (reserved for future
 /// drill-in/filter use); `null` sweeps every resident row.
 class ClusterRequest extends ClusterWorkerRequest {
   const ClusterRequest({
@@ -75,6 +76,10 @@ class ClusterRequest extends ClusterWorkerRequest {
     required this.originLng,
     required this.sort,
     required this.radiusMetres,
+    required this.subdivisionDivisor,
+    required this.subdivisionFloorMetres,
+    this.siteRows,
+    this.siteClaimSpreads,
     this.scopeRows,
   });
 
@@ -84,6 +89,20 @@ class ClusterRequest extends ClusterWorkerRequest {
   final double originLng;
   final ClusterSort sort;
   final double radiusMetres;
+
+  /// The subdivision rule for this pass's second layer (see
+  /// `subdivisionRadiusMetres`) — carried per request so the tunables stay
+  /// one caller-side decision.
+  final double subdivisionDivisor;
+  final double subdivisionFloorMetres;
+
+  /// Sites this pass assigns to instead of choosing its own, with each one's
+  /// claimed reach. A drill hands over its parent's stored sub-sites, so tap
+  /// and drill share one set of cells. Every row given must be inside
+  /// [scopeRows]. Null selects sites at [radiusMetres] as usual.
+  final Int32List? siteRows;
+  final Float64List? siteClaimSpreads;
+
   final Int32List? scopeRows;
 }
 
@@ -113,19 +132,62 @@ class SetPointsAck extends ClusterWorkerReply {
 /// off this session entirely. [timings] is always populated; the
 /// `Stopwatch` cost is negligible next to the pass itself, so there's no
 /// reason to gate it behind a flag the way the engine's own profiling
-/// `span`s are gated.
+/// `span`s are gated. [spans] is likewise always populated, unconditionally
+/// — a UI-side profiler discards them when it has no run open to attribute
+/// them to.
 class ClusterReply extends ClusterWorkerReply {
   const ClusterReply({
     required this.requestId,
     required this.generation,
     required this.rows,
     required this.timings,
+    required this.spans,
   });
 
   final int requestId;
   final int generation;
   final ClusterRows rows;
   final ClusterTimings timings;
+  final List<WorkerSpan> spans;
+}
+
+/// The fixed phase vocabulary a [WorkerSpan.phase] comes from: one entry per
+/// contiguous, already-stopwatched block in [ClusterWorkerSession._cluster],
+/// plus [request] for the pass as a whole (open to reply-built, enclosing
+/// every other span). Rides as an enum index on the wire; a UI-side
+/// profiler resolves [wireName] at serialisation, the convention `SpanName`
+/// uses for the UI thread's own span vocabulary.
+enum WorkerPhase {
+  indexBuild('index_build'),
+  rankSort('rank_sort'),
+  sweepOrderBuild('sweep_order_build'),
+  siteSelect('site_select'),
+  mainCellMap('main_cell_map'),
+  cellMeasure('cell_measure'),
+  subSelect('sub_select'),
+  assign('assign'),
+  request('request');
+
+  const WorkerPhase(this.wireName);
+
+  final String wireName;
+}
+
+/// One phase's [Timeline.now] window from a [ClusterWorkerSession._cluster]
+/// pass — [ClusterReply.spans]' element type. [startUs]/[endUs] are raw
+/// [Timeline.now] microseconds: comparable across isolates on the shared
+/// clock, but not yet run-relative until a profiler converts them against
+/// its own captured origin.
+class WorkerSpan {
+  const WorkerSpan({
+    required this.phase,
+    required this.startUs,
+    required this.endUs,
+  });
+
+  final WorkerPhase phase;
+  final int startUs;
+  final int endUs;
 }
 
 /// A [ClusterRequest] the session refused: stale [ClusterRequest.generation],
@@ -145,31 +207,43 @@ class ClusterErrorReply extends ClusterWorkerReply {
   final String stackTrace;
 }
 
-/// Per-phase cost of one [ClusterRequest]. [projectTreeMs] and [sortMs] read
-/// `0` on a cache hit (the phase didn't run); [greedyMs] always reflects
-/// real work because the greedy pass itself is never cached — a request's
-/// radius or [ClusterRequest.scopeRows] can differ from the last call even
-/// when its index/rank inputs didn't. [greedyMs] is the full two-sweep
-/// total (site selection + nearest-site assignment, see
-/// [greedyClusterRows]); [assignMs] isolates just the second sweep — site
-/// kd-tree build, nearest-site query, leader selection, and emit — so the
-/// nearest-site rework's added cost is visible apart from the (unchanged)
-/// site-selection sweep it's layered on top of.
+/// Per-phase cost of one [ClusterRequest]. [projectTreeMs], [sortMs] and
+/// [orderBuildMs] read `0` on a cache hit (the phase didn't run); [clusteringMs]
+/// always reflects real work because the clustering pass itself is never
+/// cached — a request's radius or [ClusterRequest.scopeRows] can differ from
+/// the last call even when its index/rank inputs didn't. [clusteringMs] is the
+/// whole pass (site selection, sub-site selection, assignment);
+/// [siteSelectMs], [subSelectMs] and [assignMs] are the three sweeps it
+/// splits into, and the remaining fields break the assignment sweep down
+/// further.
 class ClusterTimings {
   const ClusterTimings({
     required this.projectTreeMs,
     required this.sortMs,
-    required this.greedyMs,
+    required this.orderBuildMs,
+    required this.clusteringMs,
     required this.assignMs,
     required this.siteSelectMs,
+    required this.subSelectMs,
     required this.siteTreeBuildMs,
     required this.nearestQueriesMs,
+    required this.cellMeasureMs,
     required this.bucketRankSortMs,
     required this.spreadCentroidMs,
     required this.hullBuildMs,
+    required this.hullSortMs,
     required this.outputPackMs,
+    required this.subQueriesMs,
+    required this.dealOutMs,
+    required this.subHullBuildMs,
+    required this.subHullSortMs,
     required this.pointsInScope,
     required this.sitesOut,
+    required this.subSitesOut,
+    required this.hullCalls,
+    required this.hullPoints,
+    required this.subHullCalls,
+    required this.subHullPoints,
     required this.radiusMetres,
     required this.indexCacheHit,
     required this.rankCacheHit,
@@ -177,35 +251,83 @@ class ClusterTimings {
 
   final double projectTreeMs;
   final double sortMs;
-  final double greedyMs;
+
+  /// Building the cached point order for hull builds; `0` when it was
+  /// already cached.
+  final double orderBuildMs;
+
+  final double clusteringMs;
   final double assignMs;
 
-  /// Site selection on its own; `siteSelectMs + assignMs == greedyMs`.
+  /// Site selection on its own;
+  /// `siteSelectMs + subSelectMs + assignMs == clusteringMs`.
   final double siteSelectMs;
+
+  /// Sub-site selection on its own — the second layer's own sweep, sitting
+  /// between site selection and assignment.
+  final double subSelectMs;
 
   /// One-off prep: building the site kd-tree and rank array.
   final double siteTreeBuildMs;
 
-  /// The nearest-site query, one per point.
+  /// The nearest-site query, one per point, plus the leader and running
+  /// spread each arrival updates.
   final double nearestQueriesMs;
 
-  /// Sorting each cell's bucket into rank order.
+  /// Measuring each cell's extent, the sub-radius input.
+  final double cellMeasureMs;
+
+  /// Sorting each cell's bucket into rank order — always zero now that the
+  /// assignment walk arrives in rank order and buckets are born sorted. Kept
+  /// so runs from either side of that change compare field for field.
   final double bucketRankSortMs;
 
-  /// Each cell's spread walk and centroid.
+  /// Each cell's spread walk and centroid, both layers.
   final double spreadCentroidMs;
 
   /// Each cell's convex-hull build.
   final double hullBuildMs;
 
-  /// Unprojecting and packing the output arrays.
+  /// The sort step alone, inside [hullBuildMs] — never larger than it.
+  final double hullSortMs;
+
+  /// Unprojecting and packing the output arrays, both layers.
   final double outputPackMs;
+
+  /// The nearest-sub-site query, one per point, plus the sub-cell leader and
+  /// running spread each arrival updates — [nearestQueriesMs]'s counterpart
+  /// one layer down.
+  final double subQueriesMs;
+
+  /// Dealing points into per-cell hull-input lists, both layers.
+  final double dealOutMs;
+
+  /// Each sub-cell's convex-hull build.
+  final double subHullBuildMs;
+
+  /// [hullSortMs]'s counterpart one layer down.
+  final double subHullSortMs;
 
   /// Points the sweep walked.
   final int pointsInScope;
 
   /// Sites [selectSites] produced — cells [assignToNearestSite] emitted.
   final int sitesOut;
+
+  /// Sub-sites [selectSubSites] produced — sub-cells the assignment emitted.
+  final int subSitesOut;
+
+  /// Convex-hull calls made building every cell's hull.
+  final int hullCalls;
+
+  /// Input points handed to every convex-hull call building a cell's hull.
+  final int hullPoints;
+
+  /// [hullCalls]'s counterpart one layer down.
+  final int subHullCalls;
+
+  /// [hullPoints]'s counterpart one layer down.
+  final int subHullPoints;
 
   /// The radius this request clustered at.
   final double radiusMetres;
@@ -247,6 +369,10 @@ class ClusterWorkerSession {
   ClusterIndex? _index;
   ({double lat, double lng})? _indexOrigin;
 
+  /// Cached point order for hull builds. Sorted on raw lat/lng, so origin
+  /// changes never invalidate it — only position changes clear it.
+  Int32List? _sweepOrder;
+
   /// A map literal is a `LinkedHashMap`, so iteration follows insertion
   /// order; [_cluster] removes and re-inserts an entry on every use, which
   /// makes that insertion order double as use order — `keys.first` is
@@ -280,6 +406,7 @@ class ClusterWorkerSession {
     if (positionsChanged) {
       _index = null;
       _indexOrigin = null;
+      _sweepOrder = null;
     }
     if (rankInputsChanged) {
       _rankOrders.clear();
@@ -308,6 +435,9 @@ class ClusterWorkerSession {
       );
     }
 
+    final requestStartUs = Timeline.now;
+
+    final indexBuildStartUs = Timeline.now;
     final indexStopwatch = Stopwatch();
     final cachedOrigin = _indexOrigin;
     final indexCacheHit =
@@ -330,7 +460,9 @@ class ClusterWorkerSession {
       _index = index;
       _indexOrigin = (lat: request.originLat, lng: request.originLng);
     }
+    final indexBuildEndUs = Timeline.now;
 
+    final rankSortStartUs = Timeline.now;
     final sortStopwatch = Stopwatch();
     // Removed here and re-inserted below, on hit and miss alike — the
     // re-insert is what refreshes a hit entry's recency (see _rankOrders).
@@ -353,56 +485,221 @@ class ClusterWorkerSession {
       }
     }
     _rankOrders[request.sort] = rankOrder;
+    final rankSortEndUs = Timeline.now;
 
-    // Called as two separate sweeps rather than through greedyClusterRows, so
-    // assignMs measures the second alone while greedyMs reports the sum.
-    final selectStopwatch = Stopwatch()..start();
-    final siteRows = selectSites(
+    final sweepOrderBuildStartUs = Timeline.now;
+    final orderBuildStopwatch = Stopwatch();
+    final cachedSweepOrder = _sweepOrder;
+    final Int32List sweepOrder;
+    if (cachedSweepOrder != null) {
+      sweepOrder = cachedSweepOrder;
+    } else {
+      orderBuildStopwatch.start();
+      sweepOrder = _buildSweepOrder(resident.lats, resident.lngs);
+      orderBuildStopwatch.stop();
+      _sweepOrder = sweepOrder;
+    }
+    final sweepOrderBuildEndUs = Timeline.now;
+
+    // Called as separate sweeps rather than through nearPointClusterRows, so
+    // each one's cost is reported on its own while clusteringMs reports the sum.
+    final givenSites = request.siteRows;
+    final siteSelectStartUs = Timeline.now;
+    final selectStopwatch = Stopwatch();
+    final SiteSelection selection;
+    if (givenSites != null && givenSites.isNotEmpty) {
+      selection = (
+        siteRows: givenSites,
+        claimSpreads:
+            request.siteClaimSpreads ?? Float64List(givenSites.length),
+      );
+    } else {
+      selectStopwatch.start();
+      selection = selectSites(
+        index: index,
+        rankOrder: rankOrder,
+        radiusMetres: request.radiusMetres,
+        scope: request.scopeRows,
+      );
+      selectStopwatch.stop();
+    }
+    final siteSelectEndUs = Timeline.now;
+
+    // The cell map is the expensive half of assignment and the sub-site
+    // sweep's own precondition, so it is asked for once here and handed to
+    // both. Its cost is reported inside assignMs, where the work belongs.
+    //
+    // Given sites carry no radius the caller can vouch for, so the query
+    // runs unbounded — a handful of sites per cell keeps it cheap anyway.
+    final mainCellMapStartUs = Timeline.now;
+    final mainCellStopwatch = Stopwatch()..start();
+    final mainCells = assignMainCells(
       index: index,
       rankOrder: rankOrder,
-      radiusMetres: request.radiusMetres,
+      siteRows: selection.siteRows,
+      radiusMetres: givenSites != null && givenSites.isNotEmpty
+          ? double.infinity
+          : request.radiusMetres,
       scope: request.scopeRows,
     );
-    selectStopwatch.stop();
+    mainCellStopwatch.stop();
+    final mainCellMapEndUs = Timeline.now;
 
+    // Sized from what assignMainCells actually assembled, not from
+    // selection.claimSpreads's narrower claim-time reach — honest input for
+    // the same subdivisionRadiusMetres rule, on every request alike
+    // (browse or given-sites drill).
+    final cellMeasureStartUs = Timeline.now;
+    final cellMeasureStopwatch = Stopwatch()..start();
+    final subRadii = measureCellExtents(
+      index: index,
+      cellOf: mainCells.cellOf,
+      cellCount: selection.siteRows.length,
+      divisor: request.subdivisionDivisor,
+      floorMetres: request.subdivisionFloorMetres,
+    );
+    cellMeasureStopwatch.stop();
+    final cellMeasureEndUs = Timeline.now;
+
+    final subSelectStartUs = Timeline.now;
+    final subSelectStopwatch = Stopwatch()..start();
+    final subSites = selectSubSites(
+      index: index,
+      rankOrder: rankOrder,
+      cellOf: mainCells.cellOf,
+      subRadii: subRadii,
+    );
+    subSelectStopwatch.stop();
+    final subSelectEndUs = Timeline.now;
+
+    final assignStartUs = Timeline.now;
     final assignStopwatch = Stopwatch()..start();
     final assignResult = assignToNearestSite(
       index: index,
       rankOrder: rankOrder,
-      siteRows: siteRows,
+      siteRows: selection.siteRows,
       radiusMetres: request.radiusMetres,
+      sweepOrder: sweepOrder,
       scope: request.scopeRows,
+      mainCells: mainCells,
+      claimSpreads: selection.claimSpreads,
+      subSites: subSites,
+      cellMeasureMs: cellMeasureStopwatch.elapsedMicroseconds / 1000,
     );
     assignStopwatch.stop();
+    final assignEndUs = Timeline.now;
     final assignBreakdown = assignResult.timings;
+    final assignMs =
+        (mainCellStopwatch.elapsedMicroseconds +
+            cellMeasureStopwatch.elapsedMicroseconds +
+            assignStopwatch.elapsedMicroseconds) /
+        1000;
+
+    final requestEndUs = Timeline.now;
+    final spans = <WorkerSpan>[
+      WorkerSpan(
+        phase: WorkerPhase.request,
+        startUs: requestStartUs,
+        endUs: requestEndUs,
+      ),
+      WorkerSpan(
+        phase: WorkerPhase.indexBuild,
+        startUs: indexBuildStartUs,
+        endUs: indexBuildEndUs,
+      ),
+      WorkerSpan(
+        phase: WorkerPhase.rankSort,
+        startUs: rankSortStartUs,
+        endUs: rankSortEndUs,
+      ),
+      WorkerSpan(
+        phase: WorkerPhase.sweepOrderBuild,
+        startUs: sweepOrderBuildStartUs,
+        endUs: sweepOrderBuildEndUs,
+      ),
+      WorkerSpan(
+        phase: WorkerPhase.siteSelect,
+        startUs: siteSelectStartUs,
+        endUs: siteSelectEndUs,
+      ),
+      WorkerSpan(
+        phase: WorkerPhase.mainCellMap,
+        startUs: mainCellMapStartUs,
+        endUs: mainCellMapEndUs,
+      ),
+      WorkerSpan(
+        phase: WorkerPhase.cellMeasure,
+        startUs: cellMeasureStartUs,
+        endUs: cellMeasureEndUs,
+      ),
+      WorkerSpan(
+        phase: WorkerPhase.subSelect,
+        startUs: subSelectStartUs,
+        endUs: subSelectEndUs,
+      ),
+      WorkerSpan(
+        phase: WorkerPhase.assign,
+        startUs: assignStartUs,
+        endUs: assignEndUs,
+      ),
+    ];
 
     return ClusterReply(
       requestId: request.requestId,
       generation: request.generation,
       rows: assignResult.rows,
+      spans: spans,
       timings: ClusterTimings(
         projectTreeMs: indexStopwatch.elapsedMicroseconds / 1000,
         sortMs: sortStopwatch.elapsedMicroseconds / 1000,
-        greedyMs:
+        orderBuildMs: orderBuildStopwatch.elapsedMicroseconds / 1000,
+        clusteringMs:
             (selectStopwatch.elapsedMicroseconds +
-                assignStopwatch.elapsedMicroseconds) /
-            1000,
-        assignMs: assignStopwatch.elapsedMicroseconds / 1000,
+                    subSelectStopwatch.elapsedMicroseconds) /
+                1000 +
+            assignMs,
+        assignMs: assignMs,
         siteSelectMs: selectStopwatch.elapsedMicroseconds / 1000,
+        subSelectMs: subSelectStopwatch.elapsedMicroseconds / 1000,
         siteTreeBuildMs: assignBreakdown.siteTreeBuildMs,
         nearestQueriesMs: assignBreakdown.nearestQueriesMs,
+        cellMeasureMs: assignBreakdown.cellMeasureMs,
         bucketRankSortMs: assignBreakdown.bucketRankSortMs,
         spreadCentroidMs: assignBreakdown.spreadCentroidMs,
         hullBuildMs: assignBreakdown.hullBuildMs,
+        hullSortMs: assignBreakdown.hullSortMs,
         outputPackMs: assignBreakdown.outputPackMs,
+        subQueriesMs: assignBreakdown.subQueriesMs,
+        dealOutMs: assignBreakdown.dealOutMs,
+        subHullBuildMs: assignBreakdown.subHullBuildMs,
+        subHullSortMs: assignBreakdown.subHullSortMs,
         pointsInScope: assignBreakdown.pointsInScope,
         sitesOut: assignBreakdown.sitesOut,
+        subSitesOut: assignBreakdown.subSitesOut,
+        hullCalls: assignBreakdown.hullCalls,
+        hullPoints: assignBreakdown.hullPoints,
+        subHullCalls: assignBreakdown.subHullCalls,
+        subHullPoints: assignBreakdown.subHullPoints,
         radiusMetres: request.radiusMetres,
         indexCacheHit: indexCacheHit,
         rankCacheHit: rankCacheHit,
       ),
     );
   }
+}
+
+/// Points ordered by lng/lat for convex hull builds.
+Int32List _buildSweepOrder(Float64List lats, Float64List lngs) {
+  final n = lats.length;
+  final order = List<int>.generate(n, (i) => i)
+    ..sort((a, b) {
+      final byLng = lngs[a].compareTo(lngs[b]);
+      if (byLng != 0) return byLng;
+      final byLat = lats[a].compareTo(lats[b]);
+      if (byLat != 0) return byLat;
+      return a.compareTo(b);
+    });
+  return Int32List.fromList(order);
 }
 
 /// Element-wise equality with an `identical()` fast path — the shared
