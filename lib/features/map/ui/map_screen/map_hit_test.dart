@@ -1,27 +1,26 @@
 /// Pure, Riverpod-free hit-testing for a `MapPatina` tap: [hitTestMarkerCards]
 /// against the card rects `marker_overlay.dart` last painted, and
-/// [hitTestMapTap] against the hulls `hulls_binding.dart`'s `HullsBinding`
+/// [hitTestMapTap] against the shapes `shapes_binding.dart`'s `ShapesBinding`
 /// most recently pushed to the engine. Every input is injected, so this tests
 /// without a widget tree, a container, or a live engine.
 ///
-/// Tests the drawn [Hull] directly rather than re-deriving a shape from
+/// Tests the drawn [MapShape] directly rather than re-deriving a shape from
 /// [MarkerCluster] data: one source of truth for eye and finger, and any
 /// future display-shape change (inflation policy, rounding alignment)
 /// inherits tap correctness automatically.
 library;
 
 import 'dart:math' show sqrt;
-import 'dart:typed_data' show Float64List;
 import 'dart:ui' show Offset;
 
-import 'package:map_patina/map_patina.dart' show Hull;
+import 'package:map_patina/map_patina.dart' show LngLat, MapShape;
 
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/clustering/projection.dart'
     show LocalProjection;
 import 'package:geo_social/core/utils/geo_utils.dart' show distanceMetres;
-import './hulls_binding.dart' show HullPush;
 import './marker_overlay.dart' show PaintedMarkerCard;
+import './shapes_binding.dart' show ShapePush;
 
 /// What a tap resolved to, in the priority a caller's dispatch switches on.
 /// Carries the resolved [MarkerCluster] directly rather than an id — no id
@@ -80,28 +79,27 @@ PaintedMarkerCard? hitTestMarkerCards({
   return null;
 }
 
-/// Resolves a tap against [pushed] — [HullsBinding.lastPush]'s ordered
-/// (cluster, hull, isGhost) list — live entries taking priority over
+/// Resolves a tap against [pushed] — [ShapesBinding.lastPush]'s ordered
+/// (cluster, shape, isGhost) list — live entries taking priority over
 /// ghosts.
 /// [tapLat]/[tapLng] is the tap unprojected to ground coordinates.
 ///
-/// Each entry is tested against its own pushed [Hull] by vertex count — the
-/// same K = ring-point-count dispatch the engine itself uses (see
-/// `map_patina`'s `Hull` doc): 1 → distance-to-centre, 2 → distance-to-
-/// segment, both against [Hull.brushM]; ≥3 → point-in-convex-ring alone, no
-/// radius pad. The engine's own containment guarantee (inside align,
-/// adjusting fit, spread ≤ 1.0 — what every polygon hull here is built
-/// with) means the drawn ink never leaves [Hull.ring], so the ring itself
-/// is already the generous tap boundary: the data extent doubles as the
-/// touch target, and a corner may show less ink than the ring's true edge
-/// under adjusting fit without that shrinking what a tap resolves against.
-/// Within one ghost/live tier, a later entry wins over an earlier one it
-/// overlaps — the painter's-order convention [HullsBinding] itself pushes
-/// under.
+/// Each entry is tested against its own pushed [MapShape] by point count —
+/// the same dispatch the engine itself uses (see `map_patina`'s [MapShape]
+/// doc): 1 → distance-to-centre, 2 → distance-to-segment, both against the
+/// shape's brush; ≥3 → point-in-convex-ring alone, no radius pad. The
+/// engine's own containment guarantee (inside align, adjusting fit, spread
+/// ≤ 1.0 — what every polygon here is built with) means the drawn ink never
+/// leaves the ring, so the ring itself is already the generous tap
+/// boundary: the data extent doubles as the touch target, and a corner may
+/// show less ink than the ring's true edge under adjusting fit without that
+/// shrinking what a tap resolves against. Within one ghost/live tier, a
+/// later entry wins over an earlier one it overlaps — the painter's-order
+/// convention [ShapesBinding] itself pushes under.
 MapTapHit hitTestMapTap({
   required double tapLat,
   required double tapLng,
-  required List<HullPush> pushed,
+  required List<ShapePush> pushed,
 }) {
   final live = _topHit(pushed, isGhost: false, tapLat: tapLat, tapLng: tapLng);
   if (live != null) return LiveClusterHit(live);
@@ -113,7 +111,7 @@ MapTapHit hitTestMapTap({
 }
 
 MarkerCluster? _topHit(
-  List<HullPush> pushed, {
+  List<ShapePush> pushed, {
   required bool isGhost,
   required double tapLat,
   required double tapLng,
@@ -121,50 +119,49 @@ MarkerCluster? _topHit(
   MarkerCluster? hit;
   for (final p in pushed) {
     if (p.isGhost != isGhost) continue;
-    if (_hits(p.hull, tapLat: tapLat, tapLng: tapLng)) hit = p.cluster;
+    if (_hits(p.shape, tapLat: tapLat, tapLng: tapLng)) hit = p.cluster;
   }
   return hit;
 }
 
-/// Dispatches on [hull]'s vertex count, exactly as the engine's own `Hull`
-/// contract does: K=1 distance-to-centre against [Hull.brushM], K=2
-/// distance-to-segment against [Hull.brushM], K>=3 point-in-convex-ring —
-/// the ring alone, since the engine's containment guarantee (see
-/// [hitTestMapTap]'s doc) means the brush never paints past it.
-bool _hits(Hull hull, {required double tapLat, required double tapLng}) {
-  final k = hull.ring.length ~/ 2;
-  return switch (k) {
-    1 =>
-      distanceMetres(hull.ring[1], hull.ring[0], tapLat, tapLng) <= hull.brushM,
+/// Dispatches on [shape]'s point count, exactly as the engine's own
+/// [MapShape] contract does: one point is a circle and two a capsule, both
+/// measured against the brush; three or more is a ring, tested alone, since
+/// the engine's containment guarantee (see [hitTestMapTap]'s doc) means the
+/// brush never paints past it. The brush is always a metre length.
+bool _hits(MapShape shape, {required double tapLat, required double tapLng}) {
+  final points = shape.points;
+  final brushM = shape.brush.value;
+  return switch (points.length) {
+    1 => distanceMetres(points[0].lat, points[0].lng, tapLat, tapLng) <= brushM,
     2 =>
       _distanceToSegmentMetres(
             tapLat: tapLat,
             tapLng: tapLng,
-            aLat: hull.ring[1],
-            aLng: hull.ring[0],
-            bLat: hull.ring[3],
-            bLng: hull.ring[2],
+            aLat: points[0].lat,
+            aLng: points[0].lng,
+            bLat: points[1].lat,
+            bLng: points[1].lng,
           ) <=
-          hull.brushM,
-    _ => _pointInConvexRing(hull.ring, lat: tapLat, lng: tapLng),
+          brushM,
+    _ => _pointInConvexRing(points, lat: tapLat, lng: tapLng),
   };
 }
 
-/// Point-in-convex-polygon over [ring] (flat lng/lat pairs, CCW — the
-/// engine's own ring convention, matching `convexHull`'s). Treats lng as x
-/// and lat as y, valid at the scale a single cluster spans (well under the
-/// readable disc's 500 m).
+/// Point-in-convex-polygon over [ring] (CCW — the engine's own ring
+/// convention, matching `convexHull`'s). Treats lng as x and lat as y, valid
+/// at the scale a single cluster spans (well under the readable disc's
+/// 500 m).
 bool _pointInConvexRing(
-  Float64List ring, {
+  List<LngLat> ring, {
   required double lat,
   required double lng,
 }) {
-  final k = ring.length ~/ 2;
-  for (var i = 0; i < k; i++) {
-    final ax = ring[i * 2], ay = ring[i * 2 + 1];
-    final j = (i + 1) % k;
-    final bx = ring[j * 2], by = ring[j * 2 + 1];
-    final cross = (bx - ax) * (lat - ay) - (by - ay) * (lng - ax);
+  for (var i = 0; i < ring.length; i++) {
+    final a = ring[i];
+    final b = ring[(i + 1) % ring.length];
+    final cross =
+        (b.lng - a.lng) * (lat - a.lat) - (b.lat - a.lat) * (lng - a.lng);
     if (cross < 0) return false;
   }
   return true;

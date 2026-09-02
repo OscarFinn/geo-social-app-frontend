@@ -19,7 +19,7 @@ import './drill_focal_provider.dart';
 import './drill_ghosts_provider.dart';
 import './map_focus_provider.dart';
 import './map_scene_provider.dart';
-import './ui/map_screen/hulls_binding.dart';
+import './ui/map_screen/shapes_binding.dart';
 import './ui/map_screen/map_engine_host.dart';
 import './ui/map_screen/map_hit_test.dart';
 import './ui/map_screen/marker_overlay.dart' show MarkerCardRegistry;
@@ -29,7 +29,7 @@ import './ui/map_screen/marker_overlay.dart' show MarkerCardRegistry;
 /// raw output (never empty — every cell has >= 1 member), and the farthest
 /// member from any point is always a hull vertex, so looping over it against
 /// [MarkerCluster.centroid] is exact whatever the vertex count — true real-
-/// coordinate geometry, never the display-inflated ring `hulls_binding.dart`
+/// coordinate geometry, never the display-inflated ring `shapes_binding.dart`
 /// draws.
 double cellFitExtentMetres(MarkerCluster c) {
   var maxMetres = 0.0;
@@ -80,14 +80,14 @@ class MapTapDispatcher {
     this._engine,
     this._ref,
     this._markerCards,
-    this._hulls,
+    this._shapes,
     this._onBareMapTap,
   );
 
   final MapEngineHandle _engine;
   final WidgetRef _ref;
   final MarkerCardRegistry _markerCards;
-  final HullsBinding _hulls;
+  final ShapesBinding _shapes;
   final VoidCallback _onBareMapTap;
 
   /// Resolves [localPosition] against the painted card rects and then the
@@ -124,12 +124,12 @@ class MapTapDispatcher {
   }
 
   /// Card frames first, then ground: a card's own rect claims the tap over
-  /// anything beneath it, including the hull it floats above. Cards are
+  /// anything beneath it, including the shape it floats above. Cards are
   /// tested in screen space against [MarkerCardRegistry.painted], the rects
   /// last painted; only if none contains the tap is [localPosition]
   /// unprojected to ground coordinates for [hitTestMapTap] against
-  /// [HullsBinding.lastPush]'s shapes. Drawn geometry is the hit geometry on
-  /// both paths, so neither re-derives a shape.
+  /// [ShapesBinding.lastPush]'s shapes. Drawn geometry is the hit geometry
+  /// on both paths, so neither re-derives a shape.
   ///
   /// A card whose cluster is no longer live — a leaving card still fading —
   /// falls through to the ground test rather than swallowing the tap.
@@ -153,7 +153,7 @@ class MapTapDispatcher {
     return hitTestMapTap(
       tapLat: unprojected[1],
       tapLng: unprojected[0],
-      pushed: _hulls.lastPush,
+      pushed: _shapes.lastPush,
     );
   }
 

@@ -21,7 +21,7 @@ import './drill_focal_provider.dart';
 import './map_director_provider.dart';
 import './map_scene_provider.dart';
 import './ui/map_screen/drill_fit.dart';
-import './ui/map_screen/hulls_binding.dart';
+import './ui/map_screen/shapes_binding.dart';
 import './ui/map_screen/map_engine_host.dart';
 
 /// Floor under the extent a drill's capture move frames to, so a tiny or
@@ -306,14 +306,14 @@ class DrillChoreographer {
     final clusters = _ref.read(clustersProvider);
     if (clusters.isEmpty) return;
     final stopwatch = markerProfiler.running ? (Stopwatch()..start()) : null;
-    // Live hulls only. `hullsFor` also returns the ghost stack — the level
-    // being drilled out of — which would put the whole parent level in the
-    // box and frame every drill identically.
-    final pushes = hullPushesFor(_ref.read(mapSceneProvider));
+    // Live shapes only. `shapePushesFor` also returns the ghost stack — the
+    // level being drilled out of — which would put the whole parent level in
+    // the box and frame every drill identically.
+    final pushes = shapePushesFor(_ref.read(mapSceneProvider));
     final bounds = drillFitBounds(
-      hulls: [
+      shapes: [
         for (final push in pushes)
-          if (!push.isGhost) push.hull,
+          if (!push.isGhost) push.shape,
       ],
       clusters: clusters,
     );

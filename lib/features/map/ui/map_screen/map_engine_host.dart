@@ -1,7 +1,7 @@
 /// The map screen's engine mount: [MapPatina] itself, the narrow
 /// [MapEngineHandle] every collaborator reaches it through, and the pushes
-/// that keep the engine's own surfaces — marker points, hulls, patina cells —
-/// in step with the app's state.
+/// that keep the engine's own surfaces — marker points, shapes, patina cells
+/// — in step with the app's state.
 library;
 
 import 'dart:typed_data' show Float64List;
@@ -23,7 +23,7 @@ import '../../clusters_provider.dart';
 import '../../map_director_provider.dart';
 import '../../map_fetch_provider.dart';
 import '../../map_scene_provider.dart';
-import './hulls_binding.dart';
+import './shapes_binding.dart';
 import './marker_overlay.dart' show kMarkerAppearanceFadeDuration;
 import './marker_overlay_model.dart';
 import './patina_cells.dart';
@@ -254,7 +254,7 @@ class MapEngineHost extends ConsumerStatefulWidget {
   const MapEngineHost({
     super.key,
     required this.engine,
-    required this.hulls,
+    required this.shapes,
     required this.markerModel,
     required this.apiKey,
     required this.onTap,
@@ -265,10 +265,10 @@ class MapEngineHost extends ConsumerStatefulWidget {
 
   final MapEngineHandle engine;
 
-  /// Pushes each scene's clusters/ghosts to the engine's native hull surface.
+  /// Pushes each scene's clusters/ghosts to the engine's shape surface.
   /// Shared with the tap dispatcher, which resolves ground taps against the
   /// same pushes.
-  final HullsBinding hulls;
+  final ShapesBinding shapes;
 
   /// The overlay's content-cadence model: minted here on scene change, read
   /// by the engine mount (its marker points) and by the screen's own overlay.
@@ -436,11 +436,11 @@ class _MapEngineHostState extends ConsumerState<MapEngineHost> {
         ref.read(clustersProvider.notifier).servedDrillScope;
   }
 
-  /// Mints the scene's overlay model and pushes its hulls — the two
+  /// Mints the scene's overlay model and pushes its shapes — the two
   /// content updates that run on scene cadence rather than per frame.
   void _onSceneChanged(MapScene? previous, MapScene scene) {
     if (widget.captureFrozen) return;
-    // The hulls below still go out while the markers hold: the map underneath
+    // The shapes below still go out while the markers hold: the map underneath
     // has to keep up with the camera even where the cards are covering a
     // transition.
     final held = _holdsOutgoingMarkers(scene);
@@ -486,19 +486,18 @@ class _MapEngineHostState extends ConsumerState<MapEngineHost> {
     }
     final state = widget.engine._key.currentState;
     if (state != null) {
-      final hullsStopwatch = markerProfiler.running
+      final shapesStopwatch = markerProfiler.running
           ? (Stopwatch()..start())
           : null;
-      widget.hulls.apply(
+      widget.shapes.apply(
         scene,
-        setHulls: state.setHulls,
-        setHullStyles: state.setHullStyles,
+        setShapes: state.setShapes,
         opacity: ref.read(mapDirectorProvider).contentOpacity,
       );
-      if (hullsStopwatch != null) {
+      if (shapesStopwatch != null) {
         markerProfiler.recordSpan(
           SpanName.enginePublishHulls,
-          hullsStopwatch.elapsedMicroseconds / 1000,
+          shapesStopwatch.elapsedMicroseconds / 1000,
         );
       }
     }

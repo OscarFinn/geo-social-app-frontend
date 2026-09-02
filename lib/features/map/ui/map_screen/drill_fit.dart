@@ -1,5 +1,5 @@
 /// Builds the engine camera fit's inputs from a drill's clusters: the ground
-/// box covering every hull and seed, and one screen-space box per card.
+/// box covering every shape and seed, and one screen-space box per card.
 ///
 /// The two are separate because they behave differently under zoom -- ground
 /// shrinks as the camera pulls back, a card doesn't -- which is what makes
@@ -10,7 +10,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart' show Size;
 import 'package:map_patina/map_patina.dart'
-    show FitBounds, FitCardBox, Hull, HullAlign;
+    show FitBounds, FitCardBox, MapShape, ShapeAlign;
 
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/map_render/scene_marker.dart'
@@ -24,9 +24,9 @@ import './marker_overlay.dart' show kMarkerCardFloatPx;
 /// whose degree shortens with `cos(lat)`.
 const double _kMetresPerLatDegree = 111320.0;
 
-/// Ring points below which a hull has no interior of its own, so its ink
-/// spreads `brushM` outward from the ring rather than sitting on it: a
-/// 1-point circle or a 2-point capsule. Mirrors `Hull`'s own assert.
+/// Ring points below which a shape has no interior of its own, so its ink
+/// spreads the brush outward from the ring rather than sitting on it: a
+/// 1-point circle or a 2-point capsule.
 const int _kMinRingPointsWithInterior = 3;
 
 /// The box a marker card occupies for fit purposes: the card's frame plus
@@ -102,21 +102,21 @@ List<FitCardBox> drillFitCards(Iterable<MarkerCluster> clusters) => [
     }(),
 ];
 
-/// The ground box covering every hull's **drawn** extent plus every seed dot,
-/// or null when the lot has no span on either axis.
+/// The ground box covering every shape's **drawn** extent plus every seed
+/// dot, or null when the lot has no span on either axis.
 ///
-/// Taken off [hulls] rather than each cluster's own point list because
-/// `hulls_binding.dart` sizes the drawn shape itself -- a circle for a single
-/// vertex, a capsule for two, a display-inflated polygon beyond that. Reading
-/// the same objects that cross to the engine means the box and the ink can't
-/// disagree.
+/// Taken off [shapes] rather than each cluster's own point list because
+/// `shapes_binding.dart` sizes the drawn shape itself -- a circle for a
+/// single vertex, a capsule for two, a display-inflated polygon beyond that.
+/// Reading the same objects that cross to the engine means the box and the
+/// ink can't disagree.
 FitBounds? drillFitBounds({
-  required Iterable<Hull> hulls,
+  required Iterable<MapShape> shapes,
   required Iterable<MarkerCluster> clusters,
 }) {
   final points = <double>[];
-  for (final hull in hulls) {
-    _addHullExtent(hull, points);
+  for (final shape in shapes) {
+    _addShapeExtent(shape, points);
   }
   for (final cluster in clusters) {
     points
@@ -126,22 +126,21 @@ FitBounds? drillFitBounds({
   return FitBounds.around(points);
 }
 
-/// Appends [hull]'s drawn extent to [into] as flat lng/lat pairs.
+/// Appends [shape]'s drawn extent to [into] as flat lng/lat pairs.
 ///
 /// A ring of three or more points aligned inside already *is* the ink's outer
 /// edge, so its points go in untouched. Anything else spreads outward by the
 /// brush, which has no area of its own to sit against, so each ring point
 /// contributes its four expanded corners instead.
-void _addHullExtent(Hull hull, List<double> into) {
-  final ringPoints = hull.ring.length ~/ 2;
+void _addShapeExtent(MapShape shape, List<double> into) {
   final spreadsOutward =
-      ringPoints < _kMinRingPointsWithInterior ||
-      hull.align != HullAlign.inside;
-  final reachM = spreadsOutward ? hull.brushM * hull.spread : 0.0;
+      shape.points.length < _kMinRingPointsWithInterior ||
+      shape.align != ShapeAlign.inside;
+  final reachM = spreadsOutward ? shape.brush.value * shape.spread : 0.0;
 
-  for (var i = 0; i < ringPoints; i++) {
-    final lng = hull.ring[i * 2];
-    final lat = hull.ring[i * 2 + 1];
+  for (final point in shape.points) {
+    final lng = point.lng;
+    final lat = point.lat;
     if (reachM <= 0) {
       into
         ..add(lng)

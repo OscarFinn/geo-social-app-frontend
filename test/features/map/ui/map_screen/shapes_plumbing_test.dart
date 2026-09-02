@@ -2,11 +2,13 @@
 /// really pushes through to the engine: `clustersProvider` is faked so a
 /// cluster can be injected without the real fetch/worker pipeline, and
 /// `RecordingMapBindings` (the same seam `camera_plumbing_test.dart` uses)
-/// records what actually crossed `MapPatinaState.setHulls`/`setHullStyles`.
-/// Fine-grained coverage of the mapping itself (ring flattening, style
-/// indices, dedupe semantics) lives in `hulls_binding_test.dart`, off the
-/// widget tree — this file only proves the wiring, not the mapping.
+/// records what actually crossed `MapPatinaState.setShapes`.
+/// Fine-grained coverage of the mapping itself (classification, styles,
+/// dedupe semantics) lives in `shapes_binding_test.dart`, off the widget
+/// tree — this file only proves the wiring, not the mapping.
 library;
+
+import 'dart:typed_data' show ByteData, Endian, Uint8List;
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart' hide Visibility;
@@ -15,7 +17,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:map_patina/map_patina.dart';
 import 'package:map_patina/testing.dart';
 
 import 'package:geo_social/core/codec/wire_types.dart';
@@ -101,7 +102,7 @@ class _FakePreviewSelectionNotifier extends ClusterPreviewSelectionNotifier {
 /// A directly-settable stand-in for [ClustersNotifier] — skips the real
 /// fetch/cluster worker pipeline entirely, so a test can hand
 /// `mapSceneProvider` an exact [MarkerCluster] list and observe what
-/// `HullsBinding` does with it.
+/// `ShapesBinding` does with it.
 class _FakeClustersNotifier extends ClustersNotifier {
   @override
   List<MarkerCluster> build() => const [];
@@ -134,7 +135,7 @@ const _kTriangleHull = [
 /// settle — one whose default `cannedUnprojection` ([0,0] repeated for all
 /// four corners) collapses the viewport/view-quad cull to a degenerate box
 /// at the origin, silently culling every cluster out of the scene before it
-/// ever reaches [HullsBinding]. Supplying a real box keeps the cull a no-op
+/// ever reaches the shapes binding. Supplying a real box keeps the cull a no-op
 /// for a cluster centred well inside it.
 const _kCornerLngLat = [
   -0.2, 51.4, // (0, 0)
@@ -143,7 +144,7 @@ const _kCornerLngLat = [
   -0.1, 51.6, // (w, h)
 ];
 
-/// Multi-member by default: only a cluster of two or more pushes a hull at
+/// Multi-member by default: only a cluster of two or more pushes a shape at
 /// all, so a single-member default would give every test here nothing to
 /// observe.
 MarkerCluster _cluster(
@@ -195,6 +196,17 @@ Future<_FakeClustersNotifier> _pumpMapScreen(WidgetTester tester) async {
   return fakeClusters;
 }
 
+/// The style-stack and shape counts a push buffer declares, read from its
+/// header — enough to prove the wiring without restating the layout the
+/// package's own writer owns.
+({int stacks, int shapes}) _pushedCounts(Uint8List bytes) {
+  final view = ByteData.sublistView(bytes);
+  return (
+    stacks: view.getUint32(1, Endian.little),
+    shapes: view.getUint32(5, Endian.little),
+  );
+}
+
 /// A [RecordingMapBindings] whose settle reports the real four-corner box
 /// above (see [_kCornerLngLat]'s doc), rather than the default degenerate
 /// origin — every test in this file needs a real settle for its cluster to
@@ -208,13 +220,11 @@ void main() {
   });
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
-  List<RecordedCall> hullCalls(RecordingMapBindings b) =>
-      b.calls.where((c) => c.method == 'mapSetHulls').toList();
-  List<RecordedCall> styleCalls(RecordingMapBindings b) =>
-      b.calls.where((c) => c.method == 'mapSetHullStyles').toList();
+  List<RecordedCall> shapeCalls(RecordingMapBindings b) =>
+      b.calls.where((c) => c.method == 'mapSetShapes').toList();
 
-  testWidgets('a live cluster reaching the scene pushes setHullStyles once and '
-      'setHulls with the matching hull', (tester) async {
+  testWidgets('a live cluster reaching the scene pushes setShapes with the '
+      'matching shape', (tester) async {
     final fakeClusters = await _pumpMapScreen(tester);
     final bindings = _settledBindings();
     await attachMapPatinaEngine(tester, bindings: bindings);
@@ -222,15 +232,9 @@ void main() {
     fakeClusters.setClusters([_cluster('a', hull: _kTriangleHull)]);
     await tester.pump();
 
-    expect(styleCalls(bindings), hasLength(1));
-    final styles =
-        styleCalls(bindings).single.args['styles'] as List<HullStyle>;
-    expect(styles, hasLength(2));
-
-    expect(hullCalls(bindings), hasLength(1));
-    final hulls = hullCalls(bindings).single.args['hulls'] as List<Hull>;
-    expect(hulls, hasLength(1));
-    expect(hulls.single.style, 0);
+    expect(shapeCalls(bindings), hasLength(1));
+    final bytes = shapeCalls(bindings).single.args['bytes'] as Uint8List;
+    expect(_pushedCounts(bytes), (stacks: 1, shapes: 1));
   });
 
   testWidgets(
@@ -243,8 +247,7 @@ void main() {
       final clusters = [_cluster('a', hull: _kTriangleHull)];
       fakeClusters.setClusters(clusters);
       await tester.pump();
-      final hullPushesAfterFirst = hullCalls(bindings).length;
-      final stylePushesAfterFirst = styleCalls(bindings).length;
+      final pushesAfterFirst = shapeCalls(bindings).length;
 
       // Same content, freshly listed — Riverpod's Notifier.state setter
       // still notifies on a new List instance even when its elements are
@@ -253,12 +256,11 @@ void main() {
       fakeClusters.setClusters([_cluster('a', hull: _kTriangleHull)]);
       await tester.pump();
 
-      expect(hullCalls(bindings), hasLength(hullPushesAfterFirst));
-      expect(styleCalls(bindings), hasLength(stylePushesAfterFirst));
+      expect(shapeCalls(bindings), hasLength(pushesAfterFirst));
     },
   );
 
-  testWidgets('a cluster set change pushes a fresh setHulls call', (
+  testWidgets('a cluster set change pushes a fresh setShapes call', (
     tester,
   ) async {
     final fakeClusters = await _pumpMapScreen(tester);
@@ -267,11 +269,11 @@ void main() {
 
     fakeClusters.setClusters([_cluster('a', hull: _kTriangleHull)]);
     await tester.pump();
-    final firstCount = hullCalls(bindings).length;
+    final firstCount = shapeCalls(bindings).length;
 
     fakeClusters.setClusters([_cluster('a', hull: _kTriangleHull, count: 99)]);
     await tester.pump();
 
-    expect(hullCalls(bindings).length, greaterThan(firstCount));
+    expect(shapeCalls(bindings).length, greaterThan(firstCount));
   });
 }

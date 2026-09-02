@@ -1,7 +1,7 @@
 /// End-to-end proof that `MapScreen`'s far-cell watch really pushes through
 /// to the engine: `mapDataProvider` is faked so far cells can be injected
 /// without the real fetch pipeline, and `RecordingMapBindings` (the same seam
-/// `hulls_plumbing_test.dart` uses) records what actually crossed
+/// `shapes_plumbing_test.dart` uses) records what actually crossed
 /// `MapPatinaState.setPatinaCells`. Coverage of the mapping itself (pair-order
 /// swap, strength passthrough) lives in `patina_cells_test.dart`, off the
 /// widget tree — this file only proves the wiring.

@@ -1,5 +1,3 @@
-import 'dart:typed_data' show Float64List;
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/models/near_point.dart';
@@ -12,7 +10,8 @@ import 'package:geo_social/features/map/ui/map_screen/marker_overlay.dart'
     show kMarkerCardFloatPx;
 import 'package:geo_social/core/engines/map_render/scene_marker.dart'
     show PhotoMarker, TextMarker;
-import 'package:map_patina/map_patina.dart' show FitBounds, Hull, HullAlign;
+import 'package:map_patina/map_patina.dart'
+    show FitBounds, Length, LngLat, MapShape, ShapeAlign;
 
 NearPoint _seed(
   String id,
@@ -51,12 +50,11 @@ MarkerCluster _cluster({
   centroid: centroid,
 );
 
-Hull _polygon(List<double> ring, {double brushM = 5}) => Hull.insideFit(
-  ring: Float64List.fromList(ring),
-  rings: 1,
-  style: 0,
-  brushM: brushM,
-);
+/// A polygon from flat lng/lat pairs, aligned inside as every pushed
+/// polygon is.
+MapShape _polygon(List<double> ring, {double brushM = 5}) => MapShape.polygon([
+  for (var i = 0; i < ring.length; i += 2) LngLat(ring[i], ring[i + 1]),
+]).adjust(brush: Length.metres(brushM));
 
 void main() {
   group('drillFitCards', () {
@@ -158,7 +156,7 @@ void main() {
   group('drillFitBounds', () {
     test('covers every seed', () {
       final bounds = drillFitBounds(
-        hulls: const [],
+        shapes: const [],
         clusters: [
           _cluster(
             id: 'a',
@@ -183,7 +181,7 @@ void main() {
 
     test('a polygon aligned inside contributes its ring untouched', () {
       final bounds = drillFitBounds(
-        hulls: [
+        shapes: [
           _polygon([-1, -1, 1, -1, 1, 1, -1, 1], brushM: 500),
         ],
         clusters: const [],
@@ -198,7 +196,7 @@ void main() {
     test('a circle grows past its single ring point by the brush', () {
       const brushM = 1000.0;
       final bounds = drillFitBounds(
-        hulls: [Hull.circle(0, 0, brushM, rings: 1)],
+        shapes: [MapShape.circle(const LngLat(0, 0), Length.metres(brushM))],
         clusters: const [],
       )!;
 
@@ -212,13 +210,12 @@ void main() {
     });
 
     test('a capsule grows past both its ring points by the brush', () {
-      final capsule = Hull(
-        ring: Float64List.fromList([-1, 0, 1, 0]),
-        rings: 1,
-        style: 0,
-        brushM: 1000,
+      final capsule = MapShape.capsule(
+        start: const LngLat(-1, 0),
+        end: const LngLat(1, 0),
+        radius: const Length.metres(1000),
       );
-      final bounds = drillFitBounds(hulls: [capsule], clusters: const [])!;
+      final bounds = drillFitBounds(shapes: [capsule], clusters: const [])!;
 
       expect(bounds.minLng, lessThan(-1));
       expect(bounds.maxLng, greaterThan(1));
@@ -226,21 +223,15 @@ void main() {
       expect(bounds.maxLat, greaterThan(0));
     });
 
-    test('a hull not aligned inside grows by the brush', () {
+    test('a shape not aligned inside grows by the brush', () {
       final ring = [-1.0, -1.0, 1.0, -1.0, 1.0, 1.0, -1.0, 1.0];
       final inside = drillFitBounds(
-        hulls: [_polygon(ring, brushM: 1000)],
+        shapes: [_polygon(ring, brushM: 1000)],
         clusters: const [],
       )!;
       final outside = drillFitBounds(
-        hulls: [
-          Hull(
-            ring: Float64List.fromList(ring),
-            rings: 1,
-            style: 0,
-            brushM: 1000,
-            align: HullAlign.outside,
-          ),
+        shapes: [
+          _polygon(ring, brushM: 1000).adjust(align: ShapeAlign.outside),
         ],
         clusters: const [],
       )!;
@@ -248,9 +239,9 @@ void main() {
       expect(outside.maxLng, greaterThan(inside.maxLng));
     });
 
-    test('unions hulls and seeds together', () {
+    test('unions shapes and seeds together', () {
       final bounds = drillFitBounds(
-        hulls: [
+        shapes: [
           _polygon([-1, -1, 1, -1, 1, 1, -1, 1], brushM: 0),
         ],
         clusters: [
@@ -270,12 +261,12 @@ void main() {
     });
 
     test('nothing to fit gives null', () {
-      expect(drillFitBounds(hulls: const [], clusters: const []), isNull);
+      expect(drillFitBounds(shapes: const [], clusters: const []), isNull);
     });
 
-    test('a single seed with no hull has no span, so gives null', () {
+    test('a single seed with no shape has no span, so gives null', () {
       final bounds = drillFitBounds(
-        hulls: const [],
+        shapes: const [],
         clusters: [
           _cluster(
             id: 'a',

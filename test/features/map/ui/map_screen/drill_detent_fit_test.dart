@@ -141,8 +141,8 @@ NearPoint _seed(String id) => NearPoint(
   postType: PostType.textOnly,
 );
 
-/// A real triangle so `drillFitBounds` (via `hullPushesFor`) has a genuine
-/// ring to fit, matching `hulls_plumbing_test.dart`'s own fixture.
+/// A real triangle so `drillFitBounds` (via `shapePushesFor`) has a genuine
+/// ring to fit, matching `shapes_plumbing_test.dart`'s own fixture.
 const _kTriangleHull = [
   (lat: 51.4995, lng: -0.1505),
   (lat: 51.4995, lng: -0.1495),
@@ -174,7 +174,7 @@ const _kDrill = ClusterEntry(
 );
 
 /// A real four-corner box so the viewport/view-quad cull doesn't collapse
-/// the cluster out of the scene — matches `hulls_plumbing_test.dart`.
+/// the cluster out of the scene — matches `shapes_plumbing_test.dart`.
 const _kCornerLngLat = [
   -0.2, 51.4, // (0, 0)
   -0.1, 51.4, // (w, 0)

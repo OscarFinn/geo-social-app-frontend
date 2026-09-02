@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:map_patina/map_patina.dart';
 
@@ -11,8 +9,8 @@ import 'package:geo_social/core/engines/map_render/scene_marker.dart'
 import 'package:geo_social/core/models/near_point.dart';
 import 'package:geo_social/core/models/post_type.dart';
 import 'package:geo_social/core/models/visibility.dart';
-import 'package:geo_social/features/map/ui/map_screen/hulls_binding.dart'
-    show HullPush;
+import 'package:geo_social/features/map/ui/map_screen/shapes_binding.dart'
+    show ShapePush;
 import 'package:geo_social/features/map/ui/map_screen/map_hit_test.dart';
 import 'package:geo_social/features/map/ui/map_screen/marker_connector_path.dart'
     show cardFrameSizeFor;
@@ -58,8 +56,9 @@ NearPoint _seed(String id) => NearPoint(
   postType: PostType.textOnly,
 );
 
-/// Multi-member, since only such a cluster ever reaches a [HullPush] — the
-/// count itself is inert here, the hit test reads the pushed [Hull] alone.
+/// Multi-member, since only such a cluster ever reaches a [ShapePush] — the
+/// count itself is inert here, the hit test reads the pushed [MapShape]
+/// alone.
 MarkerCluster _cluster(String id) => MarkerCluster(
   leader: _seed(id),
   count: 2,
@@ -70,8 +69,13 @@ MarkerCluster _cluster(String id) => MarkerCluster(
   centroid: _kCentroid,
 );
 
-HullPush _push(String id, Hull hull, {bool isGhost = false}) =>
-    (cluster: _cluster(id), hull: hull, isGhost: isGhost);
+ShapePush _push(String id, MapShape shape, {bool isGhost = false}) =>
+    (cluster: _cluster(id), shape: shape, isGhost: isGhost);
+
+/// A ring from flat lng/lat pairs, as `shapes_binding.dart` pushes one.
+MapShape _ring(List<double> ring) => MapShape.polygon([
+  for (var i = 0; i < ring.length; i += 2) LngLat(ring[i], ring[i + 1]),
+]);
 
 /// A point [metres] due north of [_kCentroid] — far enough south of the
 /// pole, and small enough a distance, that the flat equirectangular
@@ -230,8 +234,7 @@ void main() {
   });
 
   group('polygon hit-testing (K >= 3)', () {
-    Hull triangle(List<double> ring) =>
-        Hull(ring: Float64List.fromList(ring), rings: 1, style: 0);
+    MapShape triangle(List<double> ring) => _ring(ring);
 
     test('a tap inside the ring hits', () {
       final push = _push('a', triangle(_kTriangleRing));
@@ -284,11 +287,7 @@ void main() {
     // pad at all.
     test('a tap just outside a ring edge misses; just inside the same edge '
         'hits', () {
-      final hull = Hull(
-        ring: Float64List.fromList(_kSquareRing),
-        rings: 1,
-        style: 0,
-      );
+      final hull = _ring(_kSquareRing);
       final justInside = _pointMetresEast(
         -1,
         lat: _kCentroid.lat,
@@ -320,8 +319,10 @@ void main() {
   });
 
   group('circle hit-testing (K == 1)', () {
-    Hull circle(double radiusM) =>
-        Hull.circle(_kCentroid.lng, _kCentroid.lat, radiusM, rings: 1);
+    MapShape circle(double radiusM) => MapShape.circle(
+      LngLat(_kCentroid.lng, _kCentroid.lat),
+      Length.metres(radiusM),
+    );
 
     test('a tap just inside the radius hits', () {
       const radius = 40.0;
@@ -370,16 +371,10 @@ void main() {
 
   group('capsule hit-testing (K == 2)', () {
     // A short east-west segment through _kCentroid.
-    Hull capsule(double radiusM) => Hull(
-      ring: Float64List.fromList([
-        _kCentroid.lng - 0.001,
-        _kCentroid.lat,
-        _kCentroid.lng + 0.001,
-        _kCentroid.lat,
-      ]),
-      rings: 1,
-      style: 0,
-      brushM: radiusM,
+    MapShape capsule(double radiusM) => MapShape.capsule(
+      start: LngLat(_kCentroid.lng - 0.001, _kCentroid.lat),
+      end: LngLat(_kCentroid.lng + 0.001, _kCentroid.lat),
+      radius: Length.metres(radiusM),
     );
 
     test('a tap on the segment interior, within radius, hits', () {
@@ -414,8 +409,7 @@ void main() {
   });
 
   group('priority', () {
-    Hull triangle() =>
-        Hull(ring: Float64List.fromList(_kTriangleRing), rings: 1, style: 0);
+    MapShape triangle() => _ring(_kTriangleRing);
 
     test('a tap on a ghost sitting under a live cell picks the live one', () {
       final hit = hitTestMapTap(
@@ -463,11 +457,7 @@ void main() {
   group('purity — no id ever goes stale between calls', () {
     test('the same tap against a later, wholly different pushed list '
         'resolves against that list, not whatever an earlier call saw', () {
-      final triangle = Hull(
-        ring: Float64List.fromList(_kTriangleRing),
-        rings: 1,
-        style: 0,
-      );
+      final triangle = _ring(_kTriangleRing);
 
       final first = hitTestMapTap(
         tapLat: _kCentroid.lat,

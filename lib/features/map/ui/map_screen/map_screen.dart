@@ -25,7 +25,7 @@ import '../../map_tap_dispatcher.dart';
 import '../camera_controls_column.dart';
 import '../filter_sheet.dart';
 import './compose_panel.dart';
-import './hulls_binding.dart';
+import './shapes_binding.dart';
 import './map_engine_host.dart';
 import './panel_sheet_host.dart';
 import './pin_placement_surface.dart';
@@ -78,9 +78,9 @@ class MapScreen extends ConsumerStatefulWidget {
 }
 
 class _MapScreenState extends ConsumerState<MapScreen> {
-  /// Pushes each scene's clusters/ghosts to the engine's native hull
-  /// surface (`setHulls`/`setHullStyles`).
-  final _hullsBinding = HullsBinding();
+  /// Pushes each scene's clusters/ghosts to the engine's shape surface
+  /// (`setShapes`).
+  final _shapesBinding = ShapesBinding();
 
   /// The marker card rects the overlay last painted — the card half of what
   /// [MapTapDispatcher] tests a tap against.
@@ -113,7 +113,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _engine,
     ref,
     _markerCards,
-    _hullsBinding,
+    _shapesBinding,
     _onMapTap,
   );
 
@@ -289,7 +289,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               ignoring: director.locked,
               child: MapEngineHost(
                 engine: _engine,
-                hulls: _hullsBinding,
+                shapes: _shapesBinding,
                 markerModel: _markerModel,
                 apiKey: dotenv.env['MAPTILER_API_KEY']!,
                 onTap: _tapDispatcher.onTap,
