@@ -9,6 +9,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geo_social/core/engines/clustering/cluster_rows.dart';
+import 'package:geo_social/core/engines/clustering/hull_simplify.dart';
 import 'package:geo_social/core/engines/clustering/near_point_clusterer.dart';
 import 'package:geo_social/core/engines/clustering/kd_tree.dart';
 import 'package:geo_social/core/engines/clustering/zoom_radius.dart';
@@ -127,6 +128,30 @@ Point<double> _referenceCentroid(List<Point<double>> ring) {
   return Point<double>(cx / sixArea, cy / sixArea);
 }
 
+/// The cell around site [slot] as a membership test, written straight from
+/// the assignment rule: no farther than [radiusMetres] from that site, and
+/// no nearer to any other.
+bool Function(Point<double>) _referenceCellGround({
+  required Float64List siteCoords,
+  required int slot,
+  required double radiusMetres,
+}) {
+  final sx = siteCoords[2 * slot];
+  final sy = siteCoords[2 * slot + 1];
+  return (p) {
+    final mine = sqrt(pow(p.x - sx, 2) + pow(p.y - sy, 2));
+    if (mine > radiusMetres) return false;
+    for (var i = 0; i < siteCoords.length ~/ 2; i++) {
+      if (i == slot) continue;
+      final other = sqrt(
+        pow(p.x - siteCoords[2 * i], 2) + pow(p.y - siteCoords[2 * i + 1], 2),
+      );
+      if (other < mine) return false;
+    }
+    return true;
+  };
+}
+
 /// Nearest-site assignment as it was written before the rank-order rework:
 /// points visited in row-index order, each finished bucket sorted by rank,
 /// and every cell's spread walked back from its leader once the bucket is
@@ -224,7 +249,19 @@ ClusterRows _referenceAssign({
       );
     }
 
-    for (final v in hull) {
+    final drawn = hull.length > kHullSimplifyTargetPoints
+        ? simplifyHullOutward(
+            hull,
+            _referenceCellGround(
+              siteCoords: siteCoords,
+              slot: slot,
+              radiusMetres: radiusMetres,
+            ),
+            targetPoints: kHullSimplifyTargetPoints,
+            maxAddedAreaFrac: kHullSimplifyMaxAddedAreaFrac,
+          )
+        : hull;
+    for (final v in drawn) {
       final ll = index.projection.unproject(v.x, v.y);
       hullLats.add(ll.lat);
       hullLngs.add(ll.lng);

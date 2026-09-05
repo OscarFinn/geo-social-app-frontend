@@ -244,6 +244,16 @@ class ClusterTimings {
     required this.hullPoints,
     required this.subHullCalls,
     required this.subHullPoints,
+    required this.hullVerticesIn,
+    required this.hullVerticesOut,
+    required this.hullVerticesInMax,
+    required this.hullVerticesOutMax,
+    required this.hullSimplified,
+    required this.subHullVerticesIn,
+    required this.subHullVerticesOut,
+    required this.subHullVerticesInMax,
+    required this.subHullVerticesOutMax,
+    required this.subHullSimplified,
     required this.radiusMetres,
     required this.indexCacheHit,
     required this.rankCacheHit,
@@ -328,6 +338,34 @@ class ClusterTimings {
 
   /// [hullPoints]'s counterpart one layer down.
   final int subHullPoints;
+
+  /// Hull vertices the convex-hull builds produced, before simplification.
+  final int hullVerticesIn;
+
+  /// Hull vertices actually emitted, after simplification.
+  final int hullVerticesOut;
+
+  /// The largest single hull, before and after simplification — what the
+  /// summed [hullVerticesIn]/[hullVerticesOut] hide.
+  final int hullVerticesInMax;
+  final int hullVerticesOutMax;
+
+  /// Hulls that came out over the simplification target and went through it.
+  final int hullSimplified;
+
+  /// [hullVerticesIn]'s counterpart one layer down.
+  final int subHullVerticesIn;
+
+  /// [hullVerticesOut]'s counterpart one layer down.
+  final int subHullVerticesOut;
+
+  /// [hullVerticesInMax]'s and [hullVerticesOutMax]'s counterparts one layer
+  /// down.
+  final int subHullVerticesInMax;
+  final int subHullVerticesOutMax;
+
+  /// [hullSimplified]'s counterpart one layer down.
+  final int subHullSimplified;
 
   /// The radius this request clustered at.
   final double radiusMetres;
@@ -680,6 +718,16 @@ class ClusterWorkerSession {
         hullPoints: assignBreakdown.hullPoints,
         subHullCalls: assignBreakdown.subHullCalls,
         subHullPoints: assignBreakdown.subHullPoints,
+        hullVerticesIn: assignBreakdown.hullVerticesIn,
+        hullVerticesOut: assignBreakdown.hullVerticesOut,
+        hullVerticesInMax: assignBreakdown.hullVerticesInMax,
+        hullVerticesOutMax: assignBreakdown.hullVerticesOutMax,
+        hullSimplified: assignBreakdown.hullSimplified,
+        subHullVerticesIn: assignBreakdown.subHullVerticesIn,
+        subHullVerticesOut: assignBreakdown.subHullVerticesOut,
+        subHullVerticesInMax: assignBreakdown.subHullVerticesInMax,
+        subHullVerticesOutMax: assignBreakdown.subHullVerticesOutMax,
+        subHullSimplified: assignBreakdown.subHullSimplified,
         radiusMetres: request.radiusMetres,
         indexCacheHit: indexCacheHit,
         rankCacheHit: rankCacheHit,

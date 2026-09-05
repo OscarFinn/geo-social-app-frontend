@@ -215,6 +215,17 @@ double subdivisionRadiusMetres(
   required double floorMetres,
 }) => max(spreadMetres / divisor, floorMetres);
 
+// ── Hull simplification ───────────────────────────────────────────────────────
+
+/// Vertex count a cluster hull is simplified down to before it leaves the
+/// clusterer. Tunable.
+const int kHullSimplifyTargetPoints = 12;
+
+/// Most of the hull's own area one removal may add. Caps how far a pair of
+/// near-parallel edges can shoot out to meet, which is what would otherwise
+/// blow a long thin hull's pointed ends far past its members. Tunable.
+const double kHullSimplifyMaxAddedAreaFrac = 0.02;
+
 // ── Cluster marker sizing ─────────────────────────────────────────────────────
 
 /// Minimum drawn radius in pixels for a standalone cluster marker (count == 1).

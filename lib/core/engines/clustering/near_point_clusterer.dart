@@ -5,11 +5,15 @@ import 'package:geo_social/core/observability/instrumentation.dart';
 import 'package:geo_social/core/models/near_point_columns.dart';
 import 'package:geo_social/core/engines/clustering/cluster_rows.dart';
 import 'package:geo_social/core/engines/clustering/convex_hull.dart';
+import 'package:geo_social/core/engines/clustering/hull_simplify.dart';
 import 'package:geo_social/core/engines/clustering/kd_tree.dart';
 import 'package:geo_social/core/engines/clustering/marker_cluster.dart';
 import 'package:geo_social/core/engines/clustering/projection.dart';
 import 'package:geo_social/core/engines/clustering/zoom_radius.dart'
-    show subdivisionRadiusMetres;
+    show
+        kHullSimplifyMaxAddedAreaFrac,
+        kHullSimplifyTargetPoints,
+        subdivisionRadiusMetres;
 
 /// Ordering used to rank posts for seeding.
 enum ClusterSort {
@@ -69,6 +73,12 @@ typedef SubSiteSelection = ({
 typedef MainCellAssignment = ({
   /// Point row → site slot (a position in the site set), `-1` out of scope.
   Int32List cellOf,
+
+  /// The site coordinates the answer was found in, flat (x, y) by site slot,
+  /// and the tree over them — kept because a cell's own boundary is a
+  /// question about its neighbouring sites (see [simplifyHullOutward]).
+  Float64List siteCoords,
+  KdTree siteTree,
   int pointsInScope,
   double siteTreeBuildMs,
   double nearestQueriesMs,
@@ -97,6 +107,16 @@ typedef AssignBreakdown = ({
   int hullPoints,
   int subHullCalls,
   int subHullPoints,
+  int hullVerticesIn,
+  int hullVerticesOut,
+  int hullVerticesInMax,
+  int hullVerticesOutMax,
+  int hullSimplified,
+  int subHullVerticesIn,
+  int subHullVerticesOut,
+  int subHullVerticesInMax,
+  int subHullVerticesOutMax,
+  int subHullSimplified,
 });
 
 /// The ascending-(x, y, row-index) order `convexHull` requires its input
@@ -389,6 +409,8 @@ MainCellAssignment assignMainCells({
 
     return (
       cellOf: cellOf,
+      siteCoords: siteCoords,
+      siteTree: siteTree,
       pointsInScope: pointsWalked,
       siteTreeBuildMs: siteTreeBuildWatch.elapsedMicroseconds / 1000,
       nearestQueriesMs: nearestQueriesWatch.elapsedMicroseconds / 1000,
@@ -456,6 +478,65 @@ Float64List measureCellExtents({
     }
     return subRadii;
   });
+}
+
+/// A cell's own ground as a yes/no test on a projected point: within
+/// [radiusMetres] of the cell's site, and no closer to any other site. Only
+/// sites within `2 * radiusMetres` can win a point off this one, so the
+/// neighbourhood query is all the test ever needs.
+bool Function(Point<double>) _cellGround({
+  required MainCellAssignment cells,
+  required int slot,
+  required double radiusMetres,
+}) {
+  final siteCoords = cells.siteCoords;
+  final sx = siteCoords[2 * slot];
+  final sy = siteCoords[2 * slot + 1];
+  final neighbours = cells.siteTree.within(sx, sy, 2 * radiusMetres);
+  final radiusSq = radiusMetres * radiusMetres;
+
+  return (p) {
+    final dx = p.x - sx;
+    final dy = p.y - sy;
+    final mineSq = dx * dx + dy * dy;
+    if (mineSq > radiusSq) return false;
+    for (final n in neighbours) {
+      if (n == slot) continue;
+      final nx = p.x - siteCoords[2 * n];
+      final ny = p.y - siteCoords[2 * n + 1];
+      if (nx * nx + ny * ny < mineSq) return false;
+    }
+    return true;
+  };
+}
+
+/// A sub-cell's ground: its parent cell's ground, narrowed to the points
+/// closer to this sub-site than to any other sub-site of that cell — the
+/// same rule the assignment walk uses to place a point.
+bool Function(Point<double>) _subCellGround({
+  required bool Function(Point<double>) parentGround,
+  required Float64List coords,
+  required Int32List subRows,
+  required int sliceStart,
+  required int sliceEnd,
+  required int index,
+}) {
+  final mx = coords[2 * subRows[index]];
+  final my = coords[2 * subRows[index] + 1];
+
+  return (p) {
+    if (!parentGround(p)) return false;
+    final dx = p.x - mx;
+    final dy = p.y - my;
+    final mineSq = dx * dx + dy * dy;
+    for (var i = sliceStart; i < sliceEnd; i++) {
+      if (i == index) continue;
+      final ox = p.x - coords[2 * subRows[i]];
+      final oy = p.y - coords[2 * subRows[i] + 1];
+      if (ox * ox + oy * oy < mineSq) return false;
+    }
+    return true;
+  };
 }
 
 /// Assigns every in-scope point to its nearest [siteRows] site and emits the
@@ -618,6 +699,17 @@ Float64List measureCellExtents({
     final subHullSink = HullTimingSink();
     final outputPackWatch = Stopwatch();
 
+    var hullVerticesIn = 0;
+    var hullVerticesOut = 0;
+    var hullVerticesInMax = 0;
+    var hullVerticesOutMax = 0;
+    var hullSimplified = 0;
+    var subHullVerticesIn = 0;
+    var subHullVerticesOut = 0;
+    var subHullVerticesInMax = 0;
+    var subHullVerticesOutMax = 0;
+    var subHullSimplified = 0;
+
     final leaderRows = <int>[];
     final memberRows = <int>[];
     final memberOffsets = <int>[0];
@@ -642,7 +734,25 @@ Float64List measureCellExtents({
         index.coords,
         hullSink,
       );
+      final points = [
+        for (final v in hull)
+          Point(index.coords[2 * v], index.coords[2 * v + 1]),
+      ];
+      final drawn = hull.length > kHullSimplifyTargetPoints
+          ? simplifyHullOutward(
+              points,
+              _cellGround(cells: cells, slot: slot, radiusMetres: radiusMetres),
+              targetPoints: kHullSimplifyTargetPoints,
+              maxAddedAreaFrac: kHullSimplifyMaxAddedAreaFrac,
+            )
+          : points;
       hullBuildWatch.stop();
+
+      hullVerticesIn += hull.length;
+      hullVerticesOut += drawn.length;
+      if (hull.length > hullVerticesInMax) hullVerticesInMax = hull.length;
+      if (drawn.length > hullVerticesOutMax) hullVerticesOutMax = drawn.length;
+      if (hull.length > kHullSimplifyTargetPoints) hullSimplified++;
 
       spreadCentroidWatch.start();
       double centroidX, centroidY;
@@ -665,13 +775,10 @@ Float64List measureCellExtents({
       spreadCentroidWatch.stop();
 
       outputPackWatch.start();
-      // Emitted exactly as convexHull returns it — 1/2/≥3 vertices — with no
-      // shape decision here; the render end classifies what a hull draws as.
-      for (final v in hull) {
-        final ll = index.projection.unproject(
-          index.coords[2 * v],
-          index.coords[2 * v + 1],
-        );
+      // Vertex count carries no shape decision here — 1, 2 or many — the
+      // render end classifies what a hull draws as.
+      for (final p in drawn) {
+        final ll = index.projection.unproject(p.x, p.y);
         hullLats.add(ll.lat);
         hullLngs.add(ll.lng);
       }
@@ -699,6 +806,12 @@ Float64List measureCellExtents({
     final subHullLngs = <double>[];
     final subHullOffsets = Int32List(subCount + 1);
 
+    // Sub-hulls come out grouped by parent cell (see the deal-out pass
+    // above), so a parent's ground test is built once on first need and
+    // reused for the rest of that cell's sub-hulls.
+    int? parentCellSlot;
+    bool Function(Point<double>)? parentGround;
+
     for (var i = 0; i < subCount; i++) {
       final members = subBuckets[i];
 
@@ -712,7 +825,46 @@ Float64List measureCellExtents({
         index.coords,
         subHullSink,
       );
+      final points = [
+        for (final v in hull)
+          Point(index.coords[2 * v], index.coords[2 * v + 1]),
+      ];
+      var drawn = points;
+      if (hull.length > kHullSimplifyTargetPoints) {
+        final cell = cellOf[subSites!.siteRows[i]];
+        if (cell != parentCellSlot) {
+          parentCellSlot = cell;
+          parentGround = _cellGround(
+            cells: cells,
+            slot: cell,
+            radiusMetres: radiusMetres,
+          );
+        }
+        drawn = simplifyHullOutward(
+          points,
+          _subCellGround(
+            parentGround: parentGround!,
+            coords: index.coords,
+            subRows: subSites.siteRows,
+            sliceStart: subSites.offsets[cell],
+            sliceEnd: subSites.offsets[cell + 1],
+            index: i,
+          ),
+          targetPoints: kHullSimplifyTargetPoints,
+          maxAddedAreaFrac: kHullSimplifyMaxAddedAreaFrac,
+        );
+      }
       subHullBuildWatch.stop();
+
+      subHullVerticesIn += hull.length;
+      subHullVerticesOut += drawn.length;
+      if (hull.length > subHullVerticesInMax) {
+        subHullVerticesInMax = hull.length;
+      }
+      if (drawn.length > subHullVerticesOutMax) {
+        subHullVerticesOutMax = drawn.length;
+      }
+      if (hull.length > kHullSimplifyTargetPoints) subHullSimplified++;
 
       spreadCentroidWatch.start();
       double centroidX, centroidY;
@@ -732,11 +884,8 @@ Float64List measureCellExtents({
       spreadCentroidWatch.stop();
 
       outputPackWatch.start();
-      for (final v in hull) {
-        final ll = index.projection.unproject(
-          index.coords[2 * v],
-          index.coords[2 * v + 1],
-        );
+      for (final p in drawn) {
+        final ll = index.projection.unproject(p.x, p.y);
         subHullLats.add(ll.lat);
         subHullLngs.add(ll.lng);
       }
@@ -800,6 +949,16 @@ Float64List measureCellExtents({
         hullPoints: hullSink.points,
         subHullCalls: subHullSink.calls,
         subHullPoints: subHullSink.points,
+        hullVerticesIn: hullVerticesIn,
+        hullVerticesOut: hullVerticesOut,
+        hullVerticesInMax: hullVerticesInMax,
+        hullVerticesOutMax: hullVerticesOutMax,
+        hullSimplified: hullSimplified,
+        subHullVerticesIn: subHullVerticesIn,
+        subHullVerticesOut: subHullVerticesOut,
+        subHullVerticesInMax: subHullVerticesInMax,
+        subHullVerticesOutMax: subHullVerticesOutMax,
+        subHullSimplified: subHullSimplified,
       ),
     );
   });
