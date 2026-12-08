@@ -2,32 +2,26 @@
 
 Part of **Patina**: [app](https://github.com/OscarFinn/geo-social-app-frontend) · [backend](https://github.com/OscarFinn/geo-social-app-backend) · [map renderer](https://github.com/OscarFinn/map-patina)
 
-Patina is a location-based social app where posts are pinned to the GPS coordinates they
-were written at, and are only readable when you're physically near them. Posts are traces
-left in a place for whoever comes next: within 500 m of a post's pin you can read it in
-full; beyond that the map shows only that activity exists — clusters and presence, never
-content. Discovering something means actually going there.
+Patina is a location-based social app where posts are pinned to the GPS coordinates they were written at, and are only readable when you're physically near them. Posts are traces left in a place for whoever comes next: within 500 m of a post's pin you can read it in full; beyond that the map only hints at where activity is, never showing content. 
+
+Discovering something means actually going there.
 
 This repository is the **Flutter mobile client** (iOS + Android). It talks to a separate
 Rust/Axum REST backend (hosted — you don't need to run it).
 
 ## The idea
 
-- **500 m readable radius** — a post's content is only served within 500 m of where it was
-  created. Enforced server-side on every read.
-- **Far field** — beyond the readable radius the map shows aggregate activity per area
-  (clusters, counts), never content.
-- **Pinned for good** — a post's location is fixed at creation; the post lives where it
-  was written.
-- **Author bypass** — your own posts are always readable, from anywhere.
+- **Near (0–500 m)** — a post's content is only served within 500 m of where it was created. Enforced server-side on every read.
+- **Far (beyond 500 m)** — no content, the map is recoloured using the backend's patina value, giving clues about where posts are and direction to your exploration.
+- **Pinned for good** — a post's location is fixed at creation; the post lives where it was written and others must be close by to see it. 
 
 ## In action
 
 <table>
   <tr>
-    <td><video src="https://github.com/user-attachments/assets/7315572d-fe2c-45f6-bd95-704d41b899c6" width="250" controls></video></td>
-    <td><video src="https://github.com/user-attachments/assets/f3a6c685-6e10-463e-a047-8799244532cb" width="250" controls></video></td>
-    <td><video src="https://github.com/user-attachments/assets/0956a4f5-2240-4693-8f20-841750acaa58" width="250" controls></video></td>
+    <td width="33%"><video src="https://github.com/user-attachments/assets/f4d46441-1102-48cd-b85c-901440f1321f"  controls></video></td>
+    <td width="33%"><video src="https://github.com/user-attachments/assets/0956a4f5-2240-4693-8f20-841750acaa58"  controls></video></td>
+    <td width="33%"><video src="https://github.com/user-attachments/assets/164f15e4-a9cb-4661-b675-6e324c1cb08e"  controls></video></td>
   </tr>
   <tr>
     <td align="center">Initial content load</td>
@@ -36,7 +30,7 @@ Rust/Axum REST backend (hosted — you don't need to run it).
   </tr>
   <tr>
     <td><video src="https://github.com/user-attachments/assets/7d157e1a-166c-48e1-88ae-1f2af537fe4c" width="250" controls></video></td>
-    <td><video src="https://github.com/user-attachments/assets/f4d46441-1102-48cd-b85c-901440f1321f" width="250" controls></video></td>
+    <td><video src="https://github.com/user-attachments/assets/7315572d-fe2c-45f6-bd95-704d41b899c6" width="250" controls></video></td>
   </tr>
   <tr>
     <td align="center">Areas outside of the near range show content density with map recolour</td>
@@ -44,15 +38,20 @@ Rust/Axum REST backend (hosted — you don't need to run it).
   </tr>
 </table>
 
-## Features (MVP)
+## Features
 
-- Map of nearby posts, clustered by proximity; tap a cluster to drill into it
-- Full post content in range: text and photo posts, flat comments, up/down voting
-- Create posts pinned to a chosen spot near your location, with in-app camera capture;
-  drafts
-- Feed filtering and sorting (score/recency, time windows)
-- Profiles and friends
-- Username/email/password accounts with JWT auth
+- **Map** — nearby posts clustered by proximity, with preview cards on the map; tap a
+  cluster to fly into it and page through its posts
+- **Posts** — text and photo posts, flat comments, up/down voting
+- **Posting** — place a pin near where you are, take photos with the in-app camera,
+  save drafts, and choose who sees it: public, friends, or only you. Visibility can be
+  changed after publishing.
+- **Recently deleted** — deleted posts can be restored
+- **Filters** — by people (everyone, mine, friends) and by time (a date range, a time of
+  year, or a time of day); sort clusters by score or by newest
+- **Friends** — friend requests, a friends list, user search and profiles
+- **Guest browsing** — explore the map without an account; sign-up appears when you try
+  to act
 
 ## Stack
 
@@ -70,6 +69,10 @@ Rust/Axum REST backend (hosted — you don't need to run it).
 - **camerawesome** / **image_picker** — capture and gallery
 - **flutter_secure_storage** — JWT persistence
 - **flutter_dotenv** — environment config
+- **go_router** — navigation
+- **freezed** / **json_serializable** — immutable models and JSON
+- **flutter_image_compress** — photos resized and encoded to WebP before upload
+- **cached_network_image** — image caching
 
 ## Getting it running
 
@@ -118,9 +121,9 @@ flutter run
 lib/
   app/        Entry point and app shell wiring.
   core/       Shared kernel. engines/ (clustering + marker/camera geometry — pure Dart,
-              no Flutter imports), codec/ (binary /map wire decoders), plus auth,
-              navigation (panel stack), network, filter, location, media, models,
-              stats, utils.
+              no Flutter imports), codec/ (binary /map wire decoders), observability/
+              (profiling and fault logging), plus auth, navigation (panel stack),
+              network, filter, location, media, models, stats, utils, widgets.
   features/   Feature slices: map, posts, profile, social, auth, camera.
 ```
 
@@ -129,9 +132,8 @@ Tests mirror `lib/` under `test/`. `integration_test/` holds on-device harnesses
 
 ## Backend
 
-A separate Rust/Axum REST API (hosted) provides auth, the binary map/delta/stats
-endpoints, posts, comments, voting, and profiles. Auth is a JWT bearer token in the
-`Authorization` header. The live API spec is served at `/api.json` on the API host.
+A separate Rust/Axum REST API (hosted) provides auth, the binary map endpoints, posts,
+comments, voting, friends, profiles and media uploads.
 
 ## License
 
