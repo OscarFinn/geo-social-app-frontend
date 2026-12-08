@@ -1,5 +1,7 @@
 # Patina
 
+Part of **Patina**: [app](https://github.com/OscarFinn/geo-social-app-frontend) · [backend](https://github.com/OscarFinn/geo-social-app-backend) · [map renderer](https://github.com/OscarFinn/map-patina)
+
 Patina is a location-based social app where posts are pinned to the GPS coordinates they
 were written at, and are only readable when you're physically near them. Posts are traces
 left in a place for whoever comes next: within 500 m of a post's pin you can read it in
@@ -18,6 +20,29 @@ Rust/Axum REST backend (hosted — you don't need to run it).
 - **Pinned for good** — a post's location is fixed at creation; the post lives where it
   was written.
 - **Author bypass** — your own posts are always readable, from anywhere.
+
+## In action
+
+<table>
+  <tr>
+    <td><video src="https://github.com/user-attachments/assets/7315572d-fe2c-45f6-bd95-704d41b899c6" width="250" controls></video></td>
+    <td><video src="https://github.com/user-attachments/assets/f3a6c685-6e10-463e-a047-8799244532cb" width="250" controls></video></td>
+    <td><video src="https://github.com/user-attachments/assets/0956a4f5-2240-4693-8f20-841750acaa58" width="250" controls></video></td>
+  </tr>
+  <tr>
+    <td align="center">Initial content load</td>
+    <td align="center">Pinning a post to the map</td>
+    <td align="center">Swapping between local clusters</td>
+  </tr>
+  <tr>
+    <td><video src="https://github.com/user-attachments/assets/7d157e1a-166c-48e1-88ae-1f2af537fe4c" width="250" controls></video></td>
+    <td><video src="https://github.com/user-attachments/assets/f4d46441-1102-48cd-b85c-901440f1321f" width="250" controls></video></td>
+  </tr>
+  <tr>
+    <td align="center">Areas outside of the near range show content density with map recolour</td>
+    <td align="center">Clusters live update on zoom in/out</td>
+  </tr>
+</table>
 
 ## Features (MVP)
 
@@ -48,14 +73,17 @@ Rust/Axum REST backend (hosted — you don't need to run it).
 
 ## Getting it running
 
+Android and iOS test builds are available on request.
+
+Running it needs a MapTiler key, the hosted backend, and map-patina checked out alongside.
+The clips above show it working.
+
 ### Prerequisites
 
 - Flutter SDK, stable channel (developed against 3.44.x; Dart `^3.12`)
 - The `map-patina` repo checked out as a sibling directory (`../map-patina`) — the map
   renderer is a path dependency and the app won't resolve packages without it
-- iOS: Xcode + an iOS Simulator or device. Android: **prefer a physical device** — the
-  emulator's GPU translation choked on the previous map renderer (constant ANRs); not
-  yet re-judged against the current engine.
+- iOS: Xcode + an iOS Simulator or device. Android: a physical device.
 - A MapTiler API key
 
 ### 1. Environment
@@ -82,9 +110,7 @@ flutter run
 
 - Grant location permission — everything is keyed on where you are; the app is a blank
   map without it.
-- You'll only see posts that exist near your location. For testing, tell me roughly where
-  you are and I'll seed your area with data beforehand.
-- Sign up in-app, dont use important info.
+- You'll only see posts that exist near your location.
 
 ## Project structure
 
@@ -109,4 +135,7 @@ endpoints, posts, comments, voting, and profiles. Auth is a JWT bearer token in 
 
 ## License
 
-TODO
+Copyright © 2026 Oscar Finn. All rights reserved.
+
+This code is public for portfolio viewing only. No license is granted to use, copy,
+modify, or distribute it.
