@@ -12,13 +12,13 @@
 		3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */ = {isa = PBXBuildFile; fileRef = 3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */; };
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
 		7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */; };
-		FE02FE02FE02FE02FE02FE02 /* MapTexture.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE01FE01FE01FE01FE01FE01 /* MapTexture.swift */; };
 		78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */ = {isa = PBXBuildFile; productRef = 78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */; };
 		94B371C02611E8BF21F51FE2 /* Pods_RunnerTests.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 648B98B1996CFA4A34731441 /* Pods_RunnerTests.framework */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
 		A63679A323C42A2D1127D09C /* Pods_Runner.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1B2504FBEE8CE66C97F3F418 /* Pods_Runner.framework */; };
+		FE02FE02FE02FE02FE02FE02 /* MapTexture.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE01FE01FE01FE01FE01FE01 /* MapTexture.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -165,14 +165,6 @@
 			path = Runner;
 			sourceTree = "<group>";
 		};
-		FE03FE03FE03FE03FE03FE03 /* MapPatina (engine repo) */ = {
-			isa = PBXGroup;
-			children = (
-				FE01FE01FE01FE01FE01FE01 /* MapTexture.swift */,
-			);
-			name = "MapPatina (engine repo)";
-			sourceTree = "<group>";
-		};
 		DB409AF9AAAD3B8228AD2389 /* Frameworks */ = {
 			isa = PBXGroup;
 			children = (
@@ -180,6 +172,14 @@
 				648B98B1996CFA4A34731441 /* Pods_RunnerTests.framework */,
 			);
 			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		FE03FE03FE03FE03FE03FE03 /* MapPatina (engine repo) */ = {
+			isa = PBXGroup;
+			children = (
+				FE01FE01FE01FE01FE01FE01 /* MapTexture.swift */,
+			);
+			name = "MapPatina (engine repo)";
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -294,22 +294,6 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		FE04FE04FE04FE04FE04FE04 /* Build map-ffi (Rust) */ = {
-			isa = PBXShellScriptBuildPhase;
-			alwaysOutOfDate = 1;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputPaths = (
-			);
-			name = "Build map-ffi (Rust)";
-			outputPaths = (
-				"$(SRCROOT)/Frameworks/libmap_ffi.a",
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "set -euo pipefail\n\n# Xcode's script build phase doesn't source shell rc files, so the\n# cargo/rustup install from rustup.rs isn't on PATH by default.\nexport PATH=\"$HOME/.cargo/bin:$PATH\"\n\nMAP_PATINA_ROOT=\"${SRCROOT}/../../map-patina\"\n\ncase \"${PLATFORM_NAME}\" in\n  iphonesimulator) RUST_TARGET=\"aarch64-apple-ios-sim\" ;;\n  iphoneos) RUST_TARGET=\"aarch64-apple-ios\" ;;\n  *)\n    echo \"error: unsupported PLATFORM_NAME=${PLATFORM_NAME}\" >&2\n    exit 1\n    ;;\nesac\n\n# Always release -- for a Rust-debug session, hand-edit these two lines\n# temporarily rather than wiring a Debug/Release Xcode switch for it.\nCARGO_PROFILE_FLAG=\"--release\"\nPROFILE_DIR=\"release\"\n\necho \"Adding Rust target ${RUST_TARGET} (idempotent)...\"\nrustup target add \"${RUST_TARGET}\"\n\necho \"Building map-ffi (release) for target=${RUST_TARGET}...\"\ncargo build -p map-ffi ${CARGO_PROFILE_FLAG} --target \"${RUST_TARGET}\" --manifest-path \"${MAP_PATINA_ROOT}/Cargo.toml\"\n\nBUILT_LIB=\"${MAP_PATINA_ROOT}/target/${RUST_TARGET}/${PROFILE_DIR}/libmap_ffi.a\"\nif [ ! -f \"${BUILT_LIB}\" ]; then\n  echo \"error: expected build output not found at ${BUILT_LIB}\" >&2\n  exit 1\nfi\n\nmkdir -p \"${SRCROOT}/Frameworks\"\ncp \"${BUILT_LIB}\" \"${SRCROOT}/Frameworks/libmap_ffi.a\"\n";
-		};
 		3786C574677B3CDBCF84D139 /* [CP] Embed Pods Frameworks */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;
@@ -401,6 +385,22 @@
 			shellPath = /bin/sh;
 			shellScript = "diff \"${PODS_PODFILE_DIR_PATH}/Podfile.lock\" \"${PODS_ROOT}/Manifest.lock\" > /dev/null\nif [ $? != 0 ] ; then\n    # print error to STDERR\n    echo \"error: The sandbox is not in sync with the Podfile.lock. Run 'pod install' or update your CocoaPods installation.\" >&2\n    exit 1\nfi\n# This output is used by Xcode 'outputs' to avoid re-running this script phase.\necho \"SUCCESS\" > \"${SCRIPT_OUTPUT_FILE_0}\"\n";
 			showEnvVarsInLog = 0;
+		};
+		FE04FE04FE04FE04FE04FE04 /* Build map-ffi (Rust) */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Build map-ffi (Rust)";
+			outputPaths = (
+				"$(SRCROOT)/Frameworks/libmap_ffi.a",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -euo pipefail\n\n# Xcode's script build phase doesn't source shell rc files, so the\n# cargo/rustup install from rustup.rs isn't on PATH by default.\nexport PATH=\"$HOME/.cargo/bin:$PATH\"\n\nMAP_PATINA_ROOT=\"${SRCROOT}/../../map-patina\"\n\ncase \"${PLATFORM_NAME}\" in\n  iphonesimulator) RUST_TARGET=\"aarch64-apple-ios-sim\" ;;\n  iphoneos) RUST_TARGET=\"aarch64-apple-ios\" ;;\n  *)\n    echo \"error: unsupported PLATFORM_NAME=${PLATFORM_NAME}\" >&2\n    exit 1\n    ;;\nesac\n\n# Always release -- for a Rust-debug session, hand-edit these two lines\n# temporarily rather than wiring a Debug/Release Xcode switch for it.\nCARGO_PROFILE_FLAG=\"--release\"\nPROFILE_DIR=\"release\"\n\necho \"Adding Rust target ${RUST_TARGET} (idempotent)...\"\nrustup target add \"${RUST_TARGET}\"\n\necho \"Building map-ffi (release) for target=${RUST_TARGET}...\"\ncargo build -p map-ffi ${CARGO_PROFILE_FLAG} --target \"${RUST_TARGET}\" --manifest-path \"${MAP_PATINA_ROOT}/Cargo.toml\"\n\nBUILT_LIB=\"${MAP_PATINA_ROOT}/target/${RUST_TARGET}/${PROFILE_DIR}/libmap_ffi.a\"\nif [ ! -f \"${BUILT_LIB}\" ]; then\n  echo \"error: expected build output not found at ${BUILT_LIB}\" >&2\n  exit 1\nfi\n\nmkdir -p \"${SRCROOT}/Frameworks\"\ncp \"${BUILT_LIB}\" \"${SRCROOT}/Frameworks/libmap_ffi.a\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -498,7 +498,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 13.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				SDKROOT = iphoneos;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -518,11 +518,6 @@
 				DEAD_CODE_STRIPPING = NO;
 				DEVELOPMENT_TEAM = Z54B6J3XZX;
 				ENABLE_BITCODE = NO;
-				// Forces the classic fully-linked binary: Xcode's newer debug-executor
-				// scheme defers real code to a dylib injected only by Xcode's own debug
-				// launcher, which `xcodebuild build` (what `flutter build` drives) never
-				// produces -- leaving Runner a non-functional stub. map-patina's Rust
-				// symbols must land in the actual running image either way.
 				ENABLE_DEBUG_DYLIB = NO;
 				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
 				HEADER_SEARCH_PATHS = (
@@ -544,8 +539,9 @@
 					"-force_load",
 					"$(SRCROOT)/Frameworks/libmap_ffi.a",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.ofinn.patina;
+				PRODUCT_BUNDLE_IDENTIFIER = app.joinpatina;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRIP_STYLE = "non-global";
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
 				VERSIONING_SYSTEM = "apple-generic";
@@ -561,7 +557,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.geosocial.geoSocial.RunnerTests;
+				PRODUCT_BUNDLE_IDENTIFIER = app.joinpatina.RunnerTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -579,7 +575,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.geosocial.geoSocial.RunnerTests;
+				PRODUCT_BUNDLE_IDENTIFIER = app.joinpatina.RunnerTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Runner.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Runner";
@@ -595,7 +591,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.geosocial.geoSocial.RunnerTests;
+				PRODUCT_BUNDLE_IDENTIFIER = app.joinpatina.RunnerTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Runner.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Runner";
@@ -652,7 +648,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 13.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				MTL_ENABLE_DEBUG_INFO = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
@@ -705,7 +701,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 13.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				SDKROOT = iphoneos;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -727,11 +723,6 @@
 				DEAD_CODE_STRIPPING = NO;
 				DEVELOPMENT_TEAM = Z54B6J3XZX;
 				ENABLE_BITCODE = NO;
-				// Forces the classic fully-linked binary: Xcode's newer debug-executor
-				// scheme defers real code to a dylib injected only by Xcode's own debug
-				// launcher, which `xcodebuild build` (what `flutter build` drives) never
-				// produces -- leaving Runner a non-functional stub. map-patina's Rust
-				// symbols must land in the actual running image either way.
 				ENABLE_DEBUG_DYLIB = NO;
 				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
 				HEADER_SEARCH_PATHS = (
@@ -753,7 +744,7 @@
 					"-force_load",
 					"$(SRCROOT)/Frameworks/libmap_ffi.a",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.ofinn.patina;
+				PRODUCT_BUNDLE_IDENTIFIER = app.joinpatina;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -772,11 +763,6 @@
 				DEAD_CODE_STRIPPING = NO;
 				DEVELOPMENT_TEAM = Z54B6J3XZX;
 				ENABLE_BITCODE = NO;
-				// Forces the classic fully-linked binary: Xcode's newer debug-executor
-				// scheme defers real code to a dylib injected only by Xcode's own debug
-				// launcher, which `xcodebuild build` (what `flutter build` drives) never
-				// produces -- leaving Runner a non-functional stub. map-patina's Rust
-				// symbols must land in the actual running image either way.
 				ENABLE_DEBUG_DYLIB = NO;
 				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
 				HEADER_SEARCH_PATHS = (
@@ -798,8 +784,9 @@
 					"-force_load",
 					"$(SRCROOT)/Frameworks/libmap_ffi.a",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.ofinn.patina;
+				PRODUCT_BUNDLE_IDENTIFIER = app.joinpatina;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRIP_STYLE = "non-global";
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
 				VERSIONING_SYSTEM = "apple-generic";

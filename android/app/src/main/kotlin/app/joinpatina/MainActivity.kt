@@ -1,4 +1,4 @@
-package com.geosocial.geo_social
+package app.joinpatina
 
 import com.patina.map.MapTexture
 import io.flutter.embedding.android.FlutterActivity
